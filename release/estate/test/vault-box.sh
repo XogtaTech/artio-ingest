@@ -43,10 +43,11 @@ cat >$B/ssh <<'X'
 #!/bin/sh
 for a in "$@"; do last=$a; case $a in root@*) h=${a#root@} ;; esac; done
 [ "$h" != "$(cat /tmp/unreachable 2>/dev/null)" ] || exit 255
-# /tmp/quiet, "<host> <what it is asked>": that host does not answer this once.
+# /tmp/quiet, "<host> <what it is asked>": that host does not answer this once,
+# or once for each such line.
 if [ -e /tmp/quiet ]; then
 	read -r qh qa </tmp/quiet
-	case "$h $last" in "$qh "*"$qa"* ) rm /tmp/quiet; cat >/dev/null; exit 255 ;; esac
+	case "$h $last" in "$qh "*"$qa"* ) sed -i 1d /tmp/quiet; [ -s /tmp/quiet ] || rm /tmp/quiet; cat >/dev/null; exit 255 ;; esac
 fi
 FAKE_HOST=$h PATH=${PATH#/operator:}; export FAKE_HOST PATH
 # /tmp/cut: the two hosts answer the operator, and not each other.
@@ -59,7 +60,7 @@ X
 printf '#!/bin/sh\necho 200\n' >$B/curl
 # Where the box has a systemd, Postgres is its business, as on a host. The rest is stubs.
 # /tmp/at-fence is run when the services are stopped, for what happens at that moment.
-printf '#!/bin/sh\ncase "$*" in *postgresql@* | daemon-reload ) [ ! -d /run/systemd/system ] || exec /usr/bin/systemctl "$@" ;; esac\ncase $1 in is-active ) exit 3 ;; stop ) [ ! -e /tmp/at-fence ] || { sh /tmp/at-fence; rm /tmp/at-fence; } ;; esac\nexit 0\n' >$B/systemctl
+printf '#!/bin/sh\ncase "$*" in *postgresql@* | *standby-gate@* | daemon-reload ) [ ! -d /run/systemd/system ] || exec /usr/bin/systemctl "$@" ;; esac\ncase $1 in is-active ) exit 3 ;; stop ) [ ! -e /tmp/at-fence ] || { sh /tmp/at-fence; rm /tmp/at-fence; } ;; esac\nexit 0\n' >$B/systemctl
 printf '#!/bin/sh\nexit 0\n' >$B/ssh-keyscan
 printf '#!/bin/sh\necho "$*" >>/tmp/journal\n' >$B/logger; printf '#!/bin/sh\necho "$*" >>/tmp/timers\n' >$B/systemd-run
 # Starting a cluster that is up is no error where systemd does it.
@@ -85,7 +86,7 @@ printf '#!/bin/sh\n[ ! -e /tmp/no-waldump ] || { %s "$@" 2>/dev/null | head -n 1
 # The primary's role gives a standby ten minutes to attach; here, one that was refused.
 part() { sed -n "/$2/,/$3/p" "$E/roles/$1/setup.sh" | sed -e '$d' -e 's/"$PG_PORT" 300/"$PG_PORT" 20/'; }
 {
-	echo 'set -eu; . /estate/lib.sh; . /etc/xogta/estate.conf; . /etc/xogta/secrets.env'
+	echo 'set -eu; here=/estate; . /estate/lib.sh; . /etc/xogta/estate.conf; . /etc/xogta/secrets.env'
 	echo 'TLS=/etc/xogta/tls PG_PORT=5432 PG_STANDBY_PORT=5433 PG_REPL_PASS=pw STATE=/var/lib/keyring ENVFILE=/etc/xogta/keyring.env KEYRING_POOL_MAX_CONNS=8'
 	echo 'pg_numa_interleave() { :; }; . /test/pg-tune-stub.sh'
 	grep '^vault_opening keyring' $E/roles/keyring/setup.sh
@@ -94,7 +95,7 @@ part() { sed -n "/$2/,/$3/p" "$E/roles/$1/setup.sh" | sed -e '$d' -e 's/"$PG_POR
 	grep '^vault_opens keyring' $E/roles/keyring/setup.sh
 } >/tmp/keyring.sh
 {
-	echo 'set -eu; . /estate/lib.sh; . /etc/xogta/estate.conf; REPL_PASS=pw PRIMARY_PORT=5432 PORT=5433; pg_numa_interleave() { :; }; . /test/pg-tune-stub.sh'
+	echo 'set -eu; here=/estate; . /estate/lib.sh; . /etc/xogta/estate.conf; REPL_PASS=pw PRIMARY_PORT=5432 PORT=5433; pg_numa_interleave() { :; }; . /test/pg-tune-stub.sh'
 	part standby '^step "base backup"' '^step "metrics"'
 } >/tmp/standby.sh
 cat >/opt/xogta/release/install.sh <<'X'

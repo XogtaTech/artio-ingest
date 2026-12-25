@@ -49,6 +49,8 @@ case $act in
 	fingerprint ) cat "$FAKE/rows-$host"; exit "$(rc fingerprint)" ;;
 esac
 case $last in
+	*"rm -f /run/xogta/failed-keyring" ) [ ! -e "$FAKE/begins-late" ] || { rm "$FAKE/begins-late"; mkdir "$FAKE/lock"; echo "0a1b late@elsewhere now" >"$FAKE/lock/owner"; } ;;
+	*"install.sh --role keyring"* ) as_sent; exit ;;
 	*"key-custody.sh id" ) cat "$FAKE/vault-id" ;;
 	*"key-custody.sh kms "* ) [ ! -e "$FAKE/silent" ] || exit 255; cat "$FAKE/kms-${last##* }" 2>/dev/null; exit 0 ;;
 	*"key-custody.sh took" ) echo 7 ;;
@@ -90,7 +92,10 @@ chmod +x "$T/bin/ssh"
 mkdir -p "$T/host-bin" "$T/proc/7"
 cat >"$T/host-bin/pgrep" <<'PG'
 #!/bin/sh
-case $* in *install* ) [ -e "$FAKE/installing" ] ;; * ) [ -e "$FAKE/running" ] ;; esac
+case $* in
+	*install* ) [ -d "$FAKE/lock" ] && : >"$FAKE/locked-first"; [ -e "$FAKE/installing" ] ;;
+	* ) [ -e "$FAKE/running" ] && echo 77 ;;
+esac
 PG
 chmod +x "$T/host-bin/pgrep"
 a64=$(printf %064d 1) b64=$(printf %064d 2); echo $a64 >"$T/kms-digest"
@@ -269,7 +274,7 @@ for state in "no owner" "an empty one"; do
 	[ ! -e "$T/lock" ] && good "with its directory" || bad "the lock is still there"
 done
 printf 'A=b\0KEY_CUSTODY_LOCK=0a1b\0' >"$T/proc/7/environ"; mkdir "$T/lock"; echo "0a1b somebody@elsewhere now" >"$T/lock/owner"
-try "it is not cleared while something that the command started is there" "" "STILL RUNNING on kr" clear
+try "it is not cleared while something that the command started is there" "" "STILL RUNNING on kr (process 7)" clear
 echo "0c2d another@elsewhere now" >"$T/lock/owner"
 try "what another command started does not keep it" "takeback" "gone from kr" clear; rm "$T/proc/7/environ"
 mkdir "$T/lock"; echo "0a1b somebody@elsewhere now" >"$T/lock/owner"
@@ -277,6 +282,10 @@ printf '#!/bin/sh\necho x >>"$FAKE/sums"; wc -l <"$FAKE/sums"\n' >"$T/host-bin/c
 try "a lock that another command takes in the meantime stays" "" "nothing was cleared" clear; rm "$T/host-bin/cksum"
 [ -e "$T/lock/owner" ] && good "with its owner" || bad "another command's lock was removed"; rm -r "$T/lock"
 : >"$T/installing"; try "no command begins while an install works on the host" "" "an install is at work on kr" back; rm "$T/installing"
+[ -e "$T/locked-first" ] && [ ! -e "$T/lock" ] && good "which it asks with the lock in its hands, and then gives it back" || bad "it looked for an install before it had the lock, or kept it"
+# The other way round: it begins after the install has asked for the lock, and before the role.
+: >"$T/begins-late"; an_install && bad "an install beside a command that began late" || { grep -q "a key-custody command of keyring has begun on this host" "$T/out" && grep -q "install failed on:.*kr.keyring" "$T/out" && good "the role is not installed beside a command that began after the install asked" || bad "a command that began late: $(tail -n 12 "$T/out")"; }
+[ -d "$T/lock" ] && good "and that command keeps its lock" || bad "the install took the lock away"; rm -rf "${T:?}/lock"
 printf '#!/bin/sh\nexit 1\n' >"$T/host-bin/grep"; chmod +x "$T/host-bin/grep" # nothing that is written can be read
 try "a host that cannot write the owner" "" "is /run full" back; rm "$T/host-bin/grep"
 [ ! -e "$T/lock" ] && good "keeps no lock" || bad "a lock with no owner is left"

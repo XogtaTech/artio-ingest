@@ -267,16 +267,23 @@ vault_unseal() {
 OPENED=/run/systemd/system/vault.service.d/xogta-generate-root.conf OPEN_HCL=/run/xogta-vault-open.hcl
 said() { logger -t xogta-custody "$1"; }
 root_close() {
-	[ -e "$OPENED" ] || return 0
-	rm -f "$OPENED" "$OPEN_HCL"
-	systemctl daemon-reload
-	systemctl restart vault
-	said "HashiCorp Vault answers generate-root only with a token again"
+	if [ -e "$OPENED" ]; then
+		rm -f "$OPENED" "$OPEN_HCL"
+		systemctl daemon-reload
+		systemctl restart vault
+		said "HashiCorp Vault answers generate-root only with a token again"
+	fi
+	# The timer goes last: until here it was what would close it. That of a run that was killed
+	# would keep the next from having its own; when it is at work already, it is waited for.
+	systemctl stop xogta-generate-root-close.timer >/dev/null 2>&1 || true
+	n=0; while systemctl is-active --quiet xogta-generate-root-close.service && [ $n -lt 60 ]; do n=$((n + 1)); sleep 1; done
+	systemctl reset-failed xogta-generate-root-close.timer xogta-generate-root-close.service >/dev/null 2>&1 || true
 }
 root_again() {
 	{ cat /etc/vault.d/vault.hcl; echo 'enable_unauthenticated_access = ["generate-root"]'; } >"$OPEN_HCL"
 	chown root:vault "$OPEN_HCL"; chmod 0640 "$OPEN_HCL"
-	systemd-run -q --on-active=120 --unit=xogta-generate-root-close sh -c "rm -f $OPENED $OPEN_HCL; systemctl daemon-reload; systemctl restart vault; systemctl restart xogta-vault-unseal; logger -t xogta-custody 'closed by its timer: HashiCorp Vault answers generate-root only with a token again'" || return 1
+	systemd-run -q --on-active=120 --unit=xogta-generate-root-close sh -c "rm -f $OPENED $OPEN_HCL; systemctl daemon-reload; systemctl restart vault; systemctl restart xogta-vault-unseal; logger -t xogta-custody 'closed by its timer: HashiCorp Vault answers generate-root only with a token again'" ||
+		{ rm -f "$OPEN_HCL"; again_why="the timer that closes this again could not be set, so it was not opened"; return 1; }
 	mkdir -p "$(dirname "$OPENED")"
 	printf '[Service]\nExecStart=\nExecStart=%s server -config=%s\n' "$(command -v vault)" "$OPEN_HCL" >"$OPENED"
 	systemctl daemon-reload
@@ -287,8 +294,8 @@ root_again() {
 		token=$(printf '%s' "$VAULT_UNSEAL_KEY" | vault operator generate-root -nonce="$nonce" -format=json - | jq -r '.encoded_root_token // .encoded_token') &&
 		VAULT_ROOT_TOKEN=$(printf '%s' "$token" | vault operator generate-root -decode=- -otp="$otp") || VAULT_ROOT_TOKEN=""
 	root_close
-	systemctl stop xogta-generate-root-close.timer >/dev/null 2>&1 || true
 	if ! vault_wait || ! vault_unseal || [ -z "$VAULT_ROOT_TOKEN" ]; then
+		again_why="Vault did not make a root token with its unseal key"
 		# If it was made, it goes now, or with the next install, which revokes earlier ones.
 		[ -z "$VAULT_ROOT_TOKEN" ] || VAULT_TOKEN=$VAULT_ROOT_TOKEN vault token revoke -self >/dev/null 2>&1 || true
 		return 1
@@ -324,14 +331,22 @@ elif [ -z "$VAULT_UNSEAL_KEY" ] && vault status -format=json 2>/dev/null | jq -e
   If this host has never held real keys — a failed first install, which is the usual cause — recover with:
       XOGTA_VAULT_RESET=yes sh /opt/xogta/custody/current/role/setup.sh"
 fi
+# opened: the key at hand has opened this Vault just now. While it is open nobody can tell.
+opened=no
 if vault status -format=json | jq -e '.sealed == true' >/dev/null; then
-	vault_unseal || fail "the unseal key did not open this vault"
+	if ! vault_unseal; then
+		# The operator's may be of another Vault than the one that is here, and this host's not.
+		at_hand=$VAULT_UNSEAL_KEY VAULT_UNSEAL_KEY=$(unseal_key_here || true)
+		[ -n "$VAULT_UNSEAL_KEY" ] && [ "$VAULT_UNSEAL_KEY" != "$at_hand" ] && vault_unseal ||
+			fail "the unseal key did not open this Vault. If /var/lib/vault was put back from a backup, its key is the one of that time: look beside estate-state/<host>/vault-operator.env for an older file, and put it back as that"
+	fi
+	opened=yes
 fi
 
 # An install of v1.10.7 or earlier that was cut before it ended left keys in use, and the
 # installer's credential and perhaps the unseal key with nobody.
 if [ -z "$VAULT_ROOT_TOKEN" ] && [ -z "$VAULT_INSTALLER_SECRET_ID" ] && [ -n "$VAULT_UNSEAL_KEY" ]; then
-	root_again || fail "no credential for this Vault reached the operator, and it does not take its unseal key for a new one. The keys in it are untouched, and custody goes on as long as this host unseals itself. Keep a copy of /var/lib/vault and of $UNSEAL_CRED's key"
+	root_again || fail "no credential for this Vault reached the operator, and another could not be made just now: $again_why. The keys in it are untouched, and custody goes on. Run estate.sh install again. If that ends the same way, keep a copy of /var/lib/vault and of the unseal key before anything else: $UNSEAL_CRED has it"
 	write_secret_env "$HANDOFF_ENV" "VAULT_UNSEAL_KEY=$VAULT_UNSEAL_KEY"
 	handoff=yes
 	say "this Vault's credential never reached the operator; making another with its unseal key"
@@ -418,7 +433,12 @@ trap 'vault token revoke -self >/dev/null 2>&1 || true; rm -f "$OPERATOR_ENV"' E
 
 # ---- The unseal key, by VAULT_UNSEAL.
 if [ "$VAULT_UNSEAL" = local ]; then
-	if [ -z "$(unseal_key_here || true)" ]; then
+	local_key=$(unseal_key_here || true)
+	# The one kept here is another after /var/lib/vault was put back from a backup: this Vault
+	# would not open by itself at the next restart.
+	if [ -n "$local_key" ] && [ "$local_key" != "$VAULT_UNSEAL_KEY" ] && [ "$opened" = no ]; then
+		warn "the unseal key that this host keeps is another than the operator's, and which one opens this Vault cannot be told while it is open. Nothing was changed. When nobody uses the vault: systemctl restart vault, and then this install again"
+	elif [ "$local_key" != "$VAULT_UNSEAL_KEY" ]; then
 		rm -f "$UNSEAL_CRED" "$UNSEAL_PLAIN"
 		if command -v systemd-creds >/dev/null 2>&1 &&
 			printf '%s' "$VAULT_UNSEAL_KEY" | (umask 077; systemd-creds encrypt --name=vault-unseal - "$UNSEAL_CRED") >/dev/null 2>&1 &&
@@ -597,6 +617,7 @@ elif [ -n "${CUSTODY_STANDBY_IP:-}" ]; then
 	pg_move_datadir custody "${PG_DATA_ROOT:-/srv/pg}"
 	pg_tls custody
 	pg_ctlcluster "$PG_VERSION" custody restart >/dev/null 2>&1 || true
+	pg_in_force custody
 	# The standby is installing at the same time. It needs this primary
 	# listening with the estate's certificate and holding the replication
 	# role, so synchronous replication is switched on only once it has
@@ -613,12 +634,18 @@ else
 	pg_move_datadir custody "${PG_DATA_ROOT:-/srv/pg}"
 	pg_tls custody
 	pg_ctlcluster "$PG_VERSION" custody restart >/dev/null 2>&1 || true
+	pg_in_force custody
 	pg_create_standby custody_standby "$PG_STANDBY_PORT" 127.0.0.1 "$PG_PORT" "$PG_REPL_PASS"
 	pg_ctlcluster "$PG_VERSION" custody_standby restart >/dev/null 2>&1 || true
+	pg_in_force custody_standby
 	pg_wait_attached "$PG_PORT" 120 || fail "the local standby never attached"
 	pg_enable_sync custody "$PG_PORT"
 	pg_wait_sync "$PG_PORT" || fail "the standby did not reach sync; the tokenize service would refuse to assign"
 fi
+# As in the keyring's role.
+gate_files custody "$here/lib.sh"
+if [ -n "$primary_at" ]; then gate_on custody "$here/lib.sh"
+elif [ -z "${CUSTODY_STANDBY_IP:-}" ]; then gate_on custody_standby "$here/lib.sh"; fi
 [ -n "$primary_at" ] || pg_app_role "$PG_PORT" tokenization tok_app "$PG_APP_PASS"
 # Each of vaultsvc and tokenize opens its own pool from this DSN. Unset, pgx
 # takes max(4, NumCPU). The rule is keyring's (its README, "Sizing the
@@ -796,7 +823,12 @@ hmac_args="$hmac_args$(unit_flag hmacsvc dual-write-versions)"
 vault_args=$(unit_flag vaultsvc dek-versions)
 newest=$(versions_of dek)
 case $newest in "" | *[!0-9]* ) fail "it cannot be told which versions of the DEK there are ('$newest'). Nothing was changed" ;; esac
-if [ -z "$vault_args" ] && [ "$newest" != 1 ]; then vault_args=" -dek-versions $(seq "$newest" | paste -sd, -)"; fi
+if [ -z "$vault_args" ] && [ "$newest" != 1 ] && [ ! -e "$KMS_STATE" ]; then
+	# Not one that was deleted: vaultsvc does not start without a version that it is told.
+	deks=$(vault kv metadata get -format=json secret/tokenization/dek | jq -r '.data.versions | to_entries[] | select((.value.destroyed or (.value.deletion_time // "") != "") | not) | .key' | sort -n | paste -sd, -)
+	[ -n "$deks" ] || fail "Vault does not say which versions of the DEK it has. Nothing was changed"
+	vault_args=" -dek-versions $deks"
+fi
 vault_args="$vault_args$(unit_flag vaultsvc current-dek)"
 # On a key set it has every DEK there is, and custody-kms.env says which one new cards get.
 [ ! -e "$KMS_STATE" ] || vault_args=""

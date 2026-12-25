@@ -17,6 +17,9 @@
 #   sh estate.sh rejoin custody|keyring
 #                          rebuild the side the vault does not use as its
 #                          synchronous standby (after a forced promote)
+#   sh estate.sh backup-keys keyring --for <certificate> --fingerprint <SHA-256>
+#                          a copy of the keyring's keys, encrypted on its host for
+#                          the holder of that certificate (see "backup-keys" below)
 #   sh estate.sh replication custody|keyring
 #                          pg_stat_replication as the vault's primary sees it
 #   sh estate.sh key-custody custody|keyring <command>
@@ -301,6 +304,8 @@ known_hosts_prime() {
 }
 
 # hosts_each <function>: call it with name, role, public, private, extras.
+# An empty ONLY is a name that was not set, and not every host.
+[ -z "${ONLY+set}" ] || [ -n "$(printf '%s' "$ONLY" | tr -d ' ')" ] || fail "ONLY is there and empty. Name the hosts, or leave it out for all of them. Nothing was done"
 hosts_each() {
 	fn=$1
 	hosts_lines | while read -r name role public private extras; do
@@ -757,13 +762,19 @@ install_one() {
 			(while :; do sleep 5; collect_vault_handoff "$name" "$public" quiet; done) &
 			collector=$!
 		fi
+		# Asked again here, by the shell whose own command line names install.sh: lending makes
+		# its directory and then looks for that, so of the two one always sees the other.
+		beside=""
+		case $role in keyring | custody )
+			beside="if test -d /run/xogta/key-custody-$role; then echo 'error: a key-custody command of $role has begun on this host. Nothing was installed here. When it has ended: estate.sh key-custody $role clear, and install again'; exit 1; fi;" ;;
+		esac
 		# The exit status is written to a file because it would otherwise be
 		# lost to the pipe: sed's status is the pipeline's, so a role that
 		# failed used to leave "estate.sh install" reporting success.
 		{
 			rc=0
 			ssh -o StrictHostKeyChecking=accept-new "$SSH_USER@$public" \
-				"$prelude sh /opt/xogta/release/install.sh --role $role \
+				"$beside $prelude sh /opt/xogta/release/install.sh --role $role \
 				 --archive /opt/xogta/release/$archive \
 				 --checksums /opt/xogta/release/SHA256SUMS; rc=\$?; \
 				 rm -f /run/xogta/vault-operator.env; sync; exit \$rc" <"$opfile" 2>&1 || rc=$?
@@ -806,6 +817,13 @@ collect_vault_handoff() {
 	if ! (
 		umask 077
 		ssh "$SSH_USER@$public" "cat $h" >"$kept.handoff" || exit 1
+		# Another unseal key is another Vault's. What is here may be all that opens the one before,
+		# or a backup of it, so it stays, and nothing of it goes into the new file.
+		if [ -r "$kept" ] && [ "$(grep '^VAULT_UNSEAL_KEY=' "$kept")" != "$(grep '^VAULT_UNSEAL_KEY=' "$kept.handoff")" ]; then
+			older="$kept.$(date -u +%Y%m%dT%H%M%SZ)"
+			[ ! -e "$older" ] && mv "$kept" "$older" && on_disk "$older" || exit 1
+			warn "$1: this is another Vault than the one before. What opens that one is in $older. Keep it as long as you have a backup of that Vault: nothing else opens it"
+		fi
 		# A key the handoff names replaces the one kept; the rest stay.
 		{
 			if [ -r "$kept" ]; then
@@ -871,7 +889,7 @@ vaults_in_place() {
 				elif [ "$V" = B ] && [ "$B_PUB" = "$A_PUB" ]; then
 					case $CAN in ok* ) d_first="" ;; * ) d_first="estate.sh rejoin $v, then " ;; esac
 					fail "$v: the vault failed over to $B_CL, which shares its host. Nothing has been installed. Run ${d_first}estate.sh promote $v to fail back, and then this again"
-				elif [ "$V" = B ] || [ "$B_IS" = primary ] || [ "$USED" != A ]; then
+				elif [ "$V" = B ] || [ "$B_IS" = primary ] || { [ "$USED" != A ] && [ -n "$dsn" ]; }; then
 					fail "$v: $SAY. Nothing has been installed. $WAY, and then this again"
 				fi
 				! copied_again || in_the_run "$B_NAME" ||
@@ -1478,7 +1496,17 @@ harvest_host() {
 		done
 		# Postgres logs and the statistics that explain a run.
 		for d in /srv/pg/postgresql/*/*/log /var/lib/postgresql/*/*/log; do
-			[ -d "$d" ] && cp -r "$d" "$t/pglogs/$(echo "$d" | tr / _)" 2>/dev/null
+			[ -d "$d" ] && [ ! -L "${d%/log}" ] || continue # a link to one of the others
+			to="$t/pglogs/$(echo "$d" | tr / _)"; mkdir -p "$to"
+			# Without the lines that have people in them: parameters of statements, and rows and keys
+			# that an error was about. A release before 1.0.0.104 let these into the log.
+			# What goes on in the next line begins with a tab there. A password can be in a statement.
+			with="DETAIL:  .*(arameters: |Failing row contains|Key [(])|ROLE .*PASSWORD"; : >"$t/left-out"
+			for l in "$d"/*; do
+				[ ! -f "$l" ] || LC_ALL=C awk -v n="$t/left-out" "/$with/ { skip = 1; left++; next } /^\t/ && skip { next } { skip = 0; print } END { print left + 0 >>n }" "$l" >"$to/$(basename "$l")"
+			done
+			out=$(awk "{ n += \$1 } END { print n + 0 }" "$t/left-out"); rm "$t/left-out"
+			[ "$out" = 0 ] || echo "  $d: $out lines with identifiers, keys, rows or passwords were left out. They are still in the files on that host"
 		done
 		for c in $(pg_lsclusters -h 2>/dev/null | awk "{print \$1, \$2, \$3}" | tr " " ":"); do
 			v=${c%%:*}; rest=${c#*:}; cl=${rest%%:*}; port=${rest##*:}
@@ -1486,7 +1514,7 @@ harvest_host() {
 			su postgres -c "psql -p $port -d postgres -qAtc \"SELECT * FROM pg_stat_replication\"" >"$t/pgstats/$cl-replication.tsv" 2>/dev/null
 			for db in keyring tokenization cards; do
 				su postgres -c "psql -p $port -d $db -qAtc \"SELECT relname||chr(9)||n_live_tup||chr(9)||pg_total_relation_size(relid) FROM pg_stat_user_tables\"" >"$t/pgstats/$cl-$db-tables.tsv" 2>/dev/null
-				su postgres -c "psql -p $port -d $db -qAtc \"SELECT calls||chr(9)||total_exec_time||chr(9)||rows||chr(9)||left(query, 200) FROM pg_stat_statements ORDER BY total_exec_time DESC LIMIT 200\"" >"$t/pgstats/$cl-$db-statements.tsv" 2>/dev/null
+				su postgres -c "psql -p $port -d $db -qAtc \"SELECT calls||chr(9)||total_exec_time||chr(9)||rows||chr(9)||left(query, 200) FROM pg_stat_statements WHERE query !~* \$\$password\$\$ ORDER BY total_exec_time DESC LIMIT 200\"" >"$t/pgstats/$cl-$db-statements.tsv" 2>/dev/null
 			done
 		done
 		# Whatever the runs wrote: manifests, timings, stage output.
@@ -2080,19 +2108,32 @@ for c in $(printf "%s\n" "$all" | awk "\$2 ~ /^(keyring|custody)(_standby)?\$/ {
 SELECT pg_is_in_recovery(), replace(current_setting('\''listen_addresses'\''), '\'' '\'', '\'''\''),
 	(SELECT string_agg(application_name || '\'' '\'' || coalesce(host(client_addr), '\''local'\'') || '\'' '\'' || sync_state, '\'', '\'') FROM pg_stat_replication WHERE state = '\''streaming'\''),
 	(SELECT count(*) FROM pg_stat_replication WHERE state = '\''streaming'\'' AND sync_state IN ('\''sync'\'', '\''quorum'\'')),
-	(SELECT status FROM pg_stat_wal_receiver LIMIT 1)
+	(SELECT status FROM pg_stat_wal_receiver LIMIT 1),
+	(SELECT count(*) FROM pg_settings WHERE sourcefile LIKE '\''%/conf.d/%'\'')
 SQL
 	) || got=""
-	IFS="|" read -r standby listen attached synced receiver <<EOF
+	IFS="|" read -r standby listen attached synced receiver ours <<EOF
 $got
 EOF
 	case $standby in
 		"" ) say="does not answer"; wrong="it is stopped, or does not start: journalctl -u $unit" ;;
 		t ) say="standby, ${receiver:-not connected to its primary}"
-			[ "$receiver" = streaming ] || wrong="it does not follow its primary, which cannot mint without it" ;;
+			[ "$receiver" = streaming ] || wrong="it does not follow its primary, which cannot mint without it"
+			if [ -e "/etc/xogta/gate-$cl.on" ]; then
+				if ! systemctl is-active --quiet "xogta-standby-gate@$cl"; then
+					wrong="${wrong:+$wrong; }THE UNIT OF ITS GATE DOES NOT RUN, so it could not connect again: systemctl start xogta-standby-gate@$cl"
+				else
+					state=$(cat "/run/xogta-gate/$cl.state" 2>/dev/null) || state="silent"
+					case $receiver/$state in streaming/"NOT IN EFFECT"* | [!s]*/* | /* ) wrong="${wrong:+$wrong. }Its gate is $state" ;; esac
+				fi
+			else say="$say, WITHOUT A GATE: it follows any primary, one from an older image too, until this host is installed again"; fi ;;
 		* ) say="primary, ${attached:-no standby attached}"
 			[ "$synced" != 0 ] || wrong="NO SYNCHRONOUS STANDBY: the vault does not mint" ;;
 	esac
+	if [ -n "$standby" ]; then case ${ours:-0} in 0 )
+		wrong="${wrong:+$wrong; }NONE OF THE SETTINGS IN /etc/postgresql/$v/$cl/conf.d IS IN FORCE, its address and TLS among them: run estate.sh install, which mends that" ;; esac; fi
+	old=$(grep -alsE "DETAIL:  .*(arameters: .1 = |Failing row contains|Key [(])|ROLE .*PASSWORD .[0-9a-f]{8}" "$(readlink -f "/var/lib/postgresql/$v/$cl")"/log/* | xargs)
+	[ -z "$old" ] || echo "  $cl: PEOPLE'\''S KEYS OR CARDS ARE IN ITS LOG, from before 1.0.0.104. Delete these files (docs/ESTATE.md, \"Logs of the databases\"): $old"
 	case ",$listen," in *",$THIS_BIND_IP,"* )
 		ss -ltnH "sport = :$port" | awk "{ print \$4 }" | grep -qxF "$THIS_BIND_IP:$port" ||
 			wrong="${wrong:+$wrong; }IT DOES NOT LISTEN on $THIS_BIND_IP:$port, so no other host reaches it: systemctl restart $unit" ;;
@@ -2128,13 +2169,16 @@ one_vault() {
 	pair_state "$1"
 	case " ${ONLY:-$A_NAME} " in *" $A_NAME "* | *" $B_NAME "* ) ;; * ) return 0 ;; esac
 	case $CAN in
-		ok* ) echo "  $1: $SAY" ;;
+		ok* )
+			echo "  $1: $SAY"
+			[ -n "$dsn" ] || { echo "  ->  Run estate.sh install$([ "$V" = A ] || echo ", which says to fail back first")"; echo "$1" >>"$STATE/.verify-failed"; } ;;
 		* )
 			echo "  $1: $SAY"; echo "$1" >>"$STATE/.verify-failed"
 			case $(of A kind)$(of B kind) in *unreachable* | *unread* | none* ) ;; * ) v_a=$(apart); [ -z "$v_a" ] || echo "  ->  First: $v_a" ;; esac
 			echo "  ->  ${WAY:-Run estate.sh install}" ;;
 	esac
 	list_copies
+	[ "$1" != keyring ] || [ "$CAN" = new ] || keys_backed_up
 	[ "$1" != custody ] || [ "$CAN" = new ] || operator_holds
 }
 # operator_holds: what opens custody's Vault, and what an install works it with, are on
@@ -2503,6 +2547,15 @@ clear )
 	pg_set_aside "$CL"
 	rm -rf "$(pg_place "$CL").cloning"
 	echo "cleared: $CL" ;;
+checkpoint )
+	# So that little of its log has to be read once it is stopped. Without one it only takes longer.
+	n=0; while [ $n -lt 10 ]; do
+		n=$((n + 1)); q CHECKPOINT >/dev/null || break
+		[ -n "${AFTER:-}" ] || break
+		[ "$(q "SELECT checkpoint_lsn >= '"'"'$AFTER'"'"' FROM pg_control_checkpoint()")" != t ] || break
+		sleep 1
+	done
+	q "SELECT checkpoint_lsn FROM pg_control_checkpoint()" || true ;;
 up )
 	if [ -z "$(q "SELECT 1")" ]; then pg_heal "$CL"; pg_comes_up "$CL"; fi
 	echo "up: $CL" ;;
@@ -2560,6 +2613,7 @@ serve )
 	fi
 	doing="restart"
 	[ "$again" = no ] || pg_ctlcluster "$PG_VERSION" "$CL" restart >/dev/null || fail "$CL did not start again"
+	pg_in_force "$CL"
 	# It may still be starting, or finishing its promotion.
 	doing="the slot for its standby" n=0 first=""
 	until [ "$(q "SELECT count(*) FROM pg_replication_slots WHERE slot_name = '"'"'standby1'"'"'")" = 1 ]; do
@@ -2569,6 +2623,13 @@ serve )
 	done
 	[ -z "$first" ] || echo "the replication slot took $n tries; the first answer was: $first; now: $(q "SELECT pg_is_in_recovery(), pg_current_wal_lsn(), now()")"
 	echo "serving: $CL on $THIS_BIND_IP:$PORT is the primary" ;;
+follow )
+	. /etc/xogta/secrets.env
+	eval "replpass=\${${REPL_VAR}:-}"
+	[ -n "$replpass" ] || fail "secrets.env has no $REPL_VAR"
+	primary_host=$PEER primary_port=$PEERPORT
+	pg_keeps "$CL" || fail "$CL does not follow $PEER:$PEERPORT"
+	echo "following: $CL on $THIS_BIND_IP:$PORT follows $PEER:$PEERPORT" ;;
 rebuild )
 	. /etc/xogta/secrets.env
 	eval "pass=\${${REPL_VAR}:-}"
@@ -2578,6 +2639,7 @@ rebuild )
 	# TLS too, so the local exporter (and an operator) can still read it.
 	pg_tls "$CL"
 	pg_ctlcluster "$PG_VERSION" "$CL" restart >/dev/null
+	pg_in_force "$CL"
 	echo "following: $CL on $THIS_BIND_IP:$PORT follows $PEER:$PEERPORT" ;;
 attached ) pg_wait_attached "$PORT" "$COUNT" ;;
 sync )
@@ -2775,19 +2837,25 @@ compare() {
 	else all_ran; return; fi # two promotions of one past: neither has the other's
 	c_at=$c_from; [ "$(later "$c_from" "$c_bto")" != "$c_from" ] || c_at=$c_bto
 	c_num=$(number "$c_at"); [ -n "$c_num" ] || { all_ran; return 1; }
-	for c_n in 2 32; do
-		c_a=$($A_ASK ACT=sums TL="$c_tl" AT="$c_at" COUNT="$c_n") && c_b=$($B_ASK ACT=sums TL="$c_tl" AT="$c_at" COUNT="$c_n") || no_answer || return 1
-		case $c_a$c_b in *mark* ) break ;; esac
-	done
-	# Those that both have, in one row up to the last.
-	c_both=$(both_of "$c_a" "$c_b" |
-		tool awk '$2 == "mark" { next } $1 == "a" { a[$2] = $3 } $1 == "b" && ($2 in a) { print $2, (a[$2] == $3) ? "same" : "differs" }' | tool sort -n)
-	case $c_a$c_b in *mark* ) c_mark=yes ;; * ) c_mark=no ;; esac
-	c_want=$(((c_num - 1) / c_size))
+	# The last two segments, or more until a commit or a checkpoint is in them. One alone will do
+	# if that has a commit or a checkpoint in it: a vault that ran without our settings, and so
+	# without wal_keep_size, keeps no more.
+	c_want=$(((c_num - 1) / c_size)) c_mark=no
 	c_least=$((c_want - 1)); [ "$c_least" -ge 1 ] || c_least=1
-	for c_s in "$c_least" "$c_want"; do case "
+	for c_n in 2 32 1; do
+		c_a=$($A_ASK ACT=sums TL="$c_tl" AT="$c_at" COUNT="$c_n") && c_b=$($B_ASK ACT=sums TL="$c_tl" AT="$c_at" COUNT="$c_n") || no_answer || return 1
+		# Those that both have, in one row up to the last.
+		c_both=$(both_of "$c_a" "$c_b" |
+			tool awk '$2 == "mark" { next } $1 == "a" { a[$2] = $3 } $1 == "b" && ($2 in a) { print $2, (a[$2] == $3) ? "same" : "differs" }' | tool sort -n)
+		[ "$c_n" != 1 ] || c_least=$c_want
+		c_here=yes
+		for c_s in "$c_least" "$c_want"; do case "
 $c_both" in *"
-$c_s "* ) ;; * ) all_ran; return ;; esac; done
+$c_s "* ) ;; * ) c_here=no ;; esac; done
+		case $c_a$c_b in *mark* ) c_mark=yes ;; * ) c_mark=no ;; esac
+		case $c_here$c_mark$c_both in yesyes* | yes*differs* ) break ;; esac
+	done
+	[ "$c_here" = yes ] || { all_ran; return; }
 	case $c_both in
 		*differs* )
 			SAME=no
@@ -2852,8 +2920,8 @@ facts() {
 # both_facts: of a pair that takes rows meanwhile, the standby is asked before the primary,
 # or it would seem to have some of its own.
 both_facts() {
-	A_FACTS=$(facts A) B_FACTS=$(facts B)
-	[ "$(of A kind)$(of B kind)" != primarystandby ] || A_FACTS=$(facts A)
+	B_FACTS=$(facts B); A_FACTS=$(facts A)
+	[ "$(of A kind)$(of B kind)" != standbyprimary ] || B_FACTS=$(facts B)
 }
 
 # pair_state <vault>: everything that pair_decides decides by.
@@ -2867,7 +2935,14 @@ pair_state() {
 	SAME="" A_MORE="" B_MORE="" FORKED=""
 	case $A_IS/$B_IS in primary/primary | primary/standby | standby/primary | standby/standby )
 		if [ -z "$(of A sys)" ] || [ -z "$(of B sys)" ]; then no_comparison "a host did not say which database it has" || exit 1; fi
-		[ "$(of A sys)" != "$(of B sys)" ] || compare || exit 1 ;;
+		if [ "$(of A sys)" = "$(of B sys)" ]; then
+			# On a pair that is written to, the log that is asked about can go meanwhile. So one
+			# that runs is asked a second time before it is said that it cannot be compared.
+			if [ "$(of A up)$(of B up)" != yesyes ] || ! compare 2>/dev/null || [ "$SAME" = unknown ]; then
+				[ "$(of A up)$(of B up)" != yesyes ] || { both_facts; A_IS=$(of A kind) B_IS=$(of B kind); }
+				compare || exit 1
+			fi
+		fi ;;
 	esac
 	dsn=$(of A dsn)
 	USED=""
@@ -2998,9 +3073,12 @@ pair_in_order() {
 	elif [ "$(of "$2" up)" != yes ]; then SAY="$SAY. $(at "$2"), its standby, is stopped" CAN=settle WAY="Run estate.sh rejoin $vault"
 	elif [ "$(of "$2" follows)" != streaming ]; then
 		SAY="$SAY. $(at "$2") does not follow it$([ "$(of "$2" follows)" != paused ] || echo ": its replay is paused")" CAN=settle WAY="Run estate.sh rejoin $vault"
-	elif [ "$USED" != "$1" ]; then SAY="$SAY, and the services use ${dsn:-no database}" CAN=settle WAY="Run estate.sh rejoin $vault"
+	elif [ -n "$dsn" ] && [ "$USED" != "$1" ]; then SAY="$SAY, and the services use $dsn" CAN=settle WAY="Run estate.sh rejoin $vault"
 	elif ! can_take_over "$2"; then SAY="$SAY. $(at "$2") could not take over: $(of "$2" startwhy)" CAN=settle WAY="Run estate.sh rejoin $vault"
-	else SAY="$SAY, and $(at "$2") follows it" CAN="ok switch"; fi
+	else
+		SAY="$SAY, and $(at "$2") follows it" CAN="ok switch"
+		[ -n "$dsn" ] || SAY="$SAY. $A_NAME has no services of the vault yet, as an install stopped before them"
+	fi
 	host_replaced
 }
 # only_if_able <A|B>: the side that has to take over, and what is in its way.
@@ -3102,9 +3180,11 @@ settle() {
 	if [ "$(of "$O" kind)" = standby ] && [ "$(of "$O" tl)" = "$(of "$N" tl)" ] && [ "$SAME" = yes ] && can_take_over "$O" &&
 		[ "$(later "$(of "$N" end)" "$(of "$O" end)")" = "$(of "$N" end)" ]; then
 		if [ "$(of "$O" up)" = yes ] && [ "$(of "$O" follows)" = streaming ]; then follows=yes
-		elif [ "$(of "$O" up)" != yes ]; then
-			step "$vault: start $(at "$O"), its standby"
-			if side "$O" ACT=up UP_TRIES=30 && side "$N" ACT=attached COUNT=15; then follows=yes; fi
+		else
+			# With the password and the address that there are now: a copy of the whole database
+			# would cost more.
+			step "$vault: $(at "$O") follows $(at "$N") again"
+			if side "$O" ACT=follow PEER="$(of "$N" PEER)" PEERPORT="$(of "$N" PORT)" REPL_VAR="$REPL_VAR" PG_KEEP_TRIES="${PG_KEEP_TRIES:-15}" UP_TRIES=30 && side "$N" ACT=attached COUNT=15; then follows=yes; fi
 		fi
 	fi
 	if [ "$follows" = no ]; then
@@ -3116,6 +3196,11 @@ settle() {
 		cloned=yes
 	fi
 	side "$N" ACT=sync || fail "$vault: the pair did not become synchronous; run estate.sh rejoin $vault again"
+	if [ -z "$dsn" ]; then
+		# An install was cut before it wrote what the services need: there is none to point or start.
+		say "$vault: the pair is in order, and $A_NAME has no services of the vault yet, as an install stopped before them. $([ "$N" = A ] && echo "Run estate.sh install" || echo "Run estate.sh promote $vault, which brings the database back to $A_NAME, and then estate.sh install")"
+		copies_after "$since"; return 0
+	fi
 	if [ "$USED" != "$N" ]; then repoint; fi
 	step "$vault: the services"
 	promote_on "$A_PUB" ACT=start START_VERB="$([ "$cloned$USED" = "no$N" ] && echo start || echo restart)" UNITS="'$START_UNITS'" READY_PORTS="'$READY_PORTS'" || fail "$vault: the services on $A_NAME did not come back"
@@ -3137,6 +3222,10 @@ switch_to() {
 		fail "$vault: $(at "$T") cannot take over: $(why_not "$T"). Nothing has been changed. $(make_able "$T")"
 	fi
 	say "$vault: $SAY"
+	# Not when the standby has more than this primary, which would write a checkpoint over it.
+	if [ "$t_had" = 0 ] && [ "$(of "$O" kind)$(of "$O" up)" = primaryyes ] && [ "$(of "$T" up)" = yes ]; then
+		s_cp=$(ask_side "$O" ACT=checkpoint) && [ -z "$s_cp" ] || ask_side "$T" ACT=checkpoint AFTER="$s_cp" >/dev/null || true
+	fi
 	step "$vault: hold or stop the vault services, and fence $(at "$O")"
 	promote_on "$A_PUB" ACT=fence CL="''" UNITS="'$UNITS'" || fail "$vault: the services on $A_NAME did not stop; nothing has been promoted. Run estate.sh rejoin $vault, which starts them"
 	# A clean stop ends with a checkpoint, which goes to the standby. One that is ahead would
@@ -3172,7 +3261,7 @@ switch_to() {
 		both_facts
 		# Without it settle would not know what the old primary has.
 		case $o_was in primary | standby ) compare || fail "$vault: $(at "$T") was promoted, and is the primary now. The rest is not done: the services on $A_NAME are stopped, and the vault serves nobody until you run estate.sh rejoin $vault, which goes on from here" ;; esac
-	elif [ "$T" = A ]; then A_FACTS=$(facts A); else B_FACTS=$(facts B); fi
+	else is_primary "$T"; fi
 	settle "$T"
 }
 # apart: when the hosts of the two sides, which both answer here, do not reach each other on
@@ -3198,6 +3287,12 @@ together() {
 	[ -z "$t_a" ] || fail "$vault: $t_a. Nothing has been changed"
 }
 
+# is_primary <A|B>: what settle needs of the side just promoted when the other is lost. Asked
+# for its facts it would read its log once more, with the vault down.
+is_primary() {
+	p_now="$(printf '\nup=yes\nkind=primary')"
+	if [ "$1" = A ]; then A_FACTS=$A_FACTS$p_now; else B_FACTS=$B_FACTS$p_now; fi
+}
 # back_to <A|B> <why>: nothing was promoted, and that side and the services run again. Not
 # when the other side has rows that this one lacks: started, it would write its own log over
 # the one that those rows need.
@@ -3348,7 +3443,7 @@ cmd_promote() {
 				# Its host has the services, and does not answer either.
 				step "$vault: promote $(at "$t")"
 				side "$t" ACT=up && side "$t" ACT=promote || fail "$vault: $(at "$t") did not become a primary. Run estate.sh verify"
-				B_FACTS=$(facts B); USED=B; settle B
+				is_primary "$t"; USED=B; settle B
 			else switch_to "$t"; fi ;;
 		*" either "* )
 			[ -n "$t" ] || fail "$vault: $SAY. $WAY"
@@ -3391,6 +3486,355 @@ cmd_replication() {
 	pair_state "${1:-}"
 	say "$vault: $SAY"
 	[ -z "$V" ] || [ "$(of "$V" up)" != yes ] || cmd_replication_on "$(of "$V" PUB)" "$(of "$V" PORT)"
+}
+
+# ----------------------------------------------------------------- backup-keys --
+#
+# The two KEKs are made on the keyring's host and are nowhere else. Without them nothing in
+# that vault can be read again. The host packs them itself, encrypted for the certificate of
+# whoever keeps them, and this machine only ever has that file. A copy that nobody has opened
+# does not count: there is a random word in it, of which this machine has the digest. The
+# holder opens it with --verify, on a machine of their own, and reads out the word; --opened
+# takes it, and verify is quiet about that copy from then on.
+
+# What a copy has, and all that is ever put back from one.
+KEYS_FILES="etc/xogta/keyring/kek etc/xogta/keyring/kek-restricted etc/xogta/keyring/kek-prior etc/xogta/keyring/kek-restricted-prior
+etc/xogta/keyring/dsn etc/xogta/keyring/api-token etc/xogta/keyring/restricted-capability etc/xogta/keyring.env etc/xogta/keyring-db.env etc/xogta/keyring-pg.env"
+
+# KEYS_HOST: for the keyring's host, before KEYS_SCRIPT and before KEYS_BACK.
+KEYS_HOST='
+K=/etc/xogta/keyring BIN=/opt/xogta/keyring/current/bin/artio-keyringd
+has() { for h in "$K/kms/active/current/$1".[0-9]*; do [ ! -e "$h" ] || return 0; done; return 1; }
+# In memory, and gone when this ends, also by a hang-up: dash runs no EXIT trap for a signal.
+in_memory() { umask 077; d=$(mktemp -d /run/xogta-keys.XXXXXX); trap "rm -rf $d" EXIT; trap "exit 1" INT TERM HUP; }
+# opens_rows <kek version> <directory of the key files>: 0 when a start with them would have its
+# keys, 1 when not, 2 when this release cannot say.
+opens_rows() {
+	[ -x "$BIN" ] || fail "this host has no keyring: $BIN is not there. Install it first"
+	usage=$("$BIN" -h 2>&1) || true
+	case $usage in *-migrate* ) ;; * ) fail "$BIN does not run, so whether these keys open the rows is not known" ;; esac
+	case $usage in *-check-keks* ) ;; * ) return 2 ;; esac
+	(
+		for k in KEK:kek KEK_RESTRICTED:kek-restricted KEK_PRIOR:kek-prior KEK_RESTRICTED_PRIOR:kek-restricted-prior DSN:dsn; do
+			[ ! -e "$2/${k#*:}" ] || export "ARTIO_KEYRING_${k%%:*}_FILE=$2/${k#*:}"
+		done
+		exec "$BIN" -require-secret-files -kek-version "$1" -check-keks
+	) >&2 || return 1
+}
+# vault_of <dsn file>: the id of the vault in that database.
+vault_of() {
+	dsn=$(cat "$1") rest=${dsn#*://}
+	(PGUSER=${rest%%:*} rest=${rest#*:}; PGPASSWORD=${rest%%@*} rest=${rest#*@}; at=${rest%%/*} rest=${rest#*/}
+		PGHOST=${at%:*} PGPORT=${at##*:} PGDATABASE=${rest%%\?*} PGSSLMODE=verify-full PGSSLROOTCERT=/etc/xogta/tls/ca.pem
+		export PGUSER PGPASSWORD PGHOST PGPORT PGDATABASE PGSSLMODE PGSSLROOTCERT
+		psql -qtAc "SELECT vault_id FROM vault_state")
+}
+'
+
+# KEYS_SCRIPT says first where the KEKs are: in files there, in a KMS, or that it cannot be
+# told, and why. DO=which prints "kms", or "unsure" and why, or a mark of each KEK there is, by
+# which a copy is known to have it. DO=pack prints the copy, in base64, and on the other stream
+# what is said of it.
+KEYS_SCRIPT='
+echo xogta-answer
+[ "$DO" != which ] || for l in /run/xogta-keys.*; do [ ! -e "$l" ] || echo "left=$l"; done
+unsure() { [ "$DO" = which ] || fail "$1. No copy was made"; echo "unsure $1"; exit 0; }
+[ ! -e /run/xogta/key-custody-keyring ] ||
+	unsure "its keys are being changed by a key-custody command, or one was cut short: estate.sh key-custody keyring clear"
+[ ! -e /etc/xogta/restoring-keyring ] || unsure "its keys are being restored, or that was cut short: finish it first (estate.sh restore keyring)"
+[ ! -e /etc/xogta/restoring-keys ] || unsure "backup-keys --restore was cut short on that host: run it again there"
+[ ! -e "$K/kms/forgetting" ] || unsure "forget is destroying the files of its keys, or was cut short: run it again (estate.sh key-custody keyring forget)"
+if [ -e /etc/xogta/keyring-kms.env ]; then
+	if [ -s "$K/kms/active/current/set.json" ] && has operational && has restricted; then echo kms; exit 0; fi
+	unsure "/etc/xogta/keyring-kms.env says that its keys are in a KMS, and there is no whole key set in $K/kms/active/current"
+fi
+[ ! -e "$K/kms/active" ] ||
+	unsure "there is a key set in $K/kms, and nothing that says whether the vault uses it (/etc/xogta/keyring-kms.env is not there): a move that was cut short, or a file that was lost"
+marks() {
+	for f in kek kek-restricted kek-prior kek-restricted-prior; do
+		[ -e "$K/$f" ] || continue
+		m=$(sha256sum "$K/$f") || return 1
+		echo "$f=$(printf %s "${m%% *}" | sha256sum | cut -c1-16)"
+	done
+}
+[ -s "$K/kek" ] && [ -s "$K/kek-restricted" ] || unsure "$K does not have both KEKs"
+if [ "$DO" = which ]; then marks; exit 0; fi
+
+version=$(sed -n "s/.*-kek-version \([0-9][0-9]*\).*/\1/p" /etc/systemd/system/xogta-artio-keyringd.service | tail -n 1)
+[ -n "$version" ] || fail "the unit of the keyring does not say which version its KEK is (-kek-version); no copy was made"
+rows=checked rc=0; opens_rows "$version" "$K" || rc=$?
+case $rc in 0 ) ;; 2 ) rows="not checked: this release of the keyring cannot" ;; * ) fail "the keys in $K do not open this vault (above). No copy was made" ;; esac
+id=$(vault_of "$K/dsn") && [ -n "$id" ] || fail "the database did not say which vault this is; no copy was made"
+
+in_memory; mkdir "$d/c"
+for f in $FILES; do [ ! -f "/$f" ] || { mkdir -p "$d/c/$(dirname "$f")"; cp "/$f" "$d/c/$f"; }; done
+for f in "$K"/*; do case " $(echo $FILES) " in *" ${f#/} "* ) ;; * ) echo "note: $f is not in the copy, which has the files that the keyring reads" >&2 ;; esac; done
+word=$(openssl rand -hex 16)
+(
+	cd "$d/c"
+	printf "vault %s\nhost %s\nmade %s\nkek-version %s\nrows %s\nword %s\n" "$id" "$HOST_NAME" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$version" "$rows" "$word"
+	marks | sed "s/^/key /"
+	find etc -type f | LC_ALL=C sort | xargs sha256sum
+) >"$d/LIST" && mv "$d/LIST" "$d/c/LIST"
+tar -C "$d/c" -cf "$d/tar" LIST etc
+printf "%s\n" "$CERT" >"$d/for.pem"
+openssl cms -encrypt -binary -aes-256-gcm -outform DER -in "$d/tar" -out "$d/cms" "$d/for.pem" || fail "it could not be encrypted for that certificate"
+{ sed "/^[0-9a-f]\{64\} /d; /^word /d" "$d/c/LIST"; echo "proof $(printf %s "$word" | sha256sum | cut -c1-64)"; echo "file $(sha256sum <"$d/cms" | cut -c1-64)"; } | sed "s/^/copy: /" >&2
+openssl base64 -in "$d/cms"
+'
+# keys_ask <DO>: KEYS_SCRIPT on the keyring's host. Through answer.
+keys_ask() {
+	[ -n "$RELEASE_LIB" ] || RELEASE_LIB=$(release_lib) || return 1
+	printf "set -eu\n%s\nDO=%s HOST_NAME=%s CERT='%s' FILES='%s'\n%s\n%s" "$RELEASE_LIB" "$1" "$A_NAME" "${for_pem:-}" "$KEYS_FILES" "$KEYS_HOST" "$KEYS_SCRIPT" |
+		ssh -o StrictHostKeyChecking=accept-new -o ConnectTimeout=10 "$SSH_USER@$A_PUB" "sh -s"
+}
+
+# keys_backed_up: for verify and status: what the vault has that no opened copy has.
+keys_backed_up() {
+	k_now=$(answer keys_ask which) && [ -n "$k_now" ] || { echo "  keyring: $A_NAME did not say which keys it has, so whether there is a copy of them is not known"; return 0; }
+	k_left=$(printf '%s\n' "$k_now" | sed -n 's/^left=//p' | paste -sd' ' -)
+	[ -z "$k_left" ] || echo "  keyring: $A_NAME has keys in the clear in $k_left, of a backup-keys that was killed. When none runs: rm -r $k_left"
+	k_now=$(printf '%s\n' "$k_now" | grep -v '^left=') || k_now="unsure $A_NAME did not say"
+	k_d="$STATE/$A_NAME" k_all=yes
+	case $k_now in
+		unsure* ) echo "  keyring: whether there is a copy of its keys cannot be told: ${k_now#unsure }"; return 0 ;;
+		kms )
+			[ -s "$k_d/keys-keyring.copies" ] || return 0
+			echo "  keyring: its keys are in a KMS now, and these copies, made before, open the vault without it: $(cut -d' ' -f2 "$k_d/keys-keyring.copies" | paste -sd' ' -)"
+			echo "  ->  Once you have run forget, have whoever keeps them destroy them. Then remove $k_d/keys-keyring.copies and the files it names"
+			return 0 ;;
+	esac
+	while read -r _ k_f k_m <&3; do
+		[ -z "$k_f" ] || [ "$(in_use "$k_m" "$k_now")" != none ] || echo "  keyring: the copy $k_f has no key that the vault uses now. It would not bring this vault back"
+	done 3<<X
+$(cat "$k_d/keys-keyring.copies" 2>/dev/null)
+X
+	for k_m in $k_now; do grep -qs -- " ${k_m#*=}\( \|\$\)" "$k_d/keys-keyring.opened" || k_all=no; done
+	[ "$k_all" = no ] || return 0
+	if [ -s "$k_d/keys-keyring.copies" ]; then
+		echo "  keyring: warning: no copy that has all of its keys has been opened by whoever keeps it. A copy that nobody has opened is no copy to count on"
+		echo "  ->  Make one with estate.sh backup-keys keyring --for <certificate>, or have the last one opened: see docs/ESTATE.md, \"A copy of the keyring's keys\""
+	else
+		echo "  keyring: warning: its two KEKs are on $A_NAME and nowhere else. If they are lost, nothing in this vault can be read again"
+		echo "  ->  Run estate.sh backup-keys keyring --for <the certificate of whoever keeps the copy>"
+	fi
+}
+
+# in_use <marks of a copy> <DO=which's answer>: how many of the vault's keys that copy has:
+# all, some or none.
+in_use() {
+	iu_all=all iu_any=none
+	for iu_k in $2; do case " $1 " in *" ${iu_k#*=} "* ) iu_any=some ;; * ) iu_all=some ;; esac; done
+	if [ "$iu_any" = none ]; then echo none; else echo "$iu_all"; fi
+}
+
+# key_of <certificate file>: a digest of its public key.
+key_of() { ko=$(openssl x509 -noout -pubkey -in "$1") && printf '%s\n' "$ko" | openssl dgst -sha256 -r | cut -d' ' -f1; }
+# cert_for <file> <fingerprint>: a certificate that a copy may be encrypted for, as one block,
+# or why not. By its fingerprint, as whoever keeps the key reads it out: another file with the
+# same name in it would be another's copy.
+cert_for() {
+	cf=$(openssl x509 -in "$1") || fail "$1 is no certificate (PEM)"
+	cf_is=$(printf '%s\n' "$cf" | openssl x509 -noout -fingerprint -sha256 | sed 's/^.*=//; s/://g' | tr A-F a-f)
+	cf_said=$(printf '%s' "$2" | tr -d ': ' | tr A-F a-f)
+	[ -n "$cf_is" ] && [ "$cf_is" = "$cf_said" ] || fail "$1 does not have the SHA-256 fingerprint that you gave. It may be another's certificate: a copy for it could be opened by them, and not by the holder. Ask the holder again, not over the way the file came"
+	printf '%s\n' "$cf" | openssl x509 -noout -checkend 0 >/dev/null || fail "$1 has expired"
+	cf_t=$(printf '%s\n' "$cf" | openssl x509 -noout -text)
+	cf_use=$(printf '%s\n' "$cf_t" | grep -A1 'X509v3 Key Usage' | tail -n 1)
+	case $cf_use in "" | *"Key Encipherment"* | *"Key Agreement"* ) ;; * ) fail "$1 is not for encryption; its use is:$(printf '%s' "$cf_use" | sed 's/  */ /')" ;; esac
+	cf_bits=$(printf '%s\n' "$cf_t" | sed -n 's/.*Public[- ]Key: (\([0-9]*\) bit.*/\1/p' | head -n 1)
+	case $(printf '%s\n' "$cf_t" | sed -n 's/^ *Public Key Algorithm: //p' | head -n 1)/${cf_bits:-0} in
+		rsaEncryption/* ) [ "$cf_bits" -ge 3072 ] || fail "$1 has an RSA key of $cf_bits bits; it takes 3072 at least" ;;
+		id-ecPublicKey/* ) [ "$cf_bits" -ge 256 ] || fail "$1 has an elliptic-curve key of $cf_bits bits; it takes 256 at least" ;;
+		* ) fail "$1 has a key that is neither RSA nor on an elliptic curve that openssl can encrypt for" ;;
+	esac
+	# Nor one whose key is on this machine or on a host of the estate, whoever signed it: the
+	# copy is for when these are lost, or read by somebody else.
+	cf_key=$(key_of "$1") && [ -n "$cf_key" ] || fail "the key of $1 could not be read"
+	for cf_o in "$STATE/ca.pem" "$STATE"/*/host.crt; do
+		[ "$cf_o" != "$STATE/*/host.crt" ] || continue
+		cf_k=$(key_of "$cf_o") && [ -n "$cf_k" ] || fail "$cf_o could not be read, so whether $1 has a key of this estate is not known"
+		[ "$cf_k" != "$cf_key" ] || fail "$1 has the key of $cf_o, one of this estate's own. Take one whose key is kept elsewhere"
+	done
+	! printf '%s\n' "$cf" | openssl verify -CAfile "$STATE/ca.pem" >/dev/null 2>&1 || fail "$1 was signed by this estate. Take a certificate whose key is kept elsewhere"
+	printf '%s\n' "$cf"
+}
+
+# cmd_backup_keys keyring --for <certificate> --fingerprint <SHA-256>, and keyring --opened
+# <word>. On the machine of whoever keeps the copy: --verify <file> --key <private key>. On the
+# keyring's host, which lost its keys: --restore <file> --key <private key> --word <word>.
+cmd_backup_keys() {
+	bk_usage="usage: estate.sh backup-keys keyring --for <certificate> --fingerprint <its SHA-256 fingerprint> | keyring --opened <word> | --verify <file> --key <private key> | --restore <file> --key <private key> --word <word> [--database <host:port>]"
+	case ${1:-} in
+		--verify )
+			[ $# = 4 ] && [ "$3" = --key ] || fail "$bk_usage"
+			keys_open "$2" "$4" "" ""; return ;;
+		--restore )
+			[ $# = 6 ] || [ $# = 8 ] && [ "$3 $5 ${7:---database}" = "--key --word --database" ] || fail "$bk_usage. The word is the one that --verify showed. If it is lost, give the digest of this file in keys-keyring.copies, on the machine that the copy was made from"
+			keys_back "$2" "$4" "$6" "${8:-}"; return ;;
+	esac
+	[ "${1:-}" != custody ] || fail "custody's keys are in its HashiCorp Vault, and this does not copy them yet. See docs/ESTATE.md, \"What each host generates for itself\""
+	[ "${1:-}" = keyring ] && [ $# -ge 3 ] || fail "$bk_usage"
+	load_inventory
+	promote_sides keyring
+	bk_d="$STATE/$A_NAME"
+	case $2 in
+		--opened )
+			[ $# = 3 ] || fail "$bk_usage"
+			case $3 in *[!0-9a-f]* | "" ) fail "the word that --verify shows has 32 letters and digits, 0 to 9 and a to f" ;; esac
+			[ "${#3}" = 32 ] || fail "the word that --verify shows has 32 letters and digits"
+			bk_p=$(printf '%s' "$3" | openssl dgst -sha256 -r | cut -d' ' -f1)
+			bk_l=$(awk -v p="$bk_p" '$1 == p { l = $0 } END { print l }' "$bk_d/keys-keyring.copies" 2>/dev/null) || bk_l=""
+			[ -n "$bk_l" ] || fail "that is the word of no copy that was made from this machine"
+			bk_f=$(printf '%s' "$bk_l" | cut -d' ' -f2)
+			audit "keyring: the copy $bk_f was opened: the word in it was given"
+			printf '%s\n' "$bk_l" >>"$bk_d/keys-keyring.opened"; on_disk "$bk_d/keys-keyring.opened"
+			say "recorded: $bk_f opens"
+			bk_now=$(answer keys_ask which) && bk_now=$(printf '%s\n' "$bk_now" | grep -v '^left=') || bk_now=""
+			case $bk_now in
+				kek=* ) case $(in_use "$(printf '%s' "$bk_l" | cut -d' ' -f3-)" "$bk_now") in
+					all ) say "it has every key that the vault uses now" ;;
+					some ) warn "the vault has a key by now that this copy lacks. Make a new one" ;;
+					none ) warn "it has no key that the vault uses now, and would not bring this vault back. Make a new one" ;;
+				esac ;;
+				kms ) warn "the vault's keys are in a KMS by now, and this copy opens the vault without it, until a KEK is added. Once you have run forget, have it destroyed" ;;
+				* ) warn "whether the vault still uses its keys is not known${bk_now:+: ${bk_now#unsure }}" ;;
+			esac ;;
+		--for )
+			[ $# = 5 ] && [ "$4" = --fingerprint ] || fail "say for whom, by the fingerprint that they read to you: estate.sh backup-keys keyring --for $3 --fingerprint <SHA-256>. On their machine: openssl x509 -noout -fingerprint -sha256 -in $(basename "$3")"
+			for_pem=$(cert_for "$3" "$5") || exit 1
+			mkdir -p "$bk_d"
+			bk_f="$bk_d/keys-keyring-$(date -u +%Y%m%dT%H%M%SZ).cms"
+			bk_b=$(answer keys_ask pack) || { cat "$STATE/.asked" >&2; fail "keyring: $A_NAME made no copy"; }
+			if [ "$bk_b" = kms ]; then
+				say "keyring: its keys are in a KMS, so there is nothing to copy here: $A_NAME has them only as that KMS wrapped them, and none opens without it. Whoever runs the KMS backs it up$([ ! -s "$bk_d/keys-keyring.copies" ] || echo ". Copies made before the move open the vault without the KMS: see estate.sh verify")"; return
+			fi
+			grep '^opened: \|^note: ' "$STATE/.asked" || true
+			bk_says() { sed -n "s/^copy: $1 //p" "$STATE/.asked"; }
+			(umask 077; printf '%s\n' "$bk_b" | openssl base64 -d >"$bk_f.new") || true
+			bk_sum=$(openssl dgst -sha256 -r <"$bk_f.new" | cut -d' ' -f1) bk_p=$(bk_says proof)
+			[ -n "$bk_p" ] && [ "$bk_sum" = "$(bk_says file)" ] || { rm -f "$bk_f.new"; fail "keyring: the copy did not arrive whole. Run this again"; }
+			mv "$bk_f.new" "$bk_f"; on_disk "$bk_f"
+			printf '%s %s %s\n' "$bk_p" "$(basename "$bk_f")" "$(bk_says key | sed 's/.*=//' | paste -sd' ' -)" >>"$bk_d/keys-keyring.copies"; on_disk "$bk_d/keys-keyring.copies"
+			audit "keyring: a copy of its keys, $(basename "$bk_f"), for the certificate with the SHA-256 fingerprint $(printf '%s' "$5" | tr -d ': ' | tr A-F a-f)"
+			say "keyring: $bk_f"
+			say "  vault $(bk_says vault), $(bk_says key | wc -l | tr -d ' ') keys, against the vault's rows: $(bk_says rows)"
+			say "Send that file and estate.sh to whoever has the private key. There: sh estate.sh backup-keys --verify $(basename "$bk_f") --key <private key>"
+			say "It shows them a word. When they read it to you: estate.sh backup-keys keyring --opened <word>" ;;
+		* ) fail "$bk_usage" ;;
+	esac
+}
+
+# keys_open <file> <private key> <directory or ""> <word or "">: whether a copy opens and is
+# whole. Anybody who has the holder's certificate can make a file that does. Only the word, or
+# its digest, says that it is the one which this estate made, and it is looked at first. It is
+# opened in memory and no key is shown. Nothing is written, but for the files of KEYS_FILES into
+# that directory, once all of the copy was found right.
+keys_open() {
+	bk_o=${OPENSSL:-openssl}
+	case $("$bk_o" version) in "OpenSSL "[3-9]* ) ;; * ) fail "this needs OpenSSL 3 or later, and $bk_o is $("$bk_o" version). macOS's own cannot open such a file. Name another: OPENSSL=/opt/homebrew/bin/openssl sh estate.sh backup-keys --verify ..." ;; esac
+	command -v python3 >/dev/null 2>&1 || fail "this needs python3"
+	python3 -I -c '
+import hashlib, io, os, re, subprocess, sys, tarfile
+tool, file, key, known, into, word = sys.argv[1:]
+def no(why): sys.exit("error: " + why + ". This copy does not count")
+run = subprocess.run([tool, "cms", "-decrypt", "-binary", "-inform", "DER", "-in", file, "-inkey", key], stdout=subprocess.PIPE)
+if run.returncode: no("it does not open with that key, or was changed or cut short")
+held = {}
+for m in (tar := tarfile.open(fileobj=io.BytesIO(run.stdout))).getmembers():
+    if m.isdir(): continue
+    if m.name in held or not m.isfile() or m.name != "LIST" and m.name not in known.split(): no("it has " + repr(m.name) + ", which is not a file of a keyring")
+    held[m.name] = tar.extractfile(m).read()
+listing = held.pop("LIST", None)
+if listing is None: no("it has no list of what is in it")
+lines = listing.decode().splitlines()
+sums = {l[66:]: l[:64] for l in lines if len(l) > 66 and l[64:66] == "  "}
+says = {k: v for k, _, v in (l.partition(" ") for l in lines if l[64:66] != "  ")}
+if word and word not in (says.get("word"), hashlib.sha256(says.get("word", "").encode()).hexdigest()):
+    no("the word in it is another: it is not the copy that you were given that word for, and may be made by somebody else")
+if set(sums) != set(held): no("it does not have the files that its list names")
+for name, data in held.items():
+    if hashlib.sha256(data).hexdigest() != sums[name]: no(name + " is not what the list says")
+for name in ("kek", "kek-restricted"):
+    try: whole = len(bytes.fromhex(held["etc/xogta/keyring/" + name].decode().strip())) == 32
+    except (KeyError, ValueError): whole = False
+    if not whole: no(name + " is no key")
+if not all(says.get(k) for k in ("vault", "word", "rows", "kek-version")): no("its list does not say which vault it is of")
+plain = re.compile(r"[A-Za-z_][A-Za-z0-9_]*=(\x27([^\x27\n]|\x27\\\x27\x27)*\x27|[A-Za-z0-9_./:@%+,=-]*)")
+for name, data in held.items():
+    if name.endswith(".env") and not all(plain.fullmatch(l) for l in data.decode("utf-8", "replace").splitlines() if l and not l.startswith("#")):
+        no(name + " has a line that is not NAME and a value, and a shell reads it")
+if into:
+    for name, data in held.items():
+        with open(os.path.join(into, name.replace("/", "%")), "xb") as f: f.write(data)
+    with open(os.path.join(into, "LIST"), "xb") as f: f.write(listing)
+    sys.exit()
+for k in ("vault", "host", "made", "kek-version"): print("  " + k + " " + says.get(k, "?"))
+print("  keys " + ", ".join(sorted(n.rsplit("/", 1)[1] for n in held if "/kek" in n)))
+print("  word " + says["word"])
+print("It opens, and is whole. Read that word to whoever made the copy: they do not have it, and whether the vault still uses these keys is known there."
+    + ("" if says["rows"] == "checked" else " THESE KEYS WERE NOT CHECKED AGAINST THE ROWS OF THE VAULT: the release there could not."))
+' "$bk_o" "$1" "$2" "$(echo $KEYS_FILES)" "$3" "$4"
+}
+
+# KEYS_BACK, on the keyring's host: the files of a copy that keys_open found right, from $d to
+# their places. Only where there is no KEK and no key set, only for this vault, and only keys
+# that open its rows. What else is there already stays.
+KEYS_BACK='
+part() { printf "%s/%s" "$d" "$(printf %s "$1" | tr / %)"; }
+# Made before the first file and removed after the last. While it is there an earlier run was
+# cut short: a KEK that is the one of the copy is from that run, and no obstacle.
+mark=/etc/xogta/restoring-keys
+for f in kek kek-restricted kek-prior kek-restricted-prior kms; do
+	[ -e "$K/$f" ] || continue
+	[ ! -e "$mark" ] || ! cmp -s "$K/$f" "$(part "etc/xogta/keyring/$f")" || continue
+	fail "$K/$f is there. A copy is put back only where every key is lost: it could take the place of one that nothing else has. Nothing was changed"
+done
+[ ! -e /etc/xogta/keyring-kms.env ] || fail "/etc/xogta/keyring-kms.env is there: the keys of this vault are in a KMS. Nothing was changed"
+says() { sed -n "s/^$1 //p" "$d/LIST"; }
+# The database, by the settings there are. By those of the copy only at the address that the
+# operator says: it is what confirms that these are the keys of this vault.
+dsn_at=$K/dsn
+if [ ! -s "$dsn_at" ]; then
+	dsn_at=$(part etc/xogta/keyring/dsn); at=$(sed "s#.*@\([^/@]*\)/.*#\1#" "$dsn_at" 2>/dev/null) || at=""
+	[ -n "$at" ] || fail "neither this host nor the copy says where the database of the vault is. Nothing was changed"
+	[ "$DATABASE" = "$at" ] || fail "this host has no settings of the database, and those in the copy name $at. If that is where the database of this vault is, run this again with --database $at. Nothing was changed"
+fi
+id=$(vault_of "$dsn_at") && [ -n "$id" ] || fail "the database did not say which vault it is of, so whether these are its keys is not known. Bring it up first. Nothing was changed"
+[ "$id" = "$(says vault)" ] || fail "this database is of the vault $id, and the copy of $(says vault). Nothing was changed"
+mkdir "$d/k"; for f in kek kek-restricted kek-prior kek-restricted-prior; do [ ! -e "$(part "etc/xogta/keyring/$f")" ] || cp "$(part "etc/xogta/keyring/$f")" "$d/k/$f"; done
+cp "$dsn_at" "$d/k/dsn"
+rc=0; opens_rows "$(says kek-version)" "$d/k" || rc=$?
+case $rc in 0 ) say "these keys open the rows of the vault" ;; 2 ) warn "this release of the keyring cannot check whether these keys open the rows of the vault" ;; * ) fail "these keys do not open the rows of this vault (above): it had others since the copy was made. Nothing was changed" ;; esac
+put_file "$mark" 0600 root:root </dev/null
+install -d -o keyvault -g keyvault -m 0700 "$K"
+for f in $FILES; do
+	p=$(part "$f"); [ -e "$p" ] || continue
+	if [ -e "/$f" ]; then say "/$f is there, and stays"; continue; fi
+	case $f in etc/xogta/keyring/* ) put_file "/$f" 0400 keyvault:keyvault <"$p" ;; * ) put_file "/$f" 0600 root:root <"$p" ;; esac
+	say "put back: /$f"
+done
+sync
+rm -f "$mark"; sync /etc/xogta
+say "Its KEK was version $(says kek-version), which the unit has to name: -kek-version $(says kek-version). Now, on the machine you run the estate from: put KEK_VERSION=$(says kek-version) on the line of this host in the inventory if its unit is lost, and run ONLY=<this host> estate.sh install. Then remove the private key and the copy from this host, and the word from the history of this shell"
+'
+keys_back() {
+	[ "$(id -u)" = 0 ] && [ -d /etc/xogta ] || fail "--restore is for the keyring's host, as root"
+	case $3 in *[!0-9a-f]* | "" ) fail "the word has letters and digits, 0 to 9 and a to f" ;; esac
+	[ "${#3}" = 32 ] || [ "${#3}" = 64 ] || fail "the word has 32 letters and digits, and its digest 64"
+	kb_lib=$(release_lib_here) || exit 1
+	(
+		eval "$kb_lib"; eval "$KEYS_HOST"
+		in_memory
+		keys_open "$1" "$2" "$d" "$3" || exit 1
+		# shellcheck disable=SC2034 # read in KEYS_BACK
+		DATABASE=$4 FILES=$KEYS_FILES; eval "$KEYS_BACK"
+	)
+}
+# release_lib_here: lib.sh on a host: beside this script, or of the release installed there.
+release_lib_here() {
+	for r in "$(dirname "$0")/lib.sh" /opt/xogta/keyring/current/role/lib.sh; do if [ -r "$r" ]; then cat "$r"; return; fi; done
+	fail "no lib.sh beside $0, nor in /opt/xogta/keyring/current/role"
 }
 
 # --------------------------------------------------------------- key custody
@@ -3455,7 +3899,7 @@ give() { # give <path>: stdin, as a file of what is lent
 lending() {
 	lock_word=$(openssl rand -hex 8)
 	ln_who=$(printf '%s %s@%s %s' "$lock_word" "${USER:-unknown}" "$(uname -n)" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" | tr -cd 'A-Za-z0-9@._: -')
-	ln_rc=0; ln_said=$(ssh -o ConnectTimeout=10 "$SSH_USER@$A_PUB" "mkdir -p /run/xogta && if pgrep -f '/xogta/release/install[.]sh --role' >/dev/null; then echo xogta-installing; elif mkdir -m 0700 $(lent) 2>/dev/null; then if echo '$ln_who' >$(lent)/owner && $(mine); then echo xogta-ours; else rm -rf $(lent); echo xogta-unwritten; fi; elif test -d $(lent); then echo xogta-taken; cut -d' ' -f2- $(lent)/owner 2>/dev/null; fi" </dev/null) || ln_rc=$?
+	ln_rc=0; ln_said=$(ssh -o ConnectTimeout=10 "$SSH_USER@$A_PUB" "mkdir -p /run/xogta && if mkdir -m 0700 $(lent) 2>/dev/null; then if pgrep -f '/xogta/release/install[.]sh --role' >/dev/null; then rm -rf $(lent); echo xogta-installing; elif echo '$ln_who' >$(lent)/owner && $(mine); then echo xogta-ours; else rm -rf $(lent); echo xogta-unwritten; fi; elif test -d $(lent); then echo xogta-taken; cut -d' ' -f2- $(lent)/owner 2>/dev/null; fi" </dev/null) || ln_rc=$?
 	case "
 $ln_said
 " in
@@ -3491,7 +3935,7 @@ at_work() { echo "/$vault/current/role/key-custody[.]sh (move|request|switch|ret
 # it. Ends with 1 then, and the lock stays. 2 is that it is another one's.
 take_back() {
 	trap - EXIT INT TERM HUP
-	tb=$(ssh -o ConnectTimeout=10 "$SSH_USER@$A_PUB" "if ! { ${1:-$(mine)}; } 2>/dev/null; then echo xogta-not-ours; elif pgrep -f '$(at_work)' >/dev/null; then echo xogta-running; elif test \$? != 1; then :; elif test -n \"\$(grep -lsa 'KEY_CUSTODY_LOCK=$lock_word' /proc/[0-9]*/environ)\"; then echo xogta-running; elif rm -rf $(lent) && ! test -e $(lent); then echo xogta-gone; fi" </dev/null) || tb=""
+	tb=$(ssh -o ConnectTimeout=10 "$SSH_USER@$A_PUB" "if ! { ${1:-$(mine)}; } 2>/dev/null; then echo xogta-not-ours; elif p=\$(pgrep -f '$(at_work)'); then echo xogta-running; echo \$p; elif test \$? != 1; then :; elif p=\$(grep -lsa 'KEY_CUSTODY_LOCK=$lock_word' /proc/[0-9]*/environ | sed 's#.*/\([0-9]*\)/environ#\1#'); test -n \"\$p\"; then echo xogta-running; echo \$p; elif rm -rf $(lent) && ! test -e $(lent); then echo xogta-gone; fi" </dev/null) || tb=""
 	case "
 $tb
 " in
@@ -3503,7 +3947,7 @@ xogta-not-ours
 "* ) warn "$vault: the lock on $A_NAME was cleared, or taken by another command, in the meantime"; return 2 ;;
 		*"
 xogta-running
-"* ) warn "$vault: the command is STILL RUNNING on $A_NAME, and no other one begins until it has ended. Then: estate.sh key-custody $vault clear, and estate.sh status" ;;
+"* ) warn "$vault: the command, or something it started, is STILL RUNNING on $A_NAME (process $(printf '%s\n' "$tb" | awk 'seen { print } $0 == "xogta-running" { seen = 1 }')), and no other one begins until it has ended. Then: estate.sh key-custody $vault clear, and estate.sh status" ;;
 		* ) warn "$vault: $A_NAME does not answer, or could not remove $(lent), and the command may still be running there. No other one begins before: estate.sh key-custody $vault clear, and then estate.sh status" ;;
 	esac
 	return 1
@@ -3755,7 +4199,7 @@ cmd_restore() {
 	if [ "$in_kms" = yes ]; then
 		say "Next: ONLY=$A_NAME sh estate.sh install"
 	elif [ "$vault" = keyring ]; then
-		say "The KEKs were hex files and are not in the copy: put kek and kek-restricted (and any prior list) from your backup into /etc/xogta/keyring on $A_NAME. Next: ONLY=$A_NAME sh estate.sh install"
+		say "The KEKs were hex files and are not in the copy: put kek and kek-restricted (and any prior list) from your backup into /etc/xogta/keyring on $A_NAME, and KEK_VERSION=<number> on its line in the inventory, which is 1 if the KEK was never rotated. Next: ONLY=$A_NAME sh estate.sh install"
 	else
 		say "The keys were in the Vault on $A_NAME and are not in the copy: put /var/lib/vault back from your backup. Next: ONLY=$A_NAME sh estate.sh install"
 	fi
@@ -3945,6 +4389,7 @@ case ${1:-} in
 	watch )   shift; cmd_watch "$@" ;;
 	promote ) shift; cmd_promote "$@" ;;
 	rejoin )  shift; cmd_rejoin "$@" ;;
+	backup-keys ) shift; cmd_backup_keys "$@" ;;
 	discard-copies ) shift; cmd_discard_copies "$@" ;;
 	replication ) shift; cmd_replication "$@" ;;
 	key-custody ) shift; cmd_key_custody "$@" ;;
@@ -3957,5 +4402,5 @@ case ${1:-} in
 	api )     shift; cmd_api "$@" ;;
 	signed-bundle ) shift; cmd_signed_bundle "$@" ;;
 	renew-store-credentials ) shift; cmd_renew_store ;;
-	* ) sed -n '2,57p' "$0"; exit 2 ;;
+	* ) sed -n '2,60p' "$0"; exit 2 ;;
 esac

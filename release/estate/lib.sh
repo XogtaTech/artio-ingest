@@ -443,6 +443,8 @@ db_elsewhere() {
 # whose primary is elsewhere. A cluster that is here is left as it is: rejoin is
 # what rebuilds a stale one.
 pg_follow() {
+	# shellcheck disable=SC2034 # what pg_conninfo and the gate need, also when nothing is copied here
+	primary_host=${3%:*} primary_port=${3##*:} replpass=$4
 	if pg_lsclusters -h | awk '{print $1, $2}' | grep -q "^$PG_VERSION $1$" && [ ! -d "$(pg_place "$1").cloning" ]; then
 		say "the vault's database is on $3; $1 here stays as it is (estate.sh rejoin rebuilds it)"
 		return 0
@@ -450,7 +452,8 @@ pg_follow() {
 	say "the vault's database is on $3; $1 here becomes its standby"
 	pg_create_standby "$1" "$2" "${3%:*}" "${3##*:}" "$4"
 	pg_tls "$1"
-	pg_ctlcluster "$PG_VERSION" "$1" restart >/dev/null 2>&1 || true
+	pg_ctlcluster "$PG_VERSION" "$1" restart >/dev/null 2>&1 || pg_comes_up "$1"
+	pg_in_force "$1"
 }
 
 # unit_log <unit>: its journal since it last started.
@@ -1035,7 +1038,8 @@ pg_install() {
 	pkg_install curl ca-certificates gnupg
 	apt_source pgdg https://www.postgresql.org/media/keys/ACCC4CF8.asc \
 		"deb [SIGNED] https://apt.postgresql.org/pub/repos/apt $OS_CODENAME-pgdg main" || fail "could not fetch PostgreSQL's signing key"
-	pkg_install "postgresql-$PG_VERSION" "postgresql-client-$PG_VERSION" "postgresql-contrib-$PG_VERSION"
+	# perl, the whole of it, is for pg_scram. Ubuntu's own images have perl-base alone.
+	pkg_install "postgresql-$PG_VERSION" "postgresql-client-$PG_VERSION" "postgresql-contrib-$PG_VERSION" perl
 	# Debian creates a "main" cluster on install. The roles create their own
 	# with their own tuning, so the default is removed rather than left running
 	# on 5432 holding memory nothing uses.
@@ -1159,6 +1163,12 @@ pg_tune() {
 		printf 'log_temp_files = 0\n'
 		printf 'log_autovacuum_min_duration = 0\n'
 		printf 'log_min_duration_statement = 5000\n'
+		# The statement and its time, and never its parameters: those of a slow batch are people's
+		# identifiers with their wrapped keys, or sealed card numbers. Nor the row that an error is
+		# about, which is in the DETAIL that terse leaves out.
+		printf 'log_parameter_max_length = 0\n'
+		printf 'log_parameter_max_length_on_error = 0\n'
+		printf 'log_error_verbosity = terse\n'
 		printf 'log_rotation_size = 0\n'
 		printf 'track_io_timing = on\n'
 		printf 'compute_query_id = on\n'
@@ -1218,6 +1228,7 @@ pg_create_primary() {
 		pg_ctlcluster "$PG_VERSION" "$cluster" start ||
 		{ tail -20 "/var/log/postgresql/postgresql-$PG_VERSION-$cluster.log" 2>/dev/null
 		  fail "the $cluster cluster would not start"; }
+	pg_in_force "$cluster"
 	# Created if absent, and its password set every time. A cluster that
 	# survives a re-run keeps the role from the previous one, whose password no
 	# longer matches what the standby was given — which looks exactly like a
@@ -1225,7 +1236,8 @@ pg_create_primary() {
 	# argument, because a psql command line is visible in ps.
 	pg_own "$port" "-qtAc \"SELECT 1 FROM pg_roles WHERE rolname='replicator'\"" | grep -q 1 ||
 		printf "CREATE ROLE replicator WITH REPLICATION LOGIN;\n" | pg_own "$port" "-q -v ON_ERROR_STOP=1" >/dev/null
-	printf "ALTER ROLE replicator WITH REPLICATION LOGIN PASSWORD '%s';\n" "$replpass" |
+	scram=$(pg_scram "$replpass") || exit 1
+	printf "ALTER ROLE replicator WITH REPLICATION LOGIN PASSWORD '%s';\n" "$scram" |
 		pg_own "$port" "-q -v ON_ERROR_STOP=1" >/dev/null
 	pg_own "$port" "-qtAc \"SELECT 1 FROM pg_replication_slots WHERE slot_name='standby1'\"" | grep -q 1 ||
 		pg_own "$port" "-qtAc \"SELECT pg_create_physical_replication_slot('standby1')\"" >/dev/null
@@ -1234,6 +1246,19 @@ pg_create_primary() {
 # pg_own <port> <psql arguments>: a statement of the installer's own. It does not wait for
 # the standby, which may not be there. The setting that makes a vault's commits wait stays
 # as it is: taken away, it would let a commit that waits at this moment report success.
+# pg_scram <password>: what Postgres itself keeps of it, which logs nobody in. The text of a statement
+# can get into the server's log and into pg_stat_statements, so no password is ever in one. These
+# passwords are the installer's own, in hex, so there is nothing to normalise in them. To be made
+# before the statement: inside of it, a failure would only end the subshell, and send none.
+pg_scram() {
+	ps_v=$(printf '%s' "$1" | perl -MDigest::SHA=hmac_sha256,sha256 -MMIME::Base64 -e 'local $/; my $p = <STDIN>;
+		open(my $r, "<:raw", "/dev/urandom") or die "$!\n"; read($r, my $s, 16) == 16 or die "no random bytes\n";
+		my $u = hmac_sha256($s . pack("N", 1), $p); my $k = $u; for (2 .. 4096) { $u = hmac_sha256($u, $p); $k ^= $u }
+		my $b = sub { encode_base64($_[0], "") };
+		print "SCRAM-SHA-256\$4096:", $b->($s), "\$", $b->(sha256(hmac_sha256("Client Key", $k))), ":", $b->(hmac_sha256("Server Key", $k))') &&
+		[ -n "$1" ] && [ -n "$ps_v" ] || fail "the verifier of a database password could not be made (above). Nothing was changed. It needs Digest::SHA and MIME::Base64, which are in the package perl: apt-get install perl"
+	printf '%s\n' "$ps_v"
+}
 pg_own() { su postgres -c "PGOPTIONS='-c synchronous_commit=local' psql -p $1 $2"; }
 
 # A vault opens once: its service starts for the first time, and takes people or cards.
@@ -1386,18 +1411,14 @@ pg_dir_facts() {
 		[ "$(stat -c %s "$1/global/pg_control")" != 8192 ] || { df_unread "pg_controldata fails: $(printf '%s\n' "$df_ctl" | tail -n 1)"; return; }
 		df_bad="global/pg_control cannot be read"
 	fi
-	df_pos="" df_rc=0
-	[ -n "$df_bad" ] || df_pos=$(pg_position "$1" "${2:-}") || df_rc=$?
-	case $df_rc in 0 ) ;; 2 ) df_unread "its log could not be read: $df_pos"; return ;; * ) df_bad="how far it goes could not be read" ;; esac
+	df_rc=0
+	[ -n "$df_bad" ] || pg_log "$1" "${2:-}" || df_rc=$?
+	case $df_rc in 0 ) ;; 2 ) df_unread "its log could not be read: $lg_why"; return ;; * ) df_bad="how far it goes could not be read" ;; esac
 	if [ -n "$df_bad" ]; then printf 'kind=damaged\nwhy=its data directory is damaged: %s\n' "$df_bad"; return; fi
 	printf '%s\n' "$df_ctl" | sed -n -e 's/^Database system identifier: */sys=/p' -e 's/^Bytes per WAL segment: */seg=/p' -e 's/^Database cluster state: */state=/p'
-	echo "tl=${df_pos%% *}"
-	df_end=${df_pos#* }; df_did=${df_end#* }; df_end=$(later "${df_end% *}" "$df_did")
-	echo "end=$df_end"; echo "did=$df_did"
+	echo "tl=$lg_tl"; echo "end=$(later "$lg_end" "$lg_did")"; echo "did=$lg_did"
 	echo "hist=$(pg_history "$1" | tr ' ' @ | paste -sd, -)"
-	df_at=$(printf '%s\n' "$df_ctl" | sed -n "s/^Latest checkpoint's REDO location: *//p")
-	df_last=$({ pg_wal_dump "$1" "${df_pos%% *}" "$df_at" -r Transaction || [ $? = 2 ] || echo "$WAL_UNREAD"; } |
-		sed -n -e 's/.*desc: COMMIT \([-0-9]* [0-9:]*\).*/\1/p' -e "s/^$WAL_UNREAD\$/unknown/p" | tail -n 1)
+	df_last=$lg_last
 	[ -n "$df_last" ] || df_last=$(TZ=UTC date -d "$(printf '%s\n' "$df_ctl" | sed -n 's/^Time of latest checkpoint: *//p')" '+%Y-%m-%d %H:%M:%S' 2>/dev/null || true)
 	echo "last=${df_last:-unknown} UTC"
 	df_ask() { su postgres -c "psql -p $2 -Atqc \"$1\"" 2>/dev/null || true; }
@@ -1417,35 +1438,70 @@ pg_dir_facts() {
 	fi
 }
 
-# pg_position <data directory> [<port, if it is up>]: "<timeline> <received> <replayed>":
-# the end of the last WAL it holds, and how far its data is. They are two questions, as a
-# primary brought back from an older image writes its own WAL over what its standby has
-# replayed: the first can then be behind the second, or be of the other history. 1 when
-# its control file does not say, and 2, with why, when its log could not be read.
-pg_position() {
-	pp_ctl=$(pg_control "$1") || return 1
-	pp_of() { printf '%s\n' "$pp_ctl" | sed -n "s/^$1: *//p"; }
-	pp_tl=$(pp_of "Latest checkpoint's TimeLineID") pp_at=$(pp_of 'Latest checkpoint location') pp_did=0/0
-	[ -n "$pp_tl" ] && [ -n "$pp_at" ] || return 1
-	if [ "$(pp_of "Min recovery ending loc's timeline")" = "$pp_tl" ]; then pp_did=$(pp_of 'Minimum recovery ending location'); fi
-	pp_up=""
-	[ -z "${2:-}" ] || pp_up=$(su postgres -c "psql -p $2 -Atqc 'SELECT pg_last_wal_replay_lsn()'" 2>/dev/null) || pp_up=""
-	[ -z "$pp_up" ] || pp_did=$(later "$pp_did" "$pp_up")
-	# A primary that is up says how far it is. What is read from its files can be short: right
-	# after a copy was made of it, its last segment has ended and the next is not there yet.
-	pp_now=""
-	[ -z "${2:-}" ] || pp_now=$(su postgres -c "psql -p $2 -Atqc 'SELECT CASE WHEN NOT pg_is_in_recovery() THEN pg_current_wal_flush_lsn() END'" 2>/dev/null) || pp_now=""
-	# WAL of a newer timeline than the checkpoint's begins where its history says.
-	for pp_h in $(find "$1/pg_wal" -maxdepth 1 -name '*.history' 2>/dev/null | sort -r); do
-		pp_t=$(printf '%d' "0x$(basename "$pp_h" .history)")
-		[ "$pp_t" -gt "$pp_tl" ] || break
-		pp_end=$(pg_wal_records "$1" "$pp_t" "$(awk '$1 ~ /^[0-9]+$/ { at = $2 } END { print at }' "$pp_h")" | tail -n 1)
-		case $pp_end in "$WAL_UNREAD"* ) echo "${pp_end#"$WAL_UNREAD"}"; return 2 ;; esac
-		[ -z "$pp_end" ] || { echo "$pp_t $(later "$pp_end" "${pp_now:-0/0}") $pp_did"; return 0; }
+# pg_timeline <data directory> <its control file>: "<timeline> <position>": the one that its log is
+# on, and where to read it from: from its last checkpoint, or, when it went on to a newer
+# timeline since, from where that one begins. 1 when the control file does not say, and 2, with
+# why, when its log could not be read.
+pg_timeline() {
+	pt_tl=$(printf '%s\n' "$2" | sed -n "s/^Latest checkpoint's TimeLineID: *//p") pt_at=$(printf '%s\n' "$2" | sed -n "s/^Latest checkpoint's REDO location: *//p")
+	[ -n "$pt_tl" ] && [ -n "$pt_at" ] || return 1
+	for pt_h in $(find "$1/pg_wal" -maxdepth 1 -name '*.history' 2>/dev/null | sort -r); do
+		pt_t=$(printf '%d' "0x$(basename "$pt_h" .history)")
+		[ "$pt_t" -gt "$pt_tl" ] || break
+		pt_from=$(awk '$1 ~ /^[0-9]+$/ { at = $2 } END { print at }' "$pt_h")
+		pt_rc=0; pg_wal_dump "$1" "$pt_t" "$pt_from" -n 1 >/dev/null || pt_rc=$?
+		case $pt_rc in 0 ) echo "$pt_t $pt_from"; return 0 ;; 1 ) printf '%s\n' "$wd_why" | tail -n 1; return 2 ;; esac
 	done
-	pp_end=$(pg_wal_records "$1" "$pp_tl" "$pp_at" | tail -n 1)
-	case $pp_end in "$WAL_UNREAD"* ) echo "${pp_end#"$WAL_UNREAD"}"; return 2 ;; esac
-	echo "$pp_tl $(later "$(later "$pp_at" "${pp_end:-0/0}")" "${pp_now:-0/0}") $pp_did"
+	echo "$pt_tl $pt_at"
+}
+
+# pg_log <data directory> [<port, if it is up>]: reads its log once, from its last checkpoint
+# on, for all that pg_dir_facts and pg_promotable ask about it. There can be tens of GB, and when
+# a primary's host is lost the vault is down meanwhile.
+#   lg_tl lg_from       the timeline, and where the reading began
+#   lg_end lg_did       the end of the last WAL it holds, and how far its data is. They are two
+#                       questions, as a primary brought back from an older image writes its own
+#                       WAL over what its standby has replayed: the first can then be behind the
+#                       second, or be of the other history
+#   lg_was lg_redo lg_cp   its last checkpoint; lg_iscp: whether the log has that one there
+#   lg_leads            whether the records lead to lg_did
+#   lg_last             the time of the last commit in it
+#   lg_time lg_late     the time of the last transaction that a standby which is up replayed, and
+#                       "after" when that is later than its checkpoint for certain; lg_asked is no
+#                       when it did not say. lg_has: whether the log has it
+# 1 when its control file does not say, and 2, with lg_why, when its log could not be read.
+pg_log() {
+	lg_ctl=$(pg_control "$1") || return 1
+	lg_of() { printf '%s\n' "$lg_ctl" | sed -n "s/^$1: *//p"; }
+	lg_was=$(lg_of "Latest checkpoint's TimeLineID") lg_cp=$(lg_of 'Latest checkpoint location') lg_redo=$(lg_of "Latest checkpoint's REDO location")
+	lg_did=0/0 lg_now="" lg_time="" lg_late="" lg_asked=yes
+	[ -n "$lg_was" ] && [ -n "$lg_cp" ] && [ -n "$lg_redo" ] || return 1
+	if [ "$(lg_of "Min recovery ending loc's timeline")" = "$lg_was" ]; then lg_did=$(lg_of 'Minimum recovery ending location'); fi
+	# Before the log is read, so that it has all that is said here.
+	if [ -n "${2:-}" ]; then
+		lg_up=$(su postgres -c "psql -p $2 -Atqc 'SELECT pg_last_wal_replay_lsn()'" 2>/dev/null) || lg_up=""
+		[ -z "$lg_up" ] || lg_did=$(later "$lg_did" "$lg_up")
+		# A primary that is up says how far it is. What is read from its files can be short: right
+		# after a copy was made of it, its last segment has ended and the next is not there yet.
+		lg_now=$(su postgres -c "psql -p $2 -Atqc 'SELECT CASE WHEN NOT pg_is_in_recovery() THEN pg_current_wal_flush_lsn() END'" 2>/dev/null) || lg_now=""
+		lg_time=$(su postgres -c "psql -p $2 -Atq" 2>/dev/null <<-'SQL'
+			SELECT to_char(pg_last_xact_replay_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS.US') || '|' ||
+			       CASE WHEN pg_last_xact_replay_timestamp() < checkpoint_time + interval '2 seconds' THEN 'near' ELSE 'after' END
+			  FROM pg_control_checkpoint() WHERE pg_last_xact_replay_timestamp() IS NOT NULL
+		SQL
+		) || lg_time="" lg_asked=no
+		lg_late=${lg_time#*|} lg_time=${lg_time%|*}
+	fi
+	lg_rc=0; lg_tl=$(pg_timeline "$1" "$lg_ctl") || lg_rc=$?
+	[ "$lg_rc" = 0 ] || { lg_why=$lg_tl; return "$lg_rc"; }
+	lg_from=${lg_tl#* } lg_tl=${lg_tl%% *}
+	pg_wal_read "$1" "$lg_tl" "$lg_from" || return 2
+	lg_end=$(later "$(later "$lg_cp" "$lg_end")" "${lg_now:-0/0}")
+}
+# pg_position <data directory>: "<timeline> <received> <replayed>", of pg_log.
+pg_position() {
+	pg_log "$1" "${2:-}" || { lg_rc=$?; echo "${lg_why:-}"; return "$lg_rc"; }
+	echo "$lg_tl $lg_end $lg_did"
 }
 
 # pg_wal_dump <data directory> <timeline> <position> [<option>...]: its records from there.
@@ -1475,49 +1531,58 @@ pg_wal_dump_in() {
 }
 # In a pipe that status is lost. This line then stands for a 1.
 WAL_UNREAD="pg_waldump failed"
-# pg_wal_records <data directory> <timeline> <position>: where each record from there
-# on begins, and last where the last one ends, or WAL_UNREAD and why. That end is counted
-# from the record's own length: pg_waldump does not say it when it falls on the end of a page.
-pg_wal_records() {
-	wr_size=$(pg_seg_size "$1") || { echo "$WAL_UNREAD pg_controldata does not say the size of a segment"; return 0; }
-	{
+# pg_wal_read <data directory> <timeline> <position>: the log from there on, for pg_log: lg_end,
+# lg_iscp, lg_leads, lg_has and lg_last. Each record names the one before it, so that the reading
+# ends where the log of another history was written over this one. The end is counted from the last
+# record's own length: pg_waldump does not say it when it falls on the end of a page.
+pg_wal_read() {
+	lg_why="pg_controldata does not say the size of a segment"; wr_size=$(pg_seg_size "$1") || return 1
+	wr_out=$({
 		pg_wal_dump "$1" "$2" "$3" || [ $? = 2 ] || echo "$WAL_UNREAD (exit $wd_rc) $(printf '%s\n' "$wd_why" | tail -n 1)"
-	} | awk -v no="$WAL_UNREAD" -v size="$wr_size" '
+	} | awk -v no="$WAL_UNREAD" -v size="$wr_size" -v did="$lg_did" -v ckpt="$lg_cp" -v redo="$lg_redo" -v time="${lg_time:-none} UTC" '
 		function hex(h, i, n) { n = 0; for (i = 1; i <= length(h); i++) n = n * 16 + index("0123456789ABCDEF", substr(h, i, 1)) - 1; return n }
+		function full(p, i) { i = index(p, "/"); return substr(p, 1, i) substr("0000000", length(p) - i) substr(p, i + 1) }
+		BEGIN {
+			ckpt = full(ckpt); redo = full(redo); did = full(did); want[did]
+			# At the start of a page a record begins after the header of the page.
+			if (hex(substr(did, length(did) - 3)) % 8192 == 0) { want[substr(did, 1, length(did) - 2) "18"]; want[substr(did, 1, length(did) - 2) "28"] }
+			is = leads = has = "no"
+		}
 		index($0, no) == 1 { print; bad = 1; exit }
-		match($0, /, lsn: [0-9A-F]+\/[0-9A-F]+, prev /) {
-			at = substr($0, RSTART + 7, RLENGTH - 14); print at; last = $0
+		{
+			i = index($0, ", lsn: "); if (!i) next
+			at = substr($0, i + 7, 20); at = substr(at, 1, index(at, ",") - 1); if (length(at) - index(at, "/") < 8) at = full(at)
+			last = $0
+			if (at in want) leads = "yes"
+			if (at == ckpt && match($0, /desc: CHECKPOINT_[A-Z]* redo [0-9A-F]+\/[0-9A-F]+;/)) {
+				i = substr($0, RSTART, RLENGTH - 1); sub(/.* /, "", i); if (full(i) == redo) is = "yes"
+			}
+			if (substr($0, 1, 17) == "rmgr: Transaction") {
+				if (index($0, " " time)) has = "yes"
+				if (match($0, /desc: COMMIT [-0-9]+ [0-9:]+/)) commit = substr($0, RSTART + 13, RLENGTH - 13)
+			}
 		}
 		END {
-			if (bad || at == "") exit
-			len = last; sub(/^.*len \(rec\/tot\): *[0-9]+\/ */, "", len); len += 0; turn = last ~ /^rmgr: XLOG .*desc: SWITCH/
-			split(at, p, "/"); pos = hex(p[1]) * 4294967296 + hex(p[2])
-			while (len > 0) {
-				if (pos % 8192 == 0) pos += (pos % size == 0) ? 40 : 24
-				room = 8192 - pos % 8192; if (room > len) room = len
-				pos += room; len -= room
+			if (bad) exit
+			pos = 0
+			if (last != "") {
+				len = last; sub(/^.*len \(rec\/tot\): *[0-9]+\/ */, "", len); len += 0; turn = last ~ /^rmgr: XLOG .*desc: SWITCH/
+				split(at, p, "/"); pos = hex(p[1]) * 4294967296 + hex(p[2])
+				while (len > 0) {
+					if (pos % 8192 == 0) pos += (pos % size == 0) ? 40 : 24
+					room = 8192 - pos % 8192; if (room > len) room = len
+					pos += room; len -= room
+				}
+				if (pos % 8) pos += 8 - pos % 8
+				if (turn && pos % size) pos += size - pos % size
 			}
-			if (pos % 8) pos += 8 - pos % 8
-			if (turn && pos % size) pos += size - pos % size
-			printf "%X/%X\n", int(pos / 4294967296), pos % 4294967296
-		}'
-}
-
-# pg_wal_ends_at <data directory> <timeline> <position>: whether a record of the WAL here
-# ends at that position: 0 yes, 1 no, 2 it could not be read.
-pg_wal_ends_at() {
-	we_size=$(pg_seg_size "$1") || return 2
-	we_at=$((0x$(lsn "$3")))
-	[ $((we_at % we_size)) -ne 0 ] || return 0 # the end of a segment that was full
-	# At the start of a page a record begins after the page's header.
-	we_ends=$(for we_o in 0 24 40; do
-		printf '%016X\n' $((we_at + we_o))
-		[ $((we_at % 8192)) -eq 0 ] || break
-	done)
-	we_seen=$(pg_wal_records "$1" "$2" "$(printf '%X/%X' $((we_at / 4294967296)) $((we_at % 4294967296 / we_size * we_size)))" |
-		awk -F/ -v no="$WAL_UNREAD" 'index($0, no) == 1 { print no; exit } { a = sprintf("%8s%8s", $1, substr($2, length($2) > 8 ? length($2) - 7 : 1)); gsub(" ", "0", a); print a }' |
-		grep -xF -m 1 -e "$we_ends" -e "$WAL_UNREAD") || return 1
-	[ "$we_seen" != "$WAL_UNREAD" ] || return 2
+			end = sprintf("%X/%X", int(pos / 4294967296), pos % 4294967296); if (full(end) in want) leads = "yes"
+			print end, is, leads, has, commit
+		}')
+	case $wr_out in "$WAL_UNREAD"* | "" ) lg_why=${wr_out#"$WAL_UNREAD"}; return 1 ;; esac
+	read -r lg_end lg_iscp lg_leads lg_has lg_last <<-EOF
+		$wr_out
+	EOF
 }
 
 # pg_seg_file <data directory> <timeline> <number>: a segment of its WAL, if it has it.
@@ -1546,8 +1611,8 @@ pg_keep_fork() {
 
 # pg_wal_sums <data directory> <timeline> <position> <count>: the last segments of its WAL
 # before that position, as "<number> <sha256>", the last of them up to it; and "mark" when a
-# commit or a checkpoint is in them. A segment that has just begun can be the same in two
-# histories.
+# commit or a checkpoint is in them, or, when it is asked for one, a commit. A segment that
+# has just begun can be the same in two histories.
 pg_wal_sums() {
 	sf_size=$(pg_seg_size "$1") || return 1
 	ws_at=$((0x$(lsn "$3"))); ws_n=$(((ws_at - 1) / sf_size))
@@ -1570,7 +1635,7 @@ pg_wal_sums() {
 	chmod -R a+rX "$ws_dir"
 	ws_mark=""
 	[ -z "$ws_from" ] || ws_mark=$({ pg_wal_dump "$ws_dir" "$2" "$ws_from" -e "$3" || [ $? = 2 ] || echo "$WAL_UNREAD"; } |
-		grep -E -m 1 "desc: (COMMIT|CHECKPOINT_|END_OF_RECOVERY)|^$WAL_UNREAD\$") || ws_mark=""
+		grep -E -m 1 "desc: (COMMIT$([ "$4" = 1 ] || echo '|CHECKPOINT_|END_OF_RECOVERY'))|^$WAL_UNREAD\$") || ws_mark=""
 	rm -rf "$ws_dir"
 	case $ws_mark in "" ) ;; "$WAL_UNREAD" ) echo "$WAL_UNREAD" >&2; return 1 ;; * ) echo mark ;; esac
 }
@@ -1599,7 +1664,7 @@ pg_wal_pieces() {
 # which table, as <database>/<file>:<rows>.
 pg_tail() {
 	ta_t=$2 ta_at=$3 ta_end=$4
-	sf_size=$(pg_seg_size "$1") && ta_own=$(pg_position "$1" "${5:-}") || { echo commits=unknown; return; }
+	sf_size=$(pg_seg_size "$1") && ta_own=$(pg_control "$1") && ta_own=$(pg_timeline "$1" "$ta_own") || { echo commits=unknown; return; }
 	ta_own=${ta_own%% *}
 	{ ta_records "$1" && echo whole; } | awk '
 		$0 == "whole" { whole = 1; next }
@@ -1638,49 +1703,55 @@ ta_records() {
 	done
 }
 
-# pg_promotable <data directory> [<port, if it is up>]: whether the standby here still has
+# pg_promotable <data directory> [<port, if it is up>]: after pg_log, whether the standby here still has
 # the WAL that it replayed. To promote it, and to start it again, Postgres reads the last of
 # that once more. A primary brought back from an older image sends its own WAL, and the
 # standby writes it over what it had: it goes on answering with all its rows, and neither a
 # promotion nor a restart brings them back. 0 yes, 1 no, 2 it could not be told.
 pg_promotable() {
-	pr_at=$(pg_position "$1" "${2:-}") || return 2
-	pg_wal_ends_at "$1" "${pr_at%% *}" "${pr_at##* }" || return $?
-	# A record of the other history can end there by chance. Its transactions do not have
-	# the times of the ones replayed.
+	sf_size=$(pg_seg_size "$1") || return 2
+	pr_past() { [ "$(later "$lg_did" "$1")" != "$1" ]; } # it has replayed more than up to there
+	if [ "$lg_was" = "$lg_tl" ]; then
+		# From its own last checkpoint. What the log has there has to be that one.
+		for pr_at in "$lg_redo" "$lg_cp"; do pg_seg_file "$1" "$lg_tl" $((0x$(lsn "$pr_at") / sf_size)) >/dev/null || return 2; done # it is gone
+		[ "$lg_iscp" = yes ] || return 1
+		! pr_past "$lg_cp" || [ "$lg_leads" = yes ] || return 1
+	elif pr_past "$lg_from"; then [ "$lg_leads" = yes ] || return 1 # it went on to another timeline since
+	elif pr_past "$lg_cp"; then
+		( pg_wal_read "$1" "$lg_was" "$lg_cp" || exit 2; [ "$lg_leads" = yes ] ) || return $?
+	fi
+	# When the other history left this one after that checkpoint, its log leads on from there
+	# too, and a record of it can end at that place by chance. Its transactions do not have the
+	# times of the ones replayed. So the last of these has to be there.
 	[ -n "${2:-}" ] || return 0
-	pr_time=$(su postgres -c "psql -p $2 -Atq" 2>/dev/null <<-'SQL'
-		SELECT to_char(pg_last_xact_replay_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS.US') || '|' || redo_lsn || '|' || (pg_last_xact_replay_timestamp() >= checkpoint_time + interval '2 seconds')
-		  FROM pg_control_checkpoint() WHERE pg_last_xact_replay_timestamp() >= checkpoint_time
-	SQL
-	) || {
+	if [ "$lg_asked" = no ]; then
 		# One that is starting or ending has only what its files say. Any other may hold more.
 		case $(su postgres -c "psql -p $2 -Atqc 'SELECT 1'" 2>&1) in
 			*"starting up"* | *"not yet accepting connections"* | *"not accepting connections"* | *"shutting down"* | *"connection to server"*"No such file or directory"* ) return 0 ;;
 		esac
 		return 2
-	}
-	[ -n "$pr_time" ] || return 0 # it replayed no transaction since
-	pr_redo=${pr_time#*|} pr_late=${pr_time##*|}; pr_redo=${pr_redo%|*} pr_time=${pr_time%%|*}
-	pg_wal_has "$1" "${pr_at%% *}" "$pr_redo" && return 0 || [ $? = 1 ] || return 2
-	# The time of a checkpoint is in whole seconds, and taken before its place in the log is. A
-	# commit of the same second can be before that place, on a vault that is idle since for as
-	# long as it is idle; and so can one of before the clock was set back. So all the log
-	# before it is looked at too: one that is whole is never called lost.
-	sf_size=$(pg_seg_size "$1") || return 2
-	pr_n=$((0x$(lsn "$pr_redo") / sf_size)) pr_k=0
-	while [ "$pr_k" -lt 256 ] && [ "$pr_n" -gt 1 ] && pg_seg_file "$1" "${pr_at%% *}" $((pr_n - 1)) >/dev/null; do pr_n=$((pr_n - 1)) pr_k=$((pr_k + 1)); done
-	pr_n=$((pr_n * sf_size))
-	pg_wal_has "$1" "${pr_at%% *}" "$(printf '%X/%X' $((pr_n / 4294967296)) $((pr_n % 4294967296)))" && return 0 || [ $? = 1 ] || return 2
-	# Nowhere: it is lost if it is later than that checkpoint for certain.
-	[ "$pr_late" = true ] || return 2
+	fi
+	[ -n "$lg_time" ] && [ "$lg_has" != yes ] || return 0 # or it replayed no transaction
+	# Or it is before that checkpoint, which was found here, and then nothing is missing. Its time
+	# alone is not believed: a checkpoint has whole seconds, and clocks are set. The log before that
+	# place is looked at, near it first and then all that there is, on the checkpoint's timeline.
+	pr_n=$((0x$(lsn "$lg_cp") / sf_size)) pr_k=0
+	for pr_far in 1 16 256; do
+		pr_had=$pr_k
+		while [ "$pr_k" -lt "$pr_far" ] && [ "$pr_n" -gt 1 ] && pg_seg_file "$1" "$lg_was" $((pr_n - 1)) >/dev/null; do pr_n=$((pr_n - 1)) pr_k=$((pr_k + 1)); done
+		[ "$pr_far" = 1 ] || [ "$pr_k" -gt "$pr_had" ] || break
+		pr_to=$((pr_n * sf_size))
+		pg_wal_has "$1" "$lg_was" "$(printf '%X/%X' $((pr_to / 4294967296)) $((pr_to % 4294967296)))" "$lg_cp" && return 0 || [ $? = 1 ] || return 2
+	done
+	# Nowhere. It is lost if it is later than the checkpoint for certain, and else not told.
+	[ "$lg_late" = after ] && [ "$lg_was" = "$lg_tl" ] || return 2
 	return 1
 }
-# pg_wal_has <data directory> <timeline> <position>: whether a transaction of pr_time is in the
-# log from there on: 0 yes, 1 no, 2 it could not be read.
+# pg_wal_has <data directory> <timeline> <position> [<end>]: whether a transaction of lg_time is
+# in the log from there on: 0 yes, 1 no, 2 it could not be read.
 pg_wal_has() {
-	pr_seen=$({ pg_wal_dump "$1" "$2" "$3" -r Transaction || [ $? = 2 ] || echo "$WAL_UNREAD"; } |
-		grep -F -m 1 -e " $pr_time UTC" -e "$WAL_UNREAD") || return 1
+	pr_seen=$({ pg_wal_dump "$1" "$2" "$3" -r Transaction ${4:+-e "$4"} || [ $? = 2 ] || echo "$WAL_UNREAD"; } |
+		grep -F -m 1 -e " $lg_time UTC" -e "$WAL_UNREAD") || return 1
 	[ "$pr_seen" != "$WAL_UNREAD" ] || return 2
 }
 
@@ -1703,17 +1774,22 @@ pg_same_wal() {
 	sw_name() { printf '%08X%08X%08X' "$1" "$(($2 / (4294967296 / sw_size)))" "$(($2 % (4294967296 / sw_size)))"; }
 	sw_file=$(sw_name "$2" $((sw_last / sw_size)))
 	sw_dir=$(mktemp -d) || { sw_why="its WAL could not be compared: no directory could be made in ${TMPDIR:-/tmp}"; return 1; }
+	# The last two: the last can have begun a moment ago, and be the same in two histories.
+	sw_n=$((sw_last / sw_size)) sw_back=2; [ "$sw_n" -ge 3 ] || sw_back=1 # it takes no segment 0 for one
 	# pg_receivewal goes on after the last segment it finds, and ends when it has more
 	# than it was asked for.
-	truncate -s "$sw_size" "$sw_dir/$(sw_name "$2" $((sw_last / sw_size - 1)))"
+	truncate -s "$sw_size" "$sw_dir/$(sw_name "$2" $((sw_n - sw_back)))"
 	chown -R postgres "$sw_dir"
 	sw_tries=${PG_BASEBACKUP_TRIES:-60} sw_all=yes
 	until
-		su postgres -c "PGPASSFILE=$6 PGCONNECT_TIMEOUT=5 timeout 60 /usr/lib/postgresql/$PG_VERSION/bin/pg_receivewal -D $sw_dir -n --no-sync \
+		${SW_RUN:-su postgres -c} "PGPASSFILE=$6 PGCONNECT_TIMEOUT=5 timeout 60 /usr/lib/postgresql/$PG_VERSION/bin/pg_receivewal -D $sw_dir -n --no-sync \
 			-E $(printf '%X/%X' $((sw_last / 4294967296)) $((sw_last % 4294967296))) \
 			-d 'host=$4 port=$5 user=replicator sslmode=verify-full sslrootcert=/etc/xogta/tls/ca.pem'" >"$sw_dir/err" 2>&1
 	do
 		# An install restarts the primary at this moment. WAL that is gone stays gone.
+		if [ "$sw_back" = 2 ] && grep -q 'already been removed' "$sw_dir/err"; then
+			sw_back=1; rm -f "$sw_dir"/0*; truncate -s "$sw_size" "$sw_dir/$(sw_name "$2" $((sw_n - 1)))"; chown -R postgres "$sw_dir"; continue
+		fi
 		sw_tries=$((sw_tries - 1))
 		if [ "$sw_tries" -le 0 ] || grep -q 'already been removed' "$sw_dir/err"; then sw_all=no; break; fi
 		say "  waiting for $4:$5 to send WAL to compare ($(tail -n 1 "$sw_dir/err" | cut -c1-90))"
@@ -1725,9 +1801,15 @@ pg_same_wal() {
 	if grep -q 'already been removed' "$sw_dir/err"; then
 		sw_ok=1 sw_why="that primary no longer has the WAL that would show that this one follows it"
 	elif [ "$sw_all" = no ] || [ ! -e "$sw_got" ]; then
-		sw_ok=1 sw_why="its WAL could not be fetched to compare: $(tail -n 1 "$sw_dir/err" | cut -c1-200)"
+		# On a full disk there is no room for what it said either.
+		sw_ok=1 sw_why=$(tail -n 1 "$sw_dir/err" | cut -c1-200)
+		[ "$(df -Pk "$sw_dir" | awk 'NR == 2 { print $4 }')" -ge $((sw_size / 1024)) ] || sw_why="No space left in ${TMPDIR:-/tmp}"
+		sw_why="its WAL could not be fetched to compare: ${sw_why:-it said nothing}"
 	else
 		sw_said=$(cmp -n $((sw_last % sw_size + 1)) "$sw_got" "$1/pg_wal/$sw_file" 2>&1) || sw_rc=$?
+		# The one before it, where both have it on this timeline.
+		sw_file=$(sw_name "$2" $((sw_n - 1)))
+		if [ "$sw_rc" = 0 ] && [ "$sw_back" = 2 ] && [ -e "$1/pg_wal/$sw_file" ]; then sw_said=$(cmp "$sw_dir/$sw_file" "$1/pg_wal/$sw_file" 2>&1) || sw_rc=$?; fi
 		case $sw_rc in 0 ) ;; 1 ) sw_ok=1 sw_why="the two have gone separate ways" ;; * ) sw_ok=1 sw_why="the two logs could not be compared: $sw_said" ;; esac
 	fi
 	rm -rf "$sw_dir"
@@ -1825,7 +1907,7 @@ pg_may_replace() {
 pg_keeps() {
 	pg_tune "$1" standby
 	pg_heal "$1"
-	pg_conninfo "$(pg_data_of "$1")"
+	pg_conninfo "$1" "$(pg_data_of "$1")"
 	pg_ctlcluster "$PG_VERSION" "$1" reload >/dev/null 2>&1 || pg_ctlcluster "$PG_VERSION" "$1" start >/dev/null 2>&1 || true
 	ke_port=$(pg_port_of "$1") ke_n=0
 	until [ "$(su postgres -c "psql -p $ke_port -Atqc 'SELECT status FROM pg_stat_wal_receiver'" 2>/dev/null)" = streaming ]; do
@@ -1977,7 +2059,7 @@ pg_create_standby() {
 	rm -rf "${clone:?}/$FORK_KEPT"
 
 	pg_tune "$cluster" standby
-	pg_conninfo "$clone"
+	pg_conninfo "$cluster" "$clone"
 	# All of it is on the disk before it gets its name.
 	sync
 	mv -T "$clone" "$place"
@@ -1985,6 +2067,36 @@ pg_create_standby() {
 	pg_heal "$cluster"
 	pg_tls "$cluster" # as in pg_create_primary
 	pg_comes_up "$cluster"
+}
+
+# pg_in_force <cluster>: Postgres itself says that it runs with our settings: that some come
+# from conf.d, and TLS where a file there sets it. One that was started without them is
+# restarted once; if they are not in force then, this ends.
+pg_in_force() {
+	if_conf=/etc/postgresql/$PG_VERSION/$1/conf.d if_again=no if_s=0
+	# What it may write of a statement's parameters. A host of an earlier release does not say.
+	if_log=$(sed -n 's/^log_parameter_max_length = //p' "$if_conf/10-xogta.conf" 2>/dev/null) || true; if_log=${if_log:-*}
+	while :; do
+		if_n=0; until if_is=$(su postgres -c "psql -p $(pg_port_of "$1") -Atqc \"SELECT (SELECT count(*) FROM pg_settings WHERE sourcefile LIKE '$if_conf/%') || ' ' || current_setting('log_parameter_max_length') || ' ' || current_setting('ssl')\"" 2>&1) && [ -n "$if_is" ]; do
+			# After a crash it replays its log first, however long that takes.
+			case $if_is in *"starting up"* | *"not yet accepting connections"* | *"not accepting connections"* )
+				if_s=$((if_s + 1)); [ $((if_s % 30)) -ne 0 ] || say "  $1 is starting up: it replays its log"
+				# One that waits for log that nobody sends it says so for ever.
+				[ "$if_s" -lt "${STANDBY_UP_TRIES:-1800}" ] || [ ! -e "$(pg_data_of "$1")/standby.signal" ] ||
+					fail "$1, a standby, still takes no connection after $((if_s / 60)) minutes. It was left running, and its primary does not need it to serve. See what it waits for in /var/log/postgresql/postgresql-$PG_VERSION-$1.log, and run this again"
+				sleep 1; continue ;;
+			esac
+			if_n=$((if_n + 1)); [ "$if_n" -lt 60 ] || fail "$1 does not say with which settings it runs"; sleep 1
+		done
+		case $if_is in
+			0\ * ) ;;
+			*\ $if_log\ on ) return 0 ;;
+			*\ $if_log\ off ) [ -e "$if_conf/20-xogta-tls.conf" ] || return 0 ;;
+		esac
+		[ "$if_again" = no ] || fail "$1 runs without the settings in $if_conf (how many from there, log_parameter_max_length, TLS: $if_is), so without its address, its TLS or its standby's setting, or with people's keys in its log. Something set after them can be why (postgresql.auto.conf). See include_dir in /etc/postgresql/$PG_VERSION/$1/postgresql.conf"
+		say "$1 runs without its settings in $if_conf; it is restarted"
+		if_again=yes; pg_ctlcluster "$PG_VERSION" "$1" restart >/dev/null 2>&1 || true
+	done
 }
 
 # pg_comes_up <cluster>: starts it, or ends this with what Postgres itself said: systemd
@@ -2008,18 +2120,252 @@ pg_comes_up() {
 		fi
 		sleep 1
 	done
+	pg_in_force "$1"
 }
 
-# pg_conninfo <data directory>: whom pg_create_standby's cluster follows. Appended by this
+# pg_conninfo <cluster> <data directory>: whom pg_create_standby's cluster follows. This is
+# the one place that writes the setting; "cut-off" in estate.sh empties it. Appended by this
 # shell, not through su -c: the password must not be on a command line. -R wrote one that
 # names a passfile that is gone; the last line counts.
+#
+# Where the gate below is on, the setting names the gate's file and holds no password.
 pg_conninfo() {
-	put_output "$1/postgresql.auto.conf" 0600 postgres:postgres pg_conninfo_lines "$1/postgresql.auto.conf"
+	ci_how="password=$replpass"
+	if pg_gated "$1"; then gate_peer "$1"; ci_how="passfile=$(gate_file "$1")"; fi
+	put_output "$2/postgresql.auto.conf" 0600 postgres:postgres pg_conninfo_lines "$2/postgresql.auto.conf"
 }
 pg_conninfo_lines() {
 	grep -v '^primary_conninfo = ' "$1" || true
-	printf "primary_conninfo = 'host=%s port=%s user=replicator password=%s application_name=standby1 sslmode=verify-full sslrootcert=/etc/xogta/tls/ca.pem'\n" \
-		"$primary_host" "$primary_port" "$replpass"
+	printf "primary_conninfo = 'host=%s port=%s user=replicator %s application_name=standby1 sslmode=verify-full sslrootcert=/etc/xogta/tls/ca.pem'\n" \
+		"$primary_host" "$primary_port" "$ci_how"
+}
+
+# --------------------------------------------------------- the gate of a standby --
+#
+# A vault host that is brought back from an older image boots with its services. Its standby
+# is connected again within seconds, and that primary writes its log over the one that the
+# standby's newer rows need. An older image has none of this release's scripts, so the
+# standby looks for itself, before every connection.
+#
+# Its primary_conninfo names a password file in /run, which Postgres reads at each attempt.
+# A unit on this host, xogta-standby-gate@<cluster>, puts it there once it has seen that the
+# primary has all that this standby has, and takes it away as soon as the stream is up. After
+# a boot there is none, so the gate is closed without anybody closing it. A stream that is up
+# is left alone. The unit runs on both hosts and does nothing beside a primary.
+
+gate_conf() { echo "/etc/xogta/gate-$1"; }
+gate_dir() { echo "/run/xogta-gate/$1"; }
+gate_file() { echo "$(gate_dir "$1")/pass"; }
+GATE_BIN=/usr/local/lib/xogta/standby-gate.sh
+
+# pg_gated <cluster>: whether the gate is on here. It is a file, so that a copy made by
+# promote or rejoin is behind it as well.
+pg_gated() { [ -e "$(gate_conf "$1").on" ] && [ -x "$GATE_BIN" ]; }
+
+# gate_peer <cluster>: whom the gate asks, and as whom. For root alone.
+gate_peer() {
+	printf '%s:%s:replication:replicator:%s\n' "$primary_host" "$primary_port" "$replpass" | put_file "$(gate_conf "$1").pass" 0600 root:root
+	printf 'GATE_HOST=%s\nGATE_PORT=%s\n' "$primary_host" "$primary_port" | put_file "$(gate_conf "$1").peer" 0600 root:root
+}
+
+# gate_close <cluster>; gate_open <cluster>: the file, which postgres alone can read, in a
+# directory that is its own.
+gate_close() { rm -f "$(gate_file "$1")" "$(gate_file "$1").new"; }
+gate_open() {
+	install -d -m 0755 /run/xogta-gate
+	install -d -o postgres -g postgres -m 0700 "$(gate_dir "$1")"
+	(umask 077; cat "$(gate_conf "$1").pass" >"$(gate_file "$1").new") &&
+		chown postgres:postgres "$(gate_file "$1").new" && mv -f "$(gate_file "$1").new" "$(gate_file "$1")"
+}
+# gate_says <cluster> <what>: for verify and status, and in the journal when it changes.
+gate_says() {
+	[ "$(cat "/run/xogta-gate/$1.state" 2>/dev/null)" != "$2" ] || return 0
+	printf '%s\n' "$2" >"/run/xogta-gate/$1.state.new" && mv -f "/run/xogta-gate/$1.state.new" "/run/xogta-gate/$1.state"
+	echo "$1: $2"
+}
+
+# gate_ask <command>: of the primary, as the standby would.
+gate_ask() {
+	PGPASSFILE="$ga_conf.pass" PGCONNECT_TIMEOUT=3 psql -Atqc "$1" "host=$GATE_HOST port=$GATE_PORT user=replicator dbname=replication replication=true sslmode=verify-full sslrootcert=/etc/xogta/tls/ca.pem" 2>&1
+}
+# gate_where <cluster>: ga_tl and ga_end, how far this standby's own log goes. A standby that
+# answers is asked: what it has received and what it has replayed, the later of the two. Its
+# files say the same, and reading them takes minutes when the last checkpoint is far back.
+# They are read only for one that takes no connection (GATE_FILES=yes).
+gate_where() {
+	ga_data=$(pg_data_of "$1") && ga_port=$(pg_port_of "$1") && [ -n "$ga_port" ] || { GATE_WHY="where this standby's files are could not be read"; return 1; }
+	if [ "${GATE_FILES:-no}" = yes ]; then
+		ga_at=$(pg_position "$ga_data" "$ga_port") || { GATE_WHY="how far this standby goes could not be read"; return 1; }
+		ga_tl=${ga_at%% *} ga_did=${ga_at##* } ga_end=${ga_at#* }; ga_end=$(later "${ga_end% *}" "$ga_did"); return 0
+	fi
+	ga_at=$(su postgres -c "psql -p $ga_port -Atq -F ' ' -c 'SELECT coalesce(pg_last_wal_replay_lsn()::text, chr(45)), coalesce(pg_last_wal_receive_lsn()::text, chr(45))'" 2>/dev/null) || ga_at=""
+	# Postgres sets the second once it has read all the log it has, and asks for more.
+	case $ga_at in "" ) GATE_WHY="this standby does not answer"; return 1 ;; *-* ) GATE_WHY="this standby still reads its own log"; return 1 ;; esac
+	ga_end=$(later "${ga_at% *}" "${ga_at#* }")
+	ga_tl=""
+	for ga_h in $(find "$ga_data/pg_wal" -maxdepth 1 -name '*.history' | sort -r); do
+		ga_from=$(awk '$1 ~ /^[0-9]+$/ { at = $2 } END { print at }' "$ga_h")
+		[ -z "$ga_from" ] || [ "$(later "$ga_from" "$ga_end")" = "$ga_from" ] || { ga_tl=$(printf '%d' "0x$(basename "$ga_h" .history)"); break; }
+	done
+	[ -n "$ga_tl" ] || ga_tl=$(pg_control "$ga_data" | sed -n "s/^Latest checkpoint's TimeLineID: *//p")
+	[ -n "$ga_tl" ] || { GATE_WHY="which history this standby is of could not be read"; return 1; }
+}
+# gate_check <cluster>: whether the primary has all that this standby has. GATE_WHY says why
+# not. The two are compared at this standby's own end, however far the primary is.
+gate_check() {
+	ga_conf=$(gate_conf "$1")
+	[ -s "$ga_conf.pass" ] && [ -s "$ga_conf.peer" ] || { GATE_WHY="this host has no password for the primary; run estate.sh rejoin"; return 1; }
+	# shellcheck disable=SC1090 # written by gate_peer
+	. "$ga_conf.peer"
+	gate_where "$1" || return 1
+	ga_is=$(gate_ask IDENTIFY_SYSTEM) || {
+		case $ga_is in
+			*"password authentication failed"* | *"no password supplied"* ) GATE_WHY="the primary refuses its password; run estate.sh rejoin" ;;
+			*certificate* | *SSL* ) GATE_WHY="the primary's certificate is refused ($(printf '%s\n' "$ga_is" | tail -n 1 | cut -c1-160)); run estate.sh push and install" ;;
+			*pg_hba* ) GATE_WHY="the primary admits no standby from here (its pg_hba.conf); run estate.sh rejoin" ;;
+			* ) GATE_WHY="the primary at $GATE_HOST:$GATE_PORT does not answer" ;;
+		esac
+		return 1
+	}
+	ga_own=$(pg_control "$ga_data" | sed -n 's/^Database system identifier: *//p')
+	[ -n "$ga_own" ] || { GATE_WHY="which database this standby is could not be read"; return 1; }
+	[ "${ga_is%%|*}" = "$ga_own" ] || { GATE_WHY="the primary at $GATE_HOST:$GATE_PORT is another database"; return 1; }
+	[ "$(gate_ask 'SHOW in_hot_standby')" = off ] || { GATE_WHY="the database at $GATE_HOST:$GATE_PORT is no primary"; return 1; }
+	ga_ptl=$(printf '%s' "$ga_is" | cut -d'|' -f2) ga_lsn=$(printf '%s' "$ga_is" | cut -d'|' -f3)
+	ga_ends=$ga_lsn
+	if [ "$ga_ptl" != "$ga_tl" ]; then
+		ga_hist=$(gate_ask "TIMELINE_HISTORY $ga_ptl") || { GATE_WHY="the primary did not say what its history is"; return 1; }
+		ga_ends=$(printf '%s\n' "$ga_hist" | sed 's/^[^|]*|//' | awk -v t="$ga_tl" '$1 == t { print $2 }')
+	fi
+	if [ -z "$ga_ends" ] || [ "$(later "$ga_ends" "$ga_end")" != "$ga_ends" ]; then
+		GATE_WHY="the primary is behind this standby, as after an older image (timeline and position $ga_ptl $ga_lsn there, $ga_tl $ga_end here). Run estate.sh verify, which says how to go on"; return 1
+	fi
+	if [ "$ga_ptl" = "$ga_tl" ]; then
+		ga_diff=$(SW_RUN='sh -c' PG_BASEBACKUP_TRIES=1; pg_same_wal "$ga_data" "$ga_tl" "$ga_end" "$GATE_HOST" "$GATE_PORT" "$ga_conf.pass" >/dev/null || echo "$sw_why")
+		case $ga_diff in
+			"" ) ;;
+			*"No space left"* | *"no directory could be made"* ) GATE_WHY="${TMPDIR:-/tmp} on this host is full, so the primary's log could not be compared; make room there"; return 1 ;;
+			* ) GATE_WHY="$ga_diff. Run estate.sh verify, which says how to go on"; return 1 ;;
+		esac
+	fi
+	GATE_WHY=""
+}
+# gate_around <cluster>: when the standby connects without the gate, why.
+gate_around() {
+	ge_f=/etc/postgresql/$PG_VERSION/$1/environment
+	! grep -Eq '^[[:space:]]*PGPASSWORD' "$ge_f" 2>/dev/null || echo "NOT IN EFFECT: $ge_f sets PGPASSWORD, so this standby connects to any primary. Take that line out and run: systemctl restart postgresql@$PG_VERSION-$1"
+}
+
+# gate_run <cluster>: what the unit does, for as long as the host runs.
+gate_run() {
+	install -d -m 0755 /run/xogta-gate
+	gate_close "$1"
+	# su writes to the log of logins each time, and this unit asks often.
+	su() { setpriv --reuid="$1" --regid="$1" --init-groups sh -c "$3"; }
+	gate_own() { su postgres -c "psql -p $gr_port -Atq -F ' ' -c \"SELECT pg_is_in_recovery(), CASE current_setting('primary_conninfo') WHEN '' THEN 'cut-off' ELSE 'set' END, (SELECT status || ' ' || pid FROM pg_stat_wal_receiver)\"" 2>/dev/null; }
+	gr_quiet=0 gr_shut=0
+	while :; do
+		gr_port=$(pg_port_of "$1") gr_is="" GATE_FILES=no
+		[ -z "$gr_port" ] || gr_is=$(gate_own) || gr_is=""
+		gr_around=$(gate_around "$1")
+		if [ -n "$gr_is" ]; then gr_quiet=0; else gr_quiet=$((gr_quiet + 1)); fi
+		# One that takes no connection for half a minute may need its primary for that.
+		if [ "$gr_quiet" -ge 60 ] && gr_c=$(pg_lsclusters -h) && printf '%s\n' "$gr_c" | awk -v c="$1" '$2 == c' | grep -q ' online'; then
+			gr_is="t set" GATE_FILES=yes gr_quiet=30
+			! grep -qx "primary_conninfo = ''" "$(pg_data_of "$1")/postgresql.auto.conf" || gr_is="t cut-off"
+		fi
+		case $gr_is in
+			"t set streaming "* )
+				gate_close "$1"; gate_says "$1" "${gr_around:-open: it is connected}"; gr_shut=0
+				# Nothing to do while the process that receives is there.
+				gr_n=0; while kill -0 "${gr_is##* }" 2>/dev/null && [ "$gr_n" -lt 120 ]; do gr_n=$((gr_n + 1)); sleep 0.5; done ;;
+			"t cut-off"* ) gate_close "$1"; gate_says "$1" "closed: this standby is cut off from its primary on purpose"; sleep 2 ;;
+			"t set"* )
+				if [ -n "$gr_around" ]; then gate_close "$1"; gate_says "$1" "$gr_around"; sleep 5
+				elif gate_check "$1"; then
+					gate_says "$1" "open: the primary has all that this standby has"; gr_shut=0
+					gate_open "$1"
+					# Postgres tries every five seconds. A reload has it try now.
+					pg_ctlcluster "$PG_VERSION" "$1" reload >/dev/null 2>&1 || true
+					gr_n=0; until case $(gate_own) in "t set streaming "* ) ;; * ) false ;; esac || [ "$gr_n" -ge 50 ]; do gr_n=$((gr_n + 1)); sleep 0.2; done
+					gate_close "$1"
+				else
+					gate_close "$1"; gate_says "$1" "closed: $GATE_WHY"
+					# Once a second at first, for a primary that restarts.
+					gr_shut=$((gr_shut + 1)); if [ "$gr_shut" -lt 30 ]; then sleep 1; else sleep 5; fi
+				fi ;;
+			f* ) gate_close "$1"; gate_says "$1" "nothing to do: this is the primary"; sleep 2 ;;
+			* )
+				gate_close "$1"; sleep 0.5
+				[ "$gr_quiet" -gt 30 ] || gate_says "$1" "closed: this cluster does not answer" ;; # after that, what its files say
+		esac
+	done
+}
+
+# gate_files <cluster> <lib.sh>: the unit, on both hosts of a vault. It is on from here for
+# a cluster that is made a standby later, by promote or rejoin.
+gate_files() {
+	[ -d /run/systemd/system ] || return 0
+	mkdir -p "$(dirname "$GATE_BIN")"
+	{
+		echo '#!/bin/sh'
+		echo '# Written by the Artio estate installer: lib.sh, and the gate of a standby.'
+		cat "$2"
+		echo '[ ! -r /etc/xogta/estate.conf ] || . /etc/xogta/estate.conf'
+		echo ': "${PG_VERSION:=17}"'
+		echo 'gate_run "$1"'
+	} | put_file "$GATE_BIN" 0755
+	put_file /etc/systemd/system/xogta-standby-gate@.service 0644 <<'UNIT'
+[Unit]
+Description=lets the standby %i reach its primary once that has all it has
+After=network-online.target
+Wants=network-online.target
+StartLimitIntervalSec=0
+
+[Service]
+ExecStart=/bin/sh /usr/local/lib/xogta/standby-gate.sh %i
+# Whatever ends it, a kill too: no password stays in /run.
+ExecStopPost=/bin/rm -f /run/xogta-gate/%i/pass /run/xogta-gate/%i/pass.new
+Restart=always
+RestartSec=1
+
+[Install]
+WantedBy=multi-user.target
+UNIT
+	systemctl daemon-reload
+	put_file "$(gate_conf "$1").on" 0644 </dev/null
+	systemctl enable "xogta-standby-gate@$1" >/dev/null 2>&1 || true
+	systemctl restart "xogta-standby-gate@$1"
+}
+
+# gate_on <cluster> <lib.sh>: behind a standby that pg_create_standby has just made or kept,
+# and that follows. The check passes once before anything is changed. When the standby does
+# not come back through the gate, it gets its password back and goes on without.
+gate_on() {
+	[ -d /run/systemd/system ] || return 0
+	gn_port=$(pg_port_of "$1")
+	gn_up() {
+		gn_n=0; until [ "$(su postgres -c "psql -p $gn_port -Atqc 'SELECT status FROM pg_stat_wal_receiver'" 2>/dev/null)" = streaming ]; do
+			gn_n=$((gn_n + 1)); [ "$gn_n" -lt "$1" ] || return 1; sleep 1
+		done
+	}
+	gn_up 60 || { warn "the gate of $1 is not on: it does not follow its primary yet. Install again"; return 0; }
+	gn_a=$(gate_around "$1"); [ -z "$gn_a" ] || { warn "the gate of $1 is $gn_a. Then install again"; return 0; }
+	if ! pg_gated "$1"; then
+		gate_peer "$1"
+		gate_check "$1" || { warn "the gate of $1 is not on: $GATE_WHY"; return 0; }
+	fi
+	gate_files "$1" "$2"
+	pg_conninfo "$1" "$(pg_data_of "$1")"
+	pg_ctlcluster "$PG_VERSION" "$1" reload >/dev/null
+	sleep 1
+	if gn_up 60; then say "the gate of $1 is on: it reaches its primary only when that has all it has"; return 0; fi
+	gn_why=$(cat "/run/xogta-gate/$1.state" 2>/dev/null) || gn_why=""
+	systemctl disable --now "xogta-standby-gate@$1" >/dev/null 2>&1 || true
+	rm -f "$(gate_conf "$1").on"
+	pg_conninfo "$1" "$(pg_data_of "$1")"
+	pg_ctlcluster "$PG_VERSION" "$1" reload >/dev/null
+	warn "the gate of $1 was taken off again: the standby did not come back through it ($gn_why)"
 }
 
 # pg_tls <cluster>: serve TLS from the estate's certificate.
@@ -2035,6 +2381,11 @@ pg_conninfo_lines() {
 # names some that are not there goes until pg_tls writes both back.
 pg_heal() {
 	he_etc="/etc/postgresql/$PG_VERSION/$1"
+	# Every setting of ours is in conf.d. pg_createcluster takes the line that includes it from
+	# createcluster.conf, which a cut in the package step can leave empty for good: Postgres
+	# then starts without any of them, and says nothing.
+	grep -Eqs "^[[:space:]]*include_dir[[:space:]]*=?[[:space:]]*'(conf\.d|$he_etc/conf\.d)/?'" "$he_etc/postgresql.conf" ||
+		printf "include_dir = 'conf.d'\n" | add_to_file "$he_etc/postgresql.conf"
 	[ -s "$he_etc/start.conf" ] || echo auto | put_file "$he_etc/start.conf" 0644 postgres:postgres
 	for he_f in environment pg_ctl.conf pg_ident.conf; do
 		[ -s "$he_etc/$he_f" ] || echo '# nothing set' | put_file "$he_etc/$he_f" 0644 postgres:postgres
@@ -2103,7 +2454,8 @@ pg_app_role() {
 	# configured with the new one: the database then refuses its own
 	# application with "password authentication failed", which looks like a
 	# configuration error and is really a stale role.
-	printf "ALTER ROLE %s LOGIN PASSWORD '%s';\n" "$role" "$pass" |
+	scram=$(pg_scram "$pass") || exit 1
+	printf "ALTER ROLE %s LOGIN PASSWORD '%s';\n" "$role" "$scram" |
 		pg_own "$port" "-q -v ON_ERROR_STOP=1" >/dev/null
 	su postgres -c "psql -p $port -qtAc \"SELECT 1 FROM pg_database WHERE datname='$db'\"" | grep -q 1 ||
 		su postgres -c "PGOPTIONS='-c synchronous_commit=local' createdb -p $port -O $role $db"

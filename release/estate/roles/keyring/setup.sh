@@ -69,6 +69,31 @@ OF_VAULT=keyring
 # half-way has changed "current" and not the unit, and that needs its own program.
 BIN=$(readlink -f "$XOGTA_INSTALL_DIR/current")/bin
 vault_opening keyring /etc/xogta/keyring/kek
+
+# kek_of_unit: the version of the KEK that the keyring's unit names, or a drop-in of it.
+kek_of_unit() { cat /etc/systemd/system/xogta-artio-keyringd.service /etc/systemd/system/xogta-artio-keyringd.service.d/*.conf 2>/dev/null | sed -n 's/^[^#]*-kek-version[ =]\([0-9][0-9]*\).*/\1/p' | tail -n 1; }
+# kek_fits <version> [must]: ends this when a row is under a newer KEK than that. An install by
+# 1.0.0.103 or earlier wrote 1 into the unit after a rotation, and people taken in since are
+# written under a number that is another key's: which rows those are, a person has to see.
+# With must, a database that does not say ends it too. With the KEKs in a KMS the number says
+# nothing: each file of the key set has its own.
+kek_fits() {
+	[ ! -e /etc/xogta/keyring-kms.env ] || return 0
+	kf_ask() {
+		if [ -n "${primary_at:-}" ]; then vault_db /etc/xogta/keyring/dsn "$1" 2>/dev/null
+		else su postgres -c "psql -p ${PG_PORT:-5432} -d keyring -qtAc \"$1\"" 2>/dev/null; fi
+	}
+	kf_max=$(kf_ask "SELECT to_regclass('public.subject') IS NOT NULL AND to_regclass('public.retained_copy') IS NOT NULL") || kf_max=""
+	case $kf_max in
+		t ) kf_max=$(kf_ask 'SELECT coalesce(max(v), 0) FROM (SELECT max(dek_version) v FROM subject WHERE dek_ct IS NOT NULL UNION ALL SELECT max(dek_version) FROM retained_copy) x') || kf_max="" ;;
+		f ) kf_max=0 ;;
+	esac
+	[ -n "$kf_max" ] || [ -z "${2:-}" ] || fail "the database did not say under which version of the KEK its keys are. Nothing was changed. Bring it up, and run this again"
+	[ "${kf_max:-0}" -le "$1" ] ||
+		fail "this vault has keys under version $kf_max of the KEK, and its unit names version $1. An install by 1.0.0.103 or earlier writes that after a rotation, and whoever was taken in since is written under a wrong number. Nothing was changed. What to do is in docs/ESTATE.md, \"A vault whose keys were rotated on 1.0.0.103\""
+}
+# Before anything is touched, where the database answers.
+kek_now=$(kek_of_unit); [ -z "$kek_now" ] || kek_fits "$kek_now"
 tls_prepare
 
 step "packages"
@@ -119,6 +144,7 @@ elif [ -n "${KEYRING_STANDBY_IP:-}" ]; then
 	pg_move_datadir keyring "${PG_DATA_ROOT:-/srv/pg}"
 	pg_tls keyring
 	pg_ctlcluster "$PG_VERSION" keyring restart >/dev/null 2>&1 || true
+	pg_in_force keyring
 	# The standby is installing at the same time. It needs this primary
 	# listening with the estate's certificate and holding the replication
 	# role, so synchronous replication is switched on only once it has
@@ -135,13 +161,20 @@ else
 	pg_move_datadir keyring "${PG_DATA_ROOT:-/srv/pg}"
 	pg_tls keyring
 	pg_ctlcluster "$PG_VERSION" keyring restart >/dev/null 2>&1 || true
+	pg_in_force keyring
 	pg_create_standby keyring_standby "$PG_STANDBY_PORT" 127.0.0.1 "$PG_PORT" "$PG_REPL_PASS"
 	pg_ctlcluster "$PG_VERSION" keyring_standby restart >/dev/null 2>&1 || true
+	pg_in_force keyring_standby
 	pg_wait_attached "$PG_PORT" 120 || fail "the local standby never attached"
 	pg_enable_sync keyring "$PG_PORT"
 	pg_wait_sync "$PG_PORT" || fail "the standby did not reach sync; artio-keyringd would refuse to mint"
 fi
 [ -n "$primary_at" ] || say "postgres up: primary $PG_PORT, standby synchronous"
+# Beside a primary it does nothing. It is there for the day this side is the standby, and after a
+# failover it is that.
+gate_files keyring "$here/lib.sh"
+if [ -n "$primary_at" ]; then gate_on keyring "$here/lib.sh"
+elif [ -z "${KEYRING_STANDBY_IP:-}" ]; then gate_on keyring_standby "$here/lib.sh"; fi
 
 step "database and credentials"
 if [ -s /etc/xogta/keyring-db.env ]; then
@@ -204,7 +237,7 @@ keyring_put() { printf '%s\n' "$2" | put_file "$SECRETS/$1" 0400 keyvault:keyvau
 #
 # A vault whose KEKs are in a KMS (key-custody.sh) has a key set in $SECRETS/kms and may
 # have no hex left; none is made.
-KMS_STATE=/etc/xogta/keyring-kms.env
+KMS_STATE=/etc/xogta/keyring-kms.env keks_made=no
 if [ -e "$KMS_STATE" ]; then
 	for f in set.json operational. restricted.; do
 		ls "$SECRETS/kms/active/current/$f"* >/dev/null 2>&1 ||
@@ -232,6 +265,7 @@ elif [ ! -s "$SECRETS/kek" ] || [ ! -s "$SECRETS/kek-restricted" ]; then
 	# An install that was cut before this vault was ever opened may have left one of them.
 	[ -s "$SECRETS/kek" ] || keyring_put kek "$(rand_hex 32)"
 	[ -s "$SECRETS/kek-restricted" ] || keyring_put kek-restricted "$(rand_hex 32)"
+	keks_made=yes
 	say "generated the two KEKs in $SECRETS (back the directory up)"
 fi
 if [ ! -s "$SECRETS/api-token" ]; then
@@ -278,6 +312,27 @@ say "secrets in $SECRETS (0400, keyvault); $ENVFILE names them"
 # artio-keyringd reads the certificate and key as its own user.
 tls_for "$STATE" keyvault:keyvault
 
+# Which version the KEK is: a rotation makes it 2 and more, and the unit names it. Under a
+# wrong number the vault opens nobody it has, and wraps new people so that they do not open
+# once the number is right. So what the unit says stays, and nothing is assumed for a KEK
+# that this install did not make.
+kek_version=$(kek_of_unit)
+# A host that was replaced has no unit yet, and its key set says it.
+[ -n "$kek_version" ] || [ ! -e "$KMS_STATE" ] || KEK_VERSION="" kek_version=$(find "$SECRETS/kms/active/current/" -name 'operational.[0-9]*' | sed 's/.*\.//' | sort -n | tail -n 1)
+if [ -n "${KEK_VERSION:-}" ]; then
+	case $KEK_VERSION in *[!0-9]* | 0* ) fail "KEK_VERSION is the number of a version, 1 or more" ;; esac
+	[ -z "$kek_version" ] || [ "$kek_version" = "$KEK_VERSION" ] ||
+		fail "xogta-artio-keyringd runs with -kek-version $kek_version, and the inventory has KEK_VERSION=$KEK_VERSION. Nothing was changed. If the unit is wrong, change it there (systemctl edit --full xogta-artio-keyringd); else take KEK_VERSION out"
+	kek_version=$KEK_VERSION
+elif [ -z "$kek_version" ]; then
+	[ "$keks_made" = yes ] || [ -e /etc/xogta/opening-keyring ] ||
+		fail "this host has a KEK, and no unit that says which version it is (-kek-version). Nothing was changed: with the wrong one nobody in the vault can be read, and new people are written so that they cannot be read later.
+  Say which with KEK_VERSION=<number> on this host's line in the inventory, and install again. It is 1 if no KEK of this vault was ever rotated"
+	kek_version=1
+fi
+kek_fits "$kek_version" must
+say "the KEK in use is version $kek_version"
+
 step "schema and index"
 # The same files and the same strict mode the service runs with. Any secret
 # variable this shell holds (secrets.env sets the API token) is dropped first:
@@ -292,7 +347,7 @@ keyringd_once() {
 		[ ! -e "$KMS_STATE" ] || . "$KMS_STATE"
 		set +a
 		# shellcheck disable=SC2086 # KEYRING_CUSTODY_ARGS is flags, one to a word, or nothing
-		exec "$BIN/artio-keyringd" -require-secret-files ${KEYRING_CUSTODY_ARGS:-} "$@"
+		exec "$BIN/artio-keyringd" -require-secret-files -kek-version "$kek_version" ${KEYRING_CUSTODY_ARGS:-} "$@"
 	)
 }
 keyringd_once -migrate
@@ -344,7 +399,7 @@ ExecStart=$BIN/artio-keyringd \\
   -admin-addr $THIS_BIND_IP:$KEYRING_ADMIN_PORT \\
   -index $STATE/resolve.idx \\
   -tls-cert $STATE/tls.crt -tls-key $STATE/tls.key -client-ca $STATE/ca.pem \\
-  -kek-version 1 -require-secret-files${reveal_args:+ $reveal_args} \$KEYRING_CUSTODY_ARGS
+  -kek-version $kek_version -require-secret-files${reveal_args:+ $reveal_args} \$KEYRING_CUSTODY_ARGS
 # Follow the database its DSN file names, with the KEKs it holds: a failover
 # must not need a restart (estate.sh promote).
 ExecReload=/bin/kill -HUP \$MAINPID
@@ -412,5 +467,5 @@ else
 	say "erasure, links and rotation are off until $SECRETS/restricted-capability exists (docs/ESTATE.md, \"Erasing a person\")"
 fi
 [ -n "$primary_at" ] || pg_prewarm_all "$PG_PORT" keyring
-if [ ! -e "$KMS_STATE" ]; then warn "the two KEKs are in $SECRETS on this host and nowhere else. If they are lost, nothing in this vault can be read again. Copy that directory to where you keep such keys (docs/ESTATE.md, \"What each host generates for itself\")"; fi
+if [ ! -e "$KMS_STATE" ]; then warn "the two KEKs are in $SECRETS on this host and nowhere else. If they are lost, nothing in this vault can be read again. Make a copy for whoever keeps such keys: estate.sh backup-keys keyring --for <certificate> (docs/ESTATE.md, \"A copy of the keyring's keys\")"; fi
 say "done: keyring"

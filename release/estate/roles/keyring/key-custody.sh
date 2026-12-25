@@ -182,6 +182,8 @@ add | rewrap )
 	trap unlend EXIT
 	trap 'exit 130' INT TERM HUP
 	what=$1 kind=${2:-}
+	# A key set that is older than the rows would give the new KEK a number that one of them has.
+	[ "$what" != add ] || none_missing || fail "no KEK was made, as this vault lacks one that rows need, or that is not known (above): a new one could get the number of that one. If the key set here is an older one, put the newest back first"
 	set -- "$what" -custodian "$(lent)/to/custodian"
 	[ ! -d "$(lent)/previous/custodian" ] || set -- "$@" -previous-custodian "$(lent)/previous/custodian"
 	[ "$what" != add ] || set -- "$@" -kind "$kind"

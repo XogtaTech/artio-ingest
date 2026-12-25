@@ -55,8 +55,8 @@ echo "17 keyring_standby 5432 online,recovery postgres /d /l" >kr-sb.clusters
 facts() { printf 'kind=%s\nup=%s\nsys=1\nseg=16777216\ntl=1\nend=0/3000100\ndid=0/3000100\nhist=\nlast=now\nlog=ok\nstartable=yes\nfollows=%s\ndsn=%s\n' "$@"; }
 well() {
 	facts primary yes "" localhost:5432 >kr.facts; facts standby yes streaming "" >kr-sb.facts
-	echo "f|localhost,10.0.0.11|standby1 10.0.0.12 sync|1|" >kr.answer
-	echo "t|localhost,10.0.0.12||0|streaming" >kr-sb.answer
+	echo "f|localhost,10.0.0.11|standby1 10.0.0.12 sync|1||9" >kr.answer
+	echo "t|localhost,10.0.0.12||0|streaming|9" >kr-sb.answer
 	for h in "kr 10.0.0.11" "kr-sb 10.0.0.12"; do
 		printf 'LISTEN 0 200 127.0.0.1:5432 0.0.0.0:*\nLISTEN 0 200 %s:5432 0.0.0.0:*\n' "${h#* }" >"${h% *}.ss"
 	done
@@ -83,22 +83,24 @@ check "an answer that does not begin as ours is no answer" "$(verify) $(says 'wh
 rm kr.nomark
 # After a restart in which the tunnel came second.
 echo "LISTEN 0 200 127.0.0.1:5432 0.0.0.0:*" >kr.ss
-echo "f|localhost,10.0.0.11||0|" >kr.answer
-echo "t|localhost,10.0.0.12||0|" >kr-sb.answer
+echo "f|localhost,10.0.0.11||0||9" >kr.answer
+echo "t|localhost,10.0.0.12||0||9" >kr-sb.answer
 check "a primary that missed the estate address fails verify" "$(verify) $(says 'error: .*: kr kr-sb')" "1 1"
 check "  it says no standby is attached" "$(says 'kr .*no standby attached  <- NO SYNCHRONOUS STANDBY: the vault does not mint')" 1
 check "  and where it does not listen, and what to restart" "$(says 'DOES NOT LISTEN on 10.0.0.11:5432.*systemctl restart postgresql@17-keyring$')" 1
-check "  and that the standby follows nobody" "$(says 'kr-sb .*standby, not connected to its primary  <-')" 1
+check "  and that the standby follows nobody" "$(says 'kr-sb .*standby, not connected to its primary, WITHOUT A GATE.*  <-')" 1
 sh "$HERE/../estate.sh" status >out 2>&1
 check "status says the same" "$(says 'DOES NOT LISTEN on 10.0.0.11:5432')" 1
-well; echo "f|localhost,10.0.0.11|standby1 10.0.0.12 async|0|" >kr.answer
+well; echo "f|localhost,10.0.0.11|standby1 10.0.0.12 async|0||9" >kr.answer
 check "a standby that is not synchronous fails too" "$(verify) $(says 'NO SYNCHRONOUS STANDBY')" "1 1"
 well; : >kr.answer; facts primary no "" localhost:5432 >kr.facts
 check "and a database that is down, with what to run" "$(verify) $(says 'kr/keyring is the vault.s primary, and is stopped')$(says 'Run estate.sh rejoin keyring, which starts it, or estate.sh promote keyring')" "1 11"
+well; echo "f|localhost,10.0.0.11|standby1 10.0.0.12 sync|1||0" >kr.answer
+check "a database that runs without our settings fails, with what mends it" "$(verify) $(says 'kr .*NONE OF THE SETTINGS IN /etc/postgresql/17/keyring/conf.d IS IN FORCE.*run estate.sh install')" "1 1"
 # After a failover the primary is the cluster called standby.
-failed_over() { well; facts standby yes streaming 10.0.0.12:5432 >kr.facts; facts primary yes "" "" >kr-sb.facts; echo "f|localhost,10.0.0.12|$1" >kr-sb.answer; }
-failed_over "standby1 10.0.0.11 sync|1|"; echo "t|localhost,10.0.0.11||0|streaming" >kr.answer
-check "a pair that failed over and was rebuilt passes" "$(verify) $(says 'database keyring: standby, streaming$')" "0 1"
+failed_over() { well; facts standby yes streaming 10.0.0.12:5432 >kr.facts; facts primary yes "" "" >kr-sb.facts; echo "f|localhost,10.0.0.12|$1|9" >kr-sb.answer; }
+failed_over "standby1 10.0.0.11 sync|1|"; echo "t|localhost,10.0.0.11||0|streaming|9" >kr.answer
+check "a pair that failed over and was rebuilt passes" "$(verify) $(says 'database keyring: standby, streaming, WITHOUT A GATE')" "0 1"
 failed_over "|0|"; : >kr.answer; facts standby no "" 10.0.0.12:5432 >kr.facts
 check "one that waits for its rebuild says rejoin" "$(verify) $(says 'kr/keyring, its standby, is stopped')$(says 'Run estate.sh rejoin keyring$')" "1 11"
 well; touch kr-sb.away
@@ -111,7 +113,7 @@ sh "$HERE/../estate.sh" rejoin keyring >out 2>&1 && says="went through" || says=
 check "  and rejoin starts nothing" "$says" 1
 rm kr.cut
 # A pair on one host has no address to listen on.
-well; echo "f|localhost|standby1 local sync|1|" >kr.answer; echo "LISTEN 0 200 127.0.0.1:5432 0.0.0.0:*" >kr.ss
+well; echo "f|localhost|standby1 local sync|1||9" >kr.answer; echo "LISTEN 0 200 127.0.0.1:5432 0.0.0.0:*" >kr.ss
 check "a pair on one host is not asked for the estate address" "$(verify)" 0
 # Custody serves, and nobody has what opens its Vault.
 cat >estate.inventory <<'INV'

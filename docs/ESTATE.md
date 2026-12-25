@@ -281,13 +281,13 @@ makes none when it holds rows, when a wrapped key is on the host, or when the da
 cannot be asked, and says what to restore. `XOGTA_VAULT_RESET=yes` is refused beside
 cards for the same reason.
 
-### What to back up
+### What opens a vault, and what to keep
 
 A vault is its database and what opens it. Keep both, and not in one place.
 
 | | Keys in files, the default | Keys in a KMS |
 |---|---|---|
-| keyring | `/etc/xogta/keyring/`: the KEKs, in the clear | the key set: `/etc/xogta/keyring/kms/` **and** `/etc/xogta/keyring-kms.env` |
+| keyring | `/etc/xogta/keyring/`: the KEKs, in the clear, and the number after `-kek-version` in `xogta-artio-keyringd` | the key set: `/etc/xogta/keyring/kms/` **and** `/etc/xogta/keyring-kms.env` |
 | custody | `/var/lib/vault`, and `estate-state/<custody host>/vault-operator.env` with its unseal key | the key set: `/etc/xogta/custody/kms/` **and** `/etc/xogta/custody-kms.env` |
 | to reach the database again | `/etc/xogta/keyring-db.env` and `keyring-pg.env`; `/etc/xogta/custody-pg.env` | the same |
 | elsewhere | | the KMS and its keys, and `KMS_DIR`, which is not to be kept with the copy |
@@ -300,12 +300,519 @@ an HSM partition would be.
 A copy that differs from the last is kept beside it, by the time it was replaced, and
 a copy is never replaced by one of another vault.
 
+`vault-operator.env` belongs to one `/var/lib/vault`. An install that makes a new Vault puts its own
+there and keeps the one before beside it, with the time in its name: keep it as long as you keep a
+backup of that Vault.
+
+**The keys alone are no backup.** Without the vault's database nobody's key and no card is there,
+and without these files the database opens nothing. How to take both, and how to bring a vault back
+from them when both databases are gone, is in "Backups, and a vault restored from a backup alone", below.
+
 An install makes a key only for a vault without rows. When there are rows and the key
 is missing, or the database cannot be asked, it makes none and says what to restore.
 `XOGTA_VAULT_RESET=yes` is refused beside cards for the same reason. A KEK file that is
 there and empty is what a power cut left on a host installed by v1.10.7 or earlier: the
 install names it, and says how to put a copy back or to begin with an empty vault.
 
+`install` ends by saying which keys are on one host alone. Take the copy as soon as it does.
+For the keyring one command makes it, as follows. For custody it is by hand.
+
+### A copy of the keyring's keys
+
+Decide who keeps it: somebody other than the person who runs the estate, on a machine that is
+not part of it, or in a safe. They make a key pair for this and send you the certificate alone:
+
+    openssl req -x509 -newkey rsa:3072 -days 3650 -subj "/CN=keyring key copies" \
+      -addext keyUsage=critical,keyEncipherment -keyout holder.key -out holder.pem
+
+Then, on the operator's machine:
+
+    sh estate.sh backup-keys keyring --for holder.pem --fingerprint <SHA-256>
+
+The fingerprint is what the holder reads to you, by telephone or in person and not over the way
+the file came. On their machine: `openssl x509 -noout -fingerprint -sha256 -in holder.pem`. Whoever
+swaps the file on its way would otherwise get a copy that they can open.
+
+The keyring's host packs the files and encrypts them for that certificate. The operator's machine gets the
+encrypted file only, in `estate-state/<host>/keys-keyring-<time>.cms`. **What is in it is worth
+as much as the vault:** the KEKs, and also the keyring's API token, the capability that erasures
+need if there is one, and the password of the vault's database. Where the installed release can, the
+host first checks that these keys open the vault's rows, and makes no copy if they do not.
+
+**A copy that nobody has opened is no copy to count on.** Send the file and `estate.sh` to the
+holder, who runs this on their own machine. It needs no network, writes nothing and shows no key:
+
+    sh estate.sh backup-keys --verify keys-keyring-<time>.cms --key holder.key
+
+It needs OpenSSL 3 or later and python3. The `openssl` that comes with macOS cannot open such
+a file: name another with `OPENSSL=/opt/homebrew/bin/openssl`. It shows a word that is only inside the
+copy. **The holder writes it down and keeps it with the key**: putting the copy back needs it. When the holder has read it to you:
+
+    sh estate.sh backup-keys keyring --opened <word>
+
+It says at the same time whether the vault still uses these keys. Until then, and again when the vault
+has a new KEK, `verify` warns and does not fail; it names a copy that has no key in use any more.
+Each copy, and that it was opened, is written to `estate-state/fence-audit.log`. Make a new one after
+each change of a KEK.
+
+If the keys are lost, and only then: bring the vault's database up, take the copy, the private key and
+`estate.sh` to the keyring's host for as long as it takes, and run as root:
+
+    sh estate.sh backup-keys --restore keys-keyring-<time>.cms --key holder.key --word <word>
+
+Anybody who has the holder's certificate can make a file that opens with that key. The word shows that
+it is the one which this estate made. If it is lost, give the digest of that file instead, the first
+word of its line in `estate-state/<host>/keys-keyring.copies`.
+
+It opens the copy in memory and puts nothing in place unless all of it is right: only the files that
+a copy has, for the vault that this database is of, with keys that open its rows where the installed
+release can check that. Where any KEK or a key set is there it refuses, as a copy could take
+the place of a key that nothing else has. If it is cut short, run it again: it goes on. On a host that
+has lost the vault's database settings too, it names the address in the copy, and takes it only when
+you give it back with `--database`. Other files that are there stay. It says what to run
+next, and which `-kek-version` the keyring's unit has to name.
+
+With the KEKs in a KMS there is nothing to copy with this: the host has them only as that KMS
+wrapped them, and the command says so. **A copy made before the move opens the vault without the KMS**,
+until a KEK is added. Once the files on the host are destroyed (`forget`), have the copy destroyed too;
+`verify` names the ones made on this machine. While keys are being moved or restored, or when it
+cannot be told where they are, no copy is made, and the command says why.
+
+## Backups, and a vault restored from a backup alone
+
+For the case that both hosts of a vault are gone, or both databases. While a standby still
+has the database, use that one: this way loses everything since the last backup.
+
+If only the vault's own host is lost, see "Losing a vault host": `restore` is for that, also with the keys in
+a KMS. Not tried yet: this way for a vault whose KEK or `k_index` was rotated, and for one with its keys in a KMS. The lines
+are meant to be run as they stand; only the values in the first block of each part
+are yours. "You see" is what must be there before you go on.
+
+### What to back up
+
+| | What | Without it |
+|---|---|---|
+| keyring | the database `keyring` | every person's key |
+| | `/etc/xogta/keyring/`: the KEKs, prior ones too | the same: no key in the database opens |
+| | `/etc/xogta/keyring.env` | the names of prior KEKs |
+| custody | the database `tokenization` | every card |
+| | `/var/lib/vault`: k_index and the DEK, every version | the same: no card opens |
+| | `estate-state/<custody host>/vault-operator.env`: the unseal key | `/var/lib/vault` does not open |
+| | `/etc/xogta/custody/`, `/etc/xogta/custody-pg.env` | the passwords that the database was made with |
+| both | `estate-state` and the inventory: the CA, the hosts' names and credentials, the reveal grants | every other host has to be set up again |
+
+**The unseal key and `/var/lib/vault` are two halves.** One without the other opens nothing.
+`vault-unseal.cred` on the host is not a copy of the unseal key: it opens on that host only.
+
+**Databases first, then the keys.** A key made after its copy was taken would open rows that
+your copy of the keys knows nothing of. The other way round is harmless.
+
+**When:** once after the first install, before the first real person or card. Then **once a day, after
+the day's erasures**. After every install as well, because it renews credentials that belong together, and
+after every new key, but **never between the start and the end of a rotation**. Whoever and whatever
+was taken in after the last backup is lost with the vault, and what was written under their keys and
+tokens can never be read again.
+
+**Keep the newest 30, and delete the older ones.** A backup of the keyring's database still has the key
+of everybody who was erased after it was taken, so an erasure is complete only when the last such backup
+is gone:
+
+| | |
+|---|---|
+| day 1 | the key is destroyed in the vault. That day's backup is without it; the 29 older ones still have it |
+| each day after | one of those is deleted |
+| day 30 | none is left, and the erasure is complete |
+
+- Keep more than 30, or miss a day, and the last day moves with it.
+- The keyring's backup is a dump, which has the rows as they are now and nothing else. **A base backup,
+  an image of a host's disk and the database's own files and log can still hold the wrapped key of
+  somebody erased**, also after a `VACUUM`. So the same limit holds for them, and for directories that were
+  set aside (`discard-copies`, below): keep none longer than 30 days. All of it is useless once the
+  operational KEK has been rotated and the old one destroyed everywhere.
+- After a restore within that time, the erasures since the backup are done again before anything else
+  reaches the vault (step 6).
+
+**You run this, and you delete.** Artio takes no backup of the databases by itself, and removes none: put
+both into your own scheduler, and check that both happen.
+
+**Where:** in two places, encrypted, and not where the data is that the keys open. The limit of 30 is for
+each of them.
+
+### Taking it
+
+On the operator's machine, in the directory with `estate-state`. `*_DB` is the host on which the
+primary database runs now: the standby's after a failover. Nothing stops for it.
+
+<!-- steps: backup-where -->
+
+    KR=203.0.113.11 KR_DB=$KR
+    CU=203.0.113.13 CU_DB=$CU
+    B=backup-$(date -u +%Y%m%dT%H%M%SZ)
+
+<!-- steps: backup -->
+
+    umask 077; mkdir "$B"
+    echo "select 'people under KEK ' || dek_version, count(*) from subject where dek_ct is not null group by 1
+      union all select 'erased', count(*) from subject where shredded_at is not null
+      union all select 'retained copies under KEK ' || dek_version, count(*) from retained_copy group by 1 order by 1;" >"$B/keyring.sql"
+    { printf '%s\n' '\set ON_ERROR_STOP on
+      begin isolation level repeatable read read only;
+      select pg_export_snapshot() as snap \gset
+      \setenv SNAP :snap
+      \o | cat >&2'
+      cat "$B/keyring.sql"
+      printf '%s\n' '\o
+      \! pg_dump -Fc -p 5432 $(pg_dump --help | grep -o -m 1 -e --no-statistics) --snapshot="$SNAP" keyring
+      \if :SHELL_ERROR
+      select 1/0;
+      \endif'; } >"$B/keyring-dump.sql"
+    echo "select 'cards under DEK ' || dek_version, count(*) from vault group by 1
+      union all select 'index entries', count(*) from pan_index order by 1" >"$B/custody.sql"
+    ssh root@$CU_DB 'cd /tmp; runuser -u postgres -- psql -At -p 5432 -d tokenization' <"$B/custody.sql" >"$B/custody.counts"
+    ssh root@$KR_DB 'cd /tmp; runuser -u postgres -- psql -X -qAt -p 5432 -d keyring' <"$B/keyring-dump.sql" >"$B/keyring.dump" 2>"$B/keyring.said" &&
+      grep -E '^(erased|(people|retained copies) under KEK [0-9]*)[|][0-9]+$' "$B/keyring.said" >"$B/keyring.counts" && rm "$B/keyring.said" && echo ok 1 || cat "$B/keyring.said"
+    ssh -n root@$CU_DB 'cd /tmp; runuser -u postgres -- pg_basebackup -D - -Ft -X fetch -c fast -p 5432' >"$B/custody-base.tar" && echo ok 2
+    ssh -n root@$KR 'tar -C / -cf - etc/xogta/keyring etc/xogta/keyring.env' >"$B/keyring-keys.tar" && echo ok 3
+    ssh -n root@$CU 'cd /; sum() { find var/lib/vault -type f -exec sha256sum {} + | sort | sha256sum; }
+      a=$(sum); tar -cf - var/lib/vault etc/xogta/custody etc/xogta/custody-pg.env; [ "$a" = "$(sum)" ]' >"$B/custody-keys.tar" && echo ok 4
+    cp -Rp estate-state estate.inventory "$B/" && echo ok 5
+    (cd "$B" && find . -type f ! -name SHA256SUMS -exec shasum -a 256 {} + >SHA256SUMS && shasum -a 256 -c SHA256SUMS >/dev/null) && echo ok 6
+    cat "$B/keyring.counts" "$B/custody.counts"
+
+You see `ok 1` to `ok 6` and the counts. If one is missing, run that line again; `ok 4` fails when
+Vault wrote something while it was copied. A backup without all six is none.
+
+The keyring is dumped as it was at one moment, with the counts of that moment, and nobody waits for it.
+`ok 2` can fail on a busy vault with "requested WAL segment ... has already been removed": take it in a quieter
+hour.
+
+**A backup that was never restored is a hope.** Go through the next part on two spare hosts that
+do not reach the estate, before the first real person or card and after every change of release.
+
+### Restoring it on new hosts
+
+New hosts, with nothing on them, for the vaults **and their standbys** (a primary waits for its standby), at the **private** addresses that the old ones had. The public ones
+may differ. If an old host is still alive, switch it off first: two vaults of one name must never
+run beside each other.
+
+**Work in a new directory, never in the one with your only `estate-state`.** The first install below
+makes a new and empty vault, and puts that vault's unseal key into
+`estate-state/<custody host>/vault-operator.env`. This release keeps the one before beside it, with
+the time in its name. Earlier ones wrote over it without a word: the end of the old unseal key, and of
+every card.
+
+#### 1. The software, with an empty vault
+
+<!-- steps: restore-where -->
+
+    B=$PWD/backup-20261225T140000Z
+    KR=203.0.113.21 KR_SB=203.0.113.22 CU=203.0.113.23 CU_SB=203.0.113.24
+    CU_NAME=cu
+    HOSTS="kr krsb cu cusb"
+
+`HOSTS` are the vault hosts and their standbys, and `CU_NAME` is custody's, by their names in the inventory.
+These go with it as they are:
+
+<!-- steps: restore-functions -->
+
+    values() { echo "with B=$B KR=$KR KR_SB=$KR_SB CU=$CU CU_SB=$CU_SB CU_NAME=$CU_NAME HOSTS=$HOSTS"; }
+    given() {
+      for v in "$B" "$KR" "$KR_SB" "$CU" "$CU_SB" "$CU_NAME" "$HOSTS"; do
+        [ -n "$v" ] || { echo "STOP: a value of the first block is empty: $(values). Set them all"; return 1; }
+      done
+    }
+    when() { sed -n "s/^$1 done //p" .restoring | tail -n 1; }
+    may() {
+      [ -s .restoring ] || { echo "STOP: this is not the directory of a restore. Go into the one that step 1 made"; return 1; }
+      given || return 1
+      [ "$(sed -n 2p .restoring)" = "$(values)" ] || { echo "STOP: this restore was begun $(sed -n 2p .restoring). You are $(values)"; return 1; }
+      [ -z "$(when "$1")" ] || { echo "STOP: $1 is done already, since $(when "$1"). Go on with what comes after it"; return 1; }
+      for s in new pause empty unseal-key keyring custody unseal standby install check erase clean; do
+        [ "$s" != "$1" ] || return 0
+        [ -n "$(when "$s")" ] || { echo "STOP: $s comes before $1, and is not done"; return 1; }
+      done
+      echo "STOP: there is no step $1"; return 1
+    }
+    did() {
+      [ -s .restoring ] || { echo "STOP: this is not the directory of a restore. Go into the one that step 1 made"; return 1; }
+      echo "$1 done $(date -u +%Y-%m-%dT%H:%M:%SZ)" >>.restoring; echo "done: $1"
+    }
+
+The new directory has a file, `.restoring`, which says of which backup it is, for which hosts, and what is done.
+**Each block below looks there first.** It says `STOP` and does nothing in another directory, with another backup or other
+hosts, before its turn, or a second time, and `done:` when it went through. One that fails can be run again. In a new
+shell go into that directory and run the two blocks above again, with the full path of the backup in `B`.
+
+<!-- steps: restore-software -->
+
+    if ! given; then :
+    elif [ -s .restoring ]; then echo "STOP: this is the directory of a restore already, $(head -n 1 .restoring). The last that is done: $(tail -n 1 .restoring)"
+    elif [ -e restore ]; then echo "STOP: a restore was begun here, $(head -n 1 restore/.restoring 2>/dev/null). The last that is done: $(tail -n 1 restore/.restoring 2>/dev/null). Go into the directory restore and go on after that, or move it aside and begin again"
+    else
+      umask 077; (cd "$B" && shasum -a 256 -c SHA256SUMS >/dev/null) && echo "backup is whole" &&
+        mkdir restore && cp -p estate.sh lib.sh restore/ && cd restore &&
+        { echo "begun $(date -u +%Y-%m-%dT%H:%M:%SZ), of $B"; values; } >.restoring &&
+        cp -Rp "$B/estate-state" "$B/estate.inventory" . &&
+        find estate-state -mindepth 2 -maxdepth 2 -name 'copy-*' | while read -r c; do mv "$c" "${c%/*}/old-${c##*/}"; done &&
+        did new && echo "you are in $PWD"
+    fi
+
+You see `backup is whole`, `done: new` and the new directory. Else stop: nothing was changed where you were.
+
+In this `estate.inventory` put the new public addresses of these hosts. The others may stay as they are. Keep `VERSION`, the names, the private
+addresses and `PARTITIONS` as they were. `estate-state` keeps a copy of what each vault host had,
+`copy-keyring` and `copy-custody`, and an install refuses a new vault beside the one of another. So the old
+ones got another name above, and those of the empty vault get one in step 4.
+
+**No load may reach the vaults from here until step 6 is done.** Stop Orchestra's loads:
+
+<!-- steps: restore-pause -->
+
+    may pause && sh estate.sh pause
+
+Again, until it says that none is running, and then: `did pause`. If the orchestra host is lost too, it starts
+none, and you say `did pause` at once. Stop your own programs that call the keyring
+(port 18091 of its host) or the token gateway as well. Then:
+
+<!-- steps: restore-empty -->
+
+    may empty && sh estate.sh init && ONLY="$HOSTS" sh estate.sh push && ONLY="$HOSTS" sh estate.sh install && did empty
+
+You see `every role installed`. If not, run the last line again until you do. **This is not your vault yet:**
+it is empty and has keys of its own.
+
+Only now, and never while that install is unfinished, put the old unseal key back:
+
+<!-- steps: restore-unseal-key -->
+
+    may unseal-key && cp -p "$B/estate-state/$CU_NAME/vault-operator.env" "estate-state/$CU_NAME/vault-operator.env" && did unseal-key
+
+#### 2. The keyring's database and keys
+
+<!-- steps: restore-keyring -->
+
+    may keyring && scp "$B/keyring.dump" "$B/keyring-keys.tar" "$B/keyring.sql" "$B/keyring.counts" root@$KR:/root/ &&
+    ssh -n root@$KR 'set -e
+      stop() { echo "STOP: $1"; exit 1; }
+      p() { (cd /tmp; PGOPTIONS="-c synchronous_commit=local" runuser -u postgres -- "$@"); }
+      there() { [ "$(p psql -XAt -p 5432 -c "select count(*) from pg_database where datname = \$\$$1\$\$")" = 1 ]; }
+      triggers() { p psql -XAt -p 5432 -d $1 -c "select concat_ws(chr(32), tgrelid::regclass, tgname, tgenabled) from pg_trigger where not tgisinternal order by 1"; }
+      if there keyring; then
+        p psql -Xq -v ON_ERROR_STOP=1 -p 5432 -c "alter database keyring allow_connections true"
+        n=$(p psql -XAt -p 5432 -d keyring -c "select count(*) from subject") || n=unknown
+        if [ "$n" != 0 ]; then
+          p psql -XAt -p 5432 -d keyring </root/keyring.sql 2>/dev/null | cmp -s - /root/keyring.counts ||
+            stop "keyring here is not the empty vault of step 1 (rows: $n). Nothing was changed"
+          echo "the backup is loaded already"; exit 0
+        fi
+        systemctl stop xogta-artio-keyringd
+        p psql -Xq -v ON_ERROR_STOP=1 -p 5432 -c "drop database if exists keyring_restored" -c "create database keyring_restored owner keyvault_app template template0"
+        p pg_restore -p 5432 --exit-on-error --single-transaction -d keyring_restored </root/keyring.dump
+        p psql -XAt -p 5432 -d keyring_restored </root/keyring.sql | cmp - /root/keyring.counts || stop "what was loaded is not what was dumped. The vault here is still the empty one"
+        [ -n "$(triggers keyring)" ] && [ "$(triggers keyring)" = "$(triggers keyring_restored)" ] || stop "the triggers that guard erasures are not those of this release. The vault here is still the empty one"
+        tar -C / -xpf /root/keyring-keys.tar --exclude=etc/xogta/keyring/dsn etc/xogta/keyring etc/xogta/keyring.env
+        chown -R keyvault:keyvault /etc/xogta/keyring; rm -f /var/lib/keyring/resolve.idx; sync
+        p psql -Xq -v ON_ERROR_STOP=1 -p 5432 -c "alter database keyring allow_connections false" -c "select pg_terminate_backend(pid, 5000) from pg_stat_activity where datname = \$\$keyring\$\$" -c "alter database keyring rename to keyring_empty_$(date -u +%Y%m%d%H%M%S%N)"
+      fi
+      there keyring || p psql -Xq -v ON_ERROR_STOP=1 -p 5432 -c "alter database keyring_restored rename to keyring"
+      cat /root/keyring.counts' && did keyring
+
+You see the counts of the backup, and `done: keyring`. The dump is loaded into a database of another name, all of it
+or nothing. Only when its counts are those of the backup and its triggers those of this release does it
+become `keyring`. Until then the vault is the empty one, and its service is stopped. The standby follows by itself.
+
+If the highest number after "people under KEK" is not 1, the KEK was rotated, and the unit of the new
+vault does not know that. Put the number in before you go on, here for 2:
+
+    ssh -n root@$KR "sed -i 's/-kek-version 1 /-kek-version 2 /' /etc/systemd/system/xogta-artio-keyringd.service; systemctl daemon-reload"
+
+#### 3. Custody's database, and its Vault
+
+<!-- steps: restore-custody -->
+
+    may custody && scp "$B/custody-base.tar" "$B/custody-keys.tar" "$B/custody.sql" root@$CU:/root/ &&
+    ssh -n root@$CU 'set -e
+      n=$(cd /tmp; runuser -u postgres -- psql -At -p 5432 -d tokenization -c "select count(*) from vault") || n=unknown
+      [ "$n" = 0 ] && [ ! -e /srv/pg/postgresql/17/custody.empty ] || { echo "STOP: custody here is not the empty vault of step 1 (rows: $n), or it was set aside before. Nothing was changed"; exit 1; }
+      systemctl stop xogta-tok-gateway xogta-tok-tokenize xogta-tok-vaultsvc xogta-tok-hmacsvc vault postgresql@17-custody
+      cd /srv/pg/postgresql/17; mv custody custody.empty
+      install -d -o postgres -g postgres -m 0700 custody
+      tar -C custody -xf /root/custody-base.tar; chown -R postgres:postgres custody
+      mv /var/lib/vault /var/lib/vault.empty; mv /etc/xogta/custody /etc/xogta/custody.empty
+      mv /etc/xogta/vault-unseal.cred /etc/xogta/vault-unseal.cred.empty
+      tar -C / -xpf /root/custody-keys.tar; chown -R vault:vault /var/lib/vault; chown -R tok:tok /etc/xogta/custody
+      sed -i "s#@[^/@]*/#@localhost:5432/#" /etc/xogta/custody/vaultsvc-dsn /etc/xogta/custody/tokenize-dsn
+      systemctl start postgresql@17-custody vault; sleep 5; pg_lsclusters
+      cd /tmp; runuser -u postgres -- psql -At -p 5432 -d tokenization </root/custody.sql
+      VAULT_ADDR=https://127.0.0.1:8200 VAULT_CACERT=/etc/xogta/tls/ca.pem vault status | grep -E "Initialized|Sealed" || true' &&
+    cat "$B/custody.counts" && did custody
+
+<!-- steps: restore-unseal -->
+
+    may unseal && sh estate.sh unseal && did unseal
+
+If the host says `STOP` at the first of the two, it has a vault with rows, or this block was cut short before. Which of the two is in
+the message: with `rows: 0` or `unknown`, put the empty vault back and run the block above again. What the cut run
+left stays beside it as `.cut-<time>`. With other rows, stop and find out whose they are.
+
+<!-- steps: restore-custody-again -->
+
+    ssh -n root@$CU 'set -e
+      [ -e /srv/pg/postgresql/17/custody.empty ] || { echo "STOP: nothing was set aside here"; exit 1; }
+      systemctl stop xogta-tok-gateway xogta-tok-tokenize xogta-tok-vaultsvc xogta-tok-hmacsvc vault postgresql@17-custody
+      cut=cut-$(date -u +%Y%m%dT%H%M%SZ)
+      for d in /srv/pg/postgresql/17/custody /var/lib/vault /etc/xogta/custody /etc/xogta/vault-unseal.cred; do
+        [ -e "$d.empty" ] || continue
+        [ ! -e "$d" ] || mv "$d" "$d.$cut"
+        mv "$d.empty" "$d"
+      done
+      systemctl start postgresql@17-custody; sleep 5; pg_lsclusters'
+
+You see the counts twice, the first may be higher by what was taken in during the backup, `Initialized true`, `Sealed true`, and then `unsealed`. **`Sealed true` before the
+last line and `unsealed` after it is the proof that the unseal key and `/var/lib/vault` belong
+together.** If it stays sealed, one of the two is of another vault: stop, nothing is lost.
+
+If `k_index` was rotated, put its number into `-key-version` of `xogta-tok-hmacsvc` on this host the same
+way: with the wrong one, known cards get a second token. The versions of the DEK need nothing, the
+next step names every one that the restored Vault has.
+
+#### 4. The install again, over the restored vault
+
+Custody's standby is a copy of the empty vault, and an install does not replace a database that is
+another one than its primary's. It is set aside first, and only if it is a copy of the empty vault of step 1:
+
+<!-- steps: restore-standbys -->
+
+    aside() {
+      ssh -n root@$1 "/usr/lib/postgresql/17/bin/pg_controldata /srv/pg/postgresql/17/$3.empty" | sed -n "s/^Database system identifier: *//p" >"$3.empty.id"
+      ssh -n root@$2 "empty='$(cat "$3.empty.id")' c=$3_standby;"' set -e
+        stop() { echo "STOP: $c on this host $1. It was left as it is"; exit 1; }
+        d=$(readlink -f /var/lib/postgresql/17/$c)
+        if [ -d "$d" ]; then
+          id=$(/usr/lib/postgresql/17/bin/pg_controldata "$d" | sed -n "s/^Database system identifier: *//p")
+          [ -n "$empty" ] && [ "$id" = "$empty" ] || stop "is no copy of the empty vault"
+          port=$(pg_lsclusters -h | awk -v c=$c "\$2 == c { print \$3 }")
+          is=$(cd /tmp; runuser -u postgres -- psql -At -p "$port" -c "select pg_is_in_recovery()") || is=unknown
+          [ "$is" = t ] || stop "is not a running standby (in recovery: $is)"
+          [ ! -e "$d.empty" ] || stop "has $d.empty beside it already"
+          pg_ctlcluster 17 $c stop
+          mv "$d" "$d.empty"
+        fi
+        [ -d "$d.empty" ] || stop "has no data directory"
+        pg_dropcluster 17 $c
+        echo "set aside: $c"; pg_lsclusters'
+    }
+    may standby && aside "$CU" "$CU_SB" custody && did standby
+
+You see `set aside`, and it is not in the list. After `STOP` do not go on: a name in the
+first block of step 1 is wrong, or the vault failed over since. Then:
+
+<!-- steps: restore-install -->
+
+    may install && {
+    if [ -s custody.empty.id ]; then
+      find estate-state -mindepth 2 -maxdepth 2 -name 'copy-*' | while read -r c; do mv "$c" "${c%/*}/empty-${c##*/}"; done
+      rm custody.empty.id
+    fi
+    ONLY="$HOSTS" sh estate.sh install && did install
+    cmp "$B/estate-state/$CU_NAME/vault-operator.env" "estate-state/$CU_NAME/vault-operator.env" && echo "the old unseal key is kept"
+    ssh -n root@$KR 'curl -s -o /dev/null -w "keyring ready: %{http_code}\n" http://$(. /etc/xogta/estate.conf; echo $THIS_BIND_IP):18091/ready
+      cd /tmp; runuser -u postgres -- psql -Atc "select application_name, sync_state from pg_stat_replication"'
+    ssh -n root@$CU 'curl -s -o /dev/null -w "custody ready: %{http_code}\n" http://$(. /etc/xogta/estate.conf; echo $THIS_BIND_IP):9464/ready
+      cd /tmp; runuser -u postgres -- psql -Atc "select application_name, sync_state from pg_stat_replication"
+      systemctl restart vault; sleep 3; systemctl restart xogta-vault-unseal
+      VAULT_ADDR=https://127.0.0.1:8200 VAULT_CACERT=/etc/xogta/tls/ca.pem vault status | grep Sealed'; }
+
+It gives custody a new standby, keeps the keys that are there, and seals the old unseal key to
+the new host. You see `every role installed`, `the old unseal key is kept`, both `ready: 200`, a standby
+that is `sync` for each, and `Sealed false` after Vault was restarted: the host comes back by itself.
+
+#### 5. Does every row open?
+
+The counts say that the rows are there, not that the keys open them. "Ready" does not say it either.
+One key opens all rows of its version, so **a row of each version of each key** has to open. Which
+versions there are is in the counts.
+
+- **The keyring.** `artio-keyring rotation` names a version for which there are rows and no key. It
+  compares numbers and opens nothing. So read a value of a person that you know, from your data, for
+  each KEK version; and `artio-keyring investigate` one retained copy, which has a KEK of its own.
+- **Custody.** Look up a card that you know: the token must be the old one. That proves k_index. Then have
+  a token of each DEK version revealed. That proves the DEK.
+- **Prepare that beforehand.** Keep a test person with one value and its ciphertext, one with a retention class,
+  and a test card with its token, and make new ones after every rotation.
+
+<!-- steps: restore-check -->
+
+    may check && ssh -n root@$KR 'set -a; . /etc/xogta/keyring-operator.env; set +a; /opt/xogta/keyring/current/bin/artio-keyring rotation'
+
+This release has no command that opens every row. For the rehearsal we used a test program with the
+product's own code, and every row opened. When you have seen that they open: `did check`.
+
+#### 6. Erase again what was erased since the backup
+
+**A restore brings back everybody who was erased after the backup**, with a key that works. Do this before
+anything else reaches the vault. Every erasure left an evidence file, `erase-<person>-<time>.json`, where
+`-evidence-dir` said; that directory is not on this host any more, so keep it with the backup. For
+each one later than the backup, with the reason and the day it was requested:
+
+<!-- steps: restore-erase -->
+
+    may erase && ssh -n root@$KR 'set -a; . /etc/xogta/keyring-operator.env; set +a
+      /opt/xogta/keyring/current/bin/artio-keyring erase -subject holder:42 -reason DSR-1042 -requested 2026-12-01 -evidence-dir /root/erasures'
+
+When all of them are done, or there is none: `did erase`.
+
+Links, holds and early purges since then are gone too, and have to be made again. The same holds for whatever was
+loaded since: load it again, from the source.
+
+#### 7. Open it, and clean up
+
+Install the other hosts (`sh estate.sh push && sh estate.sh install`), let the loads start again
+(`sh estate.sh resume`) and start your own programs. Then this directory is the estate's; put the old
+one away. The files in `/root` hold keys in the clear:
+
+<!-- steps: restore-clean -->
+
+    may clean && ssh -n root@$KR 'shred -u /root/keyring.dump /root/keyring-keys.tar; cd /tmp
+        for d in $(runuser -u postgres -- psql -XAt -p 5432 -c "select datname from pg_database" | grep "^keyring_empty_[0-9]*$"); do runuser -u postgres -- dropdb -p 5432 $d; done' &&
+      ssh -n root@$CU 'shred -u /root/custody-base.tar /root/custody-keys.tar' && did clean && mv .restoring restored
+
+`custody.empty`, `/var/lib/vault.empty` and the like, on the standbys too, are of the
+empty vault of step 1. What ends in `.cut-<time>` is of a step that was cut short, and holds keys.
+They can go once step 5 is done. Take a new backup.
+
+### Logs of the databases
+
+Both vaults' databases, and their standbys, write a statement that takes longer than five seconds into their log.
+Until 1.0.0.104 with its parameters: for a batch of the keyring the identifiers of its people and their wrapped keys,
+for custody the sealed card numbers. From this release on only the statement and its time are there, and of an
+error not the row it was about. An install of an earlier release could leave a database password there too, in a
+statement that was slow or failed.
+
+**An upgrade does not delete the old files.** On every vault host and standby host, as root:
+
+    grep -alsE "DETAIL:  .*(arameters: .1 = |Failing row contains|Key [(])|ROLE .*PASSWORD .[0-9a-f]{8}" /srv/pg/postgresql/*/*/log/* /var/lib/postgresql/*/*/log/*
+
+Each file that this names has such lines; `verify` names them too. Look at what you need of them, and delete them with
+`shred -u <file>`, the one of today after midnight. The directories that end in `.stale-<time>` or `.empty` have a log of
+their own. `estate.sh harvest` and `watch` of earlier releases copied
+these files to the operator's machine, into `pglogs` of each host's results: delete them there too. This one leaves such
+lines out, and says how many.
+
+There is one file a day, and nothing removes them. Keep none longer than 30 days, like the backups: custody's base
+backup and an image of the disk have them inside.
+
+### What not to do
+
+- Do not install on an empty custody host with your only copy of `estate-state` (step 1).
+- **Do not take `every role installed` or `ready` for a restored vault.** An empty vault says the same.
+- **Do not set `XOGTA_VAULT_RESET=yes`** when Vault is sealed. It begins with an empty one.
+- Do not let a load reach the vault before step 6 is done (`sh estate.sh pause`, step 1). New people and cards would be taken into an empty
+  vault, or erased ones used again.
+- Do not restore over a database that still runs, nor one vault's keys beside another's rows.
+- Do not mix two backups. Keys that are newer than the database are fine; older ones may not be.
+- Do not restore in the middle of a rotation without both keys: name both versions in the units first.
+- Do not throw the old hosts' disks away before step 5.
 
 ## Disks
 
@@ -828,36 +1335,52 @@ key is destroyed does.
 
 ### A vault host brought back from an older image
 
-Its database has less than its standby, and may take rows of its own at once. **Stop the
-standby before the host boots.** On the standby's host, as root:
-
-    systemctl stop postgresql@17-keyring_standby       # custody: postgresql@17-custody_standby
-
-If you cannot, take the host off the estate's network, but not off the one you reach it by.
-Either way **do not start the vault's services on it**. They start with the host, so stop them
-there as soon as it is up:
+Its database has less than its standby, and it may take rows of its own at once. **Stop the
+vault's services on it as soon as it is up**, as root; they start with the host:
 
     systemctl stop xogta-artio-keyringd                                             # keyring
     systemctl stop xogta-tok-gateway xogta-tok-tokenize xogta-tok-vaultsvc          # custody
 
 **While they run on the older database, whoever was erased since the image was made can be read
 again**: it still has their key, and nothing on that host knows of the erasure. The same holds
-for a database, a backup or a disk image that is put back in any other way. If you
-cut the network, stop its Postgres too, and only then give the network back: `promote` needs it
-to copy the database, and changes nothing while the two hosts do not reach each other.
+for a database, a backup or a disk image that is put back in any other way.
+
+The standby does not connect to it: before every connection a unit on the standby's host,
+`xogta-standby-gate@<cluster>`, asks the primary for its position and for the end of the log
+that both have, and lets the standby in only when that primary has all that it has. So its log
+stays whole. Whether it is whole, `verify` reads from the standby's own last checkpoint on, up to where it
+stands, and looks for its last commit there. A standby that is stopped cannot be asked for that
+commit: it is judged by its log alone. Run `verify`, and what it prints. `promote` starts what you stopped, with the
+services on the database that has everything:
+
+- The host has committed nothing since: `promote` makes the standby the primary, and the
+  older one a copy of it.
+- It has commits of its own: a person decides, as above. That is usual when the host has
+  been up for a minute, as Postgres's own maintenance commits too; the message says when none of them
+  wrote a row of the vault.
+
+An estate gets the gate with its next `install`, and `verify` names a standby without one.
+**Until each standby has it, stop the standby before the host boots.** On the standby's host, as
+root:
+
+    systemctl stop postgresql@17-keyring_standby       # custody: postgresql@17-custody_standby
+
+If you cannot, take the host off the estate's network, but not off the one you reach it by. Stop
+the services there, as above, and its Postgres, and only then give the network back: `promote`
+needs it to copy the database, and changes nothing while the two hosts do not reach each other.
 
     pg_ctlcluster --skip-systemctl-redirect 17 keyring stop -m immediate            # or custody
 
-Then run `verify`, and what it prints. `promote` starts what you stopped, with the services on
-the database that has everything:
+Without either, the older primary writes over the standby's log within half a minute. `verify`
+then says "URGENT": the standby still answers with all its rows, and only as long as it runs.
+Do not stop or restart it, nor its host. The message has the commands to stop the vault's
+services and to save its rows to a file. Do that first, and ask for help before anything else.
 
-- The host has taken nothing since: `promote` makes the standby the primary, and the
-  older one a copy of it.
-- Both took rows: a person decides, as above.
-- **"URGENT ... has lost the log it would need to start again"**: the older primary wrote
-  over it. The standby still answers with all its rows, and only as long as it runs. Do not
-  stop or restart it, nor its host. The message has the commands to stop the vault's services and
-  to save its rows to a file. Do that first, and ask for help before anything else.
+The gate is closed after a boot, and whenever the primary cannot be asked. A connection that is up
+is left alone. `verify` names what keeps it closed: the primary does not answer, is behind, has another
+history, or refuses the password or the certificate. It opens by itself once that is put right,
+and `rejoin` gives the standby the password there is now. The password itself lies in `/run`
+for the moment in which Postgres connects, for the postgres user alone.
 
 An install over a failed-over estate leaves the database where it is. The
 promoted cluster stays the primary, and is never dropped for a base backup.
@@ -880,7 +1403,8 @@ vault. Until the host is back, leave the standby host as it is.
 The same with `custody` and its host. `restore` refuses a host that has a vault
 already, and one whose standby was not promoted. With keys in files it says which
 to put back from your own backup before the install: the KEKs into
-`/etc/xogta/keyring/`, or custody's `/var/lib/vault`. Custody's shard files are not
+`/etc/xogta/keyring/`, with `KEK_VERSION=<number>` on that host's line in the inventory (1 if the KEK was
+never rotated), or custody's `/var/lib/vault`. Custody's shard files are not
 restored; the tokenize service reads the index again from the database at its first
 start.
 
@@ -888,6 +1412,88 @@ An install by v1.10.7 or earlier did replace such a database. What it replaced i
 on that host, beside the new one, as
 `/srv/pg/postgresql/<version>/<vault>_standby.stale-<time>`. `discard-copies` says what it
 may hold. Do not name it for removal before you know that you need nothing of it.
+
+### Rotating the keyring's KEK on an estate
+
+A rotation gives the KEK a new number, and `-kek-version` in `xogta-artio-keyringd` names it. Change
+it with `systemctl edit --full xogta-artio-keyringd` at the step of the rotation that says so. An
+install keeps what the unit says. Releases before 1.0.0.104 wrote 1 there: see "A vault whose keys
+were rotated on 1.0.0.103", below. For a host that lost its
+unit and not its KEK, give the number as `KEK_VERSION=<number>` on that host's line in the inventory.
+
+### A vault whose keys were rotated on 1.0.0.103
+
+An `install` by 1.0.0.103 or earlier writes the number of the first key again. Upgrade such a vault to
+this release before anything else is installed on it. **See first which case it is.** On the
+keyring's host, as root:
+
+    grep -o -- '-kek-version [0-9]*' /etc/systemd/system/xogta-artio-keyringd.service
+    su postgres -c "psql -d keyring -c 'SELECT dek_version, count(*) FROM subject WHERE dek_ct IS NOT NULL GROUP BY 1 ORDER BY 1'"
+    ls /etc/xogta/keyring
+
+**A. The unit names the highest number in that list.** Nothing is wrong, whether `kek-prior` is there
+or not. An install of 1.0.0.103 stops with "two KEKs claim version 1" and changes nothing. This
+release goes through and keeps the number.
+
+**B. The unit names 1 and the list goes up to 2.** An install wrote that. The keyring runs and is never
+ready, people from before the install cannot be read, and people taken in since are recorded
+under 1 and sealed with KEK 2. Nobody is lost. This release stops and changes nothing. With
+KEK 2 in `/etc/xogta/keyring/kek`, as root on that host:
+
+1. The right number, and KEK 2 also as the one of number 1:
+
+        U=/etc/systemd/system/xogta-artio-keyringd.service; K=/etc/xogta/keyring
+        sed -i 's/-kek-version 1 /-kek-version 2 /' $U; systemctl daemon-reload
+        printf '1:%s\n' "$(cat $K/kek)" >$K/kek-prior
+        chown keyvault:keyvault $K/kek-prior; chmod 0400 $K/kek-prior
+        printf "ARTIO_KEYRING_KEK_PRIOR_FILE='%s'\n" $K/kek-prior >>/etc/xogta/keyring.env
+        systemctl restart xogta-artio-keyringd
+
+   Must be seen: somebody from before the install opens, and somebody taken in since.
+2. Everybody under number 2, with an approved rotation as for any other:
+
+        set -a; . /etc/xogta/keyring-operator.env; set +a
+        artio-keyring rotate -from 1 -authorization approved.json
+
+   Must be seen: the list from above has 2 alone, and `/ready` answers 200.
+3. **Do not leave `kek-prior` like that**: number 1 is KEK 2 only for this repair.
+
+        mv $K/kek-prior /root/; sed -i '/^ARTIO_KEYRING_KEK_PRIOR_FILE=/d' /etc/xogta/keyring.env
+        systemctl restart xogta-artio-keyringd
+
+   Must be seen: both of step 1 still open. Then remove `/root/kek-prior`.
+4. **Copies under a retention class.** `rotate` does not move them, and number 1 of the restricted KEK
+   means two keys by now: the original one, for copies from before the rotation, and KEK 2 for those
+   made since the install. In the database, with the time at which that install wrote the unit:
+
+        su postgres -c "psql -d keyring" <<'SQL'
+        UPDATE retained_copy SET dek_version = 2 WHERE dek_version = 1 AND created_at >= '<time of that install>';
+        SQL
+
+   and the ORIGINAL restricted KEK, from your backup, as the one of number 1. Put it on the host as a
+   file, `/root/kek-restricted.original`, and not on a command line, which others can read:
+
+        printf '1:%s\n' "$(cat /root/kek-restricted.original)" >$K/kek-restricted-prior; rm /root/kek-restricted.original
+        chown keyvault:keyvault $K/kek-restricted-prior; chmod 0400 $K/kek-restricted-prior
+        printf "ARTIO_KEYRING_KEK_RESTRICTED_PRIOR_FILE='%s'\n" $K/kek-restricted-prior >>/etc/xogta/keyring.env
+        systemctl restart xogta-artio-keyringd
+
+   The time is a poor witness: a copy that was made again for somebody keeps the time of the first.
+   **So the proof is that each copy opens**; open every one. If the original restricted KEK was
+   destroyed, the copies from before the rotation are lost, and were before the install. Loading
+   somebody again makes a new copy and starts its retention time again: that is no repair.
+
+Then install this release.
+
+**C. Custody, with more than one version of the DEK in its Vault.** An install of 1.0.0.103 names none
+in the unit of `xogta-tok-vaultsvc`. The service then loads the newest alone: everything says ready,
+new cards are taken, and no card from before opens. Nothing is lost. An install of this release names
+every version there is. To put it right before that, with your versions in place of 1 and 2:
+
+    sed -i 's/ -require-secret-files$/ -require-secret-files -dek-versions 1,2/' /etc/systemd/system/xogta-tok-vaultsvc.service
+    systemctl daemon-reload; systemctl restart xogta-tok-vaultsvc
+
+Must be seen: a card from before the install opens.
 
 ### Rotating custody's keys on an estate
 
@@ -901,6 +1507,11 @@ The steps are in artio-custody's README, "Rotation". On an estate, three things 
 - **Run `sync` on the custody host after a new `k_index` or DEK is written to Vault**, and
   before anything is built or sealed under it. Vault's file storage does not sync what it
   writes, and a power cut could take a key that cards already need.
+- **The DEK cannot be rotated on an estate that keeps its keys in HashiCorp Vault.** That takes a
+  second version of the DEK in Vault. The installer's login there may make a key where there is
+  none and never a second version, so that nothing it does can replace one, and the root token
+  is revoked. An install that finds more than one version, made another way, names all of them,
+  and the cards under each open.
 - An install that finds several versions of `k_index` and no `-key-version` in the unit takes
   the one hmacsvc has logged at each start. If it logged two, the install stops:
   give the right one as `K_INDEX_VERSION=<number>` on that host's line in the inventory.

@@ -50,6 +50,12 @@
 - `estate.sh pause` and `resume` turn off the jobs of the estate's Agents for an
   upgrade, and turn the same ones on again.
 
+- `estate.sh backup-keys keyring --for <certificate> --fingerprint <SHA-256>` makes a copy of
+  the keyring's keys, encrypted on its host for whoever keeps it. They open it offline with
+  `--verify`, which shows them a word that is only in the copy, and `--opened` takes it.
+  `verify` warns until a copy with every key of the vault has been opened. `--restore`, on
+  the keyring's host, puts a copy back where every key was lost. Until now the two KEKs were on one host and no command copied them.
+
 ### Fixed
 - **Estate installer: an install could format a disk that was in use.** On a host whose data
   directory was not mounted, it took every NVMe device on which `lsblk` showed no file system
@@ -60,6 +66,13 @@
   host (`DISKS=/dev/disk/by-id/...`), and refuses one with anything on it. Hosts that have
   their disk already are not asked. **If you install 1.0.0.103 or earlier**, see "Disks" in
   docs/ESTATE.md for what to do first.
+- Estate installer: **a vault host that was brought back from an older image cost the newer rows
+  on its standby.** The standby connected to it within seconds, and that primary wrote over
+  the log those rows needed. A standby now looks before every connection whether the
+  primary has all that it has, and stays away if not. **Until each standby has this, which
+  the next `install` brings: stop the standby before a vault host that comes back from an
+  image boots, or take that host off the network.** In either case do not start the vault's
+  services on it. `verify` names a standby without this.
 - Estate installer: `install`, `up` and an upgrade could replace a vault's database.
   After a failover the standby's host was cloned again, which took the promoted
   primary out of service. On a vault host replaced by an empty one the standby was
@@ -100,6 +113,11 @@
   before the vault opens, and an install that was cut goes on from any point. A package
   that was being installed is finished first. No Postgres here starts on the
   distribution's own certificate, which such a cut could leave empty for good.
+- Estate installer: after a power cut while PostgreSQL's packages were being installed, a
+  vault's database could not be made any more, or ran without any setting of ours, its address
+  and TLS among them, and nobody said so. The settings no longer depend on the file that such a
+  cut leaves empty. `install`, `promote` and `rejoin` ask Postgres whether they are in force
+  after each start, and `verify` says when they are not.
 - Estate installer: `verify` and `status` say when the operator's machine has no unseal key
   or installer credential of custody's Vault. An install that was cut could leave them with
   nobody while the vault looked well.
@@ -107,6 +125,19 @@
   the KEKs, or `k_index` and the DEK when HashiCorp Vault was empty or
   `XOGTA_VAULT_RESET=yes` was given. It asks the database first, and makes none when
   there are rows or it cannot be asked.
+- Estate installer: an install or an upgrade wrote `-kek-version 1` into the keyring's unit,
+  also after its KEK was rotated. With the previous KEK still there the keyring did not start.
+  With that one retired it was never ready, opened nobody it had, and still wrapped new
+  people, under a number that is another key's. The install keeps what the unit says,
+  and stops when the vault has keys of a later number. The same install in the middle of a
+  rotation of custody's DEK left every existing card unopened. **If you rotated a key on
+  1.0.0.103 or earlier**, see "A vault whose keys were rotated on 1.0.0.103" in docs/ESTATE.md.
+- Estate installer: an install on a new custody host replaced `vault-operator.env` with the new
+  Vault's, and with it possibly the only unseal key of a backup. The one before stays beside it.
+  After `/var/lib/vault` is put back from a backup, the install renews the unseal key that the
+  host keeps, once the operator's has opened that Vault.
+- Estate installer: a vault host cut between its first card or person and its services could
+  only be sent from `install` to `promote` or `rejoin` and back. It goes through now.
 - Estate installer: custody's units name the versions of `k_index` and the DEK that are in
   use. Without them, a restart of the host during a rotation gave known cards a second
   token, and cards under an older DEK did not open.
