@@ -1,0 +1,119 @@
+#!/bin/sh
+# The inside of standby-gate-test.sh: the gate of a standby, under a real systemd.
+# shellcheck disable=SC2154 # what it sets
+. /test/vault-box.sh
+D=/var/lib/postgresql/$PG_VERSION P=/srv/pg/postgresql/$PG_VERSION
+RUN=/run/xogta-gate UNIT=xogta-standby-gate@keyring_standby
+real() { /usr/bin/systemctl "$@"; }
+here() { su postgres -c "PGOPTIONS='-c synchronous_commit=local' psql -p ${2:-5432} -d keyring -qtAc \"$1\"" 2>/dev/null; }
+state() { cat "$RUN/keyring_standby.state" 2>/dev/null; }
+follows() { [ "$(q "${1:-5433}" 'SELECT status FROM pg_stat_wal_receiver')" = streaming ]; }
+synced() { [ "$(q "${1:-5432}" "SELECT 1 FROM pg_stat_replication WHERE sync_state = 'sync'")" = 1 ]; }
+# within <seconds> <command>...: until it is so; took is how long that was.
+within() {
+	w_most=$1 w_from=$(date +%s%N); shift
+	until "$@"; do
+		took=$((($(date +%s%N) - w_from) / 1000000))
+		[ "$took" -lt $((w_most * 1000)) ] || return 1
+		sleep 0.1
+	done
+	took=$((($(date +%s%N) - w_from) / 1000000))
+}
+says() { state | grep -q "$1"; }
+no_password() { [ -z "$(find $RUN -name 'pass*' 2>/dev/null)" ]; }
+facts() { (. $E/lib.sh; . /etc/xogta/estate.conf; pg_facts "$1") 2>/dev/null; }
+crash() { (. $E/lib.sh; . /etc/xogta/estate.conf; pg_stop_now "$1"); }
+up() { real start "postgresql@$PG_VERSION-$1"; }
+# boot: as after the power was cut on both hosts: nothing runs, /run is empty.
+cut_power() { real stop $UNIT xogta-standby-gate@keyring; crash keyring; crash keyring_standby; rm -f $RUN/*.state; find $RUN -mindepth 1 -delete; }
+boot() { real start --no-block $UNIT xogta-standby-gate@keyring "postgresql@$PG_VERSION-keyring" "postgresql@$PG_VERSION-keyring_standby"; }
+
+echo "-- switched on by an install"
+fresh
+grep -q "the gate of keyring_standby is on" /tmp/out && within 10 follows && ok "an install switches it on, and the standby follows" || { bad "switching it on"; state; }
+auto=$P/keyring_standby/postgresql.auto.conf
+grep -q "passfile=$RUN/keyring_standby/pass" $auto && ! grep -q "password=" $auto && ok "the standby's settings hold no password" || bad "the standby's settings: $(grep primary_conninfo $auto)"
+within 5 no_password && ok "and none is in /run once it is connected" || bad "a password is in $RUN"
+[ "$(stat -c '%a %U' /etc/xogta/gate-keyring_standby.pass)" = "600 root" ] && ok "the one the gate asks with is root's alone" || bad "gate-keyring_standby.pass: $(stat -c '%a %U' /etc/xogta/gate-keyring_standby.pass)"
+
+echo "-- a connection that ends"
+q 5432 'SELECT pg_terminate_backend(pid) FROM pg_stat_replication' >/dev/null; sleep 0.3
+within 15 follows && ok "is made again (after $took ms)" || bad "it does not connect again: $(state)"
+pg_ctlcluster $PG_VERSION keyring restart; within 20 synced && ok "and after a restart of the primary (synchronous after $took ms)" || bad "after a restart: $(state)"
+# The file is there for a moment, for postgres alone.
+seen=""; q 5432 'SELECT pg_terminate_backend(pid) FROM pg_stat_replication' >/dev/null
+for _ in $(seq 1 400); do f=$(stat -c '%a %U' $RUN/keyring_standby/pass 2>/dev/null) && { seen=$f; break; }; sleep 0.02; done
+[ -z "$seen" ] || [ "$seen" = "600 postgres" ] && ok "while the password is there, postgres alone can read it (${seen:-too short to be seen})" || bad "the password in /run is $seen"
+[ "$(stat -c '%a %U' $RUN/keyring_standby)" = "700 postgres" ] || bad "its directory is $(stat -c '%a %U' $RUN/keyring_standby)"
+
+echo "-- the unit killed, at any moment"
+for i in $(seq 1 12); do
+	q 5432 'SELECT pg_terminate_backend(pid) FROM pg_stat_replication' >/dev/null
+	if [ $((i % 2)) = 0 ]; then for _ in $(seq 1 300); do [ ! -e $RUN/keyring_standby/pass ] || break; sleep 0.01; done; else sleep "0.$((i * 7 % 10))"; fi
+	real kill -s KILL $UNIT; sleep 0.3
+	real is-active --quiet $UNIT || no_password || { bad "killed in round $i, it left a password in /run"; break; }
+	within 20 follows || { bad "killed in round $i, the standby does not come back: $(state)"; break; }
+done
+[ "$i" = 12 ] && within 5 no_password && ok "twelve times: no password stays, and the standby comes back" || bad "the unit killed"
+real stop $UNIT; sleep 2; follows && ok "a stream that is up does not need it" || bad "the stream ended with the unit"
+estate verify; grep -q "THE UNIT OF ITS GATE DOES NOT RUN.*systemctl start $UNIT" /tmp/out && ok "and verify says that it does not run" || bad "verify of a gate without its unit"
+real start $UNIT
+
+echo "-- both hosts boot together"
+all=""; for _ in 1 2 3 4 5; do cut_power; boot; within 60 synced || { bad "the pair after a boot: $(state)"; break; }; all="$all $took"; done
+ok "synchronous after$all ms, with the gate"
+# The same without: the setting as it was before.
+real stop $UNIT; mv /etc/xogta/gate-keyring_standby.on /tmp/on; cp -p $auto /tmp/auto.conf
+sed -i "s#passfile=$RUN/keyring_standby/pass#password=pw#" $auto
+all=""; for _ in 1 2 3 4 5; do crash keyring; crash keyring_standby; real start --no-block "postgresql@$PG_VERSION-keyring" "postgresql@$PG_VERSION-keyring_standby"; within 60 synced || bad "without the gate"; all="$all $took"; done
+ok "and after$all ms without it"
+crash keyring_standby; cp -p /tmp/auto.conf $auto; mv /tmp/on /etc/xogta/gate-keyring_standby.on; up keyring_standby; real start $UNIT; within 30 synced || bad "the gate back on: $(state)"
+
+echo "-- the primary's host from an older image, and the standby runs"
+# image <mb>: the standby has 100 rows, and about that much log, that the image lacks.
+image() {
+	# Without autovacuum: what it commits there on its own makes the two histories one that a
+	# person decides about, which is the last case.
+	fresh; within 20 synced; q 5432 'ALTER SYSTEM SET autovacuum = off'; q 5432 'SELECT pg_reload_conf()' >/dev/null; sleep 1; pg_ctlcluster $PG_VERSION keyring stop; rm -rf /tmp/older; cp -a $P/keyring /tmp/older; pg_ctlcluster $PG_VERSION keyring start; within 30 synced || bad "the pair before the image is used"
+	for _ in $(seq 1 "$1"); do q 5432 "SELECT pg_logical_emit_message(false, '', repeat('x', 1000000))" >/dev/null; done
+	q 5432 'INSERT INTO subject SELECT generate_series(101, 200)'; w_rows() { [ "$(rows 5433)" = 200 ]; }; within 20 w_rows || bad "the rows on the standby"
+	crash keyring; mv $P/keyring "/tmp/lost.$(date +%s)"; cp -a /tmp/older $P/keyring; up keyring
+}
+for mb in 0 70; do
+	image $mb; sleep 40
+	follows && bad "$mb MB behind: the standby follows the older primary" || {
+		facts keyring_standby >/tmp/facts; grep -qx log=ok /tmp/facts && says "closed: the primary is behind this standby" && ok "$mb MB behind: 40 s later the standby is not connected, and its log is whole" || bad "$mb MB behind: $(state); $(xargs </tmp/facts)"; }
+	estate promote keyring && [ "$(rows 5432)/$(rows 5433)" = 200/200 ] && ok "  and promote has every row" || bad "  promote, $mb MB behind: rows $(rows 5432)/$(rows 5433)"
+done
+image 0; here 'INSERT INTO subject SELECT generate_series(301, 320)'; here 'CREATE TABLE more AS SELECT generate_series(1, 20000)' >/dev/null; sleep 20
+follows && bad "past it: the standby follows another history" || { facts keyring_standby >/tmp/facts; grep -qx log=ok /tmp/facts && says "gone separate ways" && ok "that primary past it, with rows of its own: the same, and both sides' rows are there" || bad "past it: $(state)"; }
+
+echo "-- what else closes it, and that it opens again by itself"
+fresh; within 20 synced
+here "ALTER ROLE replicator PASSWORD 'another'" >/dev/null; q 5432 'SELECT pg_terminate_backend(pid) FROM pg_stat_replication' >/dev/null
+within 15 says "refuses its password" && ok "another password: it says so" || bad "another password: $(state)"
+estate verify; grep -q "Its gate is closed: the primary refuses its password" /tmp/out && ok "  and so does verify" || bad "verify with another password"
+sleep 20; here "ALTER ROLE replicator PASSWORD 'pw'" >/dev/null; within 15 synced && ok "  put right after a while, it connects within $took ms" || bad "after the password: $(state)"
+cp -p $D/keyring/server.crt /tmp/crt; cp -p $D/keyring/server.key /tmp/key
+openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj /CN=x -keyout /tmp/k2 -out /tmp/c2 2>/dev/null; cat /tmp/c2 >$D/keyring/server.crt; cat /tmp/k2 >$D/keyring/server.key
+pg_ctlcluster $PG_VERSION keyring reload; sleep 1; q 5432 'SELECT pg_terminate_backend(pid) FROM pg_stat_replication' >/dev/null
+within 15 says "certificate is refused" && ok "another certificate: it says so" || bad "another certificate: $(state)"
+cat /tmp/crt >$D/keyring/server.crt; cat /tmp/key >$D/keyring/server.key; pg_ctlcluster $PG_VERSION keyring reload; within 15 synced && ok "  and connects once it is right" || bad "after the certificate: $(state)"
+
+echo "-- promote and back, with a gate on both sides"
+if estate promote keyring && [ "$(rows 5432)/$(rows 5433)" = 100/100 ] && grep -q "passfile=$RUN/keyring/pass" $P/keyring/postgresql.auto.conf && within 20 synced 5433; then ok "promoted, and the other side is behind its own gate"; else bad "promote: $(cat $RUN/keyring.state)"; fi
+q 5433 'SELECT pg_terminate_backend(pid) FROM pg_stat_replication' >/dev/null; sleep 0.3; within 20 synced 5433 && ok "  which opens for it (after $took ms)" || bad "the gate of the vault's host: $(cat $RUN/keyring.state)"
+estate promote keyring && [ "$(rows 5432)/$(rows 5433)" = 100/100 ] && within 20 synced && ok "and back" || bad "failing back: $(state)"
+
+echo "-- an estate without it is installed again, one host at a time, while it takes people"
+fresh; within 20 synced; real disable --now $UNIT xogta-standby-gate@keyring 2>/dev/null; rm -f /etc/xogta/gate-*
+sed -i "s#passfile=$RUN/keyring_standby/pass#password=pw#" $auto; pg_ctlcluster $PG_VERSION keyring_standby reload; sleep 7; within 20 synced || bad "the pair without a gate"
+: >/tmp/gaps; (gap=0; while [ ! -e /tmp/enough ]; do if synced; then [ $gap = 0 ] || echo $gap >>/tmp/gaps; gap=0; else gap=$((gap + 1)); fi; sleep 0.1; done) &
+for h in kr-sb kr; do
+	if ONLY=$h estate install; then ok "$h alone"; else bad "$h alone"; fi
+	within 30 synced || bad "no standby after $h alone: $(state)"
+done
+: >/tmp/enough; wait; rm /tmp/enough
+grep -q "passfile=" $auto && ok "it is on after that. Without a synchronous standby, in tenths of a second: $(xargs </tmp/gaps)" || bad "it is not on after installing one host at a time"
+[ "$(sort -n /tmp/gaps | tail -n 1)" -lt 300 ] || bad "the longest time without a standby was $(sort -n /tmp/gaps | tail -n 1) tenths of a second"
+exit "$fails"

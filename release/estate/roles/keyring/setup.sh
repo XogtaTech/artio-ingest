@@ -132,6 +132,9 @@ else
 	pg_wait_sync "$PG_PORT" || fail "the standby did not reach sync; artio-keyringd would refuse to mint"
 fi
 say "postgres up: primary $PG_PORT, standby synchronous"
+# Beside a primary it does nothing. It is there for the day this side is the standby.
+gate_files keyring "$here/lib.sh"
+[ -n "${KEYRING_STANDBY_IP:-}" ] || gate_on keyring_standby "$here/lib.sh"
 
 step "database and credentials"
 if [ -s /etc/xogta/keyring-db.env ]; then

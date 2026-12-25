@@ -767,16 +767,30 @@ key is destroyed does.
 
 ### A vault host brought back from an older image
 
-Its database has less than its standby, and may take rows of its own at once. **Take such a
-host off the network, or stop the standby, before it boots.** Then run `verify`:
+Its database has less than its standby, and it may take rows of its own at once. The standby
+does not connect to it: before every connection a unit on the standby's host,
+`xogta-standby-gate@<cluster>`, asks the primary for its position and for the end of the log
+that both have, and lets the standby in only when that primary has all that it has. So its log
+stays whole, and `verify` says how to go on:
 
-- The host has taken nothing since: `promote` makes the standby the primary, and the
+- The host has committed nothing since: `promote` makes the standby the primary, and the
   older one a copy of it.
-- Both took rows: a person decides, as above.
-- **"URGENT ... has lost the log it would need to start again"**: the older primary wrote
-  over it. The standby still answers with all its rows, and only as long as it runs. Do not
-  stop or restart it, nor its host. The message has the commands to stop the vault's services and
-  to save its rows to a file. Do that first, and ask for help before anything else.
+- It has commits of its own: a person decides, as above. That is usual when the host has
+  been up for a minute, as Postgres's own maintenance commits too; the message says when none of them
+  wrote a row of the vault.
+
+An estate gets the gate with its next `install`. **Until each standby has it, take a vault
+host that is brought back from an image off the network, or stop its standby, before it
+boots.** Without it the older primary writes over the standby's log within half a minute. `verify`
+then says "URGENT": the standby still answers with all its rows, and only as long as it runs.
+Do not stop or restart it, nor its host. The message has the commands to stop the vault's
+services and to save its rows to a file. Do that first, and ask for help before anything else.
+
+The gate is closed after a boot, and whenever the primary cannot be asked. A connection that is up
+is left alone. `verify` names what keeps it closed: the primary does not answer, is behind, has another
+history, or refuses the password or the certificate. It opens by itself once that is put right,
+and `rejoin` gives the standby the password there is now. The password itself lies in `/run`
+for the moment in which Postgres connects, for the postgres user alone.
 
 ### Losing a vault host
 

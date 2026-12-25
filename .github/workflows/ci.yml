@@ -612,6 +612,19 @@ jobs:
             echo "::group::$t"; /bin/sh "release/estate/test/$t-test.sh"; echo "::endgroup::"
           done
 
+  # A standby reaches its primary only when that has all it has.
+  estate-standby-gate:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    name: the gate of a vault's standby, under systemd
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: release/estate/test/standby-gate-test.sh
+
   no-test-jars:
     needs: changes
     if: needs.changes.outputs.code == 'true'
@@ -855,7 +868,7 @@ jobs:
   # change was Markdown alone (code=false). Cancelled or failed always fails.
   ci-required:
     name: ci-required
-    needs: [changes, go-module, kafka-broker, cdp-compat, kafka-cdp, ship-s3, kerberos-cdp, contract-secrets, bus-renew, run-job, estate-pinned-downloads, estate-pair-states, estate-pair-systemd, estate-on-macos, no-test-jars, release-channel, manifest-chain, extract-postgres, one-version, artio-ingest-api, artio-ingest-ui, windows]
+    needs: [changes, go-module, kafka-broker, cdp-compat, kafka-cdp, ship-s3, kerberos-cdp, contract-secrets, bus-renew, run-job, estate-pinned-downloads, estate-pair-states, estate-pair-systemd, estate-on-macos, estate-standby-gate, no-test-jars, release-channel, manifest-chain, extract-postgres, one-version, artio-ingest-api, artio-ingest-ui, windows]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5

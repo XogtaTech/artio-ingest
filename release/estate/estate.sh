@@ -1952,7 +1952,12 @@ EOF
 	case $standby in
 		"" ) say="does not answer"; wrong="it is stopped, or does not start: journalctl -u $unit" ;;
 		t ) say="standby, ${receiver:-not connected to its primary}"
-			[ "$receiver" = streaming ] || wrong="it does not follow its primary, which cannot mint without it" ;;
+			[ "$receiver" = streaming ] || wrong="it does not follow its primary, which cannot mint without it"
+			if [ -e "/etc/xogta/gate-$cl.on" ]; then
+				if ! systemctl is-active --quiet "xogta-standby-gate@$cl"; then
+					wrong="${wrong:+$wrong; }THE UNIT OF ITS GATE DOES NOT RUN, so it could not connect again: systemctl start xogta-standby-gate@$cl"
+				elif [ "$receiver" != streaming ]; then wrong="$wrong. Its gate is $(cat "/run/xogta-gate/$cl.state" 2>/dev/null)"; fi
+			fi ;;
 		* ) say="primary, ${attached:-no standby attached}"
 			[ "$synced" != 0 ] || wrong="NO SYNCHRONOUS STANDBY: the vault does not mint" ;;
 	esac
