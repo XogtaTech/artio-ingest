@@ -161,7 +161,30 @@ CARDS='{"pans":["4000000000000002","4111111111111111"]}'
 known() { [ "$(ask cu lookup "$CARDS" | jq -c .tokens)" = "$TOKENS" ] || die "a card has another token, or none: $1"; }
 settled() { # after a restart: until both answer, whatever they answer
 	for _ in $(seq 1 60); do [ -z "$(ask cu lookup "$CARDS" | jq -c '.tokens // empty')" ] || [ -z "$(ask kr decrypt '{"subjects":["customer:0"],"values":["x"]}')" ] || return 0; sleep 1; done; }
-all_there() { opens customer:1 "$A" first "$1"; known "$1"; ok "$1: every value opens and every card has its token"; }
+# Somebody under a hold who was erased: the operational key is gone, and the copy under the
+# restricted KEK is the only one left.
+held_and_erased() {
+	[ -n "$(seal customer:held gone ',"retention_class":"aml"')" ] || die "no key for the one to be held"
+	ask kr erase '{"subject":"customer:held","reason":"the test"}' | jq -e '.retained and (.keys_destroyed | length > 0)' >/dev/null || die "the erasure: $(cat "$W/asked")"
+	COPY=$(copy_of) && [ "$COPY" != paused ] || die "the retained copy does not open: $(cat "$W/asked")"
+}
+# copy_of: the key in that copy, with its name; or that it is not read now, as an investigation
+# is refused while no standby would keep its record.
+copy_of() {
+	local t got
+	for t in 1 2 3 4 5 6; do
+		got=$(ask kr investigate '{"subject":"customer:held","authority":"FIU","reference":"T-1"}') || got=""
+		case $got in *'"key":"'* ) printf '%s' "$got" | jq -r '.key_id + "/" + .key'; return ;; esac
+		sleep 1
+	done
+	case $got in *"synchronous replication is not being enforced"* ) echo paused ;; * ) return 1 ;; esac
+}
+all_there() {
+	opens customer:1 "$A" first "$1"; known "$1"
+	local copy; copy=$(copy_of) || copy=""
+	case $copy in "$COPY" | paused ) ;; * ) die "the copy kept of an erased person does not open, or is another key: $1" ;; esac
+	ok "$1: every value opens, every card has its token, and the copy of an erased person $([ "$copy" = paused ] && echo "waits for a standby" || echo opens)"
+}
 # new_ones <n> <when>: as a client does, which tries again when a vault says 503: the first to
 # ask after a standby has connected is told so, and makes the vault look whether it follows.
 new_ones() {
@@ -187,6 +210,7 @@ pids() { on kr 'systemctl show xogta-artio-keyringd -p MainPID --value'; on cu '
 for _ in $(seq 1 30); do A=$(seal customer:1 first ',"retention_class":"aml"') || A=""; [ -z "$A" ] || break; sleep 1; done # it was restarted
 [ -n "$A" ] || die "the keyring takes nobody after its install"
 TOKENS=$(ask cu tokenize "$CARDS" | jq -c .tokens)
+held_and_erased
 all_there "installed on files"
 P=$(pids); must promote keyring; must promote custody
 [ "$P" = "$(pids)" ] || die "a failover restarted a process that holds a key"
@@ -402,6 +426,27 @@ switched() { # as in docs/ESTATE.md; the files are carried between the machines
 	[ "$(kms_of kr keyring current)$(kms_of cu custody current)$(kms_of kr keyring previous)" = vault-bvault-bvault-a ] || die "the vaults are not on the second KMS"
 }
 refuses "a move that nobody approved" "nothing was moved" key-custody keyring switch vault-b approval
+# The connection breaks while the vault host works, which it does for as long as the new KMS
+# says nothing.
+as_written request /work 1p
+docker exec "$N-op" cp /work/estate-state/kr/request-keyring-switch /approver/a/
+as_written approve-switch /approver/a 1,3p
+docker exec "$N-op" cp /approver/a/approval-keyring /work/
+docker pause "$N-kms-b" >/dev/null
+(quietly; estate key-custody keyring switch vault-b approval-keyring) & cut=$!
+on kr 'for i in $(seq 300); do ! pgrep -f "[k]ey-custody.sh switch" >/dev/null || exit 0; sleep 0.2; done; exit 1' || die "the switch did not begin"
+on op 'pkill -9 -f "[s]sh .*key-custody.sh switch"' || die "there was no connection to break"
+if wait "$cut"; then die "a switch whose connection broke says that it went through"; fi
+on op 'tail -n 1 /work/estate-state/fence-audit.log' | grep -q "NOT KNOWN how it ended" || die "the log does not say that it is not known"
+refuses "a second command while the first one still runs on the host" "at work on kr" key-custody keyring back
+refuses "an install beside it" "Nothing has been installed" install
+refuses "clearing it" "nothing was cleared" key-custody keyring clear
+docker unpause "$N-kms-b" >/dev/null
+on kr 'for i in $(seq 600); do pgrep -f "[k]ey-custody.sh switch" >/dev/null || exit 0; sleep 0.2; done; exit 1' || die "the switch does not end"
+must key-custody keyring clear; must status
+[ "$(kms_of kr keyring current)" = vault-a ] || must key-custody keyring back
+must key-custody keyring check
+all_there "a switch whose connection broke, cleared"
 switched; must verify; must status
 grep -q 'keys: in the previous KMS vault-a as well, last proved 2' "$W/out" || die "status does not say what the previous KMS is"
 all_there "on the second KMS"; new_ones 5 "on the second KMS"
