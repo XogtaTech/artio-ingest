@@ -40,6 +40,10 @@
   certificate. Every file such a host needs is now on the disk before the next step,
   the KEKs, `k_index` and the DEK before anything is wrapped under them. A copy of the
   certificate that is empty or damaged is put right by `install`, `promote` and `rejoin`.
+- Estate installer: a custody install that was cut before its end could leave the unseal
+  key and the installer's credential with nobody, and could not be run again. No key is
+  made and no card taken now before the operator has both on disk, and `install` goes on
+  from wherever it was cut.
 - Estate installer: the keyring's service no longer goes down with the Postgres on its
   own host, which after a failover is not its database.
 - Estate installer: a step that waits says what for. `verify` names `rejoin` for a

@@ -191,7 +191,12 @@ unseal_key_here() {
 # were there open. No key is made, and no Vault destroyed, beside them.
 cards_here() { holds_rows custody "$PG_PORT" tokenization vault pan_index; }
 
+# UNUSED is there from before this host's Vault is initialised until the operator has its
+# unseal key. No key is made in it before that, so a run that was cut in between has lost
+# a Vault with nothing in it, and the next one begins again.
+UNUSED=/etc/xogta/vault-unused
 vault_init() {
+	put_file "$UNUSED" 0600 </dev/null
 	out=$(vault operator init -key-shares=1 -key-threshold=1 -format=json)
 	VAULT_UNSEAL_KEY=$(printf '%s' "$out" | jq -r '.unseal_keys_b64[0]')
 	VAULT_ROOT_TOKEN=$(printf '%s' "$out" | jq -r '.root_token')
@@ -202,7 +207,42 @@ vault_init() {
 	rm -f "$UNSEAL_CRED" "$UNSEAL_PLAIN"
 }
 
-if vault status -format=json 2>/dev/null | jq -e '.initialized == false' >/dev/null; then
+vault_reset() {
+	systemctl stop vault >/dev/null 2>&1 || true
+	rm -rf /var/lib/vault/*
+	systemctl start vault
+	vault_wait || fail "HashiCorp Vault did not come back after the reset"
+	vault_init
+}
+
+# vault_unseal opens this host's Vault with the key at hand.
+vault_unseal() {
+	printf '{"key":"%s"}' "$VAULT_UNSEAL_KEY" |
+		curl -fsS --cacert "$VAULT_CACERT" -X PUT --data-binary @- "$VAULT_ADDR/v1/sys/unseal" >/dev/null
+	vault status -format=json | jq -e '.sealed == false' >/dev/null
+}
+
+# root_again makes a root token with the unseal key, to issue the installer's credential
+# once more: one that was made and never reached the operator is of use to nobody. Vault
+# answers that request without a token only if its configuration says so, which it does
+# for these moments; it listens on this host alone.
+VAULT_HCL=/etc/vault.d/vault.hcl
+root_again() {
+	grep -v '^enable_unauthenticated_access' "$VAULT_HCL" >/run/xogta/vault.hcl
+	{ cat /run/xogta/vault.hcl; echo 'enable_unauthenticated_access = ["generate-root"]'; } | put_file "$VAULT_HCL" 0640 vault:vault
+	systemctl restart vault && vault_wait && vault_unseal || return 1
+	otp=$(vault operator generate-root -generate-otp) &&
+		nonce=$(vault operator generate-root -init -otp="$otp" -format=json | jq -r .nonce) &&
+		token=$(printf '%s' "$VAULT_UNSEAL_KEY" | vault operator generate-root -nonce="$nonce" -format=json - | jq -r '.encoded_root_token // .encoded_token') &&
+		VAULT_ROOT_TOKEN=$(vault operator generate-root -decode="$token" -otp="$otp") || VAULT_ROOT_TOKEN=""
+	put_file "$VAULT_HCL" 0640 vault:vault </run/xogta/vault.hcl
+	systemctl restart vault && vault_wait && vault_unseal && [ -n "$VAULT_ROOT_TOKEN" ]
+}
+
+if [ -e "$UNUSED" ] && ! cards_here && vault status -format=json 2>/dev/null | jq -e '.initialized == true' >/dev/null; then
+	vault_reset
+	say "vault initialised again: an earlier install stopped before the operator had its unseal key, and nothing was in it"
+elif vault status -format=json 2>/dev/null | jq -e '.initialized == false' >/dev/null; then
 	! cards_here ||
 		fail "the database on this host holds cards, and HashiCorp Vault at /var/lib/vault is empty. Nothing was made: new keys would give every card a second token and open none. Restore /var/lib/vault from your backup."
 	vault_init
@@ -217,23 +257,26 @@ elif [ -z "$VAULT_UNSEAL_KEY" ] && [ "${XOGTA_VAULT_RESET:-no}" = yes ]; then
 	! cards_here ||
 		fail "XOGTA_VAULT_RESET=yes would destroy the keys of the cards in this host's database. Nothing was destroyed. Restore estate-state/<host>/vault-operator.env, which has the unseal key, or /var/lib/vault, from your backup."
 	warn "XOGTA_VAULT_RESET=yes: destroying the unopenable vault at /var/lib/vault and starting again"
-	systemctl stop vault >/dev/null 2>&1 || true
-	rm -rf /var/lib/vault/*
-	systemctl start vault
-	vault_wait || fail "HashiCorp Vault did not come back after the reset"
-	vault_init
+	vault_reset
 	say "vault re-initialised"
 elif [ -z "$VAULT_UNSEAL_KEY" ] && vault status -format=json 2>/dev/null | jq -e '.sealed == true' >/dev/null; then
-	fail "vault at /var/lib/vault is sealed and no unseal key is available to this install.
+	fail "vault at /var/lib/vault is sealed and no unseal key is available to this install. If there is none anywhere, nobody can read the keys in it, nor any card sealed with them.
   estate.sh supplies it from estate-state/<host>/vault-operator.env (VAULT_UNSEAL=manual), or this host
   keeps it in $UNSEAL_CRED (VAULT_UNSEAL=local). Restore that file, or unseal by hand and re-run.
   If this host has never held real keys — a failed first install, which is the usual cause — recover with:
       XOGTA_VAULT_RESET=yes sh /opt/xogta/custody/current/role/setup.sh"
 fi
 if vault status -format=json | jq -e '.sealed == true' >/dev/null; then
-	printf '{"key":"%s"}' "$VAULT_UNSEAL_KEY" |
-		curl -fsS --cacert "$VAULT_CACERT" -X PUT --data-binary @- "$VAULT_ADDR/v1/sys/unseal" >/dev/null
-	vault status -format=json | jq -e '.sealed == false' >/dev/null || fail "the unseal key did not open this vault"
+	vault_unseal || fail "the unseal key did not open this vault"
+fi
+
+# An install of v1.10.7 or earlier that was cut before it ended left keys in use, and the
+# installer's credential and perhaps the unseal key with nobody.
+if [ -z "$VAULT_ROOT_TOKEN" ] && [ -z "$VAULT_INSTALLER_SECRET_ID" ] && [ -n "$VAULT_UNSEAL_KEY" ]; then
+	root_again || fail "no credential for this Vault reached the operator, and it does not take its unseal key for a new one. The keys in it are untouched, and custody goes on as long as this host unseals itself. Keep a copy of /var/lib/vault and of $UNSEAL_CRED's key"
+	write_secret_env "$HANDOFF_ENV" "VAULT_UNSEAL_KEY=$VAULT_UNSEAL_KEY"
+	handoff=yes
+	say "this Vault's credential never reached the operator; making another with its unseal key"
 fi
 
 # ---- An administrative token for this install.
@@ -272,10 +315,11 @@ POLICY
 	say "root token revoked; later installs use the xogta-installer AppRole"
 	VAULT_ROOT_TOKEN=""
 fi
-# With VAULT_UNSEAL=manual the only unseal key is in memory here until the operator has
-# it. No key is made in this Vault, and so no card taken, before that: after a power cut
-# nobody could open them. estate.sh takes it while this runs, and removes it.
-if [ "$handoff" = yes ] && [ "$VAULT_UNSEAL" = manual ]; then
+# The unseal key and the installer's credential are in memory here until the operator has
+# them on disk. No key is made in this Vault, and so no card taken, before that: after a
+# power cut nobody could open them, or go on with the install. estate.sh takes them while
+# this runs, and removes them here.
+if [ "$handoff" = yes ]; then
 	say "waiting for the operator's machine to take this Vault's unseal key ($HANDOFF_ENV)"
 	n=0; while [ -e "$HANDOFF_ENV" ]; do
 		n=$((n + 1))
@@ -283,6 +327,8 @@ if [ "$handoff" = yes ] && [ "$VAULT_UNSEAL" = manual ]; then
 		sleep 5
 	done
 fi
+rm -f "$UNUSED"
+sync /etc/xogta
 [ -n "$VAULT_INSTALLER_ROLE_ID" ] && [ -n "$VAULT_INSTALLER_SECRET_ID" ] ||
 	fail "no credential for Vault: estate.sh supplies the installer AppRole from estate-state/<host>/vault-operator.env.
   Run this role through \"sh estate.sh install\", or put that file at $OPERATOR_ENV first."

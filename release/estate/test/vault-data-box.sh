@@ -252,12 +252,12 @@ vault_up() { [ ! -s /tmp/vault.pid ] || kill "$(cat /tmp/vault.pid)" 2>/dev/null
 {
 	echo 'set -eu; . /estate/lib.sh; PG_PORT=5434 VAULT_UNSEAL=local VAULT_CACERT=/dev/null'
 	echo 'vault_wait() { sleep 1; }; unseal_key_here() { :; }'
-	echo 'systemctl() { case "$*" in "stop vault" ) kill "$(cat /tmp/vault.pid)"; sleep 1 ;; "start vault" ) vault server -config=/etc/vault.hcl >/tmp/vault.log 2>&1 & echo $! >/tmp/vault.pid; sleep 2 ;; esac; }'
+	echo 'systemctl() { case "$*" in "stop vault" ) kill "$(cat /tmp/vault.pid)"; sleep 1 ;; "start vault" ) vault server -config=/etc/vault.hcl >/tmp/vault.log 2>&1 & echo $! >/tmp/vault.pid; sleep 2 ;; "restart vault" ) systemctl stop vault; systemctl start vault ;; esac; }'
 	echo 'curl() { cat >/dev/null; vault operator unseal "$VAULT_UNSEAL_KEY" >/dev/null; }'
 	part custody '^UNSEAL_CRED=' '^install -d -m 0700 \/run\/xogta'
-	echo 'HANDOFF_ENV=/run/xogta/handoff VAULT_UNSEAL_KEY=${KEY:-} VAULT_ROOT_TOKEN=${ROOT:-}'
+	echo 'HANDOFF_ENV=/run/xogta/handoff VAULT_UNSEAL_KEY=${KEY:-} VAULT_ROOT_TOKEN=${ROOT:-} VAULT_INSTALLER_SECRET_ID= handoff=no'
 	part custody '^# cards_here' '^vault_init() {'
-	part custody '^vault_init() {' '^# ---- An administrative token'
+	part custody '^vault_init() {' '^# ---- An administrative token' | sed 's#^VAULT_HCL=.*#VAULT_HCL=/etc/vault.hcl#'
 	echo 'export VAULT_TOKEN=$VAULT_ROOT_TOKEN; vault secrets enable -path=secret -version=2 kv >/dev/null 2>&1 || true'
 	part custody '^step "key material' '^# The capability split'
 	echo 'echo "KEY=$VAULT_UNSEAL_KEY ROOT=$VAULT_ROOT_TOKEN" >/tmp/keys'
@@ -290,10 +290,22 @@ su postgres -c "psql -p 5434 -d tokenization -qc 'TRUNCATE vault'"
 custody A=1 && ok "custody: a vault with no cards is made" || bad "custody: a vault with no cards"
 
 echo "-- a new Vault whose only unseal key is still in memory"
-sed -n '/^if \[ "$handoff" = yes \] && \[ "$VAULT_UNSEAL" = manual \]; then/,/^fi$/p' $E/roles/custody/setup.sh >/tmp/wait.sh
+sed -n '/^if \[ "$handoff" = yes \]; then/,/^fi$/p' $E/roles/custody/setup.sh >/tmp/wait.sh
 [ "$(wc -l </tmp/wait.sh)" -gt 5 ] || bad "custody: the wait for the unseal key to be taken is gone"
-waits() { (. $E/lib.sh; sleep() { command sleep 1; }; export handoff=yes VAULT_UNSEAL=$1 HANDOFF_ENV=/tmp/handoff OPERATOR_ENV=/tmp/op HANDOFF_TRIES=4; . /tmp/wait.sh; echo went on) >/tmp/out 2>&1; }
-: >/tmp/handoff; waits manual; grep -q "went on" /tmp/out && bad "custody: keys would be made while the unseal key is only in memory" || { grep -q "only unseal key" /tmp/out && ok "custody: no key is made in a Vault nobody else can open" || bad "custody: the wait"; }
-(sleep 2; rm /tmp/handoff) & waits manual; grep -q "went on" /tmp/out && ok "custody: it goes on once the operator has the unseal key" || bad "custody: it does not go on"
-: >/tmp/handoff; waits local; grep -q "went on" /tmp/out && ok "custody: a host that keeps the key itself does not wait" || bad "custody: a local unseal key"
+waits() { (. $E/lib.sh; sleep() { command sleep 1; }; export handoff=yes HANDOFF_ENV=/tmp/handoff OPERATOR_ENV=/tmp/op HANDOFF_TRIES=4; . /tmp/wait.sh; echo went on) >/tmp/out 2>&1; }
+: >/tmp/handoff; waits; grep -q "went on" /tmp/out && bad "custody: keys would be made while the unseal key is only in memory" || { grep -q "only unseal key" /tmp/out && ok "custody: no key is made in a Vault nobody else can open" || bad "custody: the wait"; }
+(sleep 2; rm /tmp/handoff) & waits; grep -q "went on" /tmp/out && ok "custody: it goes on once the operator has the unseal key" || bad "custody: it does not go on"
+
+echo "-- a new Vault, and the install cut before the operator had anything of it"
+kill "$(cat /tmp/vault.pid)"; sleep 1; rm -rf /var/lib/vault /etc/xogta/vault-u* /run/xogta/handoff; mkdir /var/lib/vault; vault_up
+su postgres -c "psql -p 5434 -d tokenization -qc 'TRUNCATE vault'"
+sed '/vault secrets enable -path=secret/,$d' /tmp/custody.sh >/tmp/custody-cut.sh # it has initialised it, and made no key
+CONFIRM=$(env sh /tmp/custody-cut.sh 2>&1); vault_up; rm -f /run/xogta/handoff # the power is cut
+[ -e /etc/xogta/vault-unused ] || bad "custody: nothing says that this Vault was never used: $CONFIRM"
+custody A=1 && grep -q "initialised again" /tmp/out && ok "custody: the next install begins again by itself" || bad "custody: an install cut before the hand-over"
+. /tmp/keys; rm -f /etc/xogta/vault-unused # the operator has it now, and keys are made
+su postgres -c "psql -p 5434 -d tokenization -qc 'INSERT INTO vault VALUES (1)'"; made=$(index)
+# As v1.10.7 left it: keys in use, the unseal key on the host, and nothing with the operator.
+custody "KEY=$KEY" && [ -n "$made" ] && . /tmp/keys && [ "$(index)" = "$made" ] && ok "custody: with the unseal key it makes itself another credential, and keeps the keys" || bad "custody: a hand-over that was lost"
+grep -q enable_unauthenticated /etc/vault.hcl && bad "custody: Vault still answers without a token" || { vault operator generate-root -status >/dev/null 2>&1 && bad "custody: Vault still answers without a token" || ok "custody: and Vault asks for a token again"; }
 exit $fails

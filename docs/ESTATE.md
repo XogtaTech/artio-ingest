@@ -215,12 +215,19 @@ ends.
 The **unseal key** and the **installer's secret_id** are handed to the
 operator: the role writes them to `/run/xogta/vault-handoff.env` (memory),
 and `estate.sh install` moves them to `estate-state/<host>/vault-operator.env`
-(0600) and deletes them from the host. With `VAULT_UNSEAL=manual` no key is made in
-a new Vault, and no card taken, before it has. Move a copy of that file to your secure
+(0600) and deletes them from the host. No key is made in a new Vault, and no
+card taken, before it has: an install that is cut before that begins again by itself.
+Move a copy of that file to your secure
 store: it is the only way to unseal the vault if the host loses its own copy,
 and `estate.sh` needs it for every later custody install, which gets it over
 ssh's stdin into `/run/xogta/vault-operator.env` for the length of the
 install only. Nothing under `/etc/xogta` holds either.
+
+An install of v1.10.7 or earlier that was cut before its end could leave Vault in use and
+`vault-operator.env` nowhere. Run `install` again. With `VAULT_UNSEAL=local` the host has
+the unseal key, and the install makes the operator another credential with it. Without the
+key, nobody can open that Vault once it is sealed: while the custody services still run,
+their cards can be read through them and nowhere else, so do not restart the host.
 
 What happens after a restart is `VAULT_UNSEAL` in the inventory:
 

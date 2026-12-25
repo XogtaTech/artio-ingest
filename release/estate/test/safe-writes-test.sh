@@ -49,9 +49,9 @@ X
 # A daemon's own setting that is made again, a package list, a password file that lives
 # for one command, a kernel switch, a word in a message, a scrape configuration on the control host, and directories that are
 # moved whole and synced before the clone's mark goes.
-scan() { # scan <name> <file>
+scan() { # scan <name> <file>; /run is memory
 	sed -e 's/^[[:space:]]*#.*//' "$2" | grep -nE '(^|[^0-9&>])>>? *"?(\$|/)|(^|[;&|[:space:]])(cp|mv|tee|ln) |install -[om]' |
-		grep -vE '> *"?/dev/null|install -d' | while IFS= read -r l; do
+		grep -vE '> *"?/(dev/null|run/)|install -d' | while IFS= read -r l; do
 		known=no
 		while IFS= read -r a; do
 			[ "${a%%: *}" = "$1" ] || continue
