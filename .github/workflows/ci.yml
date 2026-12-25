@@ -483,6 +483,11 @@ jobs:
       # A bucket an earlier install made is not a failure; none at all is.
       - name: the target's bucket is there, or the install fails
         run: release/estate/test/bucket-ready-test.sh
+      # After a restart the tunnel can come up after the database.
+      - name: Postgres and a daemon answer on an estate address that comes up late
+        run: sudo release/estate/test/boot-address-test.sh
+      - name: status and verify name a primary with no standby, or off its address
+        run: release/estate/test/pair-check-test.sh
       # An Agent's database role on the bus, with the tables and the grants of
       # an earlier artio-orchestra release, then the same estate upgraded to the
       # release the platform pins. Bump ARTIO_ORCHESTRA_NEXT with that pin, and

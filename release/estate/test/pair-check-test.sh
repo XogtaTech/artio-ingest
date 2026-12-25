@@ -1,0 +1,81 @@
+#!/bin/sh
+# What "status" and "verify" say of a vault's database: a primary with no
+# standby, or one that does not listen on the estate address, is called out and
+# fails verify. The hosts are stubbed: PostgreSQL's answers are lines here.
+#
+#   release/estate/test/pair-check-test.sh
+#
+# Needs sh and openssl.
+set -eu
+HERE=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
+T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
+cd "$T"
+cat >estate.inventory <<'INV'
+ESTATE_NAME=lab
+VERSION=1.0.0
+TRANSPORT=wireguard
+HOSTS="
+kr     keyring  203.0.113.11  10.0.0.11
+kr-sb  standby  203.0.113.12  10.0.0.12  STANDBY_OF=keyring
+src    source   203.0.113.13  10.0.0.13
+"
+INV
+mkdir bin estate-state etc
+echo THIS_BIND_IP=10.0.0.11 >etc/kr; echo THIS_BIND_IP=10.0.0.12 >etc/kr-sb
+# ssh runs the databases' script here, as the host it was sent to; the check
+# of the secrets passes.
+cat >bin/ssh <<STUB
+#!/bin/sh
+case \$* in *203.0.113.11*) H=kr ;; *203.0.113.12*) H=kr-sb ;; *) H=src ;; esac
+export H; s=\$(cat)
+case \$s in *pg_stat_wal_receiver* ) [ ! -e "$T/\$H.away" ] || exit 255
+	printf '%s' "\$s" | sed "s|/etc/xogta/estate.conf|$T/etc/\$H|" | sh ;;
+* ) echo ok ;; esac
+STUB
+printf '#!/bin/sh\ncat "%s/$H.clusters"\n' "$T" >bin/pg_lsclusters
+printf '#!/bin/sh\ncat >/dev/null; cat "%s/$H.answer"\n' "$T" >bin/su
+printf '#!/bin/sh\ncat "%s/$H.ss"\n' "$T" >bin/ss
+chmod +x bin/*; PATH=$T/bin:$PATH; export PATH
+echo "17 keyring 5432 online postgres /d /l" >kr.clusters
+echo "17 keyring_standby 5432 online,recovery postgres /d /l" >kr-sb.clusters
+well() {
+	echo "f|localhost,10.0.0.11|standby1 10.0.0.12 sync|1|" >kr.answer
+	echo "t|localhost,10.0.0.12||0|streaming" >kr-sb.answer
+	for h in "kr 10.0.0.11" "kr-sb 10.0.0.12"; do
+		printf 'LISTEN 0 200 127.0.0.1:5432 0.0.0.0:*\nLISTEN 0 200 %s:5432 0.0.0.0:*\n' "${h#* }" >"${h% *}.ss"
+	done
+}
+fails=0
+check() { if [ "$2" = "$3" ]; then echo "ok   $1"; else echo "FAIL $1: got '$2', want '$3'"; cat out; fails=$((fails + 1)); fi; }
+verify() { rc=0; sh "$HERE/../estate.sh" verify >out 2>&1 || rc=$?; echo "$rc"; }
+says() { grep -c -- "$1" out || true; }
+
+well
+check "a pair as it should be passes" "$(verify) $(says 'database keyring: primary, standby1 10.0.0.12 sync$') $(says '<-')" "0 1 0"
+# After a restart in which the tunnel came second.
+echo "LISTEN 0 200 127.0.0.1:5432 0.0.0.0:*" >kr.ss
+echo "f|localhost,10.0.0.11||0|" >kr.answer
+echo "t|localhost,10.0.0.12||0|" >kr-sb.answer
+check "a primary that missed the estate address fails verify" "$(verify) $(says 'error: .* on: kr kr-sb')" "1 1"
+check "  it says no standby is attached" "$(says 'kr .*no standby attached  <- NO SYNCHRONOUS STANDBY: the vault does not mint')" 1
+check "  and where it does not listen, and what to restart" "$(says 'DOES NOT LISTEN on 10.0.0.11:5432.*systemctl restart postgresql@17-keyring$')" 1
+check "  and that the standby follows nobody" "$(says 'kr-sb .*standby, not connected to its primary  <-')" 1
+sh "$HERE/../estate.sh" status >out 2>&1
+check "status says the same" "$(says 'DOES NOT LISTEN on 10.0.0.11:5432')" 1
+well; echo "f|localhost,10.0.0.11|standby1 10.0.0.12 async|0|" >kr.answer
+check "a standby that is not synchronous fails too" "$(verify) $(says 'NO SYNCHRONOUS STANDBY')" "1 1"
+well; : >kr.answer
+check "and a database that is down" "$(verify) $(says 'systemctl start postgresql@17-keyring')" "1 1"
+# After a failover the primary is the cluster called standby.
+failed_over() { well; echo "f|localhost,10.0.0.12|$1" >kr-sb.answer; }
+failed_over "standby1 10.0.0.11 sync|1|"; echo "t|localhost,10.0.0.11||0|streaming" >kr.answer
+check "a pair that failed over and was rebuilt passes" "$(verify) $(says 'database keyring: standby, streaming$')" "0 1"
+failed_over "|0|"; : >kr.answer
+check "one that waits for its rebuild says rejoin" "$(verify) $(says 'else run estate.sh rejoin keyring$')" "1 1"
+well; touch kr-sb.away
+check "and a host that does not answer" "$(verify) $(says 'kr-sb  databases: unreachable')" "1 1"
+rm kr-sb.away
+# A pair on one host has no address to listen on.
+well; echo "f|localhost|standby1 local sync|1|" >kr.answer; echo "LISTEN 0 200 127.0.0.1:5432 0.0.0.0:*" >kr.ss
+check "a pair on one host is not asked for the estate address" "$(verify)" 0
+[ "$fails" = 0 ] || exit 1

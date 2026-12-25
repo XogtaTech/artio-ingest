@@ -18,7 +18,7 @@ ORCH=${1:?usage: agent-role-test.sh <artio-orchestra checkout> [<earlier checkou
 NEW=$ORCH OLD=${2:-}
 ROLE=$HERE/../roles/orchestra
 C=estate-agent-role-test-$$
-trap 'docker rm -f "$C" >/dev/null 2>&1' EXIT
+trap 'docker rm -f -v "$C" >/dev/null 2>&1' EXIT
 # The image artio-orchestra's postgres chart runs, by its digest.
 docker run -d --name "$C" -e POSTGRES_PASSWORD=pw -e POSTGRES_USER=artio-orchestra -p 127.0.0.1::5432 \
 	postgres:17-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325 >/dev/null
