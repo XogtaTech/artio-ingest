@@ -235,16 +235,17 @@ vault_unseal() {
 OPENED=/run/systemd/system/vault.service.d/xogta-generate-root.conf OPEN_HCL=/run/xogta-vault-open.hcl
 said() { logger -t xogta-custody "$1"; }
 root_close() {
-	# The timer of a run that was killed would keep the next from having its own. When it is at
-	# work already, it closes this itself.
+	if [ -e "$OPENED" ]; then
+		rm -f "$OPENED" "$OPEN_HCL"
+		systemctl daemon-reload
+		systemctl restart vault
+		said "HashiCorp Vault answers generate-root only with a token again"
+	fi
+	# The timer goes last: until here it was what would close it. That of a run that was killed
+	# would keep the next from having its own; when it is at work already, it is waited for.
 	systemctl stop xogta-generate-root-close.timer >/dev/null 2>&1 || true
 	n=0; while systemctl is-active --quiet xogta-generate-root-close.service && [ $n -lt 60 ]; do n=$((n + 1)); sleep 1; done
 	systemctl reset-failed xogta-generate-root-close.timer xogta-generate-root-close.service >/dev/null 2>&1 || true
-	[ -e "$OPENED" ] || return 0
-	rm -f "$OPENED" "$OPEN_HCL"
-	systemctl daemon-reload
-	systemctl restart vault
-	said "HashiCorp Vault answers generate-root only with a token again"
 }
 root_again() {
 	{ cat /etc/vault.d/vault.hcl; echo 'enable_unauthenticated_access = ["generate-root"]'; } >"$OPEN_HCL"

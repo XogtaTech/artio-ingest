@@ -2377,6 +2377,15 @@ clear )
 	pg_set_aside "$CL"
 	rm -rf "$(pg_place "$CL").cloning"
 	echo "cleared: $CL" ;;
+checkpoint )
+	# So that little of its log has to be read once it is stopped. Without one it only takes longer.
+	n=0; while [ $n -lt 10 ]; do
+		n=$((n + 1)); q CHECKPOINT >/dev/null || break
+		[ -n "${AFTER:-}" ] || break
+		[ "$(q "SELECT checkpoint_lsn >= '"'"'$AFTER'"'"' FROM pg_control_checkpoint()")" != t ] || break
+		sleep 1
+	done
+	q "SELECT checkpoint_lsn FROM pg_control_checkpoint()" || true ;;
 up )
 	if [ -z "$(q "SELECT 1")" ]; then pg_heal "$CL"; pg_comes_up "$CL"; fi
 	echo "up: $CL" ;;
@@ -2740,9 +2749,14 @@ pair_state() {
 	SAME="" A_MORE="" B_MORE="" FORKED=""
 	case $A_IS/$B_IS in primary/primary | primary/standby | standby/primary | standby/standby )
 		if [ -z "$(of A sys)" ] || [ -z "$(of B sys)" ]; then no_comparison "a host did not say which database it has" || exit 1; fi
-		[ "$(of A sys)" != "$(of B sys)" ] || compare || exit 1
-		# On a pair that is written to, the log that was asked about can go meanwhile.
-		if [ "$SAME" = unknown ] && [ "$(of A up)$(of B up)" = yesyes ]; then both_facts; compare || exit 1; fi ;;
+		if [ "$(of A sys)" = "$(of B sys)" ]; then
+			# On a pair that is written to, the log that is asked about can go meanwhile. So one
+			# that runs is asked a second time before it is said that it cannot be compared.
+			if [ "$(of A up)$(of B up)" != yesyes ] || ! compare 2>/dev/null || [ "$SAME" = unknown ]; then
+				[ "$(of A up)$(of B up)" != yesyes ] || both_facts
+				compare || exit 1
+			fi
+		fi ;;
 	esac
 	dsn=$(of A dsn)
 	USED=""
@@ -3019,6 +3033,10 @@ switch_to() {
 		fail "$vault: $(at "$T") cannot take over: $(why_not "$T"). Nothing has been changed. $(make_able "$T")"
 	fi
 	say "$vault: $SAY"
+	# Not when the standby has more than this primary, which would write a checkpoint over it.
+	if [ "$t_had" = 0 ] && [ "$(of "$O" kind)$(of "$O" up)" = primaryyes ] && [ "$(of "$T" up)" = yes ]; then
+		s_cp=$(ask_side "$O" ACT=checkpoint) && [ -z "$s_cp" ] || ask_side "$T" ACT=checkpoint AFTER="$s_cp" >/dev/null || true
+	fi
 	step "$vault: stop the vault services and fence $(at "$O")"
 	promote_on "$A_PUB" ACT=fence CL="''" UNITS="'$UNITS'" || fail "$vault: the services on $A_NAME did not stop; nothing has been promoted. Run estate.sh rejoin $vault, which starts them"
 	# A clean stop ends with a checkpoint, which goes to the standby. One that is ahead would
@@ -3602,7 +3620,7 @@ for f in $FILES; do
 done
 sync
 rm -f "$mark"; sync /etc/xogta
-say "Its KEK was version $(says kek-version), which the unit has to name: -kek-version $(says kek-version). Now, on the machine you run the estate from: ONLY=<this host> estate.sh install. Then remove the private key and the copy from this host, and the word from the history of this shell"
+say "Its KEK was version $(says kek-version), which the unit has to name: -kek-version $(says kek-version). Now, on the machine you run the estate from: put KEK_VERSION=$(says kek-version) on the line of this host in the inventory if its unit is lost, and run ONLY=<this host> estate.sh install. Then remove the private key and the copy from this host, and the word from the history of this shell"
 '
 keys_back() {
 	[ "$(id -u)" = 0 ] && [ -d /etc/xogta ] || fail "--restore is for the keyring's host, as root"

@@ -301,7 +301,8 @@ echo "-- where the standby's own checkpoint is"
 says_log() { lib pg_facts "${1:-keyring_standby}" | grep '^log='; }
 fresh; [ "$(says_log)" = log=ok ] && ok "a standby just copied, with no checkpoint of its own yet" || bad "just copied: $(says_log)"
 # Its checkpoint moves while it is read.
-minting; (while [ ! -e /tmp/enough ]; do q 5432 CHECKPOINT; q 5433 CHECKPOINT; done) & said=$(for _ in $(seq 1 25); do says_log; done | sort | uniq -c | xargs); : >/tmp/enough; pkill -f 'psql -p 5432 -d keyring -qc INSERT'; wait; rm /tmp/enough
+minting; (while [ ! -e /tmp/enough ]; do q 5432 CHECKPOINT; q 5433 CHECKPOINT; done) & said=$(for _ in $(seq 1 25); do says_log; done | sort | uniq -c | xargs); : >/tmp/enough
+pg_ctlcluster $PG_VERSION keyring stop -m immediate; wait; rm /tmp/enough; pg_ctlcluster $PG_VERSION keyring start; until_state 5432 "SELECT 1 FROM pg_stat_replication WHERE sync_state = 'sync'" 1 # what writes ends with it
 [ "$said" = "25 log=ok" ] && ok "one that makes checkpoints all the time, asked 25 times" || bad "one whose checkpoint moves: $said"
 sleep 2; [ "$(says_log)" = log=ok ] && ok "  and idle after that" || bad "idle after checkpoints: $(says_log)"
 # The segment of its checkpoint is not there any more.
@@ -311,8 +312,14 @@ mkdir -p /tmp/gone-wal; mv "$P/keyring_standby/pg_wal/$seg" /tmp/gone-wal/; [ "$
 [ "$(says_log)" = log=ok ] || bad "the segment back: $(says_log)"
 # One that went on to a new timeline after its checkpoint, without being copied again.
 fresh; q 5432 'INSERT INTO subject VALUES (9002)'; q 5432 CHECKPOINT; pg_ctlcluster $PG_VERSION keyring stop -m fast; pg_ctlcluster $PG_VERSION keyring_standby promote; until_state 5433 'SELECT pg_is_in_recovery()' f; q 5433 "SELECT pg_create_physical_replication_slot('standby1')" >/dev/null
-# shellcheck disable=SC2034 # read by pg_conninfo
-here 'INSERT INTO subject VALUES (9003)' 5433; (. $E/lib.sh; replpass=pw primary_host=127.0.0.1 primary_port=5433; pg_conninfo "$P/keyring"; su postgres -c "touch $P/keyring/standby.signal"; pg_tls keyring_standby); echo "primary_slot_name = 'standby1'" >>$P/keyring/postgresql.auto.conf
+here 'INSERT INTO subject VALUES (9003)' 5433
+(
+	. $E/lib.sh
+	# shellcheck disable=SC2034 # read by pg_conninfo
+	replpass=pw primary_host=127.0.0.1 primary_port=5433
+	pg_conninfo keyring "$P/keyring"; su postgres -c "touch $P/keyring/standby.signal"; pg_tls keyring_standby
+)
+echo "primary_slot_name = 'standby1'" >>$P/keyring/postgresql.auto.conf
 printf 'host replication replicator 127.0.0.1/32 scram-sha-256\n' >>/etc/postgresql/$PG_VERSION/keyring_standby/pg_hba.conf; pg_ctlcluster $PG_VERSION keyring_standby reload; pg_ctlcluster $PG_VERSION keyring start; until_state 5432 'SELECT count(*) FROM subject WHERE id = 9003' 1
 [ "$(lib pg_position $P/keyring 5432 | cut -d' ' -f1)" = 2 ] || bad "the test made no standby that crossed: $(lib pg_position $P/keyring 5432)"
 [ "$(says_log keyring)" = log=ok ] && ok "one that crossed to a new timeline after its checkpoint" || bad "one that crossed: $(says_log keyring)"
@@ -364,6 +371,28 @@ estate promote keyring && estate promote keyring && [ "$(rows 5432)/$(rows 5433)
 cp $E/lib.sh /opt/xogta/keyring/current/role/
 mkdir -p /alone; cp $E/estate.sh /alone/
 if (cd /work && sh /alone/estate.sh promote keyring) >/tmp/out 2>&1; then bad "estate.sh without its functions reports success"; else [ "$(rows 5432)/$(rows 5433)" = 100/100 ] && grep -q "no lib.sh beside" /tmp/out && ok "estate.sh without them does nothing, and says so" || bad "estate.sh without its functions"; fi
+
+echo "-- a vault restored from a backup alone, with the commands of docs/ESTATE.md"
+# steps <name>: the commands under that mark.
+steps() { awk -v m="<!-- steps: $1 -->" '$0 == m { on = 1; next } on && /^    / { print substr($0, 5); had = 1; next } on && had && NF { exit }' /ESTATE.md; }
+mv $B/systemctl $B/systemctl.stub; cat >$B/systemctl <<'X'
+#!/bin/sh
+for a in "$@"; do case $a in postgresql@17-* ) pg_ctlcluster 17 "${a#postgresql@17-}" "$1" ;; esac; done
+exec /usr/local/bin/systemctl.stub "$@"
+X
+printf '#!/bin/sh\nwhile [ $# -gt 1 ]; do cp "$1" /root/; shift; done\n' >$B/scp; chmod +x $B/systemctl $B/scp
+fresh; q 5432 'ALTER TABLE subject ADD dek_ct bytea DEFAULT '"''"', ADD dek_version int DEFAULT 1, ADD shredded_at timestamptz; CREATE TABLE retained_copy (dek_version int); INSERT INTO subject SELECT generate_series(101, 150)'
+for k in kek kek-restricted; do openssl rand -hex 32 >/etc/xogta/keyring/$k; done; was=$(cat /etc/xogta/keyring/kek)
+[ -e /etc/xogta/keyring-pg.env ] || echo 'PG_REPL_PASS=pw' >/etc/xogta/keyring-pg.env
+mkdir -p /work/backup; { echo 'KR=127.0.0.2 KR_DB=127.0.0.2 B=/work/backup'; steps backup | sed -n '/^echo "select .people/,/keyring.sql"$/p'; steps backup | grep 'ssh root@$KR.*keyring'; } >/tmp/take.sh
+(cd /work && sh /tmp/take.sh) >/tmp/out 2>&1; [ "$(grep -c '^ok ' /tmp/out)" = 2 ] && grep -q "people under KEK 1|150" /work/backup/keyring.counts && ok "the backup is taken" || bad "the backup"
+fresh; for k in kek kek-restricted; do openssl rand -hex 32 >/etc/xogta/keyring/$k; done; : >/var/lib/keyring/resolve.idx
+{ echo 'KR=127.0.0.2 KR_SB=127.0.0.3 CU_SB=127.0.0.3 B=/work/backup'; steps restore-keyring; } >/tmp/back.sh; (cd /work && sh /tmp/back.sh) >/tmp/out 2>&1
+[ "$(rows 5432)" = 150 ] && [ "$(cat /etc/xogta/keyring/kek)" = "$was" ] && ok "the database and the keys are back" || bad "the restore: $(rows 5432) rows"
+estate install && bad "an install replaced the standby of another database" || { grep -q "two different databases" /tmp/out && ok "  an install does not replace the standby, a copy of the empty vault" || bad "an install beside another database"; }
+{ echo 'KR_SB=127.0.0.3 CU_SB=127.0.0.3'; steps restore-standbys | sed 's/, "$CU_SB custody_standby"//; s/ "$CU_SB custody_standby"//'; } >/tmp/aside.sh; (cd /work && sh /tmp/aside.sh) >/tmp/out 2>&1
+estate install && [ "$(rows 5432)/$(rows 5433)" = 150/150 ] && [ "$(q 5432 "SELECT sync_state FROM pg_stat_replication")" = sync ] && [ "$(cat /etc/xogta/keyring/kek)" = "$was" ] && ok "  and with that set aside it goes through, with every row on both sides" || bad "the install over the restored vault: $(rows 5432)/$(rows 5433)"
+mv $B/systemctl.stub $B/systemctl; rm $B/scp; rm -rf $P/*.empty
 
 kek_part() { (echo 'set -eu; . /estate/lib.sh; . /etc/xogta/secrets.env; PG_PORT=5432 ENVFILE=/etc/xogta/keyring.env'; part keyring '^SECRETS=\/etc' '^if \[ ! -s "\$SECRETS\/api-token"') >/tmp/kek.sh; sh /tmp/kek.sh >/tmp/out 2>&1; }
 echo "-- the KEKs lost, and the rows not"

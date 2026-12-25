@@ -1278,8 +1278,8 @@ pg_keep_fork() {
 
 # pg_wal_sums <data directory> <timeline> <position> <count>: the last segments of its WAL
 # before that position, as "<number> <sha256>", the last of them up to it; and "mark" when a
-# commit or a checkpoint is in them. A segment that has just begun can be the same in two
-# histories.
+# commit or a checkpoint is in them, or, when it is asked for one, a commit. A segment that
+# has just begun can be the same in two histories.
 pg_wal_sums() {
 	sf_size=$(pg_seg_size "$1") || return 1
 	ws_at=$((0x$(lsn "$3"))); ws_n=$(((ws_at - 1) / sf_size))
@@ -1302,7 +1302,7 @@ pg_wal_sums() {
 	chmod -R a+rX "$ws_dir"
 	ws_mark=""
 	[ -z "$ws_from" ] || ws_mark=$({ pg_wal_dump "$ws_dir" "$2" "$ws_from" -e "$3" || [ $? = 2 ] || echo "$WAL_UNREAD"; } |
-		grep -E -m 1 "desc: (COMMIT|CHECKPOINT_|END_OF_RECOVERY)|^$WAL_UNREAD\$") || ws_mark=""
+		grep -E -m 1 "desc: (COMMIT$([ "$4" = 1 ] || echo '|CHECKPOINT_|END_OF_RECOVERY'))|^$WAL_UNREAD\$") || ws_mark=""
 	rm -rf "$ws_dir"
 	case $ws_mark in "" ) ;; "$WAL_UNREAD" ) echo "$WAL_UNREAD" >&2; return 1 ;; * ) echo mark ;; esac
 }
@@ -1404,8 +1404,7 @@ pg_promotable() {
 	[ -n "${2:-}" ] || return 0
 	pr_time=$(su postgres -c "psql -p $2 -Atq" 2>/dev/null <<-'SQL'
 		SELECT to_char(pg_last_xact_replay_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS.US') || '|' ||
-		       CASE WHEN pg_last_xact_replay_timestamp() < checkpoint_time THEN 'before'
-		            WHEN pg_last_xact_replay_timestamp() < checkpoint_time + interval '2 seconds' THEN 'near' ELSE 'after' END
+		       CASE WHEN pg_last_xact_replay_timestamp() < checkpoint_time + interval '2 seconds' THEN 'near' ELSE 'after' END
 		  FROM pg_control_checkpoint() WHERE pg_last_xact_replay_timestamp() IS NOT NULL
 	SQL
 	) || {
@@ -1418,26 +1417,25 @@ pg_promotable() {
 	[ -n "$pr_time" ] || return 0 # it replayed no transaction
 	pr_is=${pr_time#*|} pr_time=${pr_time%|*}
 	pg_wal_has "$1" "$pr_tl" "$pr_from" && return 0 || [ $? = 1 ] || return 2
-	if [ "$pr_was" != "$pr_tl" ]; then
-		# It can be from before the new timeline. If it is in neither, that is not said to be lost.
-		pg_wal_has "$1" "$pr_was" "$pr_cpat" && return 0
-		[ "$pr_is" = before ] || return 2
-		return 0
-	fi
-	# It is older than the checkpoint, which was found here: nothing is missing. Its time tells
-	# that, or, as a checkpoint has whole seconds and clocks are set, the log before it.
-	[ "$pr_is" != before ] || return 0
-	pr_n=$((0x$(lsn "$pr_from") / sf_size)) pr_k=0
-	while [ "$pr_k" -lt 256 ] && [ "$pr_n" -gt 1 ] && pg_seg_file "$1" "$pr_tl" $((pr_n - 1)) >/dev/null; do pr_n=$((pr_n - 1)) pr_k=$((pr_k + 1)); done
-	pr_n=$((pr_n * sf_size))
-	pg_wal_has "$1" "$pr_tl" "$(printf '%X/%X' $((pr_n / 4294967296)) $((pr_n % 4294967296)))" && return 0 || [ $? = 1 ] || return 2
-	[ "$pr_is" = after ] || return 2
+	# Or it is before that checkpoint, which was found here, and then nothing is missing. Its time
+	# alone is not believed: a checkpoint has whole seconds, and clocks are set. The log before that
+	# place is looked at, near it first and then all that there is, on the checkpoint's timeline.
+	pr_n=$((0x$(lsn "$pr_cpat") / sf_size)) pr_k=0
+	for pr_far in 1 16 256; do
+		pr_had=$pr_k
+		while [ "$pr_k" -lt "$pr_far" ] && [ "$pr_n" -gt 1 ] && pg_seg_file "$1" "$pr_was" $((pr_n - 1)) >/dev/null; do pr_n=$((pr_n - 1)) pr_k=$((pr_k + 1)); done
+		[ "$pr_far" = 1 ] || [ "$pr_k" -gt "$pr_had" ] || break
+		pr_to=$((pr_n * sf_size))
+		pg_wal_has "$1" "$pr_was" "$(printf '%X/%X' $((pr_to / 4294967296)) $((pr_to % 4294967296)))" "$pr_cpat" && return 0 || [ $? = 1 ] || return 2
+	done
+	# Nowhere. It is lost if it is later than the checkpoint for certain, and else not told.
+	[ "$pr_is" = after ] && [ "$pr_was" = "$pr_tl" ] || return 2
 	return 1
 }
-# pg_wal_has <data directory> <timeline> <position>: whether a transaction of pr_time is in the
-# log from there on: 0 yes, 1 no, 2 it could not be read.
+# pg_wal_has <data directory> <timeline> <position> [<end>]: whether a transaction of pr_time is
+# in the log from there on: 0 yes, 1 no, 2 it could not be read.
 pg_wal_has() {
-	pr_seen=$({ pg_wal_dump "$1" "$2" "$3" -r Transaction || [ $? = 2 ] || echo "$WAL_UNREAD"; } |
+	pr_seen=$({ pg_wal_dump "$1" "$2" "$3" -r Transaction ${4:+-e "$4"} || [ $? = 2 ] || echo "$WAL_UNREAD"; } |
 		grep -F -m 1 -e " $pr_time UTC" -e "$WAL_UNREAD") || return 1
 	[ "$pr_seen" != "$WAL_UNREAD" ] || return 2
 }
@@ -1762,7 +1760,9 @@ pg_create_standby() {
 pg_in_force() {
 	if_conf=/etc/postgresql/$PG_VERSION/$1/conf.d if_again=no
 	while :; do
-		if_n=0; until if_is=$(su postgres -c "psql -p $(pg_port_of "$1") -Atqc \"SELECT (SELECT count(*) FROM pg_settings WHERE sourcefile LIKE '$if_conf/%') || ' ' || current_setting('ssl')\"" 2>/dev/null) && [ -n "$if_is" ]; do
+		if_n=0; until if_is=$(su postgres -c "psql -p $(pg_port_of "$1") -Atqc \"SELECT (SELECT count(*) FROM pg_settings WHERE sourcefile LIKE '$if_conf/%') || ' ' || current_setting('ssl')\"" 2>&1) && [ -n "$if_is" ]; do
+			# After a crash it replays its log first, however long that takes.
+			case $if_is in *"starting up"* | *"not yet accepting connections"* | *"not accepting connections"* ) sleep 1; continue ;; esac
 			if_n=$((if_n + 1)); [ "$if_n" -lt 60 ] || fail "$1 does not say with which settings it runs"; sleep 1
 		done
 		case $if_is in 0* ) ;; *" on" ) return 0 ;; * ) [ -e "$if_conf/20-xogta-tls.conf" ] || return 0 ;; esac
