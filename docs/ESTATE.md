@@ -548,6 +548,25 @@ After a failover the primary is on the standby host, as
 `postgresql@17-keyring_standby` or `postgresql@17-custody_standby`. To make it
 last, run this release's `estate.sh init` and `push`. They restart nothing.
 
+## After a full disk
+
+Make room, and most of it comes back by itself. On the orchestra host k3s ends
+its pods while the disk is full, and starts them again some minutes after there
+is room; until then jobs are not started and the Master's API does not answer.
+Then ask:
+
+    sh estate.sh status
+    sh estate.sh verify
+
+`status` may count pods that k3s ended; the next `install` of that host clears
+them. A `push` or `install` that was under way is run again, from the start.
+**Do not restart a custody host, or its Vault, before it has written its key
+ring again.** Vault does so every ten minutes, and says
+`failed to persist keyring` in its journal when it could not:
+
+    journalctl -u vault --since "1 hour ago" | grep -i keyring
+    stat -c %y /var/lib/vault/core/_keyring     # after the disk had room again
+
 ## Failing a vault over
 
 When a vault's Postgres primary is lost, one command moves the vault onto its
