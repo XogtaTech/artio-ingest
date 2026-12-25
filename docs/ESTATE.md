@@ -321,17 +321,21 @@ fingerprint:
 
     sh estate.sh backup-keys keyring --opened <fingerprint>
 
-Until then, and again when the vault has a new KEK, `verify` warns and does not fail. Each copy, and
-that it was opened, is written to `estate-state/fence-audit.log`. A file made here says what the host
-had then. Make a new one after each change of a KEK.
+It says at the same time whether the vault still uses these keys. Until then, and again when the vault
+has a new KEK, `verify` warns and does not fail; it names a copy that has no key in use any more.
+Each copy, and that it was opened, is written to `estate-state/fence-audit.log`. Make a new one after
+each change of a KEK.
 
-To put the keys back, on the keyring's host as root, with the key and the file there for as long
-as it takes:
+To put the keys back, on a keyring host **that has none** (`ls /etc/xogta/keyring` shows no `kek`: this
+writes over what is there), as root, with the key and the file there for as long as it takes:
 
     openssl cms -decrypt -binary -inform DER -in keys-keyring-<time>.cms -inkey holder.key | tar -xpf - -C / etc
 
 With the KEKs in a KMS there is nothing to copy with this: the host has them only as that KMS
-wrapped them, and the command says so.
+wrapped them, and the command says so. **A copy made before the move opens the vault without the KMS**,
+until a KEK is added. Once the files on the host are destroyed (`forget`), have the copy destroyed too;
+`verify` names the ones made on this machine. While keys are being moved or restored, or when it
+cannot be told where they are, no copy is made, and the command says why.
 
 ## Disks
 

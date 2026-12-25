@@ -94,7 +94,22 @@ rm /etc/xogta/keyring/kek-prior
 for w in no-database cut silent; do : >/tmp/$w; estate backup-keys keyring --for /holder/rsa.pem && bad "a copy with $w" || { [ -z "$(ls estate-state/kr/*.new 2>/dev/null)" ] && ok "$w: no copy, and nothing half made stays" || bad "$w left something"; }; rm /tmp/$w; done
 : >/tmp/silent; warned && says "did not say which keys it has" && ok "a host that does not answer verify is no host without a copy" || bad "verify of a silent host"; rm /tmp/silent
 for w in "signs is not for encryption" "host is one of this estate" "old has expired\|old.pem is no certificate" "none is no certificate"; do c=${w%% *}; estate backup-keys keyring --for /holder/$c.pem && bad "a certificate that is no good: $w" || { grep -q "$c.pem ${w#* }\|${w#*|}" /tmp/out && ok "refused: $c.pem" || bad "why $c.pem is refused"; }; done
-: >/etc/xogta/keyring-kms.env; estate backup-keys keyring --for /holder/rsa.pem && says "in a KMS, so there is nothing to copy here" && warned && [ ! -s /tmp/out ] && ok "with its keys in a KMS there is nothing to copy, and verify is quiet" || bad "keys in a KMS"; rm /etc/xogta/keyring-kms.env
+# Where its keys are cannot be told: no copy, and why.
+C=/etc/xogta/keyring/kms/active/current; n=$(ls estate-state/kr | wc -l)
+none_made() { estate backup-keys keyring --for /holder/rsa.pem && { bad "$1: a copy was made"; return; }; says "$2" && [ "$(ls estate-state/kr | wc -l)" = "$n" ] && warned && says "cannot be told: .*$2" && ok "no copy, and why, also from verify: $1" || bad "$1"; }
+: >/etc/xogta/keyring-kms.env; none_made "a KMS, and no key set" "no whole key set"; mkdir -p $C; echo {} >$C/set.json; : >$C/operational.1; none_made "a key set without the restricted KEK" "no whole key set"
+rm /etc/xogta/keyring-kms.env; none_made "a key set, and nothing that uses it" "nothing that says whether the vault uses it"
+: >/etc/xogta/keyring-kms.env; : >$C/restricted.1; mkdir -p /run/xogta/key-custody; none_made "keys that are being moved" "being moved or restored"; rm -r /run/xogta/key-custody
+estate backup-keys keyring --for /holder/rsa.pem && says "in a KMS, so there is nothing to copy here" && warned && says "these copies, made before, open the vault without it: keys-keyring-" && ok "in a KMS there is nothing to copy, and the copies made before are named" || bad "keys in a KMS"
+estate backup-keys keyring --opened "$print" && says "opens the vault without it, until a KEK is added" && ok "  by --opened too" || bad "--opened with keys in a KMS"
+mv estate-state/kr/keys-keyring.copies /tmp/copies; warned && [ ! -s /tmp/out ] && ok "  and with no copy verify is quiet" || bad "keys in a KMS, and no copy"; mv /tmp/copies estate-state/kr/keys-keyring.copies
+rm -r /etc/xogta/keyring-kms.env /etc/xogta/keyring/kms; mv /etc/xogta/keyring/kek-restricted /tmp/r; none_made "one KEK of the two" "does not have both KEKs"; mv /tmp/r /etc/xogta/keyring/kek-restricted
+# A copy whose keys the vault does not use any more.
+estate backup-keys keyring --opened "$print" && says "a key by now that this copy lacks" && ok "a copy that lacks a newer key says so" || bad "a copy that lacks a key"
+cp -p /etc/xogta/keyring/kek-restricted /tmp/r; hex >/tmp/r2; cat /tmp/r2 >/etc/xogta/keyring/kek-restricted
+estate backup-keys keyring --opened "$print" && says "it has no key that the vault uses now" && warned && says "has no key that the vault uses now. It would not bring this vault back" && ok "one with none of the vault's keys says so, also in verify" || bad "a copy with no key in use"
+cat /tmp/r >/etc/xogta/keyring/kek-restricted
+estate backup-keys keyring --for /holder/rsa.pem; new=$(sed -n 's/^.*  fingerprint //p' /tmp/out); estate backup-keys keyring --opened "$new" && says "it has every key that the vault uses now" && ok "and one with all of them says that" || bad "a copy with every key"
 # The way back, as docs/ESTATE.md has it.
 estate backup-keys keyring --for /holder/ec.pem; cp "$(ls -t estate-state/kr/keys-keyring-*.cms | head -n 1)" /holder/; cp -a /etc/xogta /tmp/was; rm -rf /etc/xogta/keyring /etc/xogta/keyring*.env
 back=$(sed -n 's/^    \(openssl cms -decrypt .*\)/\1/p' /ESTATE.md | sed -e "s/keys-keyring-<time>.cms/$(basename /holder/keys-keyring-*.cms)/" -e 's/holder.key/ec.key/')

@@ -3184,13 +3184,23 @@ cmd_replication() {
 # does not count: the holder opens it with --verify, on a machine of their own, and says its
 # fingerprint; --opened records that, and verify is quiet about it from then on.
 
-# KEYS_SCRIPT, on the keyring's host after lib.sh. DO=which prints a mark of each KEK there
-# is, by which a copy is known to have it. DO=pack prints the copy, in base64, and on the other
+# KEYS_SCRIPT, on the keyring's host after lib.sh. It says first where the KEKs are: in files
+# there, in a KMS, or that it cannot be told, and why. DO=which prints "kms", or "unsure" and
+# why, or a mark of each KEK there is, by which a copy is known to have it. DO=pack prints the copy, in base64, and on the other
 # stream what is said of it.
 KEYS_SCRIPT='
 echo xogta-answer
 K=/etc/xogta/keyring
-[ ! -e /etc/xogta/keyring-kms.env ] || { echo kms; exit 0; }
+unsure() { [ "$DO" = which ] || fail "$1. No copy was made"; echo "unsure $1"; exit 0; }
+has() { for h in "$K/kms/active/current/$1".[0-9]*; do [ ! -e "$h" ] || return 0; done; return 1; }
+[ ! -e /run/xogta/key-custody ] && [ ! -e /etc/xogta/restoring-keyring ] ||
+	unsure "its keys are being moved or restored, or that was cut short: finish it first (estate.sh key-custody keyring, or estate.sh restore keyring)"
+if [ -e /etc/xogta/keyring-kms.env ]; then
+	if [ -s "$K/kms/active/current/set.json" ] && has operational && has restricted; then echo kms; exit 0; fi
+	unsure "/etc/xogta/keyring-kms.env says that its keys are in a KMS, and there is no whole key set in $K/kms/active/current"
+fi
+[ ! -e "$K/kms/active" ] ||
+	unsure "there is a key set in $K/kms, and nothing that says whether the vault uses it (/etc/xogta/keyring-kms.env is not there): a move that was cut short, or a file that was lost"
 marks() {
 	for f in kek kek-restricted kek-prior kek-restricted-prior; do
 		[ -e "$K/$f" ] || continue
@@ -3198,7 +3208,7 @@ marks() {
 		echo "$f=$(printf %s "${m%% *}" | sha256sum | cut -c1-16)"
 	done
 }
-[ -s "$K/kek" ] && [ -s "$K/kek-restricted" ] || fail "$K does not have both KEKs"
+[ -s "$K/kek" ] && [ -s "$K/kek-restricted" ] || unsure "$K does not have both KEKs"
 if [ "$DO" = which ]; then marks; exit 0; fi
 
 # Would a start now have its keys, and do they open the rows? A release that cannot say is
@@ -3247,8 +3257,20 @@ keys_ask() {
 # keys_backed_up: for verify and status: what the vault has that no opened copy has.
 keys_backed_up() {
 	k_now=$(answer keys_ask which) && [ -n "$k_now" ] || { echo "  keyring: $A_NAME did not say which keys it has, so whether there is a copy of them is not known"; return 0; }
-	[ "$k_now" != kms ] || return 0
 	k_d="$STATE/$A_NAME" k_all=yes
+	case $k_now in
+		unsure* ) echo "  keyring: whether there is a copy of its keys cannot be told: ${k_now#unsure }"; return 0 ;;
+		kms )
+			[ -s "$k_d/keys-keyring.copies" ] || return 0
+			echo "  keyring: its keys are in a KMS now, and these copies, made before, open the vault without it: $(cut -d' ' -f2 "$k_d/keys-keyring.copies" | paste -sd' ' -)"
+			echo "  ->  Once you have run forget, have whoever keeps them destroy them. Then remove $k_d/keys-keyring.copies and the files it names"
+			return 0 ;;
+	esac
+	while read -r k_id k_f k_m <&3; do
+		[ "$(in_use "$k_m" "$k_now")" != none ] || echo "  keyring: the copy $k_f ($k_id) has no key that the vault uses now. It would not bring this vault back"
+	done 3<<X
+$(cat "$k_d/keys-keyring.copies" 2>/dev/null)
+X
 	for k_m in $k_now; do grep -qs -- " ${k_m#*=}\( \|\$\)" "$k_d/keys-keyring.opened" || k_all=no; done
 	[ "$k_all" = no ] || return 0
 	if [ -s "$k_d/keys-keyring.copies" ]; then
@@ -3258,6 +3280,14 @@ keys_backed_up() {
 		echo "  keyring: warning: its two KEKs are on $A_NAME and nowhere else. If they are lost, nothing in this vault can be read again"
 		echo "  ->  Run estate.sh backup-keys keyring --for <the certificate of whoever keeps the copy>"
 	fi
+}
+
+# in_use <marks of a copy> <DO=which's answer>: how many of the vault's keys that copy has:
+# all, some or none.
+in_use() {
+	iu_all=all iu_any=none
+	for iu_k in $2; do case " $1 " in *" ${iu_k#*=} "* ) iu_any=some ;; * ) iu_all=some ;; esac; done
+	if [ "$iu_any" = none ]; then echo none; else echo "$iu_all"; fi
 }
 
 # cert_for <file>: a certificate that a copy may be encrypted for, as one block, or why not.
@@ -3289,14 +3319,24 @@ cmd_backup_keys() {
 			bk_l=$(grep -s "^$3 " "$bk_d/keys-keyring.copies" | tail -n 1); [ -n "$bk_l" ] || fail "no copy with the fingerprint $3 was made from this machine ($bk_d/keys-keyring.copies)"
 			audit "keyring: the copy $3 was opened, says the operator"
 			printf '%s\n' "$bk_l" >>"$bk_d/keys-keyring.opened"; on_disk "$bk_d/keys-keyring.opened"
-			say "recorded: that copy opens" ;;
+			say "recorded: that copy opens"
+			bk_now=$(answer keys_ask which) || bk_now=""
+			case $bk_now in
+				kek=* ) case $(in_use "$(printf '%s' "$bk_l" | cut -d' ' -f3-)" "$bk_now") in
+					all ) say "it has every key that the vault uses now" ;;
+					some ) warn "the vault has a key by now that this copy lacks. Make a new one" ;;
+					none ) warn "it has no key that the vault uses now, and would not bring this vault back. Make a new one" ;;
+				esac ;;
+				kms ) warn "the vault's keys are in a KMS by now, and this copy opens the vault without it, until a KEK is added. Once you have run forget, have it destroyed" ;;
+				* ) warn "whether the vault still uses its keys is not known${bk_now:+: ${bk_now#unsure }}" ;;
+			esac ;;
 		--for )
 			for_pem=$(cert_for "$3") || exit 1
 			mkdir -p "$bk_d"
 			bk_f="$bk_d/keys-keyring-$(date -u +%Y%m%dT%H%M%SZ).cms"
 			bk_b=$(answer keys_ask pack) || { cat "$STATE/.asked" >&2; fail "keyring: $A_NAME made no copy"; }
 			if [ "$bk_b" = kms ]; then
-				say "keyring: its keys are in a KMS, so there is nothing to copy here: $A_NAME has them only as that KMS wrapped them, and none opens without it. Whoever runs the KMS backs it up"; return
+				say "keyring: its keys are in a KMS, so there is nothing to copy here: $A_NAME has them only as that KMS wrapped them, and none opens without it. Whoever runs the KMS backs it up$([ ! -s "$bk_d/keys-keyring.copies" ] || echo ". Copies made before the move open the vault without the KMS: see estate.sh verify")"; return
 			fi
 			grep '^opened: ' "$STATE/.asked" || true # of -check-keks
 			bk_says() { sed -n "s/^copy: $1 //p" "$STATE/.asked"; }
@@ -3344,7 +3384,7 @@ for l in lines:
     if l.split(" ")[0] in ("vault", "host", "made", "rows"): print("  " + l)
 print("  keys " + ", ".join(sorted(n.rsplit("/", 1)[1] for n in held if "/kek" in n)))
 print("  fingerprint " + hashlib.sha256(listing).hexdigest()[:32])
-print("It opens, and is whole. Read that fingerprint to whoever made the copy.")
+print("It opens, and is whole. Read that fingerprint to whoever made the copy: whether the vault still uses these keys is known there.")
 ' "$bk_o" "$1" "$2"
 }
 
