@@ -987,27 +987,36 @@ pg_wal_sums() {
 	if [ -n "$ws_from" ] && pg_wal_dump "$ws_dir" "$2" "$ws_from" -e "$3" | grep -Eq 'desc: (COMMIT|CHECKPOINT_|END_OF_RECOVERY)'; then echo mark; fi
 	rm -rf "$ws_dir"
 }
-# pg_wal_list <data directory> <timeline> <segment number>: its records, "<position> <what>".
+# pg_wal_list <data directory> <timeline> <segment number>: where each of its records begins.
 pg_wal_list() {
 	sf_size=$(pg_seg_size "$1"); wl_at=$(($3 * sf_size))
 	pg_wal_dump "$1" "$2" "$(printf '%X/%X' $((wl_at / 4294967296)) $((wl_at % 4294967296)))" \
-		-e "$(printf '%X/%X' $(((wl_at + sf_size) / 4294967296)) $(((wl_at + sf_size) % 4294967296)))" | sed -n 's/.*, lsn: \([0-9A-F/]*\), prev /\1 /p'
+		-e "$(printf '%X/%X' $(((wl_at + sf_size) / 4294967296)) $(((wl_at + sf_size) % 4294967296)))" | sed -n 's/.*, lsn: \([0-9A-F/]*\), prev .*/\1/p'
+}
+# pg_wal_pieces <data directory> <timeline> <segment number> <offset> <length> <size>: a
+# checksum of each piece of that size. The log itself does not leave the host.
+pg_wal_pieces() {
+	sf_size=$(pg_seg_size "$1")
+	perl -MDigest::SHA=sha256_hex -e 'my ($f, $at, $len, $size) = @ARGV; open(F, "<:raw", $f) or exit 1; seek(F, $at, 0);
+		while ($len > 0 && read(F, my $b, $size < $len ? $size : $len)) { print substr(sha256_hex($b), 0, 20), "\n"; $len -= $size }' \
+		"$(pg_seg_file "$1" "$2" "$3")" "$4" "$5" "$6"
 }
 
-# pg_tail <data directory> <timeline> <position>: what it committed after that position, on
-# that timeline and the ones it went on to: "commits=<number>", or unknown when its WAL no
+# pg_tail <data directory> <timeline> <position> <end> [<port, if it is up>]: what it
+# committed after that position and up to that end, on that timeline and the ones it went
+# on to: "commits=<number>", or unknown when its WAL no
 # longer reaches back; the times of the first and the last; and in wrote= how many rows of
 # which table, as <database>/<file>:<rows>.
 pg_tail() {
 	sf_size=$(pg_seg_size "$1"); ta_all=$(mktemp) ta_t=$2 ta_at=$3
-	ta_own=$(pg_position "$1" "${4:-}") ta_end=${ta_own#* }; ta_end=${ta_end% *}; ta_own=${ta_own%% *}
+	ta_own=$(pg_position "$1" "${5:-}"); ta_own=${ta_own%% *} ta_end=$4
 	while :; do
 		ta_to=""; [ "$ta_t" = "$ta_own" ] || ta_to=$(pg_history "$1" | awk -v t="$ta_t" '$1 == t { print $2 }')
 		if [ -z "$ta_to" ] && [ "$ta_t" != "$ta_own" ]; then rm -f "$ta_all"; echo commits=unknown; return; fi
 		if [ "$(later "$ta_at" "${ta_to:-$ta_end}")" != "$ta_at" ]; then
 			ta_f=$(pg_seg_file "$1" "$ta_t" $((0x$(lsn "$ta_at") / sf_size))) || ta_f=""
 			case $ta_f in "$1/pg_wal/"* ) ;; * ) rm -f "$ta_all"; echo commits=unknown; return ;; esac
-			pg_wal_dump "$1" "$ta_t" "$ta_at" ${ta_to:+-e "$ta_to"} >>"$ta_all"
+			pg_wal_dump "$1" "$ta_t" "$ta_at" -e "${ta_to:-$ta_end}" >>"$ta_all"
 		fi
 		[ "$ta_t" != "$ta_own" ] || break
 		ta_t=$(pg_history "$1" | awk -v t="$ta_t" 'seen { print $1; exit } $1 == t { seen = 1 }'); ta_t=${ta_t:-$ta_own} ta_at=$ta_to
@@ -1131,54 +1140,6 @@ pg_look() {
 	rm -f "$lk_pass.err"
 }
 
-# pg_behind: whether the cluster pg_look read goes no further than that primary.
-pg_behind() {
-	be_ends=$lk_fork
-	[ "$lk_ptl" != "$lk_tl" ] || be_ends=$lk_lsn
-	[ -n "$be_ends" ] && [ "$(later "$be_ends" "$lk_end")" = "$be_ends" ]
-}
-
-# pg_follows <cluster>: whether the standby that pg_look read has the history of that
-# primary, which is on the same timeline and not behind it. Being behind it does not say
-# so: a primary brought back from an older image and used since is past its standby, with
-# other rows.
-#
-# One that is down is compared before it is started, as it would write that primary's
-# history over its own. Then it has to replay up to the primary's position or, if it is
-# not connected, all the WAL it has. fo_why says what is wrong.
-pg_follows() {
-	fo_port=$(pg_port_of "$1") fo_started=no
-	fo_ask() { su postgres -c "psql -p $fo_port -Atqc \"$1\"" 2>/dev/null; }
-	if ! fo_ask 'SELECT 1' >/dev/null; then
-		pg_startable "$lk_data" "$1" || return 1
-		pg_same_wal "$lk_data" "$lk_tl" "$lk_end" "$lk_host" "$lk_port" "$lk_pass" || { fo_why=$sw_why; return 1; }
-		pg_wal_ends_at "$lk_data" "$lk_tl" "$lk_did" any || { fo_why="the WAL it has is of another history than its rows"; return 1; }
-		[ ! -f "/etc/postgresql/$PG_VERSION/$1/conf.d/20-xogta-tls.conf" ] || pg_tls_files "$1"
-		fo_why="it is down and does not start, so it cannot show that it follows that primary"
-		pg_ctlcluster "$PG_VERSION" "$1" start >/dev/null 2>&1 || return 1
-		fo_started=yes
-	fi
-	# As long as it goes forward, and a minute more.
-	fo_at="" fo_most=${PG_FOLLOW_TRIES:-30}; fo_left=$fo_most
-	say "waiting for $1 to show that it follows $lk_host:$lk_port, by replaying to $lk_lsn"
-	while [ "$fo_left" -gt 0 ]; do
-		fo_now=$(fo_ask 'SELECT pg_last_wal_replay_lsn()') || fo_now=""
-		[ "$fo_now" = "$fo_at" ] || { fo_at=$fo_now; fo_left=$fo_most; say "  $1 is at ${fo_at:-no position yet}"; }
-		if [ -n "$fo_at" ] && [ "$(later "$fo_at" "$lk_lsn")" = "$fo_at" ]; then break; fi
-		fo_left=$((fo_left - 1))
-		sleep 2
-	done
-	[ -n "$fo_at" ] || return 1
-	if [ "$fo_left" = 0 ]; then
-		fo_why="its replay is paused"
-		[ "$(fo_ask 'SELECT pg_is_wal_replay_paused()')" = f ] || return 1
-		fo_why="it has WAL that it does not replay, which is of another history than its rows"
-		pg_wal_ends_at "$lk_data" "$lk_tl" "$fo_at" last || return 1
-	fi
-	pg_promotable "$lk_data" "$fo_port" || { fo_why="the WAL it replayed last is gone: another history was written over it"; return 1; }
-	pg_same_wal "$lk_data" "$lk_tl" "$fo_at" "$lk_host" "$lk_port" "$lk_pass" || { fo_why=$sw_why; return 1; }
-}
-
 # pg_may_replace <cluster> <primary host> <primary port> <password>: the last look before
 # a cluster here goes for a copy of that primary. estate.sh has decided so by the files of
 # both sides; this asks the primary itself, which can have changed since, and serves a role
@@ -1199,20 +1160,19 @@ pg_may_replace() {
 	pg_look "$1" "$2" "$3" "$4"
 	[ "$lk_there" = "$lk_own" ] || mr_stop "$1 on this host is a copy of database $lk_own, and the primary at $2:$3 is another, $lk_there."
 	[ "$lk_recovering" = off ] || mr_stop "The database at $2:$3 is not a primary (in recovery: ${lk_recovering:-unknown})."
-	# On one timeline, it may not go further than the primary. On an older one, it left it
-	# where the primary did, or has committed nothing after that.
-	if ! pg_behind && { [ -z "$lk_fork" ] || [ "$(pg_tail "$lk_data" "$lk_tl" "$lk_fork" | head -n 1)" != commits=0 ]; }; then
+	# Up to where the shorter of the two ends their log is the same, and after that this one
+	# has committed nothing. On an older timeline, that is where the primary's left it.
+	mr_ends=$lk_fork
+	[ "$lk_ptl" != "$lk_tl" ] || mr_ends=$lk_lsn
+	[ -n "$mr_ends" ] || mr_stop "$1 on this host and the primary at $2:$3 were both promoted from one past: timeline $lk_tl here, $lk_ptl there."
+	mr_at=$lk_end; [ "$(later "$lk_end" "$mr_ends")" != "$lk_end" ] || mr_at=$mr_ends
+	if [ "$lk_ptl" = "$lk_tl" ] && ! pg_same_wal "$lk_data" "$lk_tl" "$mr_at" "$2" "$3" "$lk_pass"; then
+		mr_stop "$1 on this host is not of the history of the primary at $2:$3: $sw_why."
+	fi
+	if [ "$mr_at" != "$lk_end" ] && [ "$(pg_tail "$lk_data" "$lk_tl" "$mr_at" "$lk_end" "$(pg_port_of "$1")" | head -n 1)" != commits=0 ]; then
 		mr_stop "$1 on this host is ahead of the primary at $2:$3: timeline and position $lk_tl $lk_end here, $lk_ptl $lk_lsn there."
 	fi
-	if [ "$lk_ptl" = "$lk_tl" ] && mr_is kind=standby; then
-		if pg_follows "$1"; then
-			! mr_is up=yes || ! mr_is follows=streaming || mr_keep=yes
-		else
-			# As it was found, and not with its host's next start.
-			[ "$fo_started" = no ] || pg_ctlcluster "$PG_VERSION" "$1" stop -m fast >/dev/null 2>&1 || true
-			mr_stop "$1 on this host does not follow the primary at $2:$3: $fo_why."
-		fi
-	fi
+	if [ "$lk_ptl" = "$lk_tl" ] && mr_is kind=standby && mr_is log=ok && mr_is startable=yes && mr_is follows=streaming; then mr_keep=yes; fi
 	rm -f "$lk_pass"
 }
 

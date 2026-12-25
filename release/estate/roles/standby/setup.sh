@@ -58,6 +58,7 @@ esac
 [ -n "$REPL_PASS" ] ||
 	fail "secrets.env has no replication password for $STANDBY_OF; estate.sh issues it"
 
+# shellcheck disable=SC2034 # read by given_up in lib.sh
 OF_VAULT=$STANDBY_OF
 tls_prepare
 

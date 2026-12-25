@@ -1,7 +1,7 @@
 #!/bin/sh
 # The box that vault-data-test.sh and pair-states-test.sh work in: sourced by both.
 set -u
-export DEBIAN_FRONTEND=noninteractive HOME=/root PG_VERSION=16 PG_BASEBACKUP_TRIES=3 PG_FOLLOW_TRIES=5
+export DEBIAN_FRONTEND=noninteractive HOME=/root PG_VERSION=16 PG_BASEBACKUP_TRIES=3
 E=/estate B=/usr/local/bin fails=0
 (apt-get update -q; apt-get install -yq --no-install-recommends postgresql-common; sed -i 's/^#*create_main_cluster.*/create_main_cluster = false/' /etc/postgresql-common/createcluster.conf
 	apt-get install -yq --no-install-recommends postgresql-16 openssl jq curl python3) >/tmp/apt.log 2>&1 || { tail -5 /tmp/apt.log; exit 1; }
@@ -40,6 +40,7 @@ cat >$B/ssh <<'X'
 for a in "$@"; do last=$a; case $a in root@*) h=${a#root@} ;; esac; done
 [ "$h" != "$(cat /tmp/unreachable 2>/dev/null)" ] || exit 255
 FAKE_HOST=$h; export FAKE_HOST
+case $last in *WANT=*) cat >/dev/null; echo ok; exit ;; esac # verify's look at the secrets, which both hosts share here
 exec sh -c "$last"
 X
 printf '#!/bin/sh\necho 200\n' >$B/curl
@@ -59,8 +60,10 @@ part() { sed -n "/$2/,/$3/p" "$E/roles/$1/setup.sh" | sed -e '$d' -e 's/"$PG_POR
 	echo 'set -eu; . /estate/lib.sh; . /etc/xogta/estate.conf; . /etc/xogta/secrets.env'
 	echo 'TLS=/etc/xogta/tls PG_PORT=5432 PG_STANDBY_PORT=5433 PG_REPL_PASS=pw STATE=/var/lib/keyring ENVFILE=/etc/xogta/keyring.env KEYRING_POOL_MAX_CONNS=8'
 	echo 'pg_numa_interleave() { :; }; . /test/pg-tune-stub.sh'
+	grep '^vault_opening keyring' $E/roles/keyring/setup.sh
 	part keyring '^if \[ -n "${KEYRING_STANDBY_IP' '^# 2. The env file'
 	echo 'echo >"$ENVFILE"'
+	grep '^vault_opens keyring' $E/roles/keyring/setup.sh
 } >/tmp/keyring.sh
 {
 	echo 'set -eu; . /estate/lib.sh; . /etc/xogta/estate.conf; REPL_PASS=pw PRIMARY_PORT=5432 PORT=5433; pg_numa_interleave() { :; }; . /test/pg-tune-stub.sh'

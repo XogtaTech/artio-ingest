@@ -1960,20 +1960,20 @@ cmd_verify() {
 	step "each host holds only its roles' secrets"
 	rm -f "$STATE/.verify-failed"
 	hosts_each verify_host
+	secrets_bad=""
 	if [ -s "$STATE/.verify-failed" ]; then
-		failed=$(paste -sd' ' - <"$STATE/.verify-failed")
+		secrets_bad=$(paste -sd' ' - <"$STATE/.verify-failed")
 		rm -f "$STATE/.verify-failed"
-		fail "secrets check failed on: $failed"
-	fi
-	say "every host holds only its roles' secrets"
+	else say "every host holds only its roles' secrets"; fi
 	step "each vault's database has its standby and listens on its address"
 	hosts_each pair_host
 	each_vault
 	if [ -s "$STATE/.verify-failed" ]; then
 		failed=$(paste -sd' ' - <"$STATE/.verify-failed")
 		rm -f "$STATE/.verify-failed"
-		fail "a vault's database is not as it should be on: $failed (above, after the arrow)"
+		fail "a vault's database is not as it should be: $failed (above, after the arrow)${secrets_bad:+. The secrets check failed on: $secrets_bad}"
 	fi
+	[ -z "$secrets_bad" ] || fail "secrets check failed on: $secrets_bad"
 	verify_alerts
 }
 
@@ -2180,7 +2180,8 @@ copies )
 remove ) pg_remove_copy "$DIR"; echo "removed: $DIR" ;;
 sums ) pg_wal_sums "$(side_dir)" "$TL" "$AT" "$COUNT" ;;
 list ) pg_wal_list "$(side_dir)" "$TL" "$SEGMENT" ;;
-tail ) pg_tail "$(side_dir)" "$TL" "$AT" "$([ -z "${CL:-}" ] || [ -z "$(q "SELECT 1")" ] || echo "$PORT")" ;;
+pieces ) pg_wal_pieces "$(side_dir)" "$TL" "$SEGMENT" "$OFFSET" "$LENGTH" "$SIZE" ;;
+tail ) pg_tail "$(side_dir)" "$TL" "$AT" "$UPTO" "$([ -z "${CL:-}" ] || [ -z "$(q "SELECT 1")" ] || echo "$PORT")" ;;
 names )
 	# The tables that these files are, by a database that answers.
 	for r in $FILES; do
@@ -2354,7 +2355,9 @@ promote_sides() {
 	fi
 	B_CL=${vault}_standby
 	# Seen from the other side: a local pair talks over loopback.
+	# shellcheck disable=SC2034 # read through of()
 	if [ "$B_IP" = 127.0.0.1 ]; then A_PEER=127.0.0.1; else A_PEER=$A_IP; fi
+	# shellcheck disable=SC2034 # read through of()
 	B_PEER=$B_IP
 }
 
@@ -2381,6 +2384,22 @@ later() {
 # left <history> <timeline>: where that history left that timeline.
 left() { printf '%s\n' "$1" | tr ',' '\n' | sed -n "s/^$2@//p"; }
 
+# number <position>: a WAL position, 0/3000148, as a number.
+number() { printf '%s\n' "$1" | awk "$HEX"'{ print pos($1) }'; }
+HEX='function hex(h, i, n) { n = 0; h = toupper(h); for (i = 1; i <= length(h); i++) n = n * 16 + index("0123456789ABCDEF", substr(h, i, 1)) - 1; return n }
+	function pos(p, a) { split(p, a, "/"); return sprintf("%.0f", hex(a[1]) * 4294967296 + hex(a[2])) }
+	'
+# last_before <number>: of positions, one to a line, the last that is not after it.
+last_before() { awk -v to="$1" "$HEX"'$1 ~ /^[0-9A-F]+\/[0-9A-F]+$/ && pos($1) + 0 <= to + 0 { at = $1 } END { print at }'; }
+# differs_at <offset> <length> <size>: the first piece of that size in which segment c_s of
+# the two sides differs, counted from the offset.
+differs_at() {
+	c_tmp=$(mktemp)
+	$A_ASK ACT=pieces TL="$c_tl" SEGMENT="$c_s" OFFSET="$1" LENGTH="$2" SIZE="$3" >"$c_tmp" || true
+	$B_ASK ACT=pieces TL="$c_tl" SEGMENT="$c_s" OFFSET="$1" LENGTH="$2" SIZE="$3" | awk 'NR == FNR { a[NR] = $0; next } a[FNR] != $0 { print FNR - 1; exit }' "$c_tmp" -
+	rm -f "$c_tmp"
+}
+
 # compare: one history or two, by the WAL files of both sides, which may be up or down.
 #   SAME     yes, no, or unknown: what would show it is gone, or says nothing
 #   A_MORE   how many commits A has that B lacks, or unknown; B_MORE the other way round
@@ -2403,8 +2422,7 @@ compare() {
 	c_both=$({ printf '%s\n' "$c_a" | sed 's/^/a /'; printf '%s\n' "$c_b" | sed 's/^/b /'; } |
 		awk '$2 == "mark" { next } $1 == "a" { a[$2] = $3 } $1 == "b" && ($2 in a) { print $2, (a[$2] == $3) ? "same" : "differs" }' | sort -n)
 	case $c_a in *mark* ) c_mark=yes ;; * ) case $c_b in *mark* ) c_mark=yes ;; * ) c_mark=no ;; esac ;; esac
-	c_size=$(of A seg); c_want=$(awk -v p="$c_at" -v s="$c_size" 'BEGIN { split(p, a, "/"); print int((hex(a[1]) * 4294967296 + hex(a[2]) - 1) / s) }
-		function hex(h, i, n) { n = 0; h = toupper(h); for (i = 1; i <= length(h); i++) n = n * 16 + index("0123456789ABCDEF", substr(h, i, 1)) - 1; return n }')
+	c_size=$(of A seg); c_want=$((($(number "$c_at") - 1) / c_size))
 	c_least=$((c_want - 1)); [ "$c_least" -ge 1 ] || c_least=1
 	for c_s in $(seq "$c_least" "$c_want"); do printf '%s\n' "$c_both" | grep -q "^$c_s " || return 0; done
 	case $c_both in
@@ -2415,15 +2433,17 @@ compare() {
 			c_s=$({ printf '%s\n' "$c_a" | sed 's/^/a /'; printf '%s\n' "$c_b" | sed 's/^/b /'; } |
 				awk '$2 == "mark" { next } $1 == "a" { a[$2] = $3 } $1 == "b" && ($2 in a) { print $2, a[$2] == $3 }' | sort -rn | awk '$2 == 1 { print last; exit } { last = $1 + 0 }')
 			[ -n "$c_s" ] || return 0
-			c_tmp=$(mktemp)
-			$A_ASK ACT=list TL="$c_tl" SEGMENT="$c_s" >"$c_tmp" || true
-			c_at=$($B_ASK ACT=list TL="$c_tl" SEGMENT="$c_s" | awk 'NR == FNR { a[NR] = $0; next } a[FNR] != $0 { if ($1 ~ /^[0-9A-F]+\/[0-9A-F]+$/) print $1; exit }' "$c_tmp" -) || c_at=""
-			rm -f "$c_tmp"
+			# In it, to the first page that is not, and there to the first eight bytes: a record
+			# begins on eight, and two with different rows in them can look the same in a list.
+			c_len=$c_size; [ "$c_s" != "$c_want" ] || c_len=$(($(number "$c_at") - c_want * c_size))
+			c_page=$(differs_at 0 "$c_len" 8192); [ -n "$c_page" ] || return 0
+			c_byte=$(differs_at $((c_page * 8192)) 8192 8); [ -n "$c_byte" ] || return 0
+			c_at=$($A_ASK ACT=list TL="$c_tl" SEGMENT="$c_s" | last_before $((c_s * c_size + c_page * 8192 + c_byte * 8)))
 			[ -n "$c_at" ] || return 0 ;;
 		* ) [ "$c_mark" = yes ] || return 0; SAME=yes ;;
 	esac
-	A_TAIL=$($A_ASK ACT=tail TL="$c_tl" AT="$c_at") || A_TAIL=""
-	B_TAIL=$($B_ASK ACT=tail TL="$c_tl" AT="$c_at") || B_TAIL=""
+	A_TAIL=$($A_ASK ACT=tail TL="$c_tl" AT="$c_at" UPTO="$(of A end)") || A_TAIL=""
+	B_TAIL=$($B_ASK ACT=tail TL="$c_tl" AT="$c_at" UPTO="$(of B end)") || B_TAIL=""
 	A_MORE=$(printf '%s\n' "$A_TAIL" | sed -n 's/^commits=//p'); A_MORE=${A_MORE:-unknown}
 	B_MORE=$(printf '%s\n' "$B_TAIL" | sed -n 's/^commits=//p'); B_MORE=${B_MORE:-unknown}
 }
@@ -2445,7 +2465,7 @@ holds() {
 			w_=$(printf '%s\n' "$h_names" | sed -n "s#^$f_ ##p"); echo "$n_ rows in $([ -n "$w_" ] && [ "$w_" != - ] && echo "$w_" || echo "a table that $(at "$h_up") does not name")"
 		done | paste -sd';' - | sed 's/;/, /g')
 	fi
-	echo "$(at "$1") has $h_n commits that $(at "$(other "$1")") lacks, from $(printf '%s\n' "$h_t" | sed -n 's/^first=//p') to $(printf '%s\n' "$h_t" | sed -n 's/^last=//p') UTC: ${h_in:-none of them wrote a row of the vault}"
+	echo "$(at "$1") has $h_n $([ "$h_n" = 1 ] && echo commit || echo commits) that $(at "$(other "$1")") lacks, from $(printf '%s\n' "$h_t" | sed -n 's/^first=//p') to $(printf '%s\n' "$h_t" | sed -n 's/^last=//p') UTC: ${h_in:-none of them wrote a row of the vault}"
 }
 
 # plain: what a host answers, without anything that could mean more than text on another
@@ -2457,10 +2477,17 @@ facts() {
 	printf '%s\n' "$f_out" | plain
 }
 
+# both_facts: of a pair that takes rows meanwhile, the standby is asked before the primary,
+# or it would seem to have some of its own.
+both_facts() {
+	A_FACTS=$(facts A) B_FACTS=$(facts B)
+	[ "$(of A kind)$(of B kind)" != primarystandby ] || A_FACTS=$(facts A)
+}
+
 # pair_state <vault>: everything that pair_decides decides by.
 pair_state() {
 	promote_sides "$1"
-	A_FACTS=$(facts A) B_FACTS=$(facts B)
+	both_facts
 	A_IS=$(of A kind) B_IS=$(of B kind)
 	A_ASK="ask_side A" B_ASK="ask_side B"
 	SAME="" A_MORE="" B_MORE="" FORKED=""
@@ -2601,7 +2628,7 @@ lost_log() {
 
 # by_hand: what a person does when each side may have rows that the other lacks.
 by_hand() {
-	WAY="Nothing was touched: no command here may drop either. Decide which is the vault's. Then, on the OTHER host, as root, with its cluster (${A_CL} on $A_NAME, ${B_CL} on $B_NAME): pg_ctlcluster ${PG_VERSION:-17} CLUSTER stop; d=\$(readlink -f /var/lib/postgresql/${PG_VERSION:-17}/CLUSTER); mv \"\$d\" \"\$d.kept\"; pg_dropcluster ${PG_VERSION:-17} CLUSTER. After that estate.sh verify says how to go on. Keep that directory: it has the only copy of those rows"
+	WAY="No command here may drop either. Decide which is the vault's. Then, on the OTHER host, as root, with its cluster (${A_CL} on $A_NAME, ${B_CL} on $B_NAME): pg_ctlcluster ${PG_VERSION:-17} CLUSTER stop; d=\$(readlink -f /var/lib/postgresql/${PG_VERSION:-17}/CLUSTER); mv \"\$d\" \"\$d.kept\"; pg_dropcluster ${PG_VERSION:-17} CLUSTER. After that estate.sh verify says how to go on. Keep that directory: it has the only copy of those rows"
 }
 
 # A note in $STATE/fence-audit.log, made before the action it records, so a
@@ -2670,6 +2697,7 @@ repoint() {
 # is stopped first and, stopped, is asked again whether it has anything more.
 switch_to() {
 	T=$1 O=$(other "$1")
+	say "$vault: $SAY"
 	step "$vault: stop the vault services and fence $(at "$O")"
 	promote_on "$A_PUB" ACT=fence CL="''" UNITS="'$UNITS'" || fail "$vault: the services on $A_NAME did not stop; nothing has been promoted. Run estate.sh rejoin $vault, which starts them"
 	if [ "$O_GONE" != yes ] && [ "$(of "$O" kind)" != none ] && ! side "$O" ACT=fence UNITS="''"; then
@@ -2677,7 +2705,7 @@ switch_to() {
 	fi
 	if [ "$O_GONE" != yes ]; then
 		t_was=$(of "$O" kind)
-		A_FACTS=$(facts A) B_FACTS=$(facts B)
+		both_facts
 		if [ "$t_was" = primary ] || [ "$t_was" = standby ]; then
 			compare
 			[ "$(more "$O")" = 0 ] || back_to "$O" "$(at "$O") has something that $(at "$T") lacks. $(holds "$O")"
@@ -2688,7 +2716,7 @@ switch_to() {
 		if [ "$O_GONE" != yes ] && [ "$(of "$O" kind)" = primary ] && ask_side "$T" ACT=facts | grep -qx kind=standby; then back_to "$O" "$(at "$T") did not become a primary"; fi
 		fail "$vault: $(at "$T") did not become a primary. Run estate.sh verify, which says how to go on"
 	fi
-	if [ "$O_GONE" != yes ]; then A_FACTS=$(facts A) B_FACTS=$(facts B); compare
+	if [ "$O_GONE" != yes ]; then both_facts; compare
 	elif [ "$T" = A ]; then A_FACTS=$(facts A); else B_FACTS=$(facts B); fi
 	settle "$T"
 }
@@ -2738,7 +2766,7 @@ copy_holds() {
 # it works, with its standby.
 copies_after() {
 	copies_of >"$STATE/.copies" || true
-	while read -r ca_s ca_d ca_size ca_date <&3; do
+	while read -r ca_s ca_d _ <&3; do
 		[ -n "${ca_d:-}" ] || continue
 		ca_at=${ca_d##*.stale-}
 		case $ca_d in
@@ -2804,14 +2832,13 @@ cmd_promote() {
 	esac
 	O_GONE=no
 	pair_state "$want"
-	say "$vault: $SAY"
 	if [ -n "$to" ]; then
 		case $to in "$A_CL" ) t=A ;; "$B_CL" ) t=B ;; * ) fail "--to is $A_CL (on $A_NAME) or $B_CL (on $B_NAME)" ;; esac
 	else t=""; fi
 	[ -z "$down" ] || [ "$CAN" = forced ] || fail "$vault: both hosts answer, or the one that does is no standby; run it without --old-primary-is-down"
 	case " $CAN " in
 		*" forced "* )
-			[ -n "$down" ] || fail "$vault: an unreachable host may still be taking writes, so nothing has been changed. $WAY. The statement is recorded in $STATE/fence-audit.log"
+			[ -n "$down" ] || fail "$vault: $SAY. An unreachable host may still be taking writes, so nothing has been changed. $WAY. The statement is recorded in $STATE/fence-audit.log"
 			t=$(other "$V") O_GONE=yes
 			can_take_over "$t" || fail "$vault: $(at "$t") cannot take over ($(of "$t" startwhy)$([ "$(of "$t" follows)" != paused ] || echo "its replay is paused")); nothing has been changed"
 			audit "promote $vault: $(at "$V") unreachable, operator states it is $down; promoting $(at "$t"), whose last row is of $(of "$t" last), without fencing it"
@@ -2834,8 +2861,8 @@ cmd_promote() {
 			if [ "$USED" != "$V" ] || [ "$(of "$(other "$V")" kind)" = primary ]; then
 				say "$vault: an earlier promote stopped part-way, or its old primary is back; finishing it"
 				settle "$V"
-			else fail "$vault: $(at "$(other "$V")") cannot take over as it is. Nothing has been changed. $WAY"; fi ;;
-		* ) fail "$vault: nothing has been changed. $WAY" ;;
+			else fail "$vault: $SAY, so it cannot take over as it is. Nothing has been changed. $WAY"; fi ;;
+		* ) fail "$vault: $SAY. Nothing has been changed. ${WAY:-Run estate.sh install}" ;;
 	esac
 }
 
@@ -2844,11 +2871,11 @@ cmd_rejoin() {
 	load_inventory
 	O_GONE=no
 	pair_state "${1:-}"
-	say "$vault: $SAY"
+	case $CAN in *settle* | ok* ) say "$vault: $SAY" ;; esac
 	case $CAN in
 		ok* ) say "nothing to do"; cmd_replication_on "$(of "$V" PUB)" "$(of "$V" PORT)" ;;
 		*settle* ) settle "$V" ;;
-		* ) fail "$vault: nothing has been changed. ${WAY:-Run estate.sh install}" ;;
+		* ) fail "$vault: $SAY. Nothing has been changed. ${WAY:-Run estate.sh install}" ;;
 	esac
 }
 

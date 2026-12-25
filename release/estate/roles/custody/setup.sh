@@ -61,6 +61,7 @@ STATE=/var/lib/tokenization
 RUN=/run/tokenization
 BIN=$XOGTA_INSTALL_DIR/current/bin
 
+# shellcheck disable=SC2034 # read by given_up in lib.sh
 OF_VAULT=custody
 vault_opening custody /var/lib/vault/core
 tls_prepare
@@ -672,6 +673,30 @@ write_secret_env /etc/xogta/custody-runtime.env \
 	"VAULT_ADDR=https://127.0.0.1:$VAULT_PORT" "VAULT_CACERT=$TLS/ca.pem" \
 	"HMAC_RID=$HMAC_RID" "VAULT_RID=$VAULT_RID"
 
+# Which versions of its key a service uses is written in its unit, from the first install on.
+# Left out, hmacsvc serves the newest k_index in Vault. In a rotation that is one no card is
+# indexed under yet, and a restart would give known cards a second token.
+unit_flag() { sed -n "s/.* -$2 \([0-9a-z_,]*\).*/ -$2 \1/p" "/etc/systemd/system/xogta-tok-$1.service" 2>/dev/null | head -n 1; }
+versions_of() { vault kv metadata get -format=json "secret/tokenization/$1" | jq -r .data.current_version; }
+hmac_args=$(unit_flag hmacsvc key-version)
+if [ -n "${K_INDEX_VERSION:-}" ]; then hmac_args=" -key-version $K_INDEX_VERSION"; fi
+if [ -z "$hmac_args" ]; then
+	in_use=$(versions_of k_index)
+	# With one, that is it. With more, it is what the service has said at each of its starts.
+	[ "$in_use" = 1 ] || in_use=$(journalctl -u xogta-tok-hmacsvc -o cat --no-pager 2>/dev/null | sed -n 's/.*primary_version[":= ]*\([0-9]*\).*/\1/p' | sort -u)
+	case $in_use in "" | *[!0-9]* ) fail "Vault has more than one version of k_index, and the log of xogta-tok-hmacsvc does not say which one the cards are indexed under. Nothing was changed.
+  It is the one that service used before a rotation, until \"rotate swap\", and the new one after that: primary_version in its log.
+  Say which with K_INDEX_VERSION=<number> on this host's line in the inventory, and install again. A wrong one gives known cards a second token" ;; esac
+	hmac_args=" -key-version $in_use"
+fi
+hmac_args="$hmac_args$(unit_flag hmacsvc dual-write-versions)"
+# vaultsvc opens each card under the DEK it was sealed with, so it is given all of them.
+vault_args=$(unit_flag vaultsvc dek-versions)
+if [ -z "$vault_args" ] && [ "$(versions_of dek)" != 1 ]; then vault_args=" -dek-versions $(seq "$(versions_of dek)" | paste -sd, -)"; fi
+vault_args="$vault_args$(unit_flag vaultsvc current-dek)"
+tokenize_args="$(unit_flag tokenize dual-write-table)$(unit_flag tokenize dual-write-key-version)"
+say "keys in use: hmacsvc$hmac_args; vaultsvc${vault_args:- -dek-versions 1}"
+
 install_unit xogta-tok-hmacsvc.service <<EOF
 [Unit]
 Description=xogtatech custody HMAC service (k_index)
@@ -685,7 +710,7 @@ Group=tok
 EnvironmentFile=/etc/xogta/custody-runtime.env
 RuntimeDirectory=tokenization
 RuntimeDirectoryMode=0750
-ExecStart=$BIN/tok-hmacsvc -socket $RUN/hmac.sock \\
+ExecStart=$BIN/tok-hmacsvc -socket $RUN/hmac.sock$hmac_args \\
   -vault-addr \${VAULT_ADDR} -vault-ca-cert \${VAULT_CACERT} \\
   -vault-role-id \${HMAC_RID} -vault-secret-id-file $CONF/hmac-secret-id -require-secret-files
 Restart=on-failure
@@ -721,7 +746,7 @@ Environment=GOGC=$XOGTA_GOGC
 # under a bulk reveal, so it is off for the services that audit.
 LogRateLimitIntervalSec=0
 ExecStart=$BIN/tok-vaultsvc -addr 127.0.0.1:$VAULTSVC_PORT -admin-addr $THIS_BIND_IP:9465 \\
-  -principals $CONF/vault-principals.json \\
+  -principals $CONF/vault-principals.json$vault_args \\
   -tls-cert $CONF/tls.crt -tls-key $CONF/tls.key -client-ca $CONF/ca.pem \\
   -vault-addr \${VAULT_ADDR} -vault-ca-cert \${VAULT_CACERT} \\
   -vault-role-id \${VAULT_RID} -vault-secret-id-file $CONF/vaultsvc-secret-id -require-secret-files
@@ -753,7 +778,7 @@ Group=tok
 EnvironmentFile=/etc/xogta/custody-runtime.env
 Environment=GOGC=$XOGTA_GOGC
 ExecStart=$BIN/tok-tokenize -addr 127.0.0.1:$TOKENIZE_PORT -admin-addr $THIS_BIND_IP:9466 \\
-  -hmac-socket $RUN/hmac.sock -shard-dir $STATE/shards -partitions $PARTITIONS \\
+  -hmac-socket $RUN/hmac.sock -shard-dir $STATE/shards -partitions $PARTITIONS$tokenize_args \\
   -tls-cert $CONF/tls.crt -tls-key $CONF/tls.key -client-ca $CONF/ca.pem \\
   -vault-endpoint https://127.0.0.1:$VAULTSVC_PORT \\
   -vault-ca $CONF/ca.pem -vault-client-cert $CONF/tls.crt -vault-client-key $CONF/tls.key \\

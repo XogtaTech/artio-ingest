@@ -63,9 +63,17 @@ m_never_opened() { pair; stop keyring; stop keyring_standby; for p in 5432; do :
 
 # seen: what runs, and with which rows.
 seen() { for p in 5432 5433; do printf '%s ' "$(q $p 'SELECT pg_is_in_recovery()')$(rows $p)"; done; }
+# serves: a write and a read as the vault's service makes them, with its own DSN and role
+# over TLS. The write commits only when the standby has it.
+serves() {
+	how=$(sed 's/&pool_max_conns=[0-9]*//' /etc/xogta/keyring/dsn)
+	[ "$(PGCONNECT_TIMEOUT=5 timeout 20 psql "$how" -qtA -v ON_ERROR_STOP=1 -c 'CREATE TABLE IF NOT EXISTS subject (id int)' \
+		-c 'INSERT INTO subject VALUES (-1)' -c 'SELECT count(*) FROM subject WHERE id = -1' -c 'DELETE FROM subject WHERE id = -1' 2>>/tmp/out)" = 1 ]
+}
 # ended <side> <rows>: a pair in order there, with the services on it, and each row on both.
 ended() {
 	if [ "$1" = B ]; then p=5433 s=5432 h=127.0.0.3:5433; else p=5432 s=5433 h=localhost:5432; fi
+	serves || { echo "the service's DSN does not write and read" >>/tmp/out; return 1; }
 	n=0; until [ "$(rows $s)" = "$2" ] || [ $n -gt 20 ]; do n=$((n + 1)); sleep 0.25; done
 	[ "$(q $p 'SELECT pg_is_in_recovery()')/$(q $s 'SELECT pg_is_in_recovery()')" = f/t ] && [ "$(rows $p)/$(rows $s)" = "$2/$2" ] &&
 		[ "$(q $p "SELECT count(*) FROM pg_stat_replication WHERE sync_state = 'sync'")" = 1 ] && grep -q "@$h/" /etc/xogta/keyring/dsn
@@ -78,7 +86,7 @@ run() { # run <state> <what> <V> <rows> <command> <does>
 	rc=0; estate $cmd || rc=$?
 	case $6 in
 	settle | switch )
-		if [ $rc = 0 ] && ended "$v" "$4"; then ok "$name: ${6}s"; else bad "$name: want $6, with $4 rows and $v the primary; exit $rc, $(now)"; fi ;;
+		if [ $rc = 0 ] && ended "$v" "$4"; then case $6 in switch ) ok "$name: switches" ;; * ) ok "$name: settles" ;; esac; else bad "$name: want $6, with $4 rows and $v the primary; exit $rc, $(now)"; fi ;;
 	refuse | hand )
 		if [ $rc = 0 ]; then bad "$name: it went through; $(now)"; return; fi
 		if [ "$(seen)" != "$was" ]; then bad "$name: refused, and what ran was '$was' and is '$(seen)'"; return; fi

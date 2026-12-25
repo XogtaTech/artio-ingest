@@ -63,6 +63,7 @@ KEYRING_POOL_MAX_CONNS=${KEYRING_POOL_MAX_CONNS:-256}
 # session ran with.
 XOGTA_GOGC=${XOGTA_GOGC:-800}
 
+# shellcheck disable=SC2034 # read by given_up in lib.sh
 OF_VAULT=keyring
 vault_opening keyring /etc/xogta/keyring/kek
 tls_prepare
