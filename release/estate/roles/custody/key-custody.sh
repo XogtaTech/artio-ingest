@@ -129,6 +129,7 @@ match() {
 
 back() {
 	for f in "$KMS_HMAC" "$KMS_VAULT" /etc/xogta/kms/custody-hmac.env /etc/xogta/kms/custody-vault.env; do [ ! -e "$f" ] || mv -f "$f" "$f.undone"; done
+	sync /etc/xogta
 	for u in hmacsvc vaultsvc; do
 		grep -q '^Requires=xogta-vault-unseal.service$' "$UNITS/xogta-tok-$u.service" ||
 			sed -i '/^After=.*xogta-vault-unseal.service/a Requires=xogta-vault-unseal.service' "$UNITS/xogta-tok-$u.service"
@@ -207,10 +208,13 @@ move )
 	write_secret_env "$KMS_HMAC.new" "HMAC_CUSTODY_ARGS=$common -kms-key-index $KMS_KEY_CUSTODY_INDEX -vault-id $id"
 	write_secret_env "$KMS_VAULT.new" "VAULT_CUSTODY_ARGS=$common -kms-key-dek $KMS_KEY_CUSTODY_DEK"
 	match "$new" .new || fail "the services cannot open every wrapped key, or one is not the KV's, or a card needs another; custody was not touched and stays on the KV"
+	sync
 	mv -T "$new" "$KEYS"
+	sync "$CONF"
 	# The one that says where custody's keys are is last.
 	mv -f "$KMS_VAULT.new" "$KMS_VAULT"
 	mv -f "$KMS_HMAC.new" "$KMS_HMAC"
+	sync /etc/xogta
 	step "restart on the wrapped keys"
 	# They no longer wait for this host's Vault to be unsealed.
 	for u in hmacsvc vaultsvc; do sed -i '/^Requires=xogta-vault-unseal.service$/d' "$UNITS/xogta-tok-$u.service"; done
@@ -304,6 +308,7 @@ path "secret/metadata/tokenization/dek" { capabilities = ["read", "delete"] }'
 	# The last thing before the keys go: every version, opened and compared now.
 	# With the services' own identities, and not the token that may delete.
 	(unset VAULT_TOKEN; match) || fail "the wrapped keys are not proved to be the KV's; the KV keeps both"
+	sync
 	for key in k_index dek; do
 		vault kv metadata delete "secret/tokenization/$key" >/dev/null
 		! vault kv metadata get "secret/tokenization/$key" >/dev/null 2>&1 || fail "$key is still in the KV"

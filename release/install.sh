@@ -232,6 +232,7 @@ main() {
 
 	# The one switch: every tool resolves through current, so they change
 	# version together.
+	sync # the version is on the disk before anything names it
 	ln -s "versions/$version" "$install_dir/.current.$$"
 	# GNU mv -T replaces the link in one rename. Elsewhere (macOS, AIX) there
 	# is a moment with no current; ln -n is not portable enough to lean on.

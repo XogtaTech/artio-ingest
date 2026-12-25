@@ -670,8 +670,8 @@ restored; the tokenize service reads the index again from the database at its fi
 start.
 
 A vault host that comes back from an older image has less than its standby. `install`
-says that the standby is ahead of it, or that the two went separate ways, and leaves the
-standby as it is. `estate.sh promote <vault>` makes the standby the primary, and rebuilds
+says that the standby is ahead of it, or does not follow it, and leaves the standby as
+it is. `estate.sh promote <vault>` makes the standby the primary, and rebuilds
 the older one from it. What was written to the older one since it came back is then only
 in its `.stale-<time>` directory.
 

@@ -1,11 +1,11 @@
 #!/bin/sh
 # The inside of vault-data-test.sh.
 set -u
-export DEBIAN_FRONTEND=noninteractive HOME=/root PG_VERSION=16 PG_BASEBACKUP_TRIES=3
+export DEBIAN_FRONTEND=noninteractive HOME=/root PG_VERSION=16 PG_BASEBACKUP_TRIES=3 PG_FOLLOW_TRIES=5
 E=/estate B=/usr/local/bin fails=0
 (apt-get update -q; apt-get install -yq --no-install-recommends postgresql-common; sed -i 's/^#*create_main_cluster.*/create_main_cluster = false/' /etc/postgresql-common/createcluster.conf
 	apt-get install -yq --no-install-recommends postgresql-16 openssl jq curl python3) >/tmp/apt.log 2>&1 || { tail -5 /tmp/apt.log; exit 1; }
-mkdir -p /etc/xogta/tls /etc/xogta/keyring /srv/pg /work /opt/xogta/release /opt/xogta/keyring/current/role
+useradd -r keyvault 2>/dev/null; mkdir -p /var/lib/keyring /etc/xogta/tls /etc/xogta/keyring /srv/pg /work /opt/xogta/release /opt/xogta/keyring/current/role
 cp $E/lib.sh /opt/xogta/keyring/current/role/
 (
 	cd /etc/xogta/tls || exit
@@ -53,7 +53,7 @@ rc=0; /usr/bin/pg_ctlcluster "$@" || rc=$?
 exit $rc
 X
 # The primary's role gives a standby ten minutes to attach; here, one that was refused.
-part() { sed -n "/$2/,/$3/p" "$E/roles/$1/setup.sh" | sed -e '$d' -e 's/"$PG_PORT" 300/"$PG_PORT" 8/'; }
+part() { sed -n "/$2/,/$3/p" "$E/roles/$1/setup.sh" | sed -e '$d' -e 's/"$PG_PORT" 300/"$PG_PORT" 20/'; }
 {
 	echo 'set -eu; . /estate/lib.sh; . /etc/xogta/estate.conf; . /etc/xogta/secrets.env'
 	echo 'TLS=/etc/xogta/tls PG_PORT=5432 PG_STANDBY_PORT=5433 PG_REPL_PASS=pw STATE=/var/lib/keyring ENVFILE=/etc/xogta/keyring.env KEYRING_POOL_MAX_CONNS=8'
@@ -76,7 +76,7 @@ estate() { : >/tmp/installed; (cd /work && sh $E/estate.sh "$@") >/tmp/out 2>&1;
 ok() { echo "ok   $1"; }
 bad() { echo "FAIL $1"; tail -n 8 /tmp/out | sed 's/^/     /'; fails=$((fails + 1)); }
 must() { "$@" || { bad "$*"; exit 1; }; }
-drop() { for c in "$@"; do pg_ctlcluster $PG_VERSION "$c" stop -m immediate >/dev/null 2>&1; pg_dropcluster --stop $PG_VERSION "$c" 2>/dev/null; rm -rf /srv/pg/postgresql/*/"$c" /srv/pg/postgresql/*/"$c".stale-*; done; }
+drop() { for c in "$@"; do pg_ctlcluster $PG_VERSION "$c" stop -m immediate >/dev/null 2>&1; pg_dropcluster --stop $PG_VERSION "$c" 2>/dev/null; rm -rf /srv/pg/postgresql/*/"$c" /srv/pg/postgresql/*/"$c".stale-* "/etc/postgresql/$PG_VERSION/$c"; done; }
 # A pair with 100 rows, by the installer itself.
 fresh() {
 	drop keyring keyring_standby; rm -f /etc/xogta/keyring/* /etc/xogta/keyring*.env
@@ -181,7 +181,36 @@ kept() { # kept <words> <what>: the install refused, and the standby has its row
 imaged; older; kept "is ahead of" "a standby that is ahead of a primary from an older image is kept"
 imaged; pg_ctlcluster $PG_VERSION keyring_standby stop -m fast; older; kept "is ahead of" "and one that is down"
 imaged; older; su postgres -c "psql -p 5432 -qc 'SET synchronous_commit = local' -c 'CREATE TABLE more AS SELECT generate_series(1, 20000)'" >/dev/null; sleep 6
-kept "separate ways" "and when that primary was used since, and is past it"
+kept "of another history" "and when that primary was used since, and is past it"
+
+# The same, and a record of the new history begins where the standby stopped.
+here() { su postgres -c "PGOPTIONS='-c synchronous_commit=local' psql -p 5432 -d keyring -qtAc \"$1\"" 2>/dev/null; }
+message() { here "SELECT pg_logical_emit_message(false, '', repeat('x', $1))" >/dev/null; }
+gap() { here "SELECT '$at'::pg_lsn - pg_current_wal_insert_lsn()"; }
+steered() {
+	imaged; q 5432 'SELECT pg_switch_wal()' >/dev/null; q 5432 'UPDATE subject SET id = id'; sleep 1
+	at=$(q 5433 'SELECT pg_last_wal_replay_lsn()'); older
+	while [ "$(gap)" -gt 200000 ]; do message 100000; done
+	was=$(gap); message 100; takes=$((was - $(gap) - 100)); [ "$takes" -lt 90 ] || takes=$((takes - 24)) # a page began in it
+	while [ "$(gap)" -gt 1200 ]; do message 500; done
+	pages=$(here "SELECT div('$at'::pg_lsn - '0/1', 8192) - div(pg_current_wal_insert_lsn() - '0/0', 8192)")
+	message $(($(gap) - takes - 3 - 24 * pages)); [ "$(gap)" = 0 ] || bad "the test did not steer the WAL: $(gap) bytes off"
+	here 'CREATE TABLE more AS SELECT generate_series(1, 2000)'; sleep 6
+}
+steered; kept "of another history" "and with a record where the standby stopped"
+
+# A quiet pair, and a standby that is not connected and had received it all.
+fresh; q 5432 'ALTER SYSTEM SET autovacuum = off'; q 5432 'SELECT pg_reload_conf()' >/dev/null; q 5432 'VACUUM'; q 5432 'CHECKPOINT'; sleep 35
+started=$(date +%s); again 100/100 "an install over a quiet pair"; [ $(($(date +%s) - started)) -lt 60 ] && ok "in a moment" || bad "it took $(($(date +%s) - started)) s"
+q 5433 "ALTER SYSTEM SET primary_conninfo = 'host=127.0.0.2 port=1'"; q 5433 'SELECT pg_reload_conf()' >/dev/null; sleep 2
+su postgres -c "psql -p 5432 -d keyring -qc 'SET synchronous_commit = local' -c 'INSERT INTO subject SELECT generate_series(101, 150)'"
+again 150/150 "a standby that lost its connection is replaced"
+fresh; q 5433 "ALTER SYSTEM SET primary_conninfo = 'host=127.0.0.2 port=1'"; q 5433 'SELECT pg_reload_conf()' >/dev/null; sleep 2; q 5433 'SELECT pg_wal_replay_pause()'
+su postgres -c "psql -p 5432 -d keyring -qc 'SET synchronous_commit = local' -c 'INSERT INTO subject SELECT generate_series(101, 150)'"
+if estate install; then bad "a paused standby: it went through"; else grep -q "its replay is paused" /tmp/out && ok "a paused standby is not one that follows" || bad "a paused standby"; fi
+# One that stopped right after a new segment began.
+fresh; q 5432 'SELECT pg_switch_wal()' >/dev/null; sleep 2; pg_ctlcluster $PG_VERSION keyring_standby stop -m fast; q 5432 'CHECKPOINT'
+again 100/100 "a standby stopped at the end of a segment is replaced"
 
 # The fenced old primary has a tail that its standby never received. It is expected.
 fresh
@@ -189,6 +218,14 @@ pg_ctlcluster $PG_VERSION keyring_standby stop -m fast; su postgres -c "psql -p 
 q 5432 'INSERT INTO subject SELECT generate_series(901, 950)'; q 5432 'SELECT pg_switch_wal()' >/dev/null
 pg_ctlcluster $PG_VERSION keyring stop -m immediate; pg_ctlcluster $PG_VERSION keyring_standby start
 if estate promote keyring && [ "$(rows 5432)/$(rows 5433)" = 100/100 ]; then ok "a fenced old primary with a tail of its own is rebuilt"; else bad "a fenced old primary with a tail: rows $(rows 5432)/$(rows 5433)"; fi
+
+# A power cut soon after a rebuild left the new cluster's certificate and key empty.
+fresh; must estate promote keyring; q 5433 'INSERT INTO subject SELECT generate_series(101, 150)'; sleep 1
+pg_ctlcluster $PG_VERSION keyring stop -m fast; : >$D/keyring/server.crt; : >$D/keyring/server.key; : >/var/lib/keyring/tls.crt
+pg_ctlcluster $PG_VERSION keyring start 2>/dev/null; pg_lsclusters -h | grep -q "keyring .*down" || bad "the test did not break the cluster"
+if estate rejoin keyring && [ "$(rows 5432)/$(rows 5433)" = 150/150 ] && cmp -s /etc/xogta/tls/host.crt /var/lib/keyring/tls.crt; then ok "rejoin puts empty copies of the certificate right"; else bad "rejoin with an empty certificate: rows $(rows 5432)/$(rows 5433)"; fi
+must estate promote keyring; pg_ctlcluster $PG_VERSION keyring stop -m fast; : >$D/keyring/server.crt
+again 150/150 "and so does an install"
 
 # Listed, and its files are not there.
 fresh; pg_ctlcluster $PG_VERSION keyring stop -m fast; mv /srv/pg/postgresql/$PG_VERSION/keyring /tmp/unmounted; rm -f /etc/xogta/keyring/kek* /etc/xogta/keyring.env

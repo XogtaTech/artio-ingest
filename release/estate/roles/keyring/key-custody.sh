@@ -100,6 +100,7 @@ match() {
 
 back() {
 	for f in "$KMS_STATE" /etc/xogta/kms/keyring.env; do [ ! -e "$f" ] || mv -f "$f" "$f.undone"; done
+	sync /etc/xogta
 	systemctl restart "$UNIT" || true
 	comes_up "$READY" 120 "$UNIT" || fail "the vault did not come back on its files either: journalctl -u $UNIT"
 	say "the vault is back on its hex files"
@@ -166,8 +167,11 @@ move )
 	kms_identity keyring keyvault
 	write_secret_env "$KMS_STATE.new" "KEYRING_CUSTODY_ARGS=$args" "$@"
 	match "$made_in" "$KMS_STATE.new" || fail "the vault cannot open every wrapped KEK, or one is not its hex twin; it was not touched and stays on its files"
+	sync
 	mv -T "$made_in" "$SECRETS/kms"
+	sync "$SECRETS"
 	mv -f "$KMS_STATE.new" "$KMS_STATE"
+	sync /etc/xogta
 	step "restart on the wrapped KEKs"
 	if ! systemctl restart "$UNIT" || ! comes_up "$READY" 120 "$UNIT"; then
 		unit_log "$UNIT" | tail -n 15 >&2
@@ -222,6 +226,7 @@ forget )
 	wait_http "$READY" 5 || fail "the vault is not ready"
 	check || fail "a KEK was not checked against rows; the hex files stay"
 	match || fail "the wrapped KEKs are not proved to be the hex ones; the hex files stay"
+	sync
 	for k in $hex; do shred -u "/etc/xogta/keyring/$k"; done
 	sed -i '/^ARTIO_KEYRING_KEK/d' /etc/xogta/keyring.env # it named them
 	say "destroyed on this host: $hex"

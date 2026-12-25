@@ -642,6 +642,7 @@ write_prometheus_config() {
 			printf '      - targets: ["%s:9327"]\n' "$tgt"
 		fi
 	} >"$STATE/prometheus.yml"
+	sync # the keys and certificates made here are the only ones
 }
 
 # ---------------------------------------------------------------------- push
@@ -682,7 +683,7 @@ push_host() {
 		>/etc/sysctl.d/62-xogta-address.conf && sysctl -q -w net.ipv4.ip_nonlocal_bind=1" ||
 		fail "$name: net.ipv4.ip_nonlocal_bind cannot be set; after a restart its services would miss the estate address"
 	ssh "$SSH_USER@$public" "chmod 600 /etc/xogta/secrets.env /etc/xogta/tls/host.key; \
-		[ -f /etc/xogta/wg.key ] && chmod 600 /etc/xogta/wg.key; true"
+		[ -f /etc/xogta/wg.key ] && chmod 600 /etc/xogta/wg.key; sync"
 }
 
 # push_kms <name> <roles> <public>: each service's KMS identity, to the host that
@@ -760,7 +761,7 @@ install_one() {
 				"$prelude sh /opt/xogta/release/install.sh --role $role \
 				 --archive /opt/xogta/release/$archive \
 				 --checksums /opt/xogta/release/SHA256SUMS; rc=\$?; \
-				 rm -f /run/xogta/vault-operator.env; exit \$rc" <"$opfile" 2>&1 || rc=$?
+				 rm -f /run/xogta/vault-operator.env; sync; exit \$rc" <"$opfile" 2>&1 || rc=$?
 			echo "$rc" >"$STATE/.install-rc.$name.$role"
 		} | sed "s/^/[$name $role] /"
 		# Collected even when the install failed: a Vault initialised by a
@@ -795,8 +796,11 @@ collect_vault_handoff() {
 		warn "$1: could not collect $h; it is still on the host. Copy it to $kept before the host restarts"
 		return 0
 	fi
+	# On this machine's disk before the host's copy goes: there is no other.
+	sync "$kept.new"
 	mv -f "$kept.new" "$kept"
 	rm -f "$kept.handoff"
+	sync "$STATE/$1"
 	ssh "$SSH_USER@$public" "rm -f $h" || true
 	say "[$1 custody] Vault's unseal key and installer credential are in $kept."
 	say "[$1 custody] Move a copy to your secure store: without the key nobody can unseal this vault."
@@ -1948,10 +1952,13 @@ SQL
 $got
 EOF
 	case $standby in
-		"" ) say="does not answer"; wrong="start it: systemctl start $unit"
+		"" ) say="does not answer"; again="run estate.sh rejoin ${cl%_standby}, which makes it again"
 			# After a failover the old primary is down on purpose until it is rebuilt.
-			[ -e "/var/lib/postgresql/$v/$cl/standby.signal" ] ||
-				wrong="unless its standby was promoted, start it: systemctl start $unit; else run estate.sh rejoin ${cl%_standby}" ;;
+			if systemctl is-failed --quiet "$unit"; then
+				if [ -e "/var/lib/postgresql/$v/$cl/standby.signal" ]; then wrong="a standby that does not start: $again"
+				else wrong="it does not start. If its standby was promoted, $again; else see journalctl -u $unit"; fi
+			elif [ -e "/var/lib/postgresql/$v/$cl/standby.signal" ]; then wrong="a standby that is stopped: systemctl start $unit, or $again"
+			else wrong="unless its standby was promoted, start it: systemctl start $unit; else $again"; fi ;;
 		t ) say="standby, ${receiver:-not connected to its primary}"
 			[ "$receiver" = streaming ] || wrong="it does not follow its primary, which cannot mint without it" ;;
 		* ) say="primary, ${attached:-no standby attached}"
@@ -2217,6 +2224,11 @@ follow() {
 	echo "followed: $1 is on the new primary, with the keys it held"
 }
 start_units() {
+	# A copy of the certificate that a power cut emptied keeps a service down.
+	case $UNITS in
+		*keyringd* ) tls_for /var/lib/keyring keyvault:keyvault ;;
+		* ) tls_for /etc/xogta/custody tok:tok ;;
+	esac
 	for u in $HOLD; do if frozen "$u"; then systemctl thaw "$u"; fi; done
 	# A restart (after rejoin) is for the units that hold nothing.
 	if [ "${START_VERB:-start}" = restart ]; then
@@ -2273,11 +2285,10 @@ promote )
 	pg_tls "$CL"
 	conf=/etc/postgresql/$PG_VERSION/$CL/conf.d/40-xogta-promoted.conf
 	if [ "$PEER" != 127.0.0.1 ]; then
-		printf "listen_addresses = '"'"'localhost,%s'"'"'\n" "$THIS_BIND_IP" >"$conf"
+		printf "listen_addresses = '"'"'localhost,%s'"'"'\n" "$THIS_BIND_IP" | put_file "$conf" 0644
 	else
-		: >"$conf"
+		put_file "$conf" 0644 </dev/null
 	fi
-	chmod 0644 "$conf"
 	hba=/etc/postgresql/$PG_VERSION/$CL/pg_hba.conf
 	sed -i "/# xogta promoted/,\$d" "$hba"
 	{
@@ -2285,7 +2296,7 @@ promote )
 		printf "host replication replicator 127.0.0.1/32 scram-sha-256\n"
 		[ "$PEER" = 127.0.0.1 ] || printf "hostssl replication replicator %s/32 scram-sha-256\n" "$PEER"
 		[ -z "$APP_FROM" ] || printf "hostssl %s %s %s/32 scram-sha-256\n" "$DB" "$APPROLE" "$APP_FROM"
-	} >>"$hba"
+	} | add_to_file "$hba"
 	pg_ctlcluster "$PG_VERSION" "$CL" restart >/dev/null
 	q "SELECT 1 FROM pg_replication_slots WHERE slot_name='"'"'standby1'"'"'" | grep -q 1 ||
 		q "SELECT pg_create_physical_replication_slot('"'"'standby1'"'"')" >/dev/null
@@ -2308,9 +2319,7 @@ sync )
 repoint )
 	for f in $DSN_FILES; do
 		[ -s "$f" ] || fail "no DSN file $f"
-		sed "s#@[^/@]*/#@$DSN_HOST:$DSN_PORT/#" "$f" >"$f.new"
-		chmod --reference="$f" "$f.new"; chown --reference="$f" "$f.new"
-		mv -f "$f.new" "$f"
+		sed "s#@[^/@]*/#@$DSN_HOST:$DSN_PORT/#" "$f" | put_file "$f" "$(stat -c %a "$f")" "$(stat -c %U:%G "$f")"
 	done
 	# Held, or already going after a try that stopped here: either way it has to
 	# say that it moved. One that is not running reads the file when it starts.
@@ -2333,8 +2342,7 @@ record )
 	cat "/etc/xogta/promote-$VAULT" 2>/dev/null || true ;;
 begin )
 	# On disk before anything is promoted.
-	printf "%s\n" "$TO" >"/etc/xogta/promote-$VAULT.new"
-	mv -f "/etc/xogta/promote-$VAULT.new" "/etc/xogta/promote-$VAULT"
+	printf "%s\n" "$TO" | put_file "/etc/xogta/promote-$VAULT" 0644
 	sync ;;
 finish )
 	rm -f "/etc/xogta/promote-$VAULT" ;;
@@ -2357,6 +2365,7 @@ dsn )
 replication )
 	q "SELECT application_name, client_addr, state, sync_state, replay_lag FROM pg_stat_replication" ;;
 esac
+sync # what changed here is on the disk before the next step elsewhere
 '
 
 # promote_on <public> <env assignments...>: run PROMOTE_SCRIPT on a host.
@@ -2423,6 +2432,7 @@ side_state() { promote_on "$1" ACT=state CL="$2" PORT="$3" 2>/dev/null || echo u
 audit() {
 	printf '%s %s %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "${USER:-unknown}" "$*" >>"$STATE/fence-audit.log" ||
 		fail "could not write $STATE/fence-audit.log; nothing has been changed"
+	sync "$STATE/fence-audit.log"
 }
 
 cmd_promote() {
@@ -2696,11 +2706,13 @@ keep_copy() {
 	rm -rf "${copy:?}.new"
 	(umask 077; mkdir -p "$copy.new" && on_vault copy </dev/null >"$copy.new/tar" && tar -C "$copy.new" -xf "$copy.new/tar" && rm "$copy.new/tar" && printf '%s\n' "$id" >"$copy.new/vault-id") ||
 		fail "$vault: could not copy what a lost $A_NAME would need; the copy in $copy stays"
+	sync # it may be the only one, once the host is lost
 	if [ -d "$copy" ]; then
 		if diff -r "$copy" "$copy.new" >/dev/null; then rm -rf "${copy:?}.new"; return 0; fi
 		mv "$copy" "$copy.$(date -u +%Y%m%dT%H%M%SZ)"
 	fi
 	mv "$copy.new" "$copy"
+	sync "$STATE/$A_NAME"
 }
 
 # copy_digest: the digest of the wrapped keys in the copy, as the vault host's
@@ -2734,7 +2746,7 @@ cmd_restore() {
 	[ "$(side_state "$B_PUB" "$B_CL" "$B_PORT")" = primary ] || fail "$vault: $B_NAME/$B_CL is not the primary. If $A_NAME was lost, promote first: estate.sh promote $vault --old-primary-is-down=powered-off"
 	step "$vault: what $A_NAME had, from $copy"
 	COPYFILE_DISABLE=1 tar -C "$copy" --exclude='._*' -cf - etc | ssh "$SSH_USER@$A_PUB" "umask 077 && tar -C / --no-same-owner --no-overwrite-dir -xf - &&
-		for f in $DSN_FILES; do sed -i 's#@[^/@]*/#@$B_IP:$B_PORT/#' \"\$f\" || exit 1; done" || fail "$vault: could not restore to $A_NAME"
+		for f in $DSN_FILES; do sed -i 's#@[^/@]*/#@$B_IP:$B_PORT/#' \"\$f\" || exit 1; done; sync" || fail "$vault: could not restore to $A_NAME"
 	audit "restore $vault: $A_NAME from $copy, on the database of $B_NAME/$B_CL"
 	say "$vault: restored, on the database at $B_IP:$B_PORT"
 	if [ -e "$copy/etc/xogta/keyring-kms.env" ] || [ -e "$copy/etc/xogta/custody-kms-hmac.env" ]; then

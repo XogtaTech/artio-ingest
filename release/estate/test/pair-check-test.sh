@@ -71,7 +71,10 @@ failed_over() { well; echo "f|localhost,10.0.0.12|$1" >kr-sb.answer; }
 failed_over "standby1 10.0.0.11 sync|1|"; echo "t|localhost,10.0.0.11||0|streaming" >kr.answer
 check "a pair that failed over and was rebuilt passes" "$(verify) $(says 'database keyring: standby, streaming$')" "0 1"
 failed_over "|0|"; : >kr.answer
-check "one that waits for its rebuild says rejoin" "$(verify) $(says 'else run estate.sh rejoin keyring$')" "1 1"
+check "one that waits for its rebuild says rejoin" "$(verify) $(says 'else run estate.sh rejoin keyring, which makes it again$')" "1 1"
+mkdir -p bin; printf '#!/bin/sh\n[ "$1" = is-failed ]\n' >bin/systemctl; chmod +x bin/systemctl
+check "and of one that does not start, what helps" "$(verify) $(says 'it does not start. If its standby was promoted, run estate.sh rejoin keyring')" "1 1"
+rm bin/systemctl
 well; touch kr-sb.away
 check "and a host that does not answer" "$(verify) $(says 'kr-sb  databases: unreachable')" "1 1"
 rm kr-sb.away
