@@ -951,8 +951,8 @@ no_key_command() {
 		[ -n "$(role_addr "$vault")" ] || continue
 		promote_sides "$vault"
 		in_the_run "$A_NAME" || continue
-		nk=$(said "echo xogta-answer; if test -d $(lent); then cut -d' ' -f2- $(lent)/owner || echo nobody says whose; fi") || fail "$A_NAME does not say whether a key-custody command of $vault is at work. Nothing has been installed"
-		[ -z "$nk" ] || fail "$vault: a key-custody command is at work on $A_NAME, or was cut short: $nk. Nothing has been installed. When it has ended: estate.sh key-custody $vault clear"
+		nk=$(said "echo xogta-answer; if test -d $(lent); then echo xogta-there; cut -d' ' -f2- $(lent)/owner 2>/dev/null || true; fi") || fail "$A_NAME does not say whether a key-custody command of $vault is at work. Nothing has been installed"
+		[ -z "$nk" ] || fail "$vault: a key-custody command is at work on $A_NAME, or was cut short: $(whose "$nk"). Nothing has been installed. When it has ended: estate.sh key-custody $vault clear"
 	done
 }
 
@@ -3454,7 +3454,7 @@ give() { # give <path>: stdin, as a file of what is lent
 lending() {
 	lock_word=$(openssl rand -hex 8)
 	ln_who=$(printf '%s %s@%s %s' "$lock_word" "${USER:-unknown}" "$(uname -n)" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" | tr -cd 'A-Za-z0-9@._: -')
-	ln_rc=0; ln_said=$(ssh -o ConnectTimeout=10 "$SSH_USER@$A_PUB" "mkdir -p /run/xogta && if mkdir -m 0700 $(lent) 2>/dev/null; then echo '$ln_who' >$(lent)/owner && echo xogta-ours; elif test -d $(lent); then echo xogta-taken; cut -d' ' -f2- $(lent)/owner; fi" </dev/null) || ln_rc=$?
+	ln_rc=0; ln_said=$(ssh -o ConnectTimeout=10 "$SSH_USER@$A_PUB" "mkdir -p /run/xogta && if pgrep -f '/xogta/release/install[.]sh --role' >/dev/null; then echo xogta-installing; elif mkdir -m 0700 $(lent) 2>/dev/null; then if echo '$ln_who' >$(lent)/owner && $(mine); then echo xogta-ours; else rm -rf $(lent); echo xogta-unwritten; fi; elif test -d $(lent); then echo xogta-taken; cut -d' ' -f2- $(lent)/owner 2>/dev/null; fi" </dev/null) || ln_rc=$?
 	case "
 $ln_said
 " in
@@ -3463,24 +3463,34 @@ xogta-ours
 "* ) ;;
 		*"
 xogta-taken
-"* ) fail "$vault: another key-custody command is at work on $A_NAME, or one was cut short: $(printf '%s\n' "$ln_said" | awk 'seen { print } $0 == "xogta-taken" { seen = 1 }' | grep . || echo "it does not say whose"). Nothing has been changed. When it has ended: estate.sh key-custody $vault clear" ;;
+"* ) fail "$vault: another key-custody command is at work on $A_NAME, or one was cut short: $(whose "$(printf '%s\n' "$ln_said" | awk '$0 == "xogta-taken" { seen = 1 } seen')"). Nothing has been changed. When it has ended: estate.sh key-custody $vault clear" ;;
+		*"
+xogta-installing
+"* ) fail "$vault: an install is at work on $A_NAME. Nothing has been changed" ;;
+		*"
+xogta-unwritten
+"* ) fail "$vault: $A_NAME could not write in /run/xogta: is /run full? Nothing has been changed" ;;
 		* ) fail "$vault: $A_NAME did not answer ($ln_rc). Nothing has been changed" ;;
 	esac
 	trap take_back EXIT
 	trap 'exit 130' INT
 	trap 'exit 143' TERM HUP
 }
+# whose <answer>: who has the lock, of an answer whose first line says that it is there.
+whose() { printf '%s\n' "$1" | sed 1d | grep . || echo "it does not say whose"; }
 # mine: what each step on the host begins with: that the lock is still this command's.
 mine() { echo "grep -q '^$lock_word ' $(lent)/owner"; }
 # at_work: the commands of this vault that change something and run on the host now, as a
 # pattern for pgrep. It does not find the shell that asks.
 at_work() { echo "/$vault/current/role/key-custody[.]sh (move|request|switch|retire|add|use|rewrap|remove|rotate|reseal|back|forget|identity)"; }
-# take_back: what was lent, and the lock. Not while the command still runs there, which a
-# connection that broke does not end, and not when the host does not say: a second command
-# would begin beside it. Ends with 1 then, and the lock stays.
+# take_back [<test>]: what was lent, and the lock, while the test for whose it is holds there:
+# this command's, if none is given.
+# Not while the command still runs there, or something it started, which a connection that
+# broke does not end, and not when the host does not say: a second command would begin beside
+# it. Ends with 1 then, and the lock stays. 2 is that it is another one's.
 take_back() {
 	trap - EXIT INT TERM HUP
-	tb=$(ssh -o ConnectTimeout=10 "$SSH_USER@$A_PUB" "if ! $(mine) 2>/dev/null; then echo xogta-not-ours; elif pgrep -f '$(at_work)' >/dev/null; then echo xogta-running; elif test \$? = 1 && rm -rf $(lent); then echo xogta-gone; fi" </dev/null) || tb=""
+	tb=$(ssh -o ConnectTimeout=10 "$SSH_USER@$A_PUB" "if ! { ${1:-$(mine)}; } 2>/dev/null; then echo xogta-not-ours; elif pgrep -f '$(at_work)' >/dev/null; then echo xogta-running; elif test \$? != 1; then :; elif test -n \"\$(grep -lsa 'KEY_CUSTODY_LOCK=$lock_word' /proc/[0-9]*/environ)\"; then echo xogta-running; elif rm -rf $(lent) && ! test -e $(lent); then echo xogta-gone; fi" </dev/null) || tb=""
 	case "
 $tb
 " in
@@ -3489,11 +3499,11 @@ xogta-gone
 "* ) return 0 ;;
 		*"
 xogta-not-ours
-"* ) warn "$vault: the lock on $A_NAME was cleared while this command had it"; return 0 ;;
+"* ) warn "$vault: the lock on $A_NAME was cleared, or taken by another command, in the meantime"; return 2 ;;
 		*"
 xogta-running
 "* ) warn "$vault: the command is STILL RUNNING on $A_NAME, and no other one begins until it has ended. Then: estate.sh key-custody $vault clear, and estate.sh status" ;;
-		* ) warn "$vault: $A_NAME does not answer, and the command may still be running there. No other one begins before: estate.sh key-custody $vault clear, and then estate.sh status" ;;
+		* ) warn "$vault: $A_NAME does not answer, or could not remove $(lent), and the command may still be running there. No other one begins before: estate.sh key-custody $vault clear, and then estate.sh status" ;;
 	esac
 	return 1
 }
@@ -3567,7 +3577,8 @@ work() {
 	wk_what=${1%%:*}
 	audit "key-custody $vault $1"
 	if printf '%s\n' "$ids" | locked "$2"; then audit "key-custody $vault $wk_what: done"; return 0; fi
-	if ! take_back; then
+	wk_rc=0; take_back || wk_rc=$?
+	if [ "$wk_rc" = 1 ]; then
 		audit "key-custody $vault $wk_what: NOT KNOWN how it ended; it may still be running on $A_NAME"
 		fail "$vault: it is not known how that ended (above)"
 	fi
@@ -3794,12 +3805,18 @@ cmd_key_custody() {
 	clear )
 		busy=$(said "echo xogta-answer; pgrep -af '$(at_work)' || test \$? = 1") || fail "$A_NAME does not say whether a command is running. Nothing has been changed"
 		[ -z "$busy" ] || fail "$vault: a command is running on $A_NAME, and nothing was cleared: $busy"
-		held=$(said "echo xogta-answer; if test -d $(lent); then cat $(lent)/owner || echo nobody says whose; fi") || fail "$A_NAME does not say what is there. Nothing has been changed"
+		# The directory is the lock, whatever it says of its owner: a full /run, or a
+		# connection that broke, leaves one that says nothing. cksum is for one that is not
+		# the same any more when it is removed.
+		sum="cat $(lent)/owner 2>/dev/null | cksum"
+		held=$(said "echo xogta-answer; if test -d $(lent); then echo xogta-there; cut -d' ' -f2- $(lent)/owner 2>/dev/null || true; fi") && was=$(said "echo xogta-answer; $sum") ||
+			fail "$A_NAME does not say what is there. Nothing has been changed"
 		[ -n "$held" ] || { say "$vault: there is nothing to clear on $A_NAME"; return 0; }
-		audit "key-custody $vault clear: of ${held#* }"
-		lock_word=${held%% *}
-		take_back || fail "$vault: nothing was cleared"
-		say "$vault: gone from $A_NAME is what this left: ${held#* }. Look at \"estate.sh status\", and take a copy with \"estate.sh key-custody $vault check\"" ;;
+		held=$(whose "$held")
+		lock_word=$(said "echo xogta-answer; cut -d' ' -f1 $(lent)/owner 2>/dev/null || true" | tr -cd '0-9a-f') || lock_word=""
+		audit "key-custody $vault clear: of $held"
+		take_back "test -d $(lent) && test \"\$($sum)\" = '$was'" || fail "$vault: nothing was cleared"
+		say "$vault: gone from $A_NAME is what this left: $held. Look at \"estate.sh status\", and take a copy with \"estate.sh key-custody $vault check\"" ;;
 	move )
 		kms_dir "$arg" >/dev/null
 		in_order

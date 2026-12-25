@@ -1188,11 +1188,22 @@ comes back on that one:
   use a login that exists there while they run. For that the database has to be on the custody
   host: run `promote` first after a failover.
 
-One command of a vault runs at a time, whoever starts it, and no install beside it. A connection
+One command of a vault runs at a time, whoever starts it. An install does not begin while one is
+at work, nor does one while an install works on that vault's host; do not start one during the
+rest of an install either. A connection
 that breaks does not end the command on the vault host: `estate.sh` then says that it is not
 known how it ended, and the next command is refused, with who holds the vault and since when.
 When it has ended, `estate.sh key-custody <vault> clear` takes away what it left. It refuses
 while one is running. Then look at `status`, and run `check`, which takes a copy.
+
+If a command hangs for good, end it on the vault's host as root, and then `clear`:
+
+    pgrep -af key-custody.sh                             # what it is, and since when: ps -p <pid> -o lstart
+    pkill -f '/keyring/current/role/key-custody.sh'      # or /custody/
+    grep -ls KEY_CUSTODY_LOCK= /proc/[0-9]*/environ      # what it started and is still there: kill <pid>
+
+Each of them can be cut: the vault is on the key set it had or on the new one, `status` says
+which, and a `forget` that was cut is run again.
 
 Every command that changes something writes a line before it and one of how it ended into
 `estate-state/fence-audit.log`: the vault, the KMSs and the approver. When one fails, the host is

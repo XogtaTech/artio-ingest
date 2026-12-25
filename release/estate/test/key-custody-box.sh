@@ -51,7 +51,8 @@ printf '#!/bin/sh\nexec psql\n' >$S/su
 cat >$S/journalctl <<'X'
 #!/bin/sh
 case "$*" in
-	*keyringd* ) [ ! -e /f/missing ] || echo '{"level":"ERROR","msg":"kek check: MISSING, rows are recorded under a KEK that this vault was not given: x","service":"keyvault","kind":"restricted","version":1,"rows":13}'
+	*keyringd* ) [ ! -e /f/unchecked ] || echo '{"level":"WARN","msg":"kek check: NOT CHECKED, whether a row is under a KEK that is not here could not be read in time","service":"keyvault","kind":"restricted"}'
+		[ ! -e /f/missing ] || echo '{"level":"ERROR","msg":"kek check: MISSING, rows are recorded under a KEK that this vault was not given: x","service":"keyvault","kind":"restricted","version":1,"rows":13}'
 		echo '{"level":"INFO","msg":"kek check: opens rows recorded under this version","kind":"operational","version":3,"rows_tried":5,"rows_opened":5}' ;;
 	*vaultsvc* ) echo '{"msg":"key check: opens rows recorded under this version","kind":"dek","version":1,"rows_tried":5,"rows_opened":5}' ;;
 	* ) echo '{"msg":"key check: k_index","kind":"k_index","version":1,"index":"pan_index","result":"matches"}' ;;

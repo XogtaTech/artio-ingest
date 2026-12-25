@@ -29,6 +29,11 @@ mine() {
 	w=$(printf '%s\n' "$last" | sed -n -e "s/.*grep -q '^\([0-9a-f]*\) '.*/\1/p" -e 's/.*KEY_CUSTODY_LOCK=\([0-9a-f]*\) .*/\1/p' | head -n 1)
 	[ -n "$w" ] && [ "$(cut -d' ' -f1 "$FAKE/lock/owner" 2>/dev/null)" = "$w" ]
 }
+# as_sent: the command itself, on a directory of ours. pgrep and /proc are the test's.
+as_sent() {
+	printf '%s\n' "$last" | sed -e "s#/run/xogta/key-custody-keyring#$FAKE/lock#g" -e "s#/run/xogta#$FAKE/run#g" -e "s#/proc/#$FAKE/proc/#g" |
+		PATH="$FAKE/host-bin:$PATH" sh
+}
 case $last in *xogta-answer* )
 	[ ! -e "$FAKE/greets" ] || printf 'Welcome to this host.\n\n'
 	case $last in *"key-custody.sh copy >"* ) ;; * ) echo xogta-answer ;; esac ;;
@@ -65,16 +70,12 @@ case $last in
 		exit "$(rc lend)" ;;
 	*"mkdir -m 0700 /run/xogta/key-custody-keyring "* ) # one at a time: the directory is the lock
 		[ "$(rc lock)" = 0 ] || exit 255
-		if mkdir "$FAKE/lock" 2>/dev/null; then
-			printf '%s\n' "$last" | sed -n "s/.*then echo '\([^']*\)'.*/\1/p" >"$FAKE/lock/owner"; echo xogta-ours
-		else echo xogta-taken; cut -d' ' -f2- "$FAKE/lock/owner"; fi ;;
-	"if ! grep -q "*"rm -rf /run/xogta/key-custody-keyring"* )
+		as_sent ;;
+	"if ! "*"rm -rf /run/xogta/key-custody-keyring"* )
 		[ ! -e "$FAKE/silent-end" ] || exit 255
-		if ! mine; then echo xogta-not-ours; elif [ -e "$FAKE/running" ]; then echo xogta-running
-		else did takeback; rm -r "$FAKE/lock"; echo xogta-gone; fi ;;
+		as_sent | tee "$FAKE/answer"; ! grep -q xogta-gone "$FAKE/answer" || did takeback ;;
 	*"pgrep -af "* ) cat "$FAKE/running" 2>/dev/null; exit 0 ;;
-	*"then cat /run/xogta/key-custody-keyring/owner"* ) cat "$FAKE/lock/owner" 2>/dev/null; exit 0 ;;
-	*"then cut -d' ' -f2- /run/xogta/key-custody-keyring/owner"* ) cut -d' ' -f2- "$FAKE/lock/owner" 2>/dev/null; exit 0 ;;
+	*"/run/xogta/key-custody-keyring/owner"* ) as_sent | grep -vx xogta-answer; exit 0 ;;
 	# A restore: that the host has no vault, the copy, the logins, the check, and into place.
 	*"&& { test -s "* ) cat "$FAKE/has-a-vault" ;;
 	*"mkdir /etc/xogta/restore-keyring.new"* ) did "copy:$(tar -tf "$in" | grep -c 'identity/kms.env\|identity/secret')" ;;
@@ -86,6 +87,12 @@ case $last in
 esac
 SSH
 chmod +x "$T/bin/ssh"
+mkdir -p "$T/host-bin" "$T/proc/7"
+cat >"$T/host-bin/pgrep" <<'PG'
+#!/bin/sh
+case $* in *install* ) [ -e "$FAKE/installing" ] ;; * ) [ -e "$FAKE/running" ] ;; esac
+PG
+chmod +x "$T/host-bin/pgrep"
 a64=$(printf %064d 1) b64=$(printf %064d 2); echo $a64 >"$T/kms-digest"
 S="$T/host/etc/xogta/keyring/kms/set-1/current"
 mkdir -p "$S/identity"
@@ -250,13 +257,35 @@ FAKE=$T PATH="$T/bin:$PATH" INVENTORY=$T/inventory ESTATE_STATE=$T/state sh "$HE
 rm "$T/running"; try "and is when none does" "takeback" "what this left: somebody@elsewhere" clear
 try "nothing to clear" "" "nothing to clear" clear
 
+# A lock that says nothing of whose it is: /run was full, or a login came late.
+an_install() { FAKE=$T PATH="$T/bin:$PATH" INVENTORY=$T/inventory ESTATE_STATE=$T/state sh "$HERE/../estate.sh" install >"$T/out" 2>&1; }
+for state in "no owner" "an empty one"; do
+	mkdir -p "$T/lock/to"; [ "$state" = "no owner" ] || : >"$T/lock/owner"
+	try "a lock with $state keeps a second command away" "" "it does not say whose" back
+	an_install && bad "an install beside a lock with $state" || { grep -q "it does not say whose. Nothing has been installed" "$T/out" && good "and an install" || bad "an install: $(cat "$T/out")"; }
+	try "and goes when it is cleared" "takeback" "gone from kr" clear
+	[ ! -e "$T/lock" ] && good "with its directory" || bad "the lock is still there"
+done
+printf 'A=b\0KEY_CUSTODY_LOCK=0a1b\0' >"$T/proc/7/environ"; mkdir "$T/lock"; echo "0a1b somebody@elsewhere now" >"$T/lock/owner"
+try "it is not cleared while something that the command started is there" "" "STILL RUNNING on kr" clear
+echo "0c2d another@elsewhere now" >"$T/lock/owner"
+try "what another command started does not keep it" "takeback" "gone from kr" clear; rm "$T/proc/7/environ"
+mkdir "$T/lock"; echo "0a1b somebody@elsewhere now" >"$T/lock/owner"
+printf '#!/bin/sh\necho x >>"$FAKE/sums"; wc -l <"$FAKE/sums"\n' >"$T/host-bin/cksum"; chmod +x "$T/host-bin/cksum"
+try "a lock that another command takes in the meantime stays" "" "nothing was cleared" clear; rm "$T/host-bin/cksum"
+[ -e "$T/lock/owner" ] && good "with its owner" || bad "another command's lock was removed"; rm -r "$T/lock"
+: >"$T/installing"; try "no command begins while an install works on the host" "" "an install is at work on kr" back; rm "$T/installing"
+printf '#!/bin/sh\nexit 1\n' >"$T/host-bin/grep"; chmod +x "$T/host-bin/grep" # nothing that is written can be read
+try "a host that cannot write the owner" "" "is /run full" back; rm "$T/host-bin/grep"
+[ ! -e "$T/lock" ] && good "keeps no lock" || bad "a lock with no owner is left"
+
 # The connection breaks while the host works: ssh ends, and the command there does not.
 echo two >"$T/then-switch"; : >"$T/running"; echo 255 >"$T/rc-switch"; echo one >"$T/kms-current"; : >"$T/kms-previous"
 try "a connection that breaks in a switch: how it ended is not known" "$two switch" "STILL RUNNING on kr" switch two "$T/approval"
 tail -n 1 "$T/state/fence-audit.log" | grep -q "switch: NOT KNOWN how it ended" && good "and is in the log as that" || bad "the log says $(tail -n 1 "$T/state/fence-audit.log")"
 try "a second command does not begin beside it" "" "another key-custody command is at work" back
 rm "$T/running" "$T/then-switch"; try "it is cleared when that has ended" "takeback" "estate.sh key-custody keyring check" clear
-touch "$T/silent-end"; try "nor is it known when the host is silent" "$two switch" "does not answer, and the command may still be running" switch two "$T/approval"
+touch "$T/silent-end"; try "nor is it known when the host is silent" "$two switch" "and the command may still be running there" switch two "$T/approval"
 rm "$T/silent-end" "$T/rc-switch"; try "which is cleared, too" "takeback" "gone from kr" clear
 echo "one" >"$T/kms-current"; echo $a64 >"$T/kms-digest"; echo $b64 >"$T/changes-remove operational.1"; echo 1 >"$T/rc-remove"
 try "a removal that is done, and a restart after it that failed" "remove operational.1 takeback copy" "the key sets HAVE changed" remove operational.1

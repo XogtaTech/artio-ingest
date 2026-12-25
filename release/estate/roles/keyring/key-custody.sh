@@ -68,10 +68,20 @@ plain_has() { # a prior list is version:KEK, separated by commas or lines
 		{ [ -s "$SECRETS/$ph-prior" ] && { cat "$SECRETS/$ph-prior"; echo; } | tr ',\r' '\n\n' | grep -q "^[ 	]*$2[ 	]*:"; }
 }
 
+unchecked="a KEK, or whether one is missing, could not be checked in time when the vault started. It is checked at each start, so start it again when the database is less busy: systemctl restart $UNIT. Until then neither check nor forget goes through"
 # none_missing: whether the running vault has said that rows need a KEK that it was not given.
 none_missing() {
 	said=$(unit_log "$UNIT") || { warn "the vault's journal could not be read, so it is not known whether its rows need a KEK that it lacks"; return 1; }
-	lacks=$(printf '%s\n' "$said" | grep '"msg":"kek check: MISSING') || return 0
+	if ! lacks=$(printf '%s\n' "$said" | grep '"msg":"kek check: MISSING'); then
+		# What it found when it started. Of what came since, the metric knows.
+		if curl -fsS --max-time 5 "${READY%/ready}/metrics" 2>/dev/null | grep -q '^artio_keyring_missing_kek_versions{.*} *[1-9]'; then
+			warn "MISSING: rows are under a KEK that this vault was not given. Its journal says which after a restart: systemctl restart $UNIT"
+			return 1
+		fi
+		case $said in *'"msg":"kek check'* ) ;; * ) warn "the journal has nothing of the vault's check of its KEKs any more; it is made at each start (systemctl restart $UNIT)" ;; esac
+		! printf '%s\n' "$said" | grep -q '"msg":"kek check: NOT CHECKED' || warn "$unchecked"
+		return 0
+	fi
 	printf '%s\n' "$lacks" | sed -e 's/"rows":0/"rows":some/' -e 's/.*"kind":"\([^"]*\)","version":\([0-9]*\),"rows":\([0-9a-z]*\).*/\1 \2 \3/' | while read -r nm_k nm_v nm_n; do
 		warn "MISSING: $nm_n rows are under the $nm_k KEK version $nm_v, which this vault was not given, and cannot be opened. If that KEK still exists somewhere, keep it: its journal says how to add it (journalctl -u $UNIT)"
 	done
@@ -84,7 +94,8 @@ started() {
 	lines=$(unit_log "$UNIT" | grep '"msg":"kek check' | grep -v 'kek check: MISSING' || true)
 	[ -n "$lines" ] || { warn "the running vault made no check of its KEKs"; return 1; }
 	printf '%s\n' "$lines" | sed 's/.*"msg":"\([^";]*\)[^"]*".*"kind":"\([^"]*\)","version":\([0-9]*\).*"rows_opened":\([0-9]*\).*/  \2 v\3: \1 (\4 opened)/'
-	! printf '%s\n' "$lines" | grep -q 'NOT CHECKED\|opens SOME' || return 1
+	! printf '%s\n' "$lines" | grep -q 'opens SOME' || return 1
+	! printf '%s\n' "$lines" | grep -q 'NOT CHECKED' || { warn "$unchecked"; return 1; }
 	# shellcheck disable=SC2046 # one key to a word
 	all_in_set $(printf '%s\n' "$lines" | sed 's/.*"kind":"\([^"]*\)","version":\([0-9]*\).*/\1.\2/')
 }

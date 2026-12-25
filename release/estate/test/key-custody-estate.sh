@@ -462,6 +462,16 @@ refuses "clearing it" "nothing was cleared" key-custody keyring clear
 docker unpause "$N-kms-b" >/dev/null
 on kr 'for i in $(seq 600); do pgrep -f "[k]ey-custody.sh switch" >/dev/null || exit 0; sleep 0.2; done; exit 1' || die "the switch does not end"
 must key-custody keyring clear; must status
+# What a full /run leaves, and something that a command started and that outlives it.
+on kr 'mkdir /run/xogta/key-custody-keyring'
+refuses "a command while the lock says nothing of its owner" "it does not say whose" key-custody keyring back
+refuses "an install then" "Nothing has been installed" install
+must key-custody keyring clear
+on kr '[ ! -e /run/xogta/key-custody-keyring ] && mkdir /run/xogta/key-custody-keyring && echo "0a1b test now" >/run/xogta/key-custody-keyring/owner
+	KEY_CUSTODY_LOCK=0a1b setsid sleep 600 >/dev/null 2>&1 </dev/null &'
+refuses "clearing it while something of that command runs" "STILL RUNNING" key-custody keyring clear
+on kr 'pkill -f "^sleep 600"'; must key-custody keyring clear
+on kr '[ ! -e /run/xogta/key-custody-keyring ]' || die "clear says that it is gone, and it is there"
 [ "$(kms_of kr keyring current)" = vault-a ] || must key-custody keyring back
 must key-custody keyring check
 all_there "a switch whose connection broke, cleared"
