@@ -945,8 +945,9 @@ cmd_install() {
 			[ -n "$(role_addr "$v")" ] || continue
 			promote_sides "$v"
 			[ -n "$(install_lines | awk -v a="$A_NAME" -v b="$B_NAME" '$1 == a || $1 == b')" ] || continue
-			pair_state "$v"
-			case $CAN in ok* ) N=$V; copies_after "$began" ;; * ) warn "$v: $SAY. $WAY" ;; esac
+			# Everything is installed; what is said of a vault does not keep the rest from it.
+			(pair_state "$v"; case $CAN in ok* ) N=$V; copies_after "$began" ;; * ) warn "$v: $SAY. $WAY" ;; esac) ||
+				warn "$v: it is installed, and whether its two sides are in order could not be read (above). Run estate.sh verify"
 		done
 	fi
 	if [ -z "$failed" ] && [ -n "$(install_lines | awk '$2 ~ /(^|,)(agent|orchestra)(,|$)/')" ]; then register_agents; fi
@@ -2200,6 +2201,7 @@ cmd_status() {
 # in the environment.
 # shellcheck disable=SC2016 # PROMOTE_SCRIPT runs on the remote host, so its $ expansions must happen there; the single quotes are the point
 PROMOTE_SCRIPT='
+[ -z "${ANSWER:-}" ] || echo "$ANSWER"
 [ ! -r /etc/xogta/estate.conf ] || . /etc/xogta/estate.conf
 : "${PG_VERSION:=17}"
 q() { su postgres -c "psql -p $PORT -qtAc \"$1\"" 2>/dev/null; }
@@ -2207,7 +2209,7 @@ q() { su postgres -c "psql -p $PORT -qtAc \"$1\"" 2>/dev/null; }
 # is still there when it is not.
 pg_down() {
 	WHY=""
-	all=$(pg_lsclusters -h 2>/dev/null) || { WHY="pg_lsclusters fails, so whether $CL runs is not known"; return 1; }
+	all=$(pg_lsclusters -h 2>/dev/null) || { WHY="$(list_fails). So whether $CL runs is not known"; return 1; }
 	if printf "%s\n" "$all" | awk -v c="$CL" "\$2 == c && \$4 !~ /^down/" | grep -q .; then
 		WHY="pg_lsclusters reports $CL online"; return 1
 	fi
@@ -2496,7 +2498,20 @@ at() { echo "$(of "$1" NAME)/$(of "$1" CL)"; }
 other() { if [ "$1" = A ]; then echo B; else echo A; fi; }
 # side <A|B> <env assignments...>: PROMOTE_SCRIPT on that side, about its cluster.
 side() { s_=$1; shift; promote_on "$(of "$s_" PUB)" CL="$(of "$s_" CL)" PORT="$(of "$s_" PORT)" "$@"; }
-ask_side() { side "$@" QUICK=yes 2>"$STATE/.asked"; }
+ask_side() { answer side "$@"; }
+# answer <command>: what PROMOTE_SCRIPT says on a host, from the line on with which it begins.
+# What comes before that is not its own: a login there can print something. Without that line
+# there is no answer, whatever it ended with.
+answer() {
+	n_rc=0; n_out=$("$@" QUICK=yes ANSWER=xogta-answer 2>"$STATE/.asked") || n_rc=$?
+	case "
+$n_out
+" in *"
+xogta-answer
+"* ) ;; * ) [ "$n_rc" != 0 ] || n_rc=1; return "$n_rc" ;; esac
+	printf '%s\n' "$n_out" | tool sed '1,/^xogta-answer$/d' || return 1
+	return "$n_rc"
+}
 # why_asked: the last thing that a question which failed said, in brackets, or nothing.
 why_asked() { w_=$(tail -n 1 "$STATE/.asked" 2>/dev/null | cut -c1-200 | tr -d '\r"'); [ -z "$w_" ] || echo " ($w_)"; }
 
@@ -3017,7 +3032,7 @@ not_asked() { echo "$(of "$1" NAME) did not say whether it has copies of this va
 # The vault's side is N, and its pair is in order.
 copy_holds() {
 	h_a=$A_FACTS h_b=$B_FACTS
-	ask_copy() { promote_on "$(of "$CO_ON" PUB)" DIR="$CO_DIR" QUICK=yes "$@" 2>"$STATE/.asked"; }
+	ask_copy() { answer promote_on "$(of "$CO_ON" PUB)" DIR="$CO_DIR" "$@"; }
 	ask_n() { ask_side "$CO_N" "$@"; }
 	CO_ON=$1 CO_DIR=$2 CO_N=$N
 	A_FACTS=$(ask_copy ACT=copy-facts) && A_FACTS=$(printf '%s\n' "$A_FACTS" | plain) || A_FACTS=""

@@ -4,6 +4,7 @@
 . /test/vault-box.sh
 D=/var/lib/postgresql/$PG_VERSION P=/srv/pg/postgresql/$PG_VERSION
 here() { su postgres -c "PGOPTIONS='-c synchronous_commit=local' psql -p ${2:-5432} -d keyring -qtAc \"$1\"" 2>/dev/null; }
+lib() { (. $E/lib.sh; . /etc/xogta/estate.conf; set +e; "$@"); }
 copies() { find $P $D -maxdepth 1 \( -name '*.stale-*' -o -name '*.removing-*' -o -name '*.cloning' \) | sort | xargs; }
 
 fresh; ok "a first install, with no cluster on either host"
@@ -127,7 +128,8 @@ if estate promote keyring; then bad "a promotion without effect"; else [ "$(rows
 rm /tmp/no-promote
 # image: A is from an older one, and only B has 100 of the 200 rows.
 image() {
-	fresh; rm -rf /tmp/older; pg_ctlcluster $PG_VERSION keyring stop -m fast; cp -a $P/keyring /tmp/older; pg_ctlcluster $PG_VERSION keyring start; until_state 5432 "SELECT 1 FROM pg_stat_replication WHERE sync_state = 'sync'" 1
+	# Autovacuum commits by itself, and that primary would then have something of its own.
+	fresh; q 5432 'ALTER SYSTEM SET autovacuum = off'; q 5432 'SELECT pg_reload_conf()' >/dev/null; rm -rf /tmp/older; pg_ctlcluster $PG_VERSION keyring stop -m fast; cp -a $P/keyring /tmp/older; pg_ctlcluster $PG_VERSION keyring start; until_state 5432 "SELECT 1 FROM pg_stat_replication WHERE sync_state = 'sync'" 1
 	q 5432 'INSERT INTO subject SELECT generate_series(101, 200)'; until_state 5433 'SELECT count(*) FROM subject' 200
 	[ "${1:-}" != stopped ] || pg_ctlcluster $PG_VERSION keyring_standby stop -m fast; older "image$(date +%s%N)"
 }
@@ -150,7 +152,6 @@ fi
 unset PROMOTE_TRIES
 
 echo "-- a question that fails is no answer"
-lib() { (. $E/lib.sh; . /etc/xogta/estate.conf; set +e; "$@"); }
 fresh; at=$(q 5432 'SELECT pg_current_wal_flush_lsn()'); first=$at; q 5432 'INSERT INTO subject SELECT generate_series(101, 200)'; sleep 1; end=$(q 5432 'SELECT pg_current_wal_flush_lsn()')
 # What the primary wrote of a record that is not whole yet is up to the start of a page.
 part_of() { q 5432 CHECKPOINT; at=$(q 5432 'SELECT pg_current_wal_insert_lsn()'); here "SELECT pg_logical_emit_message(false, '', repeat('x', 30000), true)" >/dev/null; sleep 1; lib pg_tail $P/keyring 1 "$at" "$(here "SELECT '$at'::pg_lsn - ('$at'::pg_lsn - '0/0') % 8192 + 16384")" 5432; }
@@ -178,6 +179,13 @@ estate discard-copies keyring && bad "discard-copies ends well though a host did
 echo "127.0.0.3 ACT=copies" >/tmp/quiet; estate verify && bad "verify passes though a host did not say what copies it has" || { grep -q "kr-sb did not say whether it has copies" /tmp/out && ok "  by verify too" || bad "verify with a silent host"; }
 rm -rf $P/keyring.stale-*
 : >/tmp/no-psql; [ "$(lib pg_facts keyring_standby | grep '^log=')" = log=unknown ] && ok "whether a standby that takes no connection has its log is unknown" || bad "a standby that takes no connection: $(lib pg_facts keyring_standby)"; rm /tmp/no-psql
+# What an install that never opened the vault left, and it cannot be told what is in it.
+: >/etc/xogta/opening-keyring; : >/tmp/no-waldump; lib pg_begin_again keyring 5432 >/tmp/out 2>&1; rm /tmp/no-waldump
+[ -s $P/keyring/PG_VERSION ] && grep -q "could not be read: .*It was not touched" /tmp/out && ok "a database that an install left and that cannot be read is not begun again" || bad "a database that cannot be read was begun again"
+: >/tmp/no-psql; lib pg_begin_again keyring 5432 >/tmp/out 2>&1; rm /tmp/no-psql; [ -n "$(find $P -maxdepth 1 -name 'keyring.stale-*')" ] && ok "  and one that takes no connection stays beside the new one" || bad "a database that takes no connection was removed"
+rm -f /etc/xogta/opening-keyring
+fresh; echo "127.0.0.3 ACT=sums" >/tmp/after-install
+estate install && grep -q "whether its two sides are in order could not be read" /tmp/out && ok "a host silent at the end of an install: it says so, and the rest of the install goes on" || bad "a host silent at the end of an install"
 # In the middle of a promote, with the services stopped and the old primary fenced.
 fresh; printf 'echo "127.0.0.3 ACT=sums" >/tmp/quiet\n' >/tmp/at-fence
 if estate promote keyring; then bad "a comparison that failed before the promotion"; else
@@ -197,6 +205,52 @@ done
 stops=$(sed -n 's/.*First stop the older side, on kr as root: \(systemctl stop .* -m immediate\)\. Then give the network back.*/\1/p' /tmp/out | head -n 1)
 [ -n "$stops" ] && sh -c "$stops" >>/tmp/out 2>&1; rm /tmp/cut
 estate promote keyring && [ "$(rows 5432)/$(rows 5433)" = 200/200 ] && ok "  and after what it says to do, promote has every row" || bad "promote after the network is back: rows $(rows 5432)/$(rows 5433)"
+
+echo "-- an ordinary week"
+fresh; sed '/^case ${1:-} in$/,$d' $E/estate.sh >/tmp/part.sh
+for p in 5432 5433; do for s in "max_wal_size = '64MB'" "min_wal_size = '32MB'" "checkpoint_timeout = '30s'"; do q $p "ALTER SYSTEM SET $s"; done; q $p 'SELECT pg_reload_conf()' >/dev/null; done
+# zeros <cluster>: a segment for later, filled with zeros, that the disk lists before any other.
+zeros() {
+	z_l=$(find "$P/$1/pg_wal" -maxdepth 1 -name '0*' ! -name '*.history' ! -name '*.partial' | sort | tail -n 1); z_n=$(printf '%d' "0x${z_l##*000000}")
+	for z_i in $(seq 2 200); do
+		z_f="$P/$1/pg_wal/$(printf '0000000100000000%08X' $((z_n + z_i)))"; su postgres -c "truncate -s 16777216 $z_f"
+		[ "$(find "$P/$1/pg_wal" -maxdepth 1 -name '0*' ! -name '*.history' -printf '%f\n' | head -n 1)" != "${z_f##*/}" ] || return 0
+		rm "$z_f"
+	done
+	return 1
+}
+zeros keyring && zeros keyring_standby && estate rejoin keyring && grep -q "nothing to do" /tmp/out && ok "a log file for later, filled with zeros, that the disk lists first: the pair is in order" || bad "with a log file full of zeros"
+ls $P/keyring/pg_wal >/dev/null; [ -z "$(find /tmp -maxdepth 1 -name 'tmp.*' -type d -user root 2>/dev/null)" ] && ok "  and nothing of the look is left in /tmp" || bad "left in /tmp: $(ls -d /tmp/tmp.*)"
+# A commit that ends where a page of the log ends: pg_waldump says no end then.
+edge() {
+	for _ in $(seq 1 30); do
+		e_a=$(q 5432 "SELECT pg_current_wal_insert_lsn() - '0/0'"); here "SELECT pg_logical_emit_message(true, '', repeat('x', 1000))" >/dev/null; e_b=$(q 5432 "SELECT pg_current_wal_insert_lsn() - '0/0'")
+		[ $((e_a / 8192)) = $((e_b / 8192)) ] && [ $((e_b % 8192 + e_b - e_a)) -lt 8000 ] || continue
+		e_len=$((1000 + 8192 - (e_b % 8192) - (e_b - e_a)))
+		here "SELECT pg_logical_emit_message(true, '', repeat('x', $e_len))" >/dev/null; e_end=$(q 5432 'SELECT pg_current_wal_flush_lsn()')
+		[ "$(q 5432 "SELECT ('$e_end'::pg_lsn - '0/0') % 8192")" != 0 ] || return 0
+	done
+	return 1
+}
+if edge; then
+	(. $E/lib.sh; pg_stop_now keyring_standby; pg_stop_now keyring); found=$(lib pg_position $P/keyring)
+	[ "$(echo "$found" | cut -d' ' -f2)" = "$e_end" ] && ok "a commit that ends with a page of the log is in it, read from the files" || bad "the log ends at $e_end, and is read as: $found"
+	pg_ctlcluster $PG_VERSION keyring start; pg_ctlcluster $PG_VERSION keyring_standby start; sleep 3
+else bad "the test made no commit that ends with a page"; fi
+# asked <how many>: the whole state, that often, and what was said of it, counted.
+cat >/tmp/ask.sh <<'X'
+. /tmp/part.sh
+RELEASE_LIB=$(cat /estate/lib.sh); load_inventory
+for _ in $(seq 1 "$1"); do (pair_state keyring; echo "LOOK=$LOOK CAN=$CAN: $SAY") 2>&1 | tail -n 1; done
+X
+asked() { (cd /work && sh /tmp/ask.sh "$1") | sed -e 's/[0-9A-F]*\/[0-9A-F]\{6,\}/N/g' -e 's/[0-9-]* [0-9:]* UTC/T/g' | sort | uniq -c | sort -rn; }
+n=${ASKS:-100}
+asked $n >/tmp/idle; [ "$(grep -c "$n LOOK=no CAN=ok switch: " /tmp/idle)" = 1 ] && ok "an idle pair, asked $n times: in order each time" || { bad "an idle pair, asked $n times"; cat /tmp/idle; }
+minting; (while [ ! -e /tmp/enough ]; do q 5432 CHECKPOINT; q 5433 CHECKPOINT; q 5432 'SELECT pg_switch_wal()' >/dev/null; sleep 0.7; done) &
+asked $n >/tmp/busy; [ "$(grep -c "$n LOOK=no CAN=ok switch: " /tmp/busy)" = 1 ] && ok "  one that is written to, with a checkpoint and a new segment each second: the same" || { bad "a busy pair, asked $n times"; cat /tmp/busy; }
+(while [ ! -e /tmp/enough ]; do pg_ctlcluster $PG_VERSION keyring_standby restart -m fast; sleep 2; done) >/dev/null 2>&1 &
+asked $n >/tmp/restarts; ! grep -v "LOOK=no CAN=\(ok switch\|settle\|settle switch\): " /tmp/restarts | grep -q . && ok "  and while its standby restarts again and again: each time an answer, and none for a person" || { bad "a standby that restarts, asked $n times"; cat /tmp/restarts; }
+: >/tmp/enough; pkill -f 'psql -p 5432 -d keyring -qc INSERT'; pg_ctlcluster $PG_VERSION keyring stop -m immediate; wait; rm /tmp/enough
 
 echo "-- an install of the vault's host alone, whose standby has to be copied again"
 fresh; q 5432 CHECKPOINT; pg_ctlcluster $PG_VERSION keyring stop -m fast; rm -rf /tmp/older; cp -a $P/keyring /tmp/older; pg_ctlcluster $PG_VERSION keyring start; sleep 1
