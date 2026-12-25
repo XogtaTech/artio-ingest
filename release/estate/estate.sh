@@ -742,7 +742,8 @@ install_one() {
 		if [ -n "$collector" ]; then
 			kill "$collector" 2>/dev/null || true
 			wait "$collector" 2>/dev/null || true
-			collect_vault_handoff "$name" "$public"
+			# What opens a Vault that is in use is with nobody else: not a warning.
+			collect_vault_handoff "$name" "$public" || echo 1 >"$STATE/.install-rc.$name.$role"
 		fi
 	done
 }
@@ -771,8 +772,8 @@ collect_vault_handoff() {
 		grep -q '^VAULT_UNSEAL_KEY=' "$kept.new" && grep -q '^VAULT_INSTALLER_SECRET_ID=' "$kept.new"
 	); then
 		rm -f "$kept.handoff" "$kept.new"
-		warn "$1: could not collect $h; it is still on the host. Copy it to $kept before the host restarts"
-		return 0
+		warn "$1: could not collect $h, which has the only unseal key of its Vault and is in memory there. Do not restart that host. Copy the file to $kept, and run the install again"
+		return 1
 	fi
 	# On this machine's disk before the host's copy goes: there is no other.
 	on_disk "$kept.new"
@@ -2073,11 +2074,6 @@ cmd_status() { load_inventory; hosts_each status_one; }
 # in the environment. lib.sh comes from whichever role installed this host.
 # shellcheck disable=SC2016 # PROMOTE_SCRIPT runs on the remote host, so its $ expansions must happen there; the single quotes are the point
 PROMOTE_SCRIPT='
-set -eu
-for r in custody keyring standby; do
-	if [ -r /opt/xogta/$r/current/role/lib.sh ]; then . /opt/xogta/$r/current/role/lib.sh; break; fi
-done
-command -v pg_create_standby >/dev/null 2>&1 || { echo "no installed role carries lib.sh" >&2; exit 1; }
 . /etc/xogta/estate.conf
 : "${PG_VERSION:=17}"
 q() { su postgres -c "psql -p $PORT -qtAc \"$1\"" 2>/dev/null; }
@@ -2147,7 +2143,49 @@ fence )
 		done
 		echo "fenced: $CL is down (no live postmaster, no postgres process in its data directory, nothing answers on port $PORT)"
 	fi ;;
+ready )
+	# Asked before anything is fenced: could this standby become the primary?
+	pg_startable_or_up() { [ -n "$(q "SELECT 1")" ] || pg_startable "$1" "$CL"; }
+	data=$(pg_data_of "$CL")
+	pg_startable_or_up "$data" || fail "$CL on this host cannot be promoted: $fo_why"
+	pg_promotable "$CL" "$data" || fail "$CL on this host cannot be promoted: $pr_why. It answers with all its rows as long as it runs. Nothing has been changed. Do not stop or restart it, nor its host. Run estate.sh salvage $VAULT, which puts its rows into the other side" ;;
+compare )
+	# A standby that is down, against the primary: behind, or with rows of its own.
+	. /etc/xogta/secrets.env
+	eval "pass=\${${REPL_VAR}:-}"
+	pg_startable "$(pg_data_of "$CL")" "$CL" || { echo none; exit 0; }
+	PG_BASEBACKUP_TRIES=3
+	pg_look "$CL" "$PEER" "$PEERPORT" "$pass" >&2
+	if [ "$lk_there" != "$lk_own" ]; then echo none
+	elif ! pg_behind; then echo ahead
+	elif [ "$lk_ptl" != "$lk_tl" ] || pg_same_wal "$lk_data" "$lk_tl" "$lk_end" "$PEER" "$PEERPORT" "$lk_pass" >&2; then echo behind
+	else echo apart; fi
+	rm -f "$lk_pass" ;;
+dump )
+	# The rows of a database, as a file that root alone reads.
+	su postgres -c "pg_dump -p $PORT -Fc $DB" >"$FILE.new"
+	chmod 0600 "$FILE.new"; sync "$FILE.new"; mv -f "$FILE.new" "$FILE"; sync "$(dirname "$FILE")"
+	echo "dumped: $DB of $CL to $FILE" ;;
+rows )
+	for t in $TABLES; do
+		[ "$(su postgres -c "psql -p $PORT -d $DB -qtAc \"SELECT to_regclass('"'"'public.$t'"'"')\"")" = "" ] || printf "%s %s " "$t" "$(su postgres -c "psql -p $PORT -d $DB -qtAc \"SELECT count(*) FROM $t\"")"
+	done
+	echo ;;
+load )
+	# Its standby is not there to confirm a commit.
+	[ -n "$(q "SELECT 1")" ] || pg_ctlcluster "$PG_VERSION" "$CL" start
+	[ "$(q "SELECT pg_is_in_recovery()")" = f ] || fail "$CL is not a primary"
+	alone() { su postgres -c "PGOPTIONS=\"-c synchronous_commit=local\" $1"; }
+	alone "psql -p $PORT -q -v ON_ERROR_STOP=1 -c \"DROP DATABASE IF EXISTS $DB WITH (FORCE)\" -c \"CREATE DATABASE $DB OWNER $APPROLE TEMPLATE template0\""
+	alone "pg_restore -p $PORT -d $DB --exit-on-error" <"$FILE"
+	echo "loaded: $FILE into $DB of $CL" ;;
 promote )
+	# One that is down is started now: the other side is fenced, and sends it nothing.
+	if [ -z "$(q "SELECT 1")" ]; then
+		pg_tls_files "$CL"
+		pg_ctlcluster "$PG_VERSION" "$CL" start || fail "$CL does not start"
+		n=0; until [ -n "$(q "SELECT 1")" ]; do n=$((n + 1)); [ $n -lt 60 ] || fail "$CL does not answer"; sleep 1; done
+	fi
 	# Already the primary when an interrupted promote is being finished.
 	[ "$(q "SELECT pg_is_in_recovery()")" = f ] || pg_ctlcluster "$PG_VERSION" "$CL" promote >/dev/null
 	n=0; until [ "$(q "SELECT pg_is_in_recovery()")" = f ]; do
@@ -2164,13 +2202,14 @@ promote )
 		put_file "$conf" 0644 </dev/null
 	fi
 	hba=/etc/postgresql/$PG_VERSION/$CL/pg_hba.conf
-	sed -i "/# xogta promoted/,\$d" "$hba"
-	{
+	promoted_hba() {
+		sed "/# xogta promoted/,\$d" "$hba" || return 1
 		printf "# xogta promoted\n"
 		printf "host replication replicator 127.0.0.1/32 scram-sha-256\n"
 		[ "$PEER" = 127.0.0.1 ] || printf "hostssl replication replicator %s/32 scram-sha-256\n" "$PEER"
 		[ -z "$APP_FROM" ] || printf "hostssl %s %s %s/32 scram-sha-256\n" "$DB" "$APPROLE" "$APP_FROM"
-	} | add_to_file "$hba"
+	}
+	put_output "$hba" "$(stat -c %a "$hba")" "$(stat -c %U:%G "$hba")" promoted_hba
 	pg_ctlcluster "$PG_VERSION" "$CL" restart >/dev/null
 	q "SELECT 1 FROM pg_replication_slots WHERE slot_name='"'"'standby1'"'"'" | grep -q 1 ||
 		q "SELECT pg_create_physical_replication_slot('"'"'standby1'"'"')" >/dev/null
@@ -2193,7 +2232,7 @@ sync )
 repoint )
 	for f in $DSN_FILES; do
 		[ -s "$f" ] || fail "no DSN file $f"
-		sed "s#@[^/@]*/#@$DSN_HOST:$DSN_PORT/#" "$f" | put_file "$f" "$(stat -c %a "$f")" "$(stat -c %U:%G "$f")"
+		put_output "$f" "$(stat -c %a "$f")" "$(stat -c %U:%G "$f")" sed "s#@[^/@]*/#@$DSN_HOST:$DSN_PORT/#" "$f"
 	done
 	if [ -n "$READY_PORTS" ]; then
 		start_units
@@ -2217,9 +2256,22 @@ sync # what changed here is on the disk before the next step elsewhere
 '
 
 # promote_on <public> <env assignments...>: run PROMOTE_SCRIPT on a host.
+#
+# With the lib.sh of this estate.sh, and not the one that was installed there: a host of
+# an earlier release lacks what this script calls, and would be left half done.
 promote_on() {
 	h=$1; shift
-	printf '%s' "$PROMOTE_SCRIPT" | ssh -o ConnectTimeout=10 "$SSH_USER@$h" "env $* sh -s"
+	{ echo 'set -eu'; release_lib; printf '%s' "$PROMOTE_SCRIPT"; } | ssh -o ConnectTimeout=10 "$SSH_USER@$h" "env $* sh -s"
+}
+
+# release_lib: lib.sh of this release, which is beside this script, or in its archives.
+release_lib() {
+	if [ -r "$(dirname "$0")/lib.sh" ]; then cat "$(dirname "$0")/lib.sh"; return; fi
+	for r in keyring custody standby; do
+		a=xogta-$r-$VERSION-linux-$ARCH
+		if [ -r "$DIST/$VERSION/$a.tar.gz" ]; then tar -xOzf "$DIST/$VERSION/$a.tar.gz" "$a/role/lib.sh"; return; fi
+	done
+	fail "no lib.sh beside $0, and no archive of $VERSION in $DIST that has it"
 }
 
 # promote_sides <vault>: sets the two sides and what the vault host runs.
@@ -2283,6 +2335,65 @@ audit() {
 	on_disk "$STATE/fence-audit.log"
 }
 
+# stopped_standby <A|B>: the side that is down, and the primary goes on. It is promoted
+# only if it has rows the primary lacks, as when the primary's host was brought back from
+# an older image; otherwise rejoin makes it a standby again.
+stopped_standby() {
+	if [ "$1" = B ]; then set -- "$B_PUB" "$B_CL" "$B_PORT" "$A_PEER_IP" "$A_PORT" "$B_NAME"
+	else set -- "$A_PUB" "$A_CL" "$A_PORT" "$B_IP" "$B_PORT" "$A_NAME"; fi
+	stands=$(promote_on "$1" ACT=compare CL="$2" PORT="$3" PEER="$4" PEERPORT="$5" REPL_VAR="$REPL_VAR" | tail -n 1) || stands=none
+	case $stands in
+		ahead | apart ) say "$vault: $6/$2 is down, and has rows that the primary lacks; it becomes the primary" ;;
+		* ) fail "$vault: the primary has no standby to promote; run estate.sh rejoin $vault to rebuild the side that is down" ;;
+	esac
+	if [ "$2" = "$B_CL" ]; then b=standby; else a=standby; fi
+}
+
+# cmd_salvage <vault>: the standby has rows that the primary lacks, and has lost the log
+# it would need to be promoted or restarted (pg_promotable in lib.sh). Its rows go into
+# the primary's cluster, whose own database is kept as a file, and it is cloned again.
+cmd_salvage() {
+	load_inventory
+	promote_sides "${1:-}"
+	a=$(side_state "$A_PUB" "$A_CL" "$A_PORT") b=$(side_state "$B_PUB" "$B_CL" "$B_PORT")
+	if [ "$b" = standby ] && [ "$a" != unreachable ]; then
+		S_PUB=$B_PUB S_NAME=$B_NAME S_CL=$B_CL S_PORT=$B_PORT P_PUB=$A_PUB P_NAME=$A_NAME P_CL=$A_CL P_PORT=$A_PORT P_IP=$A_PEER_IP
+	elif [ "$a" = standby ] && [ "$b" != unreachable ]; then
+		S_PUB=$A_PUB S_NAME=$A_NAME S_CL=$A_CL S_PORT=$A_PORT P_PUB=$B_PUB P_NAME=$B_NAME P_CL=$B_CL P_PORT=$B_PORT P_IP=$B_IP
+	else
+		fail "$vault: salvage takes the rows of a standby that runs ($A_NAME is $a, $B_NAME is $b)"
+	fi
+	if promote_on "$S_PUB" ACT=ready CL="$S_CL" PORT="$S_PORT" VAULT="$vault" >/dev/null 2>&1; then
+		fail "$vault: $S_NAME/$S_CL can be promoted as it is. Nothing has been changed. Run estate.sh promote $vault if it is the one with the newer rows"
+	fi
+	case $vault in keyring ) TABLES="subject retained_copy" ;; * ) TABLES="vault pan_index" ;; esac
+	stamp=$(date -u +%Y%m%dT%H%M%SZ)
+	from=/srv/pg/salvage-$vault-$stamp.dump into=/srv/pg/from-$S_NAME-$vault-$stamp.dump kept=/srv/pg/replaced-$vault-$stamp.dump
+	audit "salvage $vault: the rows of $S_NAME/$S_CL replace those of $P_NAME/$P_CL, which are kept in $kept"
+	step "$vault: stop the vault services"
+	promote_on "$A_PUB" ACT=fence CL="''" UNITS="'$UNITS'" || fail "$vault: the services on $A_NAME did not stop; nothing has been changed"
+	step "$vault: the rows of $S_CL"
+	have=$(promote_on "$S_PUB" ACT=rows CL="$S_CL" PORT="$S_PORT" DB="$DB" TABLES="'$TABLES'")
+	promote_on "$S_PUB" ACT=dump CL="$S_CL" PORT="$S_PORT" DB="$DB" FILE="$from" || fail "$vault: could not take the rows; nothing has been changed. Do not restart $S_NAME"
+	say "$S_CL has: $have"
+	step "$vault: what $P_CL has, to a file, and the rows of $S_CL in its place"
+	ssh "$SSH_USER@$S_PUB" "sha256sum <$from; cat $from" </dev/null | ssh "$SSH_USER@$P_PUB" "umask 077; read -r sum _; cat >$into && sync $into && [ \"\$(sha256sum <$into | cut -d' ' -f1)\" = \"\$sum\" ]" || fail "$vault: could not copy the rows to $P_NAME; nothing has been changed. They are in $from on $S_NAME"
+	[ "$(side_state "$P_PUB" "$P_CL" "$P_PORT")" = primary ] || ssh "$SSH_USER@$P_PUB" "pg_ctlcluster \$(. /etc/xogta/estate.conf; echo \${PG_VERSION:-17}) $P_CL start" </dev/null || fail "$vault: $P_CL does not start"
+	promote_on "$P_PUB" ACT=dump CL="$P_CL" PORT="$P_PORT" DB="$DB" FILE="$kept" || fail "$vault: could not keep what $P_CL has; it was not touched. The rows of $S_CL are in $from on $S_NAME"
+	promote_on "$P_PUB" ACT=load CL="$P_CL" PORT="$P_PORT" DB="$DB" APPROLE="$APPROLE" FILE="$into" ||
+		fail "$vault: the rows did not load into $P_CL, whose own are in $kept on $P_NAME. Those of $S_CL are in $from on $S_NAME, and in it: do not restart $S_NAME"
+	got=$(promote_on "$P_PUB" ACT=rows CL="$P_CL" PORT="$P_PORT" DB="$DB" TABLES="'$TABLES'")
+	[ "$got" = "$have" ] || fail "$vault: $P_CL has $got, and $S_CL $have. Do not restart $S_NAME; the rows are in $from"
+	say "$P_CL has the same: $got"
+	step "$vault: $S_CL is cloned from it"
+	promote_on "$S_PUB" ACT=rebuild CL="$S_CL" PORT="$S_PORT" PEER="$P_IP" PEERPORT="$P_PORT" REPL_VAR="$REPL_VAR" PG_ROWS_SAVED=yes ||
+		fail "$vault: the rebuild of $S_CL failed. Run estate.sh rejoin $vault"
+	promote_on "$P_PUB" ACT=sync CL="$P_CL" PORT="$P_PORT" || fail "the pair did not become synchronous; run estate.sh rejoin $vault"
+	promote_on "$A_PUB" ACT=start START_VERB=restart UNITS="'$START_UNITS'" READY_PORTS="'$READY_PORTS'" || fail "the services did not come back"
+	say "$vault: done. What was written to $P_CL since it came back is only in $kept on $P_NAME"
+	cmd_replication_on "$P_PUB" "$P_PORT"
+}
+
 cmd_promote() {
 	load_inventory
 	want="" down=""
@@ -2311,8 +2422,8 @@ cmd_promote() {
 		dsn_side
 		if [ "$b" = primary ] && [ "$SIDE" = A ]; then resume=B
 		elif [ "$a" = primary ] && [ "$SIDE" = B ]; then resume=A
-		elif [ "$a" = down ] || [ "$b" = down ]; then
-			fail "$vault: the primary has no standby to promote; run estate.sh rejoin $vault to rebuild the side that is down"
+		elif [ "$b" = down ]; then stopped_standby B
+		elif [ "$a" = down ]; then stopped_standby A
 		fi
 		[ -z "$resume" ] || say "$vault: an earlier promote stopped part-way (the vault's DSN still names $dsn); finishing it"
 	fi
@@ -2333,6 +2444,9 @@ cmd_promote() {
 		fail "$vault: neither side is a standby ($A_NAME $a, $B_NAME $b); nothing to promote"
 	fi
 	DSN_PORT=$N_PORT
+	if [ -z "$resume" ]; then
+		promote_on "$N_PUB" ACT=ready CL="$N_CL" PORT="$N_PORT" VAULT="$vault" || fail "$vault: nothing has been changed"
+	fi
 	# The vault host is the old primary's host on a fail-over; on a fail-back
 	# it is the new primary's and was reachable a moment ago.
 	if [ "$O_STATE" = unreachable ]; then
@@ -2448,6 +2562,7 @@ cmd_replication() {
 
 case ${1:-} in
 	init )    shift; cmd_init "$@" ;;
+	salvage ) shift; cmd_salvage "$@" ;;
 	push )    shift; cmd_push "$@" ;;
 	install ) shift; cmd_install "$@" ;;
 	status )  shift; cmd_status "$@" ;;

@@ -45,6 +45,7 @@ X
 printf '#!/bin/sh\necho 200\n' >$B/curl
 printf '#!/bin/sh\ncase $1 in is-active ) exit 3 ;; esac\nexit 0\n' >$B/systemctl
 printf '#!/bin/sh\nexit 0\n' >$B/ssh-keyscan
+printf '#!/bin/sh\necho "$*" >>/tmp/journal\n' >$B/logger; printf '#!/bin/sh\necho "$*" >>/tmp/timers\n' >$B/systemd-run
 # Starting a cluster that is up is no error where systemd does it.
 cat >$B/pg_ctlcluster <<'X'
 #!/bin/sh
@@ -162,31 +163,66 @@ imaged() {
 	q 5432 'INSERT INTO subject SELECT generate_series(101, 200)'; n=0; until [ "$(rows 5433)" = 200 ] || [ $n -gt 20 ]; do n=$((n + 1)); sleep 0.5; done
 }
 older() { pg_ctlcluster $PG_VERSION keyring stop -m fast; d=$(readlink -f $D/keyring); rm -rf "${d:?}"; mv /tmp/older "$d"; pg_ctlcluster $PG_VERSION keyring start; }
-kept() { # kept <words> <what>: the install refused, and the standby has its rows
-	what=$2; if estate install; then bad "$what: it went through, with rows $(rows 5432)/$(rows 5433)"; return; fi
-	pg_lsclusters -h | grep "keyring_standby.*down" >/dev/null && pg_ctlcluster $PG_VERSION keyring_standby start
-	[ "$(rows 5433)" = 200 ] && grep -q "$1" /tmp/out && ok "$what" || bad "$what: rows $(rows 5433)"
+state() { pg_lsclusters -h | awk -v c="$1" '$2 == c { sub(",.*", "", $4); print $4 }'; }
+# kept <words> <what>: the install refuses, and leaves the standby as it found it. Then
+# what the message says is done, and both have the newer rows.
+kept() {
+	what=$2 found=$(state keyring_standby)
+	if estate install; then bad "$what: it went through, with rows $(rows 5432)/$(rows 5433)"; return; fi
+	grep -q "$1" /tmp/out && [ "$(state keyring_standby)" = "$found" ] || { bad "$what: refused in another way, or keyring_standby was $found and is $(state keyring_standby)"; return; }
+	if grep -q "run estate.sh salvage keyring" /tmp/out; then advice=salvage
+	elif grep -q "run estate.sh promote keyring" /tmp/out; then advice=promote
+	else bad "$what: it does not say what to do"; return; fi
+	if [ "$found" = online ] && [ "$(rows 5433)" != 200 ]; then bad "$what: the standby had 200 rows"; return; fi
+	estate "$advice" keyring && [ "$(rows 5432)/$(rows 5433)" = 200/200 ] && ok "$what, and $advice, as it says, brings its rows back" || bad "$what: after estate.sh $advice rows are $(rows 5432)/$(rows 5433)"
+	[ "$advice" = salvage ] || { estate promote keyring && again 200/200 "  failed back"; }
 }
-imaged; older; kept "is ahead of" "a standby that is ahead of a primary from an older image is kept"
-imaged; pg_ctlcluster $PG_VERSION keyring_standby stop -m fast; older; kept "is ahead of" "and one that is down"
-imaged; older; su postgres -c "psql -p 5432 -qc 'SET synchronous_commit = local' -c 'CREATE TABLE more AS SELECT generate_series(1, 20000)'" >/dev/null; sleep 6
-kept "of another history" "and when that primary was used since, and is past it"
+imaged; pg_ctlcluster $PG_VERSION keyring_standby stop -m fast; older; kept "is ahead of" "a stopped standby that is ahead of a primary from an older image is kept"
+imaged; older; kept "is ahead of" "and one that runs"
+used() { su postgres -c "psql -p 5432 -d keyring -qc 'SET synchronous_commit = local' -c 'CREATE TABLE more AS SELECT generate_series(1, 20000)'" >/dev/null; sleep 6; }
+imaged; older; used; kept "does not follow" "and one that runs, when that primary was used since and is past it"
+ls /srv/pg/replaced-keyring-*.dump >/dev/null 2>&1 && ok "what the older one had is kept as a file" || bad "what the older one had is gone"
+imaged; pg_ctlcluster $PG_VERSION keyring_standby stop -m fast; older; used; kept "does not follow" "and a stopped one, which is not started on it"
+# Promoted without an install before it: what cannot work changes nothing.
+imaged; older; used
+if estate promote keyring; then bad "a standby that lost its WAL was promoted"; else [ "$(state keyring)/$(state keyring_standby)" = online/online ] && [ "$(rows 5433)" = 200 ] && grep -q "estate.sh salvage keyring" /tmp/out && ok "promote stops before it touches anything" || bad "promote of a standby that lost its WAL"; fi
+estate salvage keyring && [ "$(rows 5432)/$(rows 5433)" = 200/200 ] && ok "and salvage, as it says" || bad "salvage: rows $(rows 5432)/$(rows 5433)"
+estate salvage keyring && bad "salvage of a pair in order" || { grep -q "can be promoted as it is" /tmp/out && ok "salvage leaves a pair in order alone" || bad "salvage of a pair in order"; }
+imaged; pg_ctlcluster $PG_VERSION keyring_standby stop -m fast; older; used
+if estate rejoin keyring; then bad "rejoin replaced a standby with newer rows"; else [ "$(state keyring_standby)" = down ] && grep -q "promote keyring" /tmp/out && ok "rejoin does not replace it either" || bad "rejoin of a stopped standby with newer rows"; fi
 
-# The same, and a record of the new history begins where the standby stopped.
 here() { su postgres -c "PGOPTIONS='-c synchronous_commit=local' psql -p 5432 -d keyring -qtAc \"$1\"" 2>/dev/null; }
+# Both end a segment at the same place.
+imaged; q 5432 'SELECT pg_switch_wal()' >/dev/null; sleep 1; older; here 'INSERT INTO subject SELECT generate_series(5001, 5005)'; here 'SELECT pg_switch_wal()' >/dev/null; sleep 3
+kept "does not follow" "and one that stands at the same place, at the end of a segment"
+# A record of the new history begins where the standby stopped.
 message() { here "SELECT pg_logical_emit_message(false, '', repeat('x', $1))" >/dev/null; }
 gap() { here "SELECT '$at'::pg_lsn - pg_current_wal_insert_lsn()"; }
 steered() {
-	imaged; q 5432 'SELECT pg_switch_wal()' >/dev/null; q 5432 'UPDATE subject SET id = id'; sleep 1
-	at=$(q 5433 'SELECT pg_last_wal_replay_lsn()'); older
-	while [ "$(gap)" -gt 200000 ]; do message 100000; done
-	was=$(gap); message 100; takes=$((was - $(gap) - 100)); [ "$takes" -lt 90 ] || takes=$((takes - 24)) # a page began in it
-	while [ "$(gap)" -gt 1200 ]; do message 500; done
-	pages=$(here "SELECT div('$at'::pg_lsn - '0/1', 8192) - div(pg_current_wal_insert_lsn() - '0/0', 8192)")
-	message $(($(gap) - takes - 3 - 24 * pages)); [ "$(gap)" = 0 ] || bad "the test did not steer the WAL: $(gap) bytes off"
-	here 'CREATE TABLE more AS SELECT generate_series(1, 2000)'; sleep 6
+	for try in 1 2 3 4 5; do
+		imaged; q 5432 'UPDATE subject SET id = id'; sleep 1
+		at=$(q 5433 'SELECT pg_last_wal_replay_lsn()'); older; here 'ALTER SYSTEM SET autovacuum = off'; here 'SELECT pg_reload_conf()' >/dev/null
+		was=$(gap); message 100; takes=$((was - $(gap) - 100)); [ "$takes" -lt 90 ] || takes=$((takes - 24)) # a page began in it
+		while [ "$(gap)" -gt 1200 ]; do message 500; done
+		pages=$(here "SELECT div('$at'::pg_lsn - '0/1', 8192) - div(pg_current_wal_insert_lsn() - '0/0', 8192)")
+		message $(($(gap) - takes - 3 - 24 * pages))
+		[ "$(gap)" != 0 ] || { used; return 0; } # the server writes WAL of its own too: then again
+	done
+	bad "the test did not steer the WAL in $try tries: $(gap) bytes off"
 }
-steered; kept "of another history" "and with a record where the standby stopped"
+steered; kept "does not follow" "and one with a record of the new history where it stopped"
+
+# One that is only behind is made again, as the message says.
+fresh; pg_ctlcluster $PG_VERSION keyring_standby stop -m fast; su postgres -c "psql -p 5432 -d keyring -qc 'SET synchronous_commit = local' -c 'INSERT INTO subject SELECT generate_series(101, 150)'"
+if estate promote keyring; then bad "a standby that is behind was promoted"; else grep -q "run estate.sh rejoin keyring" /tmp/out && estate rejoin keyring && [ "$(rows 5432)/$(rows 5433)" = 150/150 ] && ok "a stopped standby that is behind is not promoted, and rejoin, as it says, makes it again" || bad "a stopped standby that is behind: rows $(rows 5432)/$(rows 5433)"; fi
+fresh; pg_ctlcluster $PG_VERSION keyring_standby stop -m fast; echo "recovery_target_action = 'promote'" >>$D/keyring_standby/postgresql.auto.conf
+if estate install; then bad "a standby with a recovery target"; else grep -q "recovery target" /tmp/out && [ "$(state keyring_standby)" = down ] && ok "a standby with a recovery target is not started" || bad "a standby with a recovery target"; fi
+pg_dropcluster --stop $PG_VERSION keyring_standby; again 100/100 "and one that was dropped, as the message says, is made again"
+
+# A host with the lib.sh of an earlier release: what this estate.sh runs brings its own.
+fresh; echo 'fail() { echo "error: $*" >&2; exit 1; }' >/opt/xogta/keyring/current/role/lib.sh
+estate promote keyring && estate promote keyring && [ "$(rows 5432)/$(rows 5433)" = 100/100 ] && ok "promote and back on hosts of an earlier release" || bad "promote on hosts of an earlier release"
+cp $E/lib.sh /opt/xogta/keyring/current/role/
 
 # A quiet pair, and a standby that is not connected and had received it all.
 fresh; q 5432 'ALTER SYSTEM SET autovacuum = off'; q 5432 'SELECT pg_reload_conf()' >/dev/null; q 5432 'VACUUM'; q 5432 'CHECKPOINT'; sleep 35
@@ -252,12 +288,14 @@ vault_up() { [ ! -s /tmp/vault.pid ] || kill "$(cat /tmp/vault.pid)" 2>/dev/null
 {
 	echo 'set -eu; . /estate/lib.sh; PG_PORT=5434 VAULT_UNSEAL=local VAULT_CACERT=/dev/null'
 	echo 'vault_wait() { sleep 1; }; unseal_key_here() { :; }'
-	echo 'systemctl() { case "$*" in "stop vault" ) kill "$(cat /tmp/vault.pid)"; sleep 1 ;; "start vault" ) vault server -config=/etc/vault.hcl >/tmp/vault.log 2>&1 & echo $! >/tmp/vault.pid; sleep 2 ;; "restart vault" ) systemctl stop vault; systemctl start vault ;; esac; }'
+	echo 'systemctl() { case "$*" in "stop vault" ) kill "$(cat /tmp/vault.pid)"; sleep 1 ;; "start vault" ) c=$(sed -n "s/.*-config=//p" /run/systemd/system/vault.service.d/*.conf 2>/dev/null) || c=""; echo "${c:-usual}" >>/tmp/configs; vault server -config="${c:-/etc/vault.hcl}" >/tmp/vault.log 2>&1 & echo $! >/tmp/vault.pid; sleep 2 ;; "restart vault" ) systemctl stop vault; systemctl start vault ;; esac; }'
 	echo 'curl() { cat >/dev/null; vault operator unseal "$VAULT_UNSEAL_KEY" >/dev/null; }'
 	part custody '^UNSEAL_CRED=' '^install -d -m 0700 \/run\/xogta'
 	echo 'HANDOFF_ENV=/run/xogta/handoff VAULT_UNSEAL_KEY=${KEY:-} VAULT_ROOT_TOKEN=${ROOT:-} VAULT_INSTALLER_SECRET_ID= handoff=no'
 	part custody '^# cards_here' '^vault_init() {'
-	part custody '^vault_init() {' '^# ---- An administrative token' | sed 's#^VAULT_HCL=.*#VAULT_HCL=/etc/vault.hcl#'
+	part custody '^vault_init() {' '^# ---- An administrative token' | sed 's#/etc/vault.d/vault.hcl#/etc/vault.hcl#'
+	part custody '^	# However this ends, the root token' '^	# Set up with the root token' | sed -e '1i if [ -n "$VAULT_ROOT_TOKEN" ]; then export VAULT_TOKEN=$VAULT_ROOT_TOKEN' -e '/^	trap /d'
+	echo 'fi'
 	echo 'export VAULT_TOKEN=$VAULT_ROOT_TOKEN; vault secrets enable -path=secret -version=2 kv >/dev/null 2>&1 || true'
 	part custody '^step "key material' '^# The capability split'
 	echo 'echo "KEY=$VAULT_UNSEAL_KEY ROOT=$VAULT_ROOT_TOKEN" >/tmp/keys'
@@ -307,5 +345,12 @@ custody A=1 && grep -q "initialised again" /tmp/out && ok "custody: the next ins
 su postgres -c "psql -p 5434 -d tokenization -qc 'INSERT INTO vault VALUES (1)'"; made=$(index)
 # As v1.10.7 left it: keys in use, the unseal key on the host, and nothing with the operator.
 custody "KEY=$KEY" && [ -n "$made" ] && . /tmp/keys && [ "$(index)" = "$made" ] && ok "custody: with the unseal key it makes itself another credential, and keeps the keys" || bad "custody: a hand-over that was lost"
-grep -q enable_unauthenticated /etc/vault.hcl && bad "custody: Vault still answers without a token" || { vault operator generate-root -status >/dev/null 2>&1 && bad "custody: Vault still answers without a token" || ok "custody: and Vault asks for a token again"; }
+vault operator generate-root -status >/dev/null 2>&1 && bad "custody: Vault still answers without a token" || ok "custody: and Vault asks for a token again"
+[ "$(tail -n 2 /tmp/configs | xargs)" = "/run/xogta-vault-open.hcl usual" ] && grep -q "on-active=120.*systemctl restart vault" /tmp/timers && ok "custody: a timer closes it if the install cannot" || bad "custody: what closes it: $(tail -n 2 /tmp/configs | xargs)"
+[ "$(VAULT_TOKEN=$ROOT vault list -format=json auth/token/accessors | jq length)" = 1 ] && ok "custody: no earlier root token is left" || bad "custody: earlier root tokens are left"
+[ "$(grep -c 'without a token, for\|only with a token again\|a root token was made\|revoked an earlier' /tmp/journal)" -ge 4 ] && ok "custody: and all of it is in the journal" || bad "custody: the journal has: $(cat /tmp/journal)"
+# Killed while it was open: the next install closes it first.
+printf '[Service]\nExecStart=\nExecStart=vault server -config=/run/xogta-vault-open.hcl\n' >/run/systemd/system/vault.service.d/xogta-generate-root.conf
+{ cat /etc/vault.hcl; echo 'enable_unauthenticated_access = ["generate-root"]'; } >/run/xogta-vault-open.hcl
+custody "KEY=$KEY" "ROOT=$ROOT"; [ ! -e /run/xogta-vault-open.hcl ] && [ "$(tail -n 1 /tmp/configs)" = usual ] && ok "custody: what a killed install left open is closed by the next" || bad "custody: it is still open"
 exit $fails

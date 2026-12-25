@@ -224,20 +224,38 @@ vault_unseal() {
 
 # root_again makes a root token with the unseal key, to issue the installer's credential
 # once more: one that was made and never reached the operator is of use to nobody. Vault
-# answers that request without a token only if its configuration says so, which it does
-# for these moments; it listens on this host alone.
-VAULT_HCL=/etc/vault.d/vault.hcl
+# answers that request without a token only if its configuration says so. For these moments
+# it runs on another one, on this host's loopback as always. That is in /run, so a restart
+# of the host ends it, and a timer does after two minutes, whatever becomes of this
+# script. Each step is in the journal (journalctl -t xogta-custody).
+OPENED=/run/systemd/system/vault.service.d/xogta-generate-root.conf OPEN_HCL=/run/xogta-vault-open.hcl
+said() { logger -t xogta-custody "$1"; }
+root_close() {
+	[ -e "$OPENED" ] || return 0
+	rm -f "$OPENED" "$OPEN_HCL"
+	systemctl daemon-reload
+	systemctl restart vault
+	said "HashiCorp Vault answers generate-root only with a token again"
+}
 root_again() {
-	grep -v '^enable_unauthenticated_access' "$VAULT_HCL" >/run/xogta/vault.hcl
-	{ cat /run/xogta/vault.hcl; echo 'enable_unauthenticated_access = ["generate-root"]'; } | put_file "$VAULT_HCL" 0640 vault:vault
-	systemctl restart vault && vault_wait && vault_unseal || return 1
-	otp=$(vault operator generate-root -generate-otp) &&
+	{ cat /etc/vault.d/vault.hcl; echo 'enable_unauthenticated_access = ["generate-root"]'; } >"$OPEN_HCL"
+	chown root:vault "$OPEN_HCL"; chmod 0640 "$OPEN_HCL"
+	systemd-run -q --on-active=120 --unit=xogta-generate-root-close sh -c "rm -f $OPENED $OPEN_HCL; systemctl daemon-reload; systemctl restart vault; systemctl restart xogta-vault-unseal; logger -t xogta-custody 'closed by its timer: HashiCorp Vault answers generate-root only with a token again'" || return 1
+	mkdir -p "$(dirname "$OPENED")"
+	printf '[Service]\nExecStart=\nExecStart=%s server -config=%s\n' "$(command -v vault)" "$OPEN_HCL" >"$OPENED"
+	systemctl daemon-reload
+	said "HashiCorp Vault answers generate-root without a token, for at most two minutes: the installer's credential was lost"
+	systemctl restart vault && vault_wait && vault_unseal &&
+		otp=$(vault operator generate-root -generate-otp) &&
 		nonce=$(vault operator generate-root -init -otp="$otp" -format=json | jq -r .nonce) &&
 		token=$(printf '%s' "$VAULT_UNSEAL_KEY" | vault operator generate-root -nonce="$nonce" -format=json - | jq -r '.encoded_root_token // .encoded_token') &&
 		VAULT_ROOT_TOKEN=$(vault operator generate-root -decode="$token" -otp="$otp") || VAULT_ROOT_TOKEN=""
-	put_file "$VAULT_HCL" 0640 vault:vault </run/xogta/vault.hcl
-	systemctl restart vault && vault_wait && vault_unseal && [ -n "$VAULT_ROOT_TOKEN" ]
+	root_close
+	systemctl stop xogta-generate-root-close.timer >/dev/null 2>&1 || true
+	vault_wait && vault_unseal && [ -n "$VAULT_ROOT_TOKEN" ] || return 1
+	said "a root token was made with the unseal key, to issue the installer's credential; its accessor is $(VAULT_TOKEN=$VAULT_ROOT_TOKEN vault token lookup -format=json | jq -r .data.accessor)"
 }
+root_close # what an install that was killed left open
 
 if [ -e "$UNUSED" ] && ! cards_here && vault status -format=json 2>/dev/null | jq -e '.initialized == true' >/dev/null; then
 	vault_reset
@@ -282,6 +300,17 @@ fi
 # ---- An administrative token for this install.
 if [ -n "$VAULT_ROOT_TOKEN" ]; then
 	export VAULT_TOKEN="$VAULT_ROOT_TOKEN"
+	# However this ends, the root token does not outlive it. One that an install which was
+	# killed left behind goes now: nobody has it, and it would never expire.
+	trap 'vault token revoke -self >/dev/null 2>&1 || true; rm -f "$OPERATOR_ENV"' EXIT
+	mine=$(vault token lookup -format=json | jq -r .data.accessor)
+	for a in $(vault list -format=json auth/token/accessors | jq -r '.[]'); do
+		[ "$a" != "$mine" ] || continue
+		if vault token lookup -format=json -accessor "$a" 2>/dev/null | jq -e '.data.policies | index("root")' >/dev/null; then
+			vault token revoke -accessor "$a" >/dev/null
+			logger -t xogta-custody "revoked an earlier root token, accessor $a"
+		fi
+	done
 	# Set up with the root token, once: the mounts, and the installer's own
 	# AppRole that every later install uses instead.
 	vault secrets list -format=json | jq -e '."secret/"' >/dev/null 2>&1 ||
@@ -312,6 +341,7 @@ POLICY
 	if VAULT_TOKEN="$VAULT_ROOT_TOKEN" vault token lookup >/dev/null 2>&1; then
 		fail "the root token still works after revoke-self"
 	fi
+	logger -t xogta-custody "the root token with accessor $mine is revoked"
 	say "root token revoked; later installs use the xogta-installer AppRole"
 	VAULT_ROOT_TOKEN=""
 fi

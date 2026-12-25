@@ -116,22 +116,36 @@ fetch_pinned() {
 # leaves the old one or the new one, whole. A file written in place and not synced can
 # come back empty: a certificate did, and Postgres would not start with it. Every file a
 # host cannot start without, or cannot get back, is written with this
-# (test/safe-writes-test.sh).
-put_file() {
-	pf_new="$(dirname "$1")/.$(basename "$1").new"
-	(umask 077; cat >"$pf_new")
-	[ -z "${3:-}" ] || chown "$3" "$pf_new"
-	chmod "$2" "$pf_new"
-	sync "$pf_new"
-	mv -f "$pf_new" "$1"
-	sync "$(dirname "$1")"
+# (test/safe-writes-test.sh). A service may own the directory, and could have put a link
+# there: root writes to a new file of a name nobody knows, and follows none.
+put_file() { put_output "$1" "$2" "${3:-}" cat; }
+
+# put_output <path> <mode> <user:group or ""> <command>...: the same with what a command
+# prints. When it fails the file stays as it was, which a pipe into put_file cannot do.
+put_output() {
+	po_to=$1 po_mode=$2 po_as=$3; shift 3
+	po_new=$(mktemp "$(dirname "$po_to")/.$(basename "$po_to").XXXXXX") || return 1
+	"$@" >"$po_new" || { rm -f "$po_new"; fail "$po_to was not written: $1 failed"; }
+	[ -z "$po_as" ] || chown -h "$po_as" "$po_new"
+	chmod "$po_mode" "$po_new"
+	sync "$po_new"
+	mv -fT "$po_new" "$po_to"
+	sync "$(dirname "$po_to")"
 }
 
 # add_to_file <path> adds stdin to a file in the same way.
 add_to_file() {
 	af_as="644 root:root"
 	[ ! -e "$1" ] || af_as=$(stat -c '%a %U:%G' "$1")
-	{ [ ! -e "$1" ] || cat "$1"; cat; } | put_file "$1" "${af_as% *}" "${af_as#* }"
+	put_output "$1" "${af_as% *}" "${af_as#* }" af_both "$1"
+}
+af_both() { { [ ! -e "$1" ] || cat "$1"; } && cat; }
+
+# copy_file <from> <to> <mode> <user:group>, unless the copy is the same already.
+copy_file() {
+	if [ -L "$2" ] || ! cmp -s "$1" "$2" || [ "$(stat -c '%04a %U:%G' "$2" 2>/dev/null)" != "$3 $4" ]; then
+		put_file "$2" "$3" "$4" <"$1"
+	fi
 }
 
 # write_secret_env writes a root-only environment file for a systemd unit.
@@ -141,25 +155,27 @@ add_to_file() {
 write_secret_env() {
 	path=$1; shift
 	(umask 077; mkdir -p "$(dirname "$path")")
-	{
-		# Values are single-quoted. These files are read two ways: systemd's
-		# EnvironmentFile=, which strips one layer of quotes, and "set -a; .
-		# file" in the install steps, which is the shell. Unquoted, a Postgres
-		# DSN carrying "?sslmode=disable&application_name=..." ends the
-		# assignment at the "&" — the shell runs it as a background job, so the
-		# variable is never set in the parent, and the step that needed it
-		# reported the value as missing while the file plainly contained it.
-		for kv in "$@"; do
-			k=${kv%%=*}
-			v=${kv#*=}
-			# A single quote inside a single-quoted string is closed, escaped
-			# and reopened; systemd and the shell both read this back correctly.
-			case $v in
-				*\'* ) v=$(printf '%s' "$v" | sed "s/'/'\\\\''/g") ;;
-			esac
-			printf "%s='%s'\n" "$k" "$v"
-		done
-	} | put_file "$path" 0600 root:root
+	put_output "$path" 0600 root:root env_lines "$@"
+}
+# env_lines <NAME=value>...: the lines of such a file.
+env_lines() {
+	# Values are single-quoted. These files are read two ways: systemd's
+	# EnvironmentFile=, which strips one layer of quotes, and "set -a; .
+	# file" in the install steps, which is the shell. Unquoted, a Postgres
+	# DSN carrying "?sslmode=disable&application_name=..." ends the
+	# assignment at the "&" — the shell runs it as a background job, so the
+	# variable is never set in the parent, and the step that needed it
+	# reported the value as missing while the file plainly contained it.
+	for kv in "$@"; do
+		k=${kv%%=*}
+		v=${kv#*=}
+		# A single quote inside a single-quoted string is closed, escaped
+		# and reopened; systemd and the shell both read this back correctly.
+		case $v in
+			*\'* ) v=$(printf '%s' "$v" | sed "s/'/'\\\\''/g") ;;
+		esac
+		printf "%s='%s'\n" "$k" "$v"
+	done
 }
 
 ensure_user() {
@@ -481,13 +497,14 @@ wg_configure() {
 	iface=$1 cidr=$2 port=$3 keyfile=$4 peers=$5
 	conf=${WG_DIR:-/etc/wireguard}/$iface.conf
 	mkdir -p "${WG_DIR:-/etc/wireguard}"
+	key=$(cat "$keyfile") && [ -n "$key" ] || fail "$keyfile has no key"
 	# put_file's umask is in a subshell: it must not outlive the key. It did, and
 	# everything the role made afterwards was root-only.
 	{
 		printf '[Interface]\n'
 		printf 'Address = %s\n' "$cidr"
 		printf 'ListenPort = %s\n' "$port"
-		printf 'PrivateKey = %s\n' "$(cat "$keyfile")"
+		printf 'PrivateKey = %s\n' "$key"
 		while read -r pub allowed endpoint; do
 			[ -n "$pub" ] || continue
 			printf '\n[Peer]\nPublicKey = %s\nAllowedIPs = %s\n' "$pub" "$allowed"
@@ -789,74 +806,168 @@ pg_wal_ends_at() {
 		if [ "$4" = last ]; then tail -n 1; else cat; fi | grep -qxF "$we_ends"
 }
 
-# pg_follows <cluster> <data directory> <timeline> <position> <host> <port> <passfile>:
-# whether the standby here has the history of the primary there, which was at that
-# position and on the same timeline. Being behind it does not say so: a primary brought
-# back from an older image and used since is past its standby, with other rows.
+# pg_same_wal <data directory> <timeline> <position> <host> <port> <passfile>: whether
+# the segment of WAL here that ends at, or holds, that position is the one the primary
+# there has. Two histories of one database, as after an image was brought back, differ in
+# it, however far each went. sw_why says why not.
+pg_same_wal() {
+	sw_size=$(su postgres -c "/usr/lib/postgresql/$PG_VERSION/bin/pg_controldata '$1'" | sed -n 's/^Bytes per WAL segment: *//p')
+	sw_last=$((0x$(lsn "$3") - 1)) # the last byte of it
+	sw_name() { printf '%08X%08X%08X' "$1" "$(($2 / (4294967296 / sw_size)))" "$(($2 % (4294967296 / sw_size)))"; }
+	sw_file=$(sw_name "$2" $((sw_last / sw_size)))
+	sw_dir=$(mktemp -d)
+	# pg_receivewal goes on after the last segment it finds, and ends when it has more
+	# than it was asked for.
+	truncate -s "$sw_size" "$sw_dir/$(sw_name "$2" $((sw_last / sw_size - 1)))"
+	chown -R postgres "$sw_dir"
+	sw_tries=${PG_BASEBACKUP_TRIES:-60}
+	while :; do
+		su postgres -c "PGPASSFILE=$6 PGCONNECT_TIMEOUT=5 timeout 60 /usr/lib/postgresql/$PG_VERSION/bin/pg_receivewal -D $sw_dir -n --no-sync \
+			-E $(printf '%X/%X' $((sw_last / 4294967296)) $((sw_last % 4294967296))) \
+			-d 'host=$4 port=$5 user=replicator sslmode=verify-full sslrootcert=/etc/xogta/tls/ca.pem'" >"$sw_dir/err" 2>&1 && break
+		# An install restarts the primary at this moment. WAL that is gone stays gone.
+		sw_tries=$((sw_tries - 1))
+		if [ "$sw_tries" -le 0 ] || grep -q 'already been removed' "$sw_dir/err"; then break; fi
+		say "  waiting for $4:$5 to send WAL to compare ($(tail -n 1 "$sw_dir/err" | cut -c1-90))"
+		sleep 5
+	done
+	sw_got=$sw_dir/$sw_file
+	[ -e "$sw_got" ] || sw_got=$sw_got.partial
+	sw_ok=0
+	if [ ! -e "$sw_got" ]; then
+		sw_ok=1 sw_why="that primary no longer has the WAL that would show that this one follows it"
+	elif ! cmp -s -n $((sw_last % sw_size + 1)) "$sw_got" "$1/pg_wal/$sw_file"; then
+		sw_ok=1 sw_why="the two have gone separate ways"
+	fi
+	rm -rf "$sw_dir"
+	return "$sw_ok"
+}
+
+# pg_promotable <cluster> <data directory>: whether the standby here still has the WAL
+# that it replayed. To promote it, and to start it again, Postgres reads the last of that
+# once more. A primary brought back from an older image sends its own WAL, and the standby
+# writes it over what it had: it goes on answering with all its rows, and neither a
+# promotion nor a restart brings them back. pr_why says what is wrong.
+pg_promotable() {
+	pr_at=$(pg_position "$1" "$2") || { pr_why="its position could not be read"; return 1; }
+	pr_why="the WAL it replayed last is gone: another history, from a primary brought back from an older image, was written over it"
+	pg_wal_ends_at "$2" "${pr_at%% *}" "${pr_at##* }" any || return 1
+	# A record of the other history can end there by chance. Its transactions do not have
+	# the times of the ones replayed.
+	pr_port=$(pg_lsclusters -h | awk -v v="$PG_VERSION" -v c="$1" '$1 == v && $2 == c { print $3 }')
+	pr_time=$(su postgres -c "psql -p $pr_port -Atq" 2>/dev/null <<-'SQL'
+		SELECT to_char(pg_last_xact_replay_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS.US') || '|' || redo_lsn
+		  FROM pg_control_checkpoint() WHERE pg_last_xact_replay_timestamp() >= checkpoint_time
+	SQL
+	) || pr_time=""
+	[ -n "$pr_time" ] || return 0 # it is down, or replayed no transaction since
+	su postgres -c "TZ=UTC /usr/lib/postgresql/$PG_VERSION/bin/pg_waldump -p '$2/pg_wal' -t ${pr_at%% *} -r Transaction -s ${pr_time#*|}" 2>/dev/null |
+		grep -qF " ${pr_time%|*} UTC"
+}
+
+# pg_look <cluster> <host> <port> <password>: reads what this cluster is and how far it
+# goes, and the same of the primary there, into lk_*. lk_pass is a password file that the
+# caller removes. It ends the install when either does not say.
+pg_look() {
+	lk_data=$(pg_data_of "$1") lk_host=$2 lk_port=$3 lk_pass=""
+	lk_own=$(su postgres -c "/usr/lib/postgresql/$PG_VERSION/bin/pg_controldata '$lk_data'" | sed -n 's/^Database system identifier: *//p')
+	# Its position first and the primary's after it, or a primary that goes on writing
+	# would look as if it were behind.
+	lk_at=$(pg_position "$1" "$lk_data") || lk_at=""
+	[ -n "$lk_own" ] && [ -n "$lk_at" ] || fail "could not read which database $1 on this host is and how far it goes; it was not touched"
+	lk_tl=${lk_at%% *} lk_did=${lk_at##* } lk_end=${lk_at#* }
+	lk_end=$(later "${lk_end% *}" "$lk_did")
+	lk_pass=$(mktemp)
+	printf '%s:%s:replication:replicator:%s\n' "$2" "$3" "$4" >"$lk_pass"
+	chmod 0600 "$lk_pass"; chown postgres "$lk_pass"
+	lk_tries=${PG_BASEBACKUP_TRIES:-60}
+	lk_ask() { # retried while it does not answer, as an install restarts it
+		while :; do
+			lk_rc=0
+			su postgres -c "PGPASSFILE=$lk_pass PGCONNECT_TIMEOUT=5 psql -Atqc '$1' \"host=$lk_host port=$lk_port user=replicator dbname=replication replication=true sslmode=verify-full sslrootcert=/etc/xogta/tls/ca.pem\"" 2>"$lk_pass.err" || lk_rc=$?
+			lk_tries=$((lk_tries - 1))
+			[ "$lk_rc" = 2 ] && [ "$lk_tries" -gt 0 ] || return "$lk_rc"
+			say "  waiting for $lk_host:$lk_port to answer ($(tail -n 1 "$lk_pass.err" | cut -c1-90))" >&2
+			sleep 10
+		done
+	}
+	lk_is=$(lk_ask IDENTIFY_SYSTEM) || {
+		why=$(tail -n 1 "$lk_pass.err"); rm -f "$lk_pass" "$lk_pass.err"
+		fail "$1 holds the vault's data and the primary at $2:$3 does not answer ($why); it was not touched. Bring that primary up, and run this again"
+	}
+	lk_recovering=$(lk_ask 'SHOW in_hot_standby') || lk_recovering=""
+	lk_there=$(printf '%s' "$lk_is" | cut -d'|' -f1) lk_ptl=$(printf '%s' "$lk_is" | cut -d'|' -f2) lk_lsn=$(printf '%s' "$lk_is" | cut -d'|' -f3)
+	# Where the primary's history left the timeline this cluster is on.
+	lk_fork=""
+	[ "$lk_ptl" = "$lk_tl" ] || lk_fork=$(lk_ask "TIMELINE_HISTORY $lk_ptl" | sed 's/^[^|]*|//' | awk -v t="$lk_tl" '$1 == t { print $2 }')
+	rm -f "$lk_pass.err"
+}
+
+# pg_behind: whether the cluster pg_look read goes no further than that primary.
+pg_behind() {
+	be_ends=$lk_fork
+	[ "$lk_ptl" != "$lk_tl" ] || be_ends=$lk_lsn
+	[ -n "$be_ends" ] && [ "$(later "$be_ends" "$lk_end")" = "$be_ends" ]
+}
+
+# pg_startable <data directory>: a standby that comes up as one. fo_why says why not.
+pg_startable() {
+	fo_why="it has no standby.signal, so it would start as a primary"
+	[ -e "$1/standby.signal" ] || return 1
+	fo_why="its settings have a recovery target, at which it would stop or become a primary"
+	! cat "$1"/postgresql.auto.conf "/etc/postgresql/$PG_VERSION/$2/postgresql.conf" "/etc/postgresql/$PG_VERSION/$2/conf.d"/*.conf 2>/dev/null |
+		grep -Eq "^[[:space:]]*recovery_target(_action|_lsn|_name|_time|_xid)?[[:space:]=]"
+}
+
+# pg_follows <cluster>: whether the standby that pg_look read has the history of that
+# primary, which is on the same timeline and not behind it. Being behind it does not say
+# so: a primary brought back from an older image and used since is past its standby, with
+# other rows.
 #
-# Postgres knows. A standby replays a record only if it goes on from the one before, so
-# one that replays up to the primary's position follows it. One that has WAL and stays
-# short of its end got that WAL from another history. One that is not connected, and has
-# replayed all it has, is compared with the primary by its last segment of WAL.
-# Otherwise it is no, with the reason in fo_why.
+# One that is down is compared before it is started, as it would write that primary's
+# history over its own. Then it has to replay up to the primary's position or, if it is
+# not connected, all the WAL it has. fo_why says what is wrong.
 pg_follows() {
-	fo_port=$(pg_lsclusters -h | awk -v v="$PG_VERSION" -v c="$1" '$1 == v && $2 == c { print $3 }')
+	fo_port=$(pg_lsclusters -h | awk -v v="$PG_VERSION" -v c="$1" '$1 == v && $2 == c { print $3 }') fo_started=no
 	fo_ask() { su postgres -c "psql -p $fo_port -Atqc \"$1\"" 2>/dev/null; }
 	if ! fo_ask 'SELECT 1' >/dev/null; then
-		# Started, it would replay that other WAL over its rows.
-		fo_why="the WAL it has is of another history than its rows"
-		fo_did=$(pg_position "$1" "$2") && pg_wal_ends_at "$2" "$3" "${fo_did##* }" any || return 1
-		fo_why="it is down and does not start, so it cannot show that it follows that primary"
+		pg_startable "$lk_data" "$1" || return 1
+		pg_same_wal "$lk_data" "$lk_tl" "$lk_end" "$lk_host" "$lk_port" "$lk_pass" || { fo_why=$sw_why; return 1; }
+		pg_wal_ends_at "$lk_data" "$lk_tl" "$lk_did" any || { fo_why="the WAL it has is of another history than its rows"; return 1; }
 		[ ! -f "/etc/postgresql/$PG_VERSION/$1/conf.d/20-xogta-tls.conf" ] || pg_tls_files "$1"
+		fo_why="it is down and does not start, so it cannot show that it follows that primary"
 		pg_ctlcluster "$PG_VERSION" "$1" start >/dev/null 2>&1 || return 1
+		fo_started=yes
 	fi
 	# As long as it goes forward, and a minute more.
 	fo_at="" fo_most=${PG_FOLLOW_TRIES:-30}; fo_left=$fo_most
-	say "waiting for $1 to show that it follows $5:$6, by replaying to $4"
+	say "waiting for $1 to show that it follows $lk_host:$lk_port, by replaying to $lk_lsn"
 	while [ "$fo_left" -gt 0 ]; do
 		fo_now=$(fo_ask 'SELECT pg_last_wal_replay_lsn()') || fo_now=""
-		if [ -n "$fo_now" ] && [ "$(later "$fo_now" "$4")" = "$fo_now" ]; then return 0; fi
 		[ "$fo_now" = "$fo_at" ] || { fo_at=$fo_now; fo_left=$fo_most; say "  $1 is at ${fo_at:-no position yet}"; }
+		if [ -n "$fo_at" ] && [ "$(later "$fo_at" "$lk_lsn")" = "$fo_at" ]; then break; fi
 		fo_left=$((fo_left - 1))
 		sleep 2
 	done
 	[ -n "$fo_at" ] || return 1
-	fo_why="its replay is paused"
-	[ "$(fo_ask 'SELECT pg_is_wal_replay_paused()')" = f ] || return 1
-
-	fo_size=$(su postgres -c "/usr/lib/postgresql/$PG_VERSION/bin/pg_controldata '$2'" | sed -n 's/^Bytes per WAL segment: *//p')
-	fo_last=$((0x$(lsn "$fo_at") - 1)) # the last byte replayed
-	fo_why="it has WAL that it does not replay, which is of another history than its rows"
-	pg_wal_ends_at "$2" "$3" "$fo_at" last || return 1
-
-	fo_name() { printf '%08X%08X%08X' "$1" "$(($2 / (4294967296 / fo_size)))" "$(($2 % (4294967296 / fo_size)))"; }
-	fo_file=$(fo_name "$3" $((fo_last / fo_size)))
-	fo_dir=$(mktemp -d)
-	# pg_receivewal goes on after the last segment it finds, and ends when it has more
-	# than it was asked for.
-	truncate -s "$fo_size" "$fo_dir/$(fo_name "$3" $((fo_last / fo_size - 1)))"
-	chown -R postgres "$fo_dir"
-	say "$1 stays at $fo_at; comparing its last WAL with $5:$6"
-	fo_tries=${PG_BASEBACKUP_TRIES:-60}
-	while :; do
-		su postgres -c "PGPASSFILE=$7 PGCONNECT_TIMEOUT=5 timeout 60 /usr/lib/postgresql/$PG_VERSION/bin/pg_receivewal -D $fo_dir -n --no-sync \
-			-E $(printf '%X/%X' $((fo_last / 4294967296)) $((fo_last % 4294967296))) \
-			-d 'host=$5 port=$6 user=replicator sslmode=verify-full sslrootcert=/etc/xogta/tls/ca.pem'" >"$fo_dir/err" 2>&1 && break
-		# An install restarts the primary at this moment. WAL that is gone stays gone.
-		fo_tries=$((fo_tries - 1))
-		if [ "$fo_tries" -le 0 ] || grep -q 'already been removed' "$fo_dir/err"; then break; fi
-		sleep 5
-	done
-	fo_got=$fo_dir/$fo_file
-	[ -e "$fo_got" ] || fo_got=$fo_got.partial
-	fo_ok=0
-	if [ ! -e "$fo_got" ]; then
-		fo_ok=1 fo_why="it is behind that primary, which no longer has the WAL that would show that it follows it"
-	elif ! cmp -s -n $((fo_last % fo_size + 1)) "$fo_got" "$2/pg_wal/$fo_file"; then
-		fo_ok=1 fo_why="the two have gone separate ways"
+	if [ "$fo_left" = 0 ]; then
+		fo_why="its replay is paused"
+		[ "$(fo_ask 'SELECT pg_is_wal_replay_paused()')" = f ] || return 1
+		fo_why="it has WAL that it does not replay, which is of another history than its rows"
+		pg_wal_ends_at "$lk_data" "$lk_tl" "$fo_at" last || return 1
 	fi
-	rm -rf "$fo_dir"
-	return "$fo_ok"
+	pg_promotable "$1" "$lk_data" || { fo_why=$pr_why; return 1; }
+	pg_same_wal "$lk_data" "$lk_tl" "$fo_at" "$lk_host" "$lk_port" "$lk_pass" || { fo_why=$sw_why; return 1; }
+}
+
+# pg_advice <cluster>: what to do about a standby that may have rows its primary lacks,
+# for the end of a message.
+pg_advice() {
+	if pg_lsclusters -h | awk -v v="$PG_VERSION" -v c="$1" '$1 == v && $2 == c { print $4 }' | grep -q '^online' && ! pg_promotable "$1" "$lk_data"; then
+		echo "Do not stop or restart $1, nor its host: $pr_why, and it could not start again. If that primary's host was brought back from an older image, $1 has rows it lacks: run estate.sh salvage ${1%_standby}, which puts them there"
+	else
+		echo "If that primary's host was brought back from an older image, $1 may have rows it lacks: run estate.sh promote ${1%_standby} to make this one the primary. If that primary is the vault as it should be, drop this one and run this again: pg_dropcluster --stop $PG_VERSION $1"
+	fi
 }
 
 # pg_may_replace <cluster> <primary host> <primary port> <password>: ends the install
@@ -873,53 +984,24 @@ pg_may_replace() {
 	if [ ! -e "$mr_data/standby.signal" ] && [ "${PG_REPLACE_PRIMARY:-no}" != yes ]; then
 		fail "$1 on this host is a primary, not a standby: the vault failed over to it. It was not touched. Run estate.sh promote to fail back, and then install"
 	fi
-	mr_own=$(su postgres -c "/usr/lib/postgresql/$PG_VERSION/bin/pg_controldata '$mr_data'" | sed -n 's/^Database system identifier: *//p')
-	# Its position first and the primary's after it, or a primary that goes on writing
-	# would look as if it were behind.
-	mr_at=$(pg_position "$1" "$mr_data") || mr_at=""
-	mr_mine=${mr_at%% *} mr_did=${mr_at##* } mr_at=${mr_at#* }
-	mr_at=${mr_at% *}
-	[ -n "$mr_own" ] && [ -n "$mr_at" ] || fail "could not read which database $1 on this host is and how far it goes; it was not touched"
-	mr_pass=$(mktemp)
-	printf '%s:%s:replication:replicator:%s\n' "$2" "$3" "$4" >"$mr_pass"
-	chmod 0600 "$mr_pass"; chown postgres "$mr_pass"
-	mr_host=$2 mr_port=$3 mr_tries=${PG_BASEBACKUP_TRIES:-60}
-	mr_ask() { # retried while it does not answer, as an install restarts it
-		while :; do
-			mr_rc=0
-			su postgres -c "PGPASSFILE=$mr_pass PGCONNECT_TIMEOUT=5 psql -Atqc '$1' \"host=$mr_host port=$mr_port user=replicator dbname=replication replication=true sslmode=verify-full sslrootcert=/etc/xogta/tls/ca.pem\"" 2>"$mr_pass.err" || mr_rc=$?
-			mr_tries=$((mr_tries - 1))
-			[ "$mr_rc" = 2 ] && [ "$mr_tries" -gt 0 ] || return "$mr_rc"
-			say "  waiting for $mr_host:$mr_port to answer ($(tail -n 1 "$mr_pass.err" | cut -c1-90))" >&2
-			sleep 10
-		done
-	}
-	mr_is=$(mr_ask IDENTIFY_SYSTEM) || {
-		why=$(tail -n 1 "$mr_pass.err"); rm -f "$mr_pass" "$mr_pass.err"
-		fail "$1 holds the vault's data and the primary at $2:$3 does not answer ($why); it was not touched. Bring that primary up, and run this again"
-	}
-	mr_recovering=$(mr_ask 'SHOW in_hot_standby') || mr_recovering=""
-	mr_there=$(printf '%s' "$mr_is" | cut -d'|' -f1) mr_tl=$(printf '%s' "$mr_is" | cut -d'|' -f2) mr_lsn=$(printf '%s' "$mr_is" | cut -d'|' -f3)
-	# Where the primary's history left the timeline this cluster is on.
-	mr_fork=""
-	[ "$mr_tl" = "$mr_mine" ] || mr_fork=$(mr_ask "TIMELINE_HISTORY $mr_tl" | sed 's/^[^|]*|//' | awk -v t="$mr_mine" '$1 == t { print $2 }')
-	mr_err=$mr_pass.err; rm -f "$mr_err"
-	mr_stop() { rm -f "$mr_pass"; fail "$1"; }
-	[ "$mr_there" = "$mr_own" ] || mr_stop "$1 on this host is a copy of database $mr_own, and the primary at $2:$3 is another, $mr_there. It was not touched: it may be the only copy of the vault. If that host was replaced, see docs/ESTATE.md, \"Losing a vault host\""
-	[ "$mr_recovering" = off ] || mr_stop "the database at $2:$3 is not a primary (in recovery: ${mr_recovering:-unknown}); $1 on this host was not touched"
+	pg_look "$1" "$2" "$3" "$4"
+	mr_stop() { rm -f "$lk_pass"; fail "$1"; }
+	[ "$lk_there" = "$lk_own" ] || mr_stop "$1 on this host is a copy of database $lk_own, and the primary at $2:$3 is another, $lk_there. It was not touched: it may be the only copy of the vault. If that host was replaced, see docs/ESTATE.md, \"Losing a vault host\""
+	[ "$lk_recovering" = off ] || mr_stop "the database at $2:$3 is not a primary (in recovery: ${lk_recovering:-unknown}); $1 on this host was not touched"
 	# On one timeline, it may not go further than the primary. On an older one, it left
 	# it where the primary did; what a fenced primary wrote after that is what the
 	# failover gave up, and promote and rejoin replace it.
-	mr_end=$(later "$mr_at" "$mr_did") mr_ends=$mr_fork
-	[ "$mr_tl" != "$mr_mine" ] || mr_ends=$mr_lsn
-	if [ -z "$mr_ends" ] || [ "$(later "$mr_ends" "$mr_end")" != "$mr_ends" ]; then
-		if [ -n "$mr_fork" ] && [ "${PG_REPLACE_PRIMARY:-no}" = yes ]; then rm -f "$mr_pass"; return 0; fi
-		mr_stop "$1 on this host is ahead of the primary at $2:$3: timeline and position $mr_mine $mr_end here, $mr_tl $mr_lsn there. It was not touched: it may have rows that primary lacks, as when that host was brought back from an older image. Run estate.sh promote to make this one the primary"
+	if ! pg_behind; then
+		if [ -n "$lk_fork" ] && [ "${PG_REPLACE_PRIMARY:-no}" = yes ]; then rm -f "$lk_pass"; return 0; fi
+		mr_stop "$1 on this host is ahead of the primary at $2:$3: timeline and position $lk_tl $lk_end here, $lk_ptl $lk_lsn there. It was not touched. $(pg_advice "$1")"
 	fi
-	if [ "$mr_tl" = "$mr_mine" ] && ! pg_follows "$1" "$mr_data" "$mr_tl" "$mr_lsn" "$2" "$3" "$mr_pass"; then
-		mr_stop "$1 on this host does not follow the primary at $2:$3: $fo_why. It was not touched. If that primary is the vault as it should be, drop this one and run this again: pg_dropcluster --stop $PG_VERSION $1. If its host was brought back from an older image, this one may have rows it lacks: run estate.sh promote to make this one the primary"
+	if [ "$lk_ptl" = "$lk_tl" ] && ! pg_follows "$1"; then
+		mr_said="$1 on this host does not follow the primary at $2:$3: $fo_why. $(pg_advice "$1")"
+		# As it was found, and not with its host's next start.
+		[ "$fo_started" = no ] || pg_ctlcluster "$PG_VERSION" "$1" stop -m fast >/dev/null 2>&1 || true
+		mr_stop "$mr_said"
 	fi
-	rm -f "$mr_pass"
+	rm -f "$lk_pass"
 }
 
 # holds_rows <cluster> <port> <database> <table>...: whether a table has a row, for
@@ -959,7 +1041,7 @@ pg_create_standby() {
 	cluster=$1 port=$2 primary_host=$3 primary_port=$4 replpass=$5
 	data="/var/lib/postgresql/$PG_VERSION/$cluster"
 	if pg_lsclusters -h | awk '{print $1, $2}' | grep -q "^$PG_VERSION $cluster$"; then
-		pg_may_replace "$cluster" "$primary_host" "$primary_port" "$replpass"
+		[ "${PG_ROWS_SAVED:-no}" = yes ] || pg_may_replace "$cluster" "$primary_host" "$primary_port" "$replpass"
 		pg_ctlcluster "$PG_VERSION" "$cluster" stop >/dev/null 2>&1 || true
 		pg_dropcluster "$PG_VERSION" "$cluster"
 	fi
@@ -1073,13 +1155,6 @@ pg_tls_clear_stale() {
 		awk -v v="$PG_VERSION" -v c="$cluster" '$1==v && $2==c {print $4}' | grep -q online; then
 		pg_ctlcluster "$PG_VERSION" "$cluster" reload >/dev/null 2>&1 || true
 	fi
-}
-
-# copy_file <from> <to> <mode> <user:group>, unless the copy is the same already.
-copy_file() {
-	cmp -s "$1" "$2" || put_file "$2" "$3" "$4" <"$1"
-	chown "$4" "$2"
-	chmod "$3" "$2"
 }
 
 # pg_tls_files <cluster>: the estate's certificate and key where that cluster reads
