@@ -45,10 +45,10 @@ prepare() {
 }
 names() { local o="" n; for n in "$@"; do o="$o,$ID-$n"; done; echo "DISKS=${o#,}"; }
 n=0
-refuses() { # refuses <what> <words> <disk>: as it is, and nothing mounted
+refuses() { # refuses <what> <words> <disk> [in-use]: as it is, and nothing mounted; one in use may be written to
 	n=$((n + 1)) was=$(sum "$3")
 	if prepare "$M/r$n" single "$(names "$3")"; then bad "$1: it was taken"
-	elif [ "$(sum "$3")" != "$was" ] || mountpoint -q "$M/r$n"; then bad "$1: refused, and the disk is not as it was"
+	elif { [ -z "${4:-}" ] && [ "$(sum "$3")" != "$was" ]; } || mountpoint -q "$M/r$n"; then bad "$1: refused, and the disk is not as it was"
 	elif ! grep -q "Nothing was formatted" "$T/out" || ! grep -q -- "$2" "$T/out"; then bad "$1: it does not say '$2'"
 	else good "$1"; fi
 }
@@ -82,7 +82,7 @@ refuses "a member of an array" "in use by" md1
 mdadm -q --stop /dev/md/artiotest 2>/dev/null || mdadm -q --stop "$(readlink -f /dev/md/artiotest)"; refuses "a former one, with the array gone" "linux_raid_member" md2
 disk xfs; mkfs.xfs -q "$(dev xfs)"; refuses "a file system" "xfs" xfs
 mkdir "$M/m"; mount "$(dev xfs)" "$M/m"; refuses "a mounted one" "xfs at $M/m" xfs; umount "$M/m"
-disk swap; mkswap -q "$(dev swap)" >/dev/null 2>&1; swapon "$ID-swap"; refuses "swap in use" "swap of this host is on it" swap; swapoff "$ID-swap"
+disk swap; mkswap -q "$(dev swap)" >/dev/null 2>&1; swapon "$ID-swap"; refuses "swap in use" "swap of this host is on it" swap in-use; grep -q "$(dev swap)" /proc/swaps && good "which is swap still" || bad "it is no swap any more"; swapoff "$ID-swap"
 disk small 512; refuses "a disk of 512 MiB" "smaller than 1 GiB" small
 root=$(lsblk -nsro NAME,TYPE "$(findmnt -nro SOURCE /)" | awk '$2 == "disk" { print $1; exit }')
 ln -s "/dev/$root" "$ID-root"
