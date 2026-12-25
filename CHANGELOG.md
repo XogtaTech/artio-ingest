@@ -3,12 +3,16 @@
 ## v1.11.0 — unreleased
 
 ### Added
-- Estate installer: `KEY_CUSTODY` names a KMS (HashiCorp Vault Transit, Ranger
-  KMS or AWS KMS) to keep the vaults' keys, and `estate.sh key-custody
-  keyring|custody move|check|forget|back` moves an installed vault into it, checks
-  the keys on the primary and the standby, and destroys the old copies. The
-  default is unchanged. Needs artio-keyring v1.7.0 and artio-custody v1.7.0
-  (docs/ESTATE.md, "Keys in a KMS").
+- Estate installer: a vault can keep its keys in a KMS: HashiCorp Vault Transit or Ranger
+  KMS, and AWS KMS, Google Cloud KMS and Azure Key Vault, which are tested against simulated
+  servers and not yet against the real services. `estate.sh key-custody keyring|custody`
+  moves an installed vault into one, checks the keys on the primary and the standby, and
+  destroys the old copies. It then moves a vault from one KMS to another with the signature
+  of the approver of the one it leaves, keeps that one as the way back until it is given up,
+  and makes, seals again under and removes keys (docs/ESTATE.md, "Keys in a KMS"). The default
+  is unchanged. Needs the artio-keyring and artio-custody releases with key sets.
+- `xogta-approver-<version>-<os>-<arch>.tar.gz`: what an approver signs with, for macOS and
+  Linux.
 
 ### Changed
 - Estate installer: `promote` and `rejoin` no longer restart the two services
@@ -23,6 +27,8 @@
   DSN files; a pair that disagrees with them is refused until `--to` says which side.
 - Custody's services may only read the two tables that say which vault the database is
   and what `k_index` it was indexed with.
+- Custody's services cannot say that a version of a key was retired. That takes a login that
+  exists in the database only while `estate.sh key-custody custody remove` or `rotate` runs.
 
 - Estate installer: `estate.sh restore` gives a lost and replaced vault host back what
   it had, and `install` then puts it on the promoted database. `estate-state` keeps

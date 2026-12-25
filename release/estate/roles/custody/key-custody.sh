@@ -17,6 +17,7 @@
 #   key-custody.sh remove <kind>.<version>   take out a key that no row needs
 #   key-custody.sh kms current|previous   the name of that KMS
 #   key-custody.sh took     how many seconds the last restart took
+#   key-custody.sh reseal <who>   seal every card under the DEK in use, while custody serves
 #   key-custody.sh rotate <phase> <flag>...   artio-custody's rotate, on the key set
 #   key-custody.sh check    open every key now, and what the running services made of them
 #   key-custody.sh asked    the same, but no more than once in an hour
@@ -294,6 +295,11 @@ remove )
 	# Until they are started again they have the key that goes.
 	services_up || fail "custody did not come up without $2 (above). The key set it had is still in $KEYS"
 	tidy_sets ;;
+reseal )
+	on_kms
+	step "seal every card under dek.$(pinned_dek)"
+	"$BIN/tok-vaultsvc" -key-set "$KEYS/active/current" -current-dek "$(pinned_dek)" -require-secret-files -dsn-file "$CONF/vaultsvc-dsn" \
+		-rotate-dek -rotate-operator "${2:?who}" || fail "cards remain under an older DEK (above). Run this again: it goes on from there" ;;
 rotate )
 	on_kms
 	[ -n "${2:-}" ] || fail "which phase of the rotation? They are in artio-custody's README"
@@ -391,5 +397,5 @@ state )
 	else
 		say "keys: this host's Vault, KV"
 	fi ;;
-* ) sed -n '2,37p' "$0"; exit 2 ;;
+* ) sed -n '2,38p' "$0"; exit 2 ;;
 esac

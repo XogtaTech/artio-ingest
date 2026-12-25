@@ -1,36 +1,41 @@
 #!/usr/bin/env bash
-# The estate's two vaults, each with its standby, installed in containers that
-# run systemd, and their keys moved into a real HashiCorp Vault Transit.
+# The estate's two vaults, each with its standby, installed in containers that run systemd,
+# and their keys moved into a real HashiCorp Vault Transit and from there to another. The
+# steps of docs/ESTATE.md, "Keys in a KMS", are run as they stand there.
 #
 #   XOGTA_VERSION=0.0.1 XOGTA_ROLES="keyring custody standby" \
-#     XOGTA_TARGETS=linux/$(go env GOARCH) sh release/estate/package-estate.sh /tmp/dist
+#     XOGTA_TARGETS=linux/$(go env GOARCH) XOGTA_APPROVER_TARGETS=linux/$(go env GOARCH) \
+#     sh release/estate/package-estate.sh /tmp/dist
 #   release/estate/test/key-custody-estate.sh /tmp/dist 0.0.1     # KEEP=1 keeps the containers
 #
-# It takes about 30 minutes, 5 GB of memory and 4 GB of disk, and removes what it
-# made. Not run in CI, which has no release to install; rehearse-lxd.sh
-# rehearses the rest of the estate. What it checks:
+# It takes about 45 minutes, 5 GB of memory and 4 GB of disk, and removes what it
+# made. What it checks:
 #
 #   a vault on files fails over, and an install over a failed-over one leaves the
 #     promoted database as it is
 #   an install makes no key where there were some: a KEK, a KV entry or the file
-#     that names the KMS is missing
-#   move, check, back and forget; that a move with an identity that may not open
-#     the keys leaves the vault on the ones it had, and that nothing is destroyed
-#     while a wrapped key is missing, changed or not all there is
-#   an install over it keeps the keys where they are
-#   with the KMS down: a failover, a lost primary host, rejoin and a failback, all
-#     with the process that held the keys before; new keys and tokens after them;
-#     and a restart of both vault hosts, which come up when the KMS does
-#   each vault host lost and replaced: restored from what the operator keeps, on
-#     the database that was promoted, and failed back to
+#     that puts the vault on its key set is missing
+#   move, check, back and forget; that a move with a login that may not open the keys
+#     leaves the vault on the ones it had, and that nothing is destroyed while the key set
+#     is not whole
+#   renewed logins; a new KEK, a new DEK, every card sealed again and the old DEK gone
+#   a move to the second KMS with the approval of the first one's approver, back while the
+#     second is down, and there again
+#   with both down: a failover, a lost primary host, rejoin and a failback, all with the
+#     process that held the keys before; and a restart of both vault hosts, which come up
+#     when the KMS does
+#   each vault host lost and replaced: restored from what the operator keeps, one through
+#     the KMS in use and one through the previous one while the other is down
+#   the first KMS retired, and gone
 # shellcheck disable=SC2016 # what is sent to a host expands there
 set -euo pipefail
 cd "$(dirname "$0")/.."
+DOC=$(cd ../../docs && pwd)/ESTATE.md
 DIST=$(cd "${1:?usage: $0 <dist dir> <version>}" && pwd) VERSION=${2:?usage: $0 <dist dir> <version>}
 N=artio-estate-keys-test NET=${NET:-172.30.7}
 W=$(mktemp -d)
 down() {
-	docker rm -f -v "$N-kr" "$N-kr-sb" "$N-cu" "$N-cu-sb" "$N-op" "$N-kms" >/dev/null 2>&1 || true
+	docker rm -f -v "$N-kr" "$N-kr-sb" "$N-cu" "$N-cu-sb" "$N-op" "$N-kms-a" "$N-kms-b" >/dev/null 2>&1 || true
 	docker network rm "$N" >/dev/null 2>&1 || true
 }
 # KEEP=1 leaves the containers, to look at a failure.
@@ -42,11 +47,10 @@ on() { docker exec -i "$N-$1" bash -c "$2"; }
 estate() { docker exec -i -e ONLY -w /work "$N-op" sh estate.sh "$@" >"$W/out" 2>&1; }
 export ONLY
 must() { estate "$@" || { { grep -n "error\|waiting for\|warning" "$W/out"; tail -n 25 "$W/out"; } >&2; die "estate.sh $*"; }
-	# Every rebuilt cluster leaves the one it replaced beside it.
-	case $1 in promote | rejoin | install )
-		for b in kr kr-sb cu cu-sb; do on "$b" 'rm -rf /srv/pg/postgresql/*/*.stale-*' 2>/dev/null || true; done ;;
-	esac
+	case $1 in promote | rejoin | install ) tidy_copies ;; esac
 }
+# Every rebuilt cluster leaves the one it replaced beside it.
+tidy_copies() { for b in kr kr-sb cu cu-sb; do on "$b" 'rm -rf /srv/pg/postgresql/*/*.stale-*' 2>/dev/null || true; done; }
 
 box() { # box <name> <last octet>
 	docker run -d --name "$N-$1" --hostname "$1" --privileged --cgroupns=private --ulimit memlock=-1 --shm-size=256m \
@@ -69,16 +73,21 @@ CMD ["/sbin/init"]
 BOX
 docker network create --subnet "$NET.0/24" "$N" >/dev/null
 i=11; for b in kr kr-sb cu cu-sb op; do box "$b" "$i"; i=$((i + 1)); done
-docker run -d --name "$N-kms" --cap-add IPC_LOCK --network "$N" --ip "$NET.20" -e VAULT_DEV_ROOT_TOKEN_ID=root-of-this-test \
-	hashicorp/vault@sha256:dfa48c2fa2b0099ccb47681ec5c4804bf5aec9d6879ecfee07ad4b92a5427ad6 \
-	server -dev -dev-tls -dev-tls-cert-dir=/tmp "-dev-tls-san=$NET.20" -dev-tls-san=127.0.0.1 -dev-listen-address=0.0.0.0:8200 >/dev/null
+i=20; for k in a b; do
+	docker run -d --name "$N-kms-$k" --cap-add IPC_LOCK --network "$N" --ip "$NET.$i" -e VAULT_DEV_ROOT_TOKEN_ID=root-of-this-test \
+		hashicorp/vault@sha256:dfa48c2fa2b0099ccb47681ec5c4804bf5aec9d6879ecfee07ad4b92a5427ad6 \
+		server -dev -dev-tls -dev-tls-cert-dir=/tmp "-dev-tls-san=$NET.$i" -dev-tls-san=127.0.0.1 -dev-listen-address=0.0.0.0:8200 >/dev/null
+	i=$((i + 1))
+done
 for _ in $(seq 1 60); do on op 'systemctl is-system-running --wait' >/dev/null 2>&1 && break; sleep 1; done
 on op 'ssh-keygen -q -t ed25519 -N "" -f /root/.ssh/id_ed25519; mkdir -p /work/dist-estate'
 key=$(on op 'cat /root/.ssh/id_ed25519.pub')
 for b in kr kr-sb cu cu-sb; do on "$b" "echo '$key' >/root/.ssh/authorized_keys; chmod 600 /root/.ssh/authorized_keys; systemctl enable --now ssh >/dev/null 2>&1"; done
 docker cp -q estate.sh "$N-op:/work/estate.sh"
 tar -C "$DIST" -cf - install.sh "$VERSION" | docker exec -i "$N-op" tar -C /work/dist-estate -xf -
+on op 'mkdir -p /approver/a /approver/b'
 arch=$(basename "$(ls "$DIST/$VERSION"/xogta-keyring-*.tar.gz)" .tar.gz); arch=${arch##*-}
+tar -xzOf "$DIST/$VERSION/xogta-approver-$VERSION-linux-$arch.tar.gz" "xogta-approver-$VERSION-linux-$arch/tok-keys" | on op 'cat >/usr/local/bin/tok-keys; chmod +x /usr/local/bin/tok-keys'
 docker exec -i "$N-op" sh -c 'cat >/work/estate.inventory' <<INV
 ESTATE_NAME=t
 VERSION=$VERSION
@@ -165,103 +174,139 @@ docker exec "$N-op" cp /root/vault-operator.env /work/estate-state/cu/vault-oper
 ONLY="kr cu" must install
 all_there "with what was lost put back"
 
-say "the KMS, and who may do what in it"
-vk() { docker exec -i -e VAULT_ADDR=https://127.0.0.1:8200 -e VAULT_CACERT=/tmp/vault-ca.pem -e VAULT_TOKEN=root-of-this-test "$N-kms" vault "$@"; }
-vk auth enable approle >/dev/null; vk secrets enable transit >/dev/null
-for k in kr-op kr-res cu-index cu-dek; do vk write -f "transit/keys/$k" >/dev/null; done
-identity() { # identity <name> <encrypt|decrypt>/<key>...: $KMS_DIR/<name>
-	local who=$1 g; shift
-	for g in "$@"; do echo "path \"transit/$g\" { capabilities = [\"update\"] }"; done | vk policy write "$who" - >/dev/null
-	vk write "auth/approle/role/$who" token_policies="$who" token_ttl=1m >/dev/null
-	on op "mkdir -p -m 0700 /work/estate-kms/$who"
-	printf '# %s\nVAULT_ADDR=https://%s.20:8200\nVAULT_CACERT=@ca.pem\nVAULT_ROLE_ID=%s\nVAULT_SECRET_ID_FILE=@secret-id\n' "$who" "$NET" \
-		"$(vk read -field=role_id "auth/approle/role/$who/role-id")" | on op "cat >/work/estate-kms/$who/kms.env"
-	vk write -f -field=secret_id "auth/approle/role/$who/secret-id" | on op "cat >/work/estate-kms/$who/secret-id"
-	docker exec "$N-kms" cat /tmp/vault-ca.pem | on op "cat >/work/estate-kms/$who/ca.pem"
+say "two KMSs, and who may do what in them"
+vk() { local k=$1; shift; docker exec -i -e VAULT_ADDR=https://127.0.0.1:8200 -e VAULT_CACERT=/tmp/vault-ca.pem -e VAULT_TOKEN=root-of-this-test "$N-kms-$k" vault "$@"; }
+at() { case $1 in a ) echo "$NET.20" ;; * ) echo "$NET.21" ;; esac; }
+login() { # login <kms> <name> <directory on op> <encrypt|decrypt>/<key>...
+	local k=$1 who=$2 dir=$3 g; shift 3
+	for g in "$@"; do echo "path \"transit/$g\" { capabilities = [\"update\"] }"; done | vk "$k" policy write "$who" - >/dev/null
+	vk "$k" write "auth/approle/role/$who" token_policies="$who" token_ttl=1m >/dev/null
+	on op "mkdir -p -m 0700 $dir"
+	printf '# %s\nVAULT_ADDR=https://%s:8200\nVAULT_CACERT=@ca.pem\nVAULT_ROLE_ID=%s\nVAULT_SECRET_ID_FILE=@secret-id\n' "$who" "$(at "$k")" \
+		"$(vk "$k" read -field=role_id "auth/approle/role/$who/role-id")" | on op "cat >$dir/kms.env"
+	vk "$k" write -f -field=secret_id "auth/approle/role/$who/secret-id" | on op "umask 077; cat >$dir/secret-id"
+	docker exec "$N-kms-$k" cat /tmp/vault-ca.pem | on op "cat >$dir/ca.pem"
 }
-identity keyring decrypt/kr-op # not the restricted KEK's: a mistake to find
-identity custody-hmac decrypt/cu-index
-identity custody-vault decrypt/cu-dek
-identity custody-rotate decrypt/cu-index decrypt/cu-dek
-identity custodian encrypt/kr-op encrypt/kr-res encrypt/cu-index encrypt/cu-dek
-on op 'cat >>/work/estate.inventory' <<'INV'
-KEY_CUSTODY=vault-transit
-KMS_KEY_KEYRING=transit/kr-op
-KMS_KEY_KEYRING_RESTRICTED=transit/kr-res
-KMS_KEY_CUSTODY_INDEX=transit/cu-index
-KMS_KEY_CUSTODY_DEK=transit/cu-dek
-INV
-must init; must push
+# as_written <mark> <directory> [<which lines>]: the commands of docs/ESTATE.md under
+# "<!-- steps: mark -->", as they stand there. Whoever is asked answers yes.
+as_written() {
+	local what; what=$(awk -v m="<!-- steps: $1 -->" '$0 == m { on = 1; next } on && /^    / { print substr($0, 5); n = 1; next } on && n && !/^    / { exit }' "$DOC" | sed -n "${3:-p}")
+	[ -n "$what" ] || die "docs/ESTATE.md has no steps marked $1"
+	docker exec -i -w "$2" "$N-op" bash -euc "$what" < <(yes yes) >"$W/out" 2>&1 || { tail -n 30 "$W/out" >&2; die "docs/ESTATE.md, the steps marked $1"; }
+	tidy_copies
+}
+for k in a b; do
+	vk $k auth enable approle >/dev/null; vk $k secrets enable transit >/dev/null
+	for key in keyring-operational keyring-restricted custody-index custody-dek approver; do vk $k write -f "transit/keys/$key" >/dev/null; done
+	D=/work/estate-kms/vault-$k
+	login $k keyring $D/keyring decrypt/keyring-operational # not the restricted KEK's: a mistake to find
+	login $k custody-hmac $D/custody-hmac decrypt/custody-index
+	login $k custody-vault $D/custody-vault decrypt/custody-dek
+	login $k custodian $D/custodian encrypt/keyring-operational encrypt/keyring-restricted encrypt/custody-index encrypt/custody-dek
+	docker exec -i "$N-op" sh -c "cat >$D/kms.conf" <kms-examples/vault-transit/kms.conf
+	# The approver's own machine, which has tok-keys and no way to a vault.
+	login $k approver /approver/$k/login encrypt/approver decrypt/approver
+	as_written approver-new /approver/$k
+	docker exec "$N-op" cp /approver/$k/approver.pub $D/approver.pub
+done
+right() { vk "$1" policy write keyring - >/dev/null <<'P'
+path "transit/decrypt/keyring-operational" { capabilities = ["update"] }
+path "transit/decrypt/keyring-restricted" { capabilities = ["update"] }
+P
+}
+right b
+kms_of() { on "$1" "sh /opt/xogta/$2/current/role/key-custody.sh kms $3"; }
 
 say "move"
-if estate key-custody keyring move; then die "moved with an identity that may not open the restricted KEK"; fi
-grep -q "it was not touched and stays on its files" "$W/out" || { tail -n 20 "$W/out"; die "the move did not stop before the vault"; }
+if estate key-custody keyring move vault-a; then die "moved with a login that may not open the restricted KEK"; fi
+grep -q "stays on its files" "$W/out" || { tail -n 20 "$W/out"; die "the move did not stop before the vault"; }
 all_there "after a move that failed"
-echo 'path "transit/decrypt/kr-op" { capabilities = ["update"] }
-path "transit/decrypt/kr-res" { capabilities = ["update"] }' | vk policy write keyring - >/dev/null
-for v in keyring custody; do
-	must key-custody "$v" move; must key-custody "$v" back
-done
-on kr '! ls -d /etc/xogta/kms/keyring /etc/xogta/kms.pushed/keyring /etc/xogta/keyring/kms 2>/dev/null' || die "back left the identity or the wrapped KEKs on kr"
-on cu '! ls -d /etc/xogta/kms/custody-* /etc/xogta/kms.pushed/custody-* /etc/xogta/custody/keys 2>/dev/null' || die "back left an identity or the wrapped keys on cu"
+right a
+for v in keyring custody; do must key-custody "$v" move vault-a; must key-custody "$v" back; done
+on kr '! ls -d /etc/xogta/keyring/kms /etc/xogta/keyring-kms.env 2>/dev/null' || die "back left the key set on kr"
+on cu '! ls -d /etc/xogta/custody/kms /etc/xogta/custody-kms.env 2>/dev/null' || die "back left the key set on cu"
 all_there "moved, and back"
-must push
-for v in keyring custody; do must key-custody "$v" move; must key-custody "$v" check; done
-on kr 'mv /etc/xogta/keyring/kms/kek /root/kek.wrapped'
-refuses "forget, with a wrapped KEK gone" "the wrapped ones" key-custody keyring forget
-on kr 'cp -p /etc/xogta/keyring/kms/kek-restricted /etc/xogta/keyring/kms/kek'
-refuses "forget, with another KEK in its place" "wrapped for something else" key-custody keyring forget
-on kr 'mv -f /root/kek.wrapped /etc/xogta/keyring/kms/kek; test -s /etc/xogta/keyring/kek' || die "a hex KEK is gone"
-on cu 'cp -p /etc/xogta/custody/keys/dek.1 /root/dek.1; cp -p /etc/xogta/custody/keys/k_index.1 /root/x; sed -i "s/k_index/dek/" /root/x; cat /root/x >/etc/xogta/custody/keys/dek.1'
-refuses "forget, with another DEK in its place" "opening dek v1" key-custody custody forget
-on cu 'cat /root/dek.1 >/etc/xogta/custody/keys/dek.1; mv /etc/xogta/custody/keys/k_index.1 /root/k_index.1'
-refuses "forget, with a wrapped k_index gone" "the wrapped ones are" key-custody custody forget
-on cu 'mv /root/k_index.1 /etc/xogta/custody/keys/'
-for v in keyring custody; do
-	must key-custody "$v" forget
-	on op 'cat /work/estate-state/fence-audit.log' | grep -q "key-custody $v forget" || die "the operator's log has no $v forget"
-done
-on kr '! ls /etc/xogta/keyring/kek* 2>/dev/null && ! ls /run/xogta/kms-* 2>/dev/null' || die "a hex KEK or a lent identity is left on kr"
-on cu '! ls /run/xogta/kms-* 2>/dev/null' || die "a lent identity is left on cu"
+for v in keyring custody; do must key-custody "$v" move vault-a; must key-custody "$v" check; done
+K=/etc/xogta/keyring/kms/active/current C=/etc/xogta/custody/kms/active/current
+on kr "mv $K/operational.1 /root/op"
+refuses "forget, with a KEK gone from the set" "not clean" key-custody keyring forget
+on kr "cp -p $K/restricted.1 $K/operational.1"
+refuses "forget, with another KEK in its place" "not clean" key-custody keyring forget
+on kr "mv -f /root/op $K/operational.1; test -s /etc/xogta/keyring/kek" || die "a hex KEK is gone"
+on cu "mv $C/k_index.1 /root/k_index.1"
+refuses "forget, with k_index gone from the set" "not clean" key-custody custody forget
+on cu "mv /root/k_index.1 $C/"
+echo x >"$W/approval"; docker cp -q "$W/approval" "$N-op:/work/approval"
+refuses "a second KMS while the files are there" "still be in" key-custody keyring request vault-b
+for v in keyring custody; do must key-custody "$v" back; done
+as_written move /work
+for v in keyring custody; do on op 'cat /work/estate-state/fence-audit.log' | grep -q "key-custody $v forget: done" || die "the operator's log has no $v forget"; done
+on kr '! ls /etc/xogta/keyring/kek* 2>/dev/null && ! ls -d /run/xogta/key-custody* 2>/dev/null' || die "a hex KEK or a lent login is left on kr"
+on cu '! ls -d /run/xogta/key-custody* /run/xogta/kv-reader 2>/dev/null' || die "a lent login is left on cu"
+on op '! grep -rlE "^VAULT_(ROLE_ID|SECRET_ID_FILE)=" /work/estate-state/*/copy-* && ! find /work/estate-state -name secret-id | grep .' || die "the copy has a login to the KMS"
 if estate key-custody custody back; then die "went back to keys that were deleted"; fi
 must verify
 all_there "after move and forget"; new_ones 3 "after move and forget"
-[ "$(on cu "su postgres -c \"psql -d tokenization -qtAc \\\"SELECT bool_or(has_table_privilege('tok_app', t, 'INSERT, UPDATE, DELETE')) FROM unnest(ARRAY['custody_vault','index_key_check']) t\\\"\"")" = f ] ||
-	die "the services' role may write which vault this is"
-on kr 'mv /etc/xogta/keyring-kms.env /root/'; on cu 'mv /etc/xogta/custody-kms-hmac.env /root/'
-ONLY=kr refuses "an install without the file that names the KMS, for the keyring" "No KEK was made" install
+sql() { on cu "su postgres -c \"psql -d tokenization -qtA\"" <<<"$1"; }
+[ "$(sql "SELECT bool_or(has_table_privilege('tok_app', t, 'INSERT, UPDATE, DELETE')) OR has_column_privilege('tok_app', 'key_version', 'retired', 'INSERT, UPDATE') FROM unnest(ARRAY['custody_vault','index_key_check']) t")" = f ] ||
+	die "the services' role may write which vault this is, or that a key was retired"
+on kr 'mv /etc/xogta/keyring-kms.env /root/'; on cu 'mv /etc/xogta/custody-kms.env /root/'
+ONLY=kr refuses "an install without the file that says so, for the keyring" "No KEK was made" install
 ONLY=cu refuses "the same for custody" "is missing. Restore it" install
 on kr 'ls /etc/xogta/keyring/kek* 2>/dev/null' && die "a KEK was made"
-on kr 'mv /root/keyring-kms.env /etc/xogta/'; on cu 'mv /root/custody-kms-hmac.env /etc/xogta/'
-must push # and no install: what runs must still start
-on kr 'systemctl restart xogta-artio-keyringd'; on cu 'systemctl restart xogta-tok-hmacsvc xogta-tok-vaultsvc xogta-tok-tokenize xogta-tok-gateway'; settled
+on kr 'mv /root/keyring-kms.env /etc/xogta/'; on cu 'mv /root/custody-kms.env /etc/xogta/'
 must install # all four hosts
 all_there "after an install over it"
-# An inventory that names another KMS is no move to it.
-on op 'cp -a /work/estate-kms /root/kms-before; sed -i "s#^VAULT_ADDR=.*#VAULT_ADDR=https://127.0.0.9:8200#" /work/estate-kms/keyring/kms.env /work/estate-kms/custody-hmac/kms.env /work/estate-kms/custody-vault/kms.env'
-must push; ONLY="kr cu" must install
-[ "$(grep -c 'does not open its keys now' "$W/out")" = 3 ] || die "an identity for another KMS was taken without a word"
-on kr 'systemctl restart xogta-artio-keyringd'; on cu 'systemctl restart xogta-tok-hmacsvc xogta-tok-vaultsvc xogta-tok-tokenize xogta-tok-gateway'; settled
-all_there "with another KMS in the inventory, and restarted"
-on op 'rm -r /work/estate-kms; mv /root/kms-before /work/estate-kms'
-# A renewed identity opens them, and is taken.
-for who in keyring custody-hmac custody-vault; do vk write -f -field=secret_id "auth/approle/role/$who/secret-id" | on op "cat >/work/estate-kms/$who/secret-id"; done
-must push; must install
-! grep -q 'does not open its keys now' "$W/out" || die "a renewed identity was not taken"
-[ "$(on kr 'cat /etc/xogta/kms/keyring/secret-id')$(on cu 'cat /etc/xogta/kms/custody-hmac/secret-id /etc/xogta/kms/custody-vault/secret-id')" = "$(on op 'cd /work/estate-kms; cat keyring/secret-id custody-hmac/secret-id custody-vault/secret-id')" ] || die "the hosts do not have the renewed identities"
-all_there "with renewed identities"
+# Renewed logins.
+for who in keyring custody-hmac custody-vault; do vk a write -f -field=secret_id "auth/approle/role/$who/secret-id" | on op "cat >/work/estate-kms/vault-a/$who/secret-id"; done
+for v in keyring custody; do must key-custody $v identity vault-a; done
+[ "$(on kr "cat $K/identity/secret-id")$(on cu "cat $C/identity/k_index/secret-id $C/identity/dek/secret-id")" = "$(on op 'cd /work/estate-kms/vault-a; cat keyring/secret-id custody-hmac/secret-id custody-vault/secret-id')" ] || die "the hosts do not have the renewed logins"
+all_there "with renewed logins"
 
-say "the KMS down"
-docker pause "$N-kms" >/dev/null
+say "a rotation"
+must key-custody keyring add operational; must key-custody custody add dek
+on kr "test -s $K/operational.2" && on cu "test -s $C/dek.2 && grep -q -- '-current-dek 2' /etc/xogta/custody-kms.env" || die "a new key is not there, or not in use"
+new_ones 4 "under new keys"
+refuses "removing a DEK that cards are under" "still need" key-custody custody remove dek.1
+must key-custody custody reseal; must key-custody custody remove dek.1
+[ "$(sql "SELECT string_agg(version || retired::text, ',' ORDER BY version) FROM key_version WHERE kind = 'dek'")" = 1true,2false ] || die "the database does not say that dek.1 was retired"
+[ "$(sql "SELECT rolcanlogin FROM pg_roles WHERE rolname = 'tok_keys'")" = f ] || die "the login that may retire a key is still good"
+all_there "dek.1 removed"
+
+say "to the second KMS"
+switched() { # as in docs/ESTATE.md; the files are carried between the machines
+	as_written request /work
+	docker exec "$N-op" sh -c 'cp /work/estate-state/kr/request-keyring-switch /work/estate-state/cu/request-custody-switch /approver/a/'
+	as_written approve-switch /approver/a
+	docker exec "$N-op" sh -c 'cp /approver/a/approval-* /work/'
+	as_written switch /work
+	[ "$(kms_of kr keyring current)$(kms_of cu custody current)$(kms_of kr keyring previous)" = vault-bvault-bvault-a ] || die "the vaults are not on the second KMS"
+}
+refuses "a move that nobody approved" "nothing was moved" key-custody keyring switch vault-b approval
+switched; must verify; must status
+grep -q 'keys: in the previous KMS vault-a as well, last proved 2' "$W/out" || die "status does not say what the previous KMS is"
+all_there "on the second KMS"; new_ones 5 "on the second KMS"
+
+say "the new KMS held to ransom"
+docker pause "$N-kms-b" >/dev/null
+all_there "while it is down"
+as_written ransomware /work
+docker unpause "$N-kms-b" >/dev/null
+[ "$(kms_of kr keyring current)$(kms_of cu custody current)" = vault-avault-a ] || die "the vaults are not back on the first KMS"
+all_there "back on the first KMS"; new_ones 6 "back on the first KMS"
+switched; all_there "on the second KMS once more"
+
+say "both KMSs down"
+docker pause "$N-kms-a" "$N-kms-b" >/dev/null
 P=$(pids)
 must promote keyring; must promote custody
-all_there "after a failover"; new_ones 4 "after a failover"
+all_there "after a failover"; new_ones 7 "after a failover"
 docker stop -t 3 "$N-kr-sb" >/dev/null # the primary's host is lost
 must promote keyring --old-primary-is-down=powered-off
 all_there "after losing the primary's host"
 docker start "$N-kr-sb" >/dev/null; sleep 8
 must rejoin keyring; must promote custody
-all_there "after rejoin and failback"; new_ones 5 "after rejoin and failback"
+all_there "after rejoin and failback"; new_ones 8 "after rejoin and failback"
 [ "$P" = "$(pids)" ] || die "a process that holds a key was restarted: $P became $(pids)"
 ok "the three processes that hold a key are the ones that were there"
 docker restart -t 5 "$N-kr" "$N-cu" >/dev/null
@@ -271,30 +316,56 @@ for u in kr:xogta-artio-keyringd cu:xogta-tok-hmacsvc; do
 done
 if (opens customer:1 "$A" first x) 2>/dev/null; then die "the keyring serves without having been given its keys"; fi
 ok "both hosts restarted: the services wait for the KMS, and serve nothing"
-docker unpause "$N-kms" >/dev/null
+docker unpause "$N-kms-a" "$N-kms-b" >/dev/null
 for i in $(seq 1 120); do (opens customer:1 "$A" first x; known x) 2>/dev/null && break; sleep 1; done
 all_there "both hosts restarted in the outage, ${i}s after it ended, without anyone"
 
 say "each vault host lost, and replaced by an empty one"
-lose() { # lose <host> <address> <vault>
+replace() { # replace <host> <address> <steps in docs/ESTATE.md> <vault>
 	docker rm -f -v "$N-$1" >/dev/null
-	must promote "$3" --old-primary-is-down=powered-off
+	as_written "$3" /work 1p
 	box "$1" "$2"
 	for _ in $(seq 1 60); do on "$1" 'systemctl is-system-running --wait' >/dev/null 2>&1 && break; sleep 1; done
 	on "$1" "echo '$key' >/root/.ssh/authorized_keys; chmod 600 /root/.ssh/authorized_keys; systemctl enable --now ssh >/dev/null 2>&1"
 	docker exec "$N-op" sh -c "ssh-keygen -R $NET.$2 >/dev/null 2>&1; ssh -o StrictHostKeyChecking=accept-new root@$NET.$2 true"
 	ONLY=$1 must push
-	ONLY=$1 refuses "installing the replaced $1 as if it were new" "estate.sh restore $3" install
-	refuses "and all of the estate" "estate.sh restore $3" install
-	must restore "$3"
-	ONLY=$1 must install
-	refuses "restoring over it" "has a $3 already" restore "$3"
+	ONLY=$1 refuses "installing the replaced $1 as if it were new" "estate.sh restore $4" install
+	refuses "and all of the estate" "estate.sh restore $4" install
+	docker cp -q "$W/${1}.sh" "$N-$1:/root/ask.sh"
 }
-lose kr 11 keyring; docker cp -q "$W/kr.sh" "$N-kr:/root/ask.sh"
+replace kr 11 lost-host keyring
+on op 'mv /work/estate-kms/vault-b/keyring /root/login'
+refuses "a restore without the vault's login" "Nothing has been changed" restore keyring
+on op 'mkdir /work/estate-kms/vault-b/keyring; cp /root/login/* /work/estate-kms/vault-b/keyring/; echo wrong >/work/estate-kms/vault-b/keyring/secret-id'
+refuses "and with one that opens nothing" "Nothing has been changed" restore keyring
+on kr '! ls -d /etc/xogta/keyring /etc/xogta/keyring-kms.env /etc/xogta/restor* 2>/dev/null' || die "a restore that was refused left something"
+on op 'cp /root/login/secret-id /work/estate-kms/vault-b/keyring/'
+as_written lost-host /work '2,$p'
+refuses "restoring over it" "has a keyring already" restore keyring
 on kr 'f=/etc/xogta/keyring/restricted-capability; test -s $f' || die "the capability was not restored"
 all_there "the keyring host replaced"
-lose cu 13 custody; docker cp -q "$W/cu.sh" "$N-cu:/root/ask.sh"
-all_there "the custody host replaced"; new_ones 6 "both hosts replaced"
-must promote keyring; must promote custody
-all_there "and failed back to them"; new_ones 7 "and failed back to them"
+docker pause "$N-kms-b" >/dev/null
+replace cu 13 lost-host-previous custody
+refuses "a restore through a KMS that is down" "restore custody --through=previous" restore custody
+as_written lost-host-previous /work '2,$p'
+docker unpause "$N-kms-b" >/dev/null
+[ "$(kms_of cu custody current)$(kms_of kr keyring current)" = vault-avault-b ] || die "custody is not on the previous KMS"
+all_there "the custody host replaced, with its KMS down"; new_ones 9 "both hosts replaced"
+
+say "the first KMS given up"
+as_written request /work 2p
+docker exec "$N-op" sh -c 'cp /work/estate-state/cu/request-custody-switch /approver/a/'
+as_written approve-switch /approver/a '4,$p'
+docker exec "$N-op" sh -c 'cp /approver/a/approval-custody /work/'
+as_written switch /work '3,$p'
+as_written request-retire /work
+docker exec "$N-op" sh -c 'cp /work/estate-state/kr/request-keyring-retire /work/estate-state/cu/request-custody-retire /approver/a/'
+as_written approve-retire /approver/a
+docker exec "$N-op" sh -c 'cp /approver/a/approval-* /work/'
+as_written retire /work
+docker rm -f -v "$N-kms-a" >/dev/null
+if estate key-custody keyring back; then die "went back to a KMS that was retired"; fi
+on kr 'systemctl restart xogta-artio-keyringd'; on cu 'systemctl restart xogta-tok-hmacsvc xogta-tok-vaultsvc xogta-tok-tokenize xogta-tok-gateway'; settled
+must verify
+all_there "without the first KMS"; new_ones 10 "without the first KMS"
 say "passed"

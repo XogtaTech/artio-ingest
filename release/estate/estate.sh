@@ -3160,7 +3160,7 @@ cmd_replication() {
 # in its Vault's KV. Each vault can then be moved into a KMS, and later from one KMS to
 # another. KMS_DIR has a directory for each KMS, by the name you give it:
 #
-#   KMS_DIR/<name>/kms.conf        KMS=, one of vault-transit, ranger-kms, aws-kms, azure-kms, gcp-kms,
+#   KMS_DIR/<name>/kms.conf        KMS=, one of vault-transit, ranger-kms, aws-kms, gcp-kms, azure-keyvault,
 #                                  and the four keys there: KEY_OPERATIONAL=, KEY_RESTRICTED=,
 #                                  KEY_K_INDEX=, KEY_DEK=
 #                 approver.pub     what "approver-new" printed for the one who decides over it
@@ -3427,12 +3427,14 @@ KEY_CUSTODY_USAGE='usage: estate.sh key-custody custody|keyring <command>
   add <kind>               a new key: operational, restricted; k_index, dek
   rewrap                   every key wrapped again, by the KMS keys as they are now
   remove <kind>.<version>  a key that no row needs any more
+  reseal                   custody only: every card sealed again, under the newest DEK
   rotate <phase> ...       custody only: a phase of the rotation of k_index'
 
 cmd_key_custody() {
 	load_inventory
 	what=${2:-} arg=${3:-}
 	case $what in
+		reseal ) [ $# = 2 ] && [ "$1" = custody ] || fail "$KEY_CUSTODY_USAGE" ;;
 		check | forget | back | request-retire | rewrap ) [ $# = 2 ] || fail "$KEY_CUSTODY_USAGE" ;;
 		move | request | identity | add | remove | retire ) [ $# = 3 ] || fail "$KEY_CUSTODY_USAGE" ;;
 		switch ) [ $# = 4 ] || fail "$KEY_CUSTODY_USAGE" ;;
@@ -3547,6 +3549,9 @@ cmd_key_custody() {
 		recorded "remove $arg: from $now" "remove $arg" </dev/null || fail "$vault: $arg was not removed"
 		keep_copy
 		warn "a backup, a dump or a data directory that was set aside can still need $arg. So can $STATE/$A_NAME/copy-$vault.*, which still have it" ;;
+	reseal )
+		in_order
+		recorded "reseal: every card under the newest DEK in $now" "reseal $(printf %s "${USER:-unknown}" | tr -cd 'A-Za-z0-9._-')" </dev/null || fail "$vault: not every card was sealed again" ;;
 	rotate )
 		shift 2
 		case $* in *[!A-Za-z0-9._/:,=\ -]* ) fail "$KEY_CUSTODY_USAGE" ;; esac

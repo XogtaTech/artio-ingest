@@ -287,16 +287,16 @@ A vault is its database and what opens it. Keep both, and not in one place.
 
 | | Keys in files, the default | Keys in a KMS |
 |---|---|---|
-| keyring | `/etc/xogta/keyring/`: the KEKs, in the clear | `/etc/xogta/keyring/kms/` **and** `/etc/xogta/keyring-kms.env`, which says what opens them |
-| custody | `/var/lib/vault`, and `estate-state/<custody host>/vault-operator.env` with its unseal key | `/etc/xogta/custody/keys/` **and** `/etc/xogta/custody-kms-hmac.env`, `custody-kms-vault.env` |
+| keyring | `/etc/xogta/keyring/`: the KEKs, in the clear | the key set: `/etc/xogta/keyring/kms/` **and** `/etc/xogta/keyring-kms.env` |
+| custody | `/var/lib/vault`, and `estate-state/<custody host>/vault-operator.env` with its unseal key | the key set: `/etc/xogta/custody/kms/` **and** `/etc/xogta/custody-kms.env` |
 | to reach the database again | `/etc/xogta/keyring-db.env` and `keyring-pg.env`; `/etc/xogta/custody-pg.env` | the same |
-| elsewhere | | the KMS and its keys, and `KMS_DIR` |
+| elsewhere | | the KMS and its keys, and `KMS_DIR`, which is not to be kept with the copy |
 
-`estate.sh` keeps a copy of all of this but the keys in the clear, in
-`estate-state/<vault host>/copy-<vault>/`. It takes one after every install, `move` and
-`check`. So with keys in a KMS a backup of `estate-state` has what a lost vault host
-needs, and with keys in files the first two cells are yours to back up, the way
-an HSM partition would be. After a key rotation, run `check`, which takes a new one.
+`estate.sh` keeps a copy of all of this but the keys in the clear and what logs in to a KMS, in
+`estate-state/<vault host>/copy-<vault>/`. It takes one after every install and `check`, and
+after every command that changes a key set. So with keys in a KMS a backup of `estate-state` and one of `KMS_DIR` have what a lost vault
+host needs, and with keys in files the first two cells are yours to back up, the way
+an HSM partition would be.
 A copy that differs from the last is kept beside it, by the time it was replaced, and
 a copy is never replaced by one of another vault.
 
@@ -842,105 +842,263 @@ The steps are in artio-custody's README, "Rotation". On an estate, three things 
 
 ## Keys in a KMS
 
-By default the keyring's two KEKs are hex files on its host, and custody's
-`k_index` and DEK are secrets in the HashiCorp Vault on its own. `KEY_CUSTODY`
-names a KMS to keep them in instead: `vault-transit`, `ranger-kms` or `aws-kms`.
-What that protects, and what it does not, is in
-[artio-keyring's ADR 0003](https://github.com/xogtatech/artio-keyring/blob/main/docs/adr/0003-keks-are-wrapped-by-a-kms.md)
-and [artio-custody's ADR 0001](https://github.com/xogtatech/artio-custody/blob/main/docs/adr/0001-keys-wrapped-by-a-kms.md).
+By default the keyring's KEKs are hex files on its host, and custody's `k_index` and DEK
+are secrets in the HashiCorp Vault on its own. Either vault can keep its keys in a KMS
+instead, and later move from that KMS to another with the approval of whoever answers for
+the one it leaves. What that protects, and what it does not, is in artio-keyring's
+[ADR 0003](https://github.com/xogtatech/artio-keyring/blob/main/docs/adr/0003-keks-are-wrapped-by-a-kms.md)
+and [ADR 0004](https://github.com/xogtatech/artio-keyring/blob/main/docs/adr/0004-a-vault-moves-between-kmss-with-approval.md),
+and in artio-custody's
+[ADR 0001](https://github.com/xogtatech/artio-custody/blob/main/docs/adr/0001-keys-wrapped-by-a-kms.md).
 
-An estate is installed on files and then moved, one vault at a time, whether it
-is new or holds data. No row and no token changes.
+| `KMS=` | |
+|---|---|
+| `vault-transit` | HashiCorp Vault Transit |
+| `ranger-kms` | Ranger KMS |
+| `aws-kms`, `gcp-kms`, `azure-keyvault` | AWS KMS, Google Cloud KMS, Azure Key Vault and Managed HSM. Tested against simulated servers and not yet against the real services |
 
-**1. In the KMS,** make four keys and an identity for each of these. No identity
-gets more than its line.
+The vault host then has a **key set**: its keys as ciphertext, which one KMS opens, and
+the vault's login to that KMS. After a move from one KMS to another it has two, of the KMS in
+use and of the previous one, with the same keys. An estate is installed on files and
+then moved, one vault at a time, whether it is new or holds data. No row and no token
+changes. `install` never moves a vault.
 
-| `KMS_DIR/` | May | Where it goes |
+### What a KMS needs
+
+**In the KMS**, make four keys for the vaults and one for the approver, and these logins. No
+login gets more than its line.
+
+| Login | May | Who has it |
 |---|---|---|
-| `keyring` | open both keyring keys | the keyring host |
-| `custody-hmac` | open the index key | the custody host |
-| `custody-vault` | open the DEK's key | the custody host |
-| `custodian` | create under all four | nowhere: lent to the host for one `move` |
-| `custody-rotate` (optional) | open both custody keys | nowhere: lent for one `move`, to read stored cards back |
+| `keyring` | open with both keyring keys | the keyring host |
+| `custody-hmac` | open with the index key | the custody host |
+| `custody-vault` | open with the DEK's key | the custody host |
+| `custodian` | wrap with all four | you, in `KMS_DIR`. It is lent to a vault host's memory for one command |
+| the approver's | wrap and open with the approver's key | the approver alone, on a machine of their own |
 
-Each is a directory with a `kms.env`, the KMS's address, CA and credential in the
-variables its own clients use, and the files those name, written `@file`:
+A secret id must not be single-use: a service logs in at every start. In Ranger KMS, to
+open is `Decrypt EEK`, and to wrap takes `Generate EEK` **and** `Decrypt EEK`, because
+generating returns only the encrypted key. So there the custodian can open what they wrap
+as well; in Vault Transit they cannot.
 
-    # KMS_DIR/keyring/kms.env for Vault Transit
+**On the machine you run `estate.sh` from**, `KMS_DIR` (`./estate-kms` unless the inventory
+says another) has a directory for each KMS, under a name you give it:
+
+    estate-kms/vault-a/kms.conf           which KMS it is, and its keys
+    estate-kms/vault-a/approver.pub       from its approver, below
+    estate-kms/vault-a/keyring/           a login: kms.env and the files it names
+    estate-kms/vault-a/custody-hmac/
+    estate-kms/vault-a/custody-vault/
+    estate-kms/vault-a/custodian/
+
+    # kms.conf
+    KMS=vault-transit
+    KEY_OPERATIONAL=transit/keyring-operational
+    KEY_RESTRICTED=transit/keyring-restricted
+    KEY_K_INDEX=transit/custody-index
+    KEY_DEK=transit/custody-dek
+
+    # keyring/kms.env; @file is a file beside it
     VAULT_ADDR=https://vault.bank.example:8200
     VAULT_CACERT=@ca.pem
-    VAULT_ROLE_ID=6f2c…
+    VAULT_ROLE_ID=6f2c...
     VAULT_SECRET_ID_FILE=@secret-id
 
-    # and for Ranger KMS
-    RANGER_KMS_URL=https://kms.bank.example:9494/kms
-    RANGER_KMS_CACERT=@ca.pem
-    RANGER_KMS_PRINCIPAL=artio-keyring@BANK.EXAMPLE
-    RANGER_KMS_KEYTAB=@artio-keyring.keytab
-    KRB5_CONFIG=@krb5.conf
+`release/estate/kms-examples/` has a `kms.conf` and a `kms.env` for each KMS above. The
+variables of the clouds are in artio-keyring's
+[cloud-kms.md](https://github.com/xogtatech/artio-keyring/blob/main/docs/cloud-kms.md).
 
-A secret id must not be single-use: a service logs in at every start.
+**Keep `KMS_DIR` and `estate-state` apart, in different backups too.** `estate-state` has a
+copy of each key set, and `KMS_DIR` the logins that open it: together they open the keys.
+To bring a lost vault host back you need both.
 
-An identity that was renewed goes to its host with `push` and is taken by the next
-`install`, once it has opened the vault's keys there. One that does not open them, which
-an inventory that names another KMS brings too, is not taken: the install says so, and
-the service keeps the identity it has.
+**The approver** has `tok-keys`, from `xogta-approver-<version>-<os>-<arch>.tar.gz` of the
+release, on their own machine, for macOS or Linux. It makes the key they sign with, which
+their KMS keeps, and prints what goes into `approver.pub`:
 
-In Ranger KMS, to open is `Decrypt EEK`, and to create takes `Generate EEK` **and**
-`Decrypt EEK`, because generating returns only the encrypted key. So there the
-custodian can open what they wrap as well; in Vault Transit they cannot.
+<!-- steps: approver-new -->
 
-**2. In the inventory:**
+    tok-keys set approver-new -kms vault-transit -kms-key transit/approver \
+      -identity ./login -approver-key ./approver.key >approver.pub
 
-    KEY_CUSTODY=vault-transit
-    KMS_DIR=./estate-kms
-    KMS_KEY_KEYRING=transit/keyring-operational
-    KMS_KEY_KEYRING_RESTRICTED=transit/keyring-restricted
-    KMS_KEY_CUSTODY_INDEX=transit/custody-index
-    KMS_KEY_CUSTODY_DEK=transit/custody-dek
+It also prints a fingerprint. Read it to each other by telephone: it is what the vault
+trusts from then on. One approver for each KMS signs for both vaults, each move by itself.
 
-**3. Install this release, then move:**
+### From files into a KMS
 
-    sh estate.sh init && sh estate.sh push && ONLY="kr cu" sh estate.sh install
-    sh estate.sh key-custody keyring move
+Install this release first. Then, for each vault:
+
+<!-- steps: move -->
+
+    sh estate.sh key-custody keyring move vault-a
     sh estate.sh key-custody keyring check
     sh estate.sh key-custody keyring forget
-    # and the same three for custody
+    sh estate.sh key-custody custody move vault-a
+    sh estate.sh key-custody custody check
+    sh estate.sh key-custody custody forget
 
-- `move` wraps the keys on the vault host, opens every one again as the service will,
-  with the service's own identity, to compare it with the one it came from, and only
-  then restarts the vault on them. So a KMS that refuses the service costs no outage.
-  If the vault does not come up all the same, it goes back to the keys it had, at once
-  when the service ends each time it is started, and says so. The vault does not serve
-  while it restarts. A move that did not finish leaves nothing on the host and is run
-  again as it is. A version of custody's keys that is soft-deleted in its Vault is still a
-  key: `move` stops until you undelete or destroy it. The custodian's identity is
-  taken off the host however the move ends.
-- `check` is clean when the running vault has opened stored rows with every key
-  it holds rows for, and the standby has the same vault id and the same wrapped
-  rows. Until it is, keep the old copies.
-- `forget` destroys the hex files, or deletes both keys with every version from
-  custody's Vault, and a clean `check` is not enough for it. At that moment the vault
-  host opens every wrapped key through the KMS, with the service's own identity, and
-  compares each with the copy it is about to destroy. One that is missing, extra or
-  different stops it. So does a card under a DEK that is not among them, which takes
-  reading every row: minutes on a large vault. And so does a copy in `estate-state`
-  that is not of the same files. It cannot reach backups, snapshots and images of the
-  host: those still hold the keys. Destroy them, or rotate.
-- `back` returns to the old copies, if they have every version there is a row or a
-  wrapped key for. Then it removes the wrapped keys and the KMS identities from the
-  host. Revoke those identities in the KMS as well, and take `KEY_CUSTODY` out of the
-  inventory, or the next `push` brings them back.
+- `move` wraps the keys on the vault host, opens every one again with the vault's own login,
+  compares it with the one it came from, and only then restarts the vault on them. So a KMS
+  that refuses the vault costs no outage. A vault that does not come up goes back to its
+  files, and says so. A move that did not finish leaves nothing and is run again as it is.
+  A version of custody's keys that is soft-deleted in its Vault is still a key: `move`
+  stops until you undelete or destroy it.
+- `check` is clean when both services have opened stored rows with every key they hold rows
+  for, every key opens now, and the standby has the same vault id and the same rows. Until
+  it is, keep the files.
+- `forget` destroys the hex files, or deletes both keys with every version from custody's
+  Vault. A clean `check` is not enough for it: at that moment the vault host opens every key
+  and compares it with the one it is about to destroy. One that is missing, extra or different
+  stops it, and so does a card under a DEK that is not among them, which takes reading
+  every row: minutes on a large vault. And so does a copy in `estate-state` that is not of
+  the same key set. It cannot reach backups, snapshots and images of the host: those still
+  hold the keys. Destroy them, or rotate. No approver is ever asked for a copy like that,
+  so a second KMS is refused until `forget` has run.
+- `back`, before `forget`, returns to the files.
 
-`status` says what keeps each vault's keys. `install` over a moved vault leaves
-its keys where they are. `verify` fails a host where a lent identity was left.
+Then say in the inventory where the vaults are meant to be, `KMS=vault-a`. It moves nothing:
+`status` tells you when a vault is somewhere else.
 
-**When the KMS is down** nothing that runs is affected, `promote` and `rejoin`
-included. A vault host that restarts then waits, and comes up by itself when the
-KMS is back. **When its key is lost, so is the vault**: protect it from deletion,
-and back the KMS up as you would the vault. The wrapped keys and the files that say
-what opens them are needed too ("What to back up", above); without the KMS they are
-worth nothing.
+### From one KMS to another
+
+The new KMS needs what is above, and an approver of its own. The approver of the KMS **in
+use** has to agree. First the request; `estate.sh` says where it put it:
+
+<!-- steps: request -->
+
+    sh estate.sh key-custody keyring request vault-b
+    sh estate.sh key-custody custody request vault-b
+
+Bring both to the approver. On their machine they read what they sign, answer yes, and
+give you what it prints. It says which vault, from where, to where, and who approves there:
+
+<!-- steps: approve-switch -->
+
+    tok-keys set approve -kms vault-transit -kms-key transit/approver \
+      -identity ./login -approver-key ./approver.key \
+      -request request-keyring-switch >approval-keyring
+    tok-keys set approve -kms vault-transit -kms-key transit/approver \
+      -identity ./login -approver-key ./approver.key \
+      -request request-custody-switch >approval-custody
+
+An approval is good for a day, for that vault with the keys it has, and for one move:
+
+<!-- steps: switch -->
+
+    sh estate.sh key-custody keyring switch vault-b approval-keyring
+    sh estate.sh key-custody keyring check
+    sh estate.sh key-custody custody switch vault-b approval-custody
+    sh estate.sh key-custody custody check
+
+`switch` restarts the vault, once every key has been opened through the new KMS and
+compared. It says before that how long the last restart took: new people, or new cards,
+wait for that time. It refuses while the vault's database pair is not in order. A vault that
+does not come up goes back to the KMS it was on.
+
+The vault now has both key sets. **Keep the previous KMS running and the vault's logins to
+it valid** until you are sure of the new one: it is the way back, and without it no key can be
+rotated. `verify` opens the keys through both and warns loudly when the previous one does
+not. When you no longer need it, its approver, the one who signed the move, gives it up:
+
+<!-- steps: request-retire -->
+
+    sh estate.sh key-custody keyring request-retire
+    sh estate.sh key-custody custody request-retire
+
+<!-- steps: approve-retire -->
+
+    tok-keys set approve -kms vault-transit -kms-key transit/approver \
+      -identity ./login -approver-key ./approver.key \
+      -request request-keyring-retire >approval-keyring
+    tok-keys set approve -kms vault-transit -kms-key transit/approver \
+      -identity ./login -approver-key ./approver.key \
+      -request request-custody-retire >approval-custody
+
+<!-- steps: retire -->
+
+    sh estate.sh key-custody keyring retire approval-keyring
+    sh estate.sh key-custody custody retire approval-custody
+
+Then revoke the vault's logins there. A key set of before the move still opens through that
+KMS, in every backup, for as long as its keys exist.
+
+### The KMS is down, lost, or held to ransom
+
+Nothing that runs is affected, `promote` and `rejoin` included: a running vault has its keys
+in memory. A vault host that restarts then waits, and comes up by itself when the KMS is
+back. **So do not restart a vault host, nor its services, while the KMS does not answer.**
+
+If the KMS will not come back, or you no longer trust it, and the previous one is still
+there, go back. It asks nothing of the KMS it leaves, and nobody's approval:
+
+<!-- steps: ransomware -->
+
+    sh estate.sh key-custody keyring back
+    sh estate.sh key-custody keyring check
+    sh estate.sh key-custody custody back
+    sh estate.sh key-custody custody check
+
+If somebody else could use the KMS that you left, and may have had a key set as well, from a
+vault host, a backup or `estate-state`, they could open the keys. Rotate them then (below).
+
+Without a previous KMS the way back is the KMS's own backup. **When its keys are lost for good,
+so is the vault.** Protect them from deletion, and back the KMS up as you would the vault.
+
+### A vault host lost, with its keys in a KMS
+
+"Losing a vault host", above, with `KMS_DIR` at hand. `restore` puts the copy and the logins
+on the new host, opens every key there, and changes nothing when one does not open:
+
+<!-- steps: lost-host -->
+
+    sh estate.sh promote keyring --old-primary-is-down=powered-off
+    ONLY=kr sh estate.sh push
+    sh estate.sh restore keyring
+    ONLY=kr sh estate.sh install
+    sh estate.sh promote keyring
+
+When the KMS in use is gone as well, the previous one opens the same keys. The vault then
+comes back on that one:
+
+<!-- steps: lost-host-previous -->
+
+    sh estate.sh promote custody --old-primary-is-down=powered-off
+    ONLY=cu sh estate.sh push
+    sh estate.sh restore custody --through=previous
+    ONLY=cu sh estate.sh install
+    sh estate.sh promote custody
+
+### Logins, rotation, and what is watched
+
+    sh estate.sh key-custody keyring identity vault-a    # renewed logins, from KMS_DIR
+    sh estate.sh key-custody keyring add operational     # a new KEK, for new people
+    sh estate.sh key-custody custody add dek             # a new DEK, for new cards
+    sh estate.sh key-custody custody reseal              # the cards there are, under it as well
+    sh estate.sh key-custody custody remove dek.1        # one that no card needs any more
+    sh estate.sh key-custody keyring rewrap              # after the KMS's own key was rotated
+
+- `identity` takes a login once it opens every key, for the KMS in use or the previous one.
+  The vault uses it at its next start, so leave the old one valid until then.
+- `add` makes a key in both key sets, takes the copy, and only then restarts the vault, so no row
+  is ever under a key that is in one place. While a previous KMS that is not retired does not
+  answer, it refuses and says so. For `k_index` go on with the steps in artio-custody's
+  README, "Rotation": `estate.sh key-custody custody rotate <phase> <flags>` runs each phase
+  with the key set.
+- `remove` asks the database, and refuses while a row needs the key. A backup or an older copy
+  can still need it.
+- Only `remove` and `rotate` can mark a version of custody's keys as retired in its database. They
+  use a login that exists there while they run. For that the database has to be on the custody
+  host: run `promote` first after a failover.
+
+Every command that changes something writes a line before it and one of how it ended into
+`estate-state/fence-audit.log`: the vault, the KMSs and the approver. The approver's KMS
+has the signing in its own log.
+
+`status` says which KMS each vault is on and which was the previous one, when each last
+opened the keys, and when the CA it is verified with ends. It asks no KMS. `verify` does, and
+fails when the one in use does not open the keys. It goes to the KMSs at most once an hour,
+however often you run it, so it neither locks a login out nor fills the KMS's log; `check`
+asks now.
 
 ## Reading data back: reveal
 
