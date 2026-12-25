@@ -104,6 +104,11 @@ run() { # run <state> <what> <V> <rows> <command> <does>
 	refuse | hand )
 		if [ $rc = 0 ]; then bad "$name: it went through; $(now)"; return; fi
 		if [ "$(seen)" != "$was" ]; then bad "$name: refused, and what ran was '$was' and is '$(seen)'"; return; fi
+		# While the services use the older side, stopping them comes first.
+		case $1 in older_image | older_image_[sc]* | older_image_used | old_primary_back* | both_used )
+			stops=$(grep -a '^error:' /tmp/out | sed -n 's/.*First, on kr as root: \(systemctl stop [a-z -]*\)\. They use kr\/keyring, which is older than kr-sb.*/\1/p')
+			[ -n "$stops" ] && $stops || { bad "$name: it does not say to stop the services first"; return; } ;;
+		esac
 		if [ "$6" = hand ]; then
 			told=$(grep -a '^error:' /tmp/out | tail -n 1)
 			if estate verify; then bad "$name: verify finds nothing wrong"; return; fi

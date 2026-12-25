@@ -754,7 +754,7 @@ erased since, beside the KEKs that open it, or a card under a DEK given up since
 removed as soon as the vault has shown that it works and the copy that it holds nothing the
 vault lacks: it was shut down cleanly, its log is the vault's, and it committed nothing after
 that. If any of that cannot be shown it stays, and `verify` and `status` list it. **An erasure
-is not complete while such a copy exists.**
+is not complete while such a copy exists.** A host that did not say what it has is named too.
 
     sh estate.sh discard-copies keyring                    # those that hold nothing
     sh estate.sh discard-copies keyring <directory>        # this one, whatever it holds
@@ -767,11 +767,21 @@ key is destroyed does.
 
 ### A vault host brought back from an older image
 
-Its database has less than its standby, and it may take rows of its own at once. The standby
-does not connect to it: before every connection a unit on the standby's host,
+Its database has less than its standby, and it may take rows of its own at once. **Stop the
+vault's services on it as soon as it is up**, as root; they start with the host:
+
+    systemctl stop xogta-artio-keyringd                                             # keyring
+    systemctl stop xogta-tok-gateway xogta-tok-tokenize xogta-tok-vaultsvc          # custody
+
+**While they run on the older database, whoever was erased since the image was made can be read
+again**: it still has their key, and nothing on that host knows of the erasure. The same holds
+for a database, a backup or a disk image that is put back in any other way.
+
+The standby does not connect to it: before every connection a unit on the standby's host,
 `xogta-standby-gate@<cluster>`, asks the primary for its position and for the end of the log
 that both have, and lets the standby in only when that primary has all that it has. So its log
-stays whole, and `verify` says how to go on:
+stays whole. Run `verify`, and what it prints. `promote` starts what you stopped, with the
+services on the database that has everything:
 
 - The host has committed nothing since: `promote` makes the standby the primary, and the
   older one a copy of it.
@@ -779,9 +789,19 @@ stays whole, and `verify` says how to go on:
   been up for a minute, as Postgres's own maintenance commits too; the message says when none of them
   wrote a row of the vault.
 
-An estate gets the gate with its next `install`. **Until each standby has it, take a vault
-host that is brought back from an image off the network, or stop its standby, before it
-boots.** Without it the older primary writes over the standby's log within half a minute. `verify`
+An estate gets the gate with its next `install`, and `verify` names a standby without one.
+**Until each standby has it, stop the standby before the host boots.** On the standby's host, as
+root:
+
+    systemctl stop postgresql@17-keyring_standby       # custody: postgresql@17-custody_standby
+
+If you cannot, take the host off the estate's network, but not off the one you reach it by. Stop
+the services there, as above, and its Postgres, and only then give the network back: `promote`
+needs it to copy the database, and changes nothing while the two hosts do not reach each other.
+
+    pg_ctlcluster --skip-systemctl-redirect 17 keyring stop -m immediate            # or custody
+
+Without either, the older primary writes over the standby's log within half a minute. `verify`
 then says "URGENT": the standby still answers with all its rows, and only as long as it runs.
 Do not stop or restart it, nor its host. The message has the commands to stop the vault's
 services and to save its rows to a file. Do that first, and ask for help before anything else.
@@ -921,7 +941,10 @@ of the first source's table on the target.
 
 An erasure covers the running pair. Copies made before it, such as backups, disk images and
 the data directories that a failover can leave, are covered only when they are gone:
-`estate.sh verify` lists those on the vault's hosts ("Copies that are left", above).
+`estate.sh verify` lists those on the vault's hosts ("Copies that are left", above). **If a vault
+host, a backup or a disk image from before an erasure is put back, the person can be read again
+while the vault's services run on it.** Stop them on that host first, then run `verify` ("A vault
+host brought back from an older image", above).
 
 Erasure, identity links, key rotation and investigations need a capability
 beside the API token, so that a source host, which holds the token, cannot

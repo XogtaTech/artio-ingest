@@ -43,7 +43,14 @@ cat >$B/ssh <<'X'
 #!/bin/sh
 for a in "$@"; do last=$a; case $a in root@*) h=${a#root@} ;; esac; done
 [ "$h" != "$(cat /tmp/unreachable 2>/dev/null)" ] || exit 255
+# /tmp/quiet, "<host> <what it is asked>": that host does not answer this once.
+if [ -e /tmp/quiet ]; then
+	read -r qh qa </tmp/quiet
+	case "$h $last" in "$qh "*"$qa"* ) rm /tmp/quiet; cat >/dev/null; exit 255 ;; esac
+fi
 FAKE_HOST=$h PATH=${PATH#/operator:}; export FAKE_HOST PATH
+# /tmp/cut: the two hosts answer the operator, and not each other.
+[ ! -e /tmp/cut ] || last=$(printf '%s\n' "$last" | sed '/ACT=reach/s/PEER=[^ ]*/PEER=240.0.0.1/')
 case $last in *WANT=*) cat >/dev/null; echo ok; exit ;; esac # verify's look at the secrets, which both hosts share here
 exec sh -c "$last"
 X
@@ -58,9 +65,21 @@ cat >$B/pg_ctlcluster <<'X'
 #!/bin/sh
 [ "$3" != promote ] || [ ! -e /tmp/no-promote ] || exit 0 # one that has no effect
 rc=0; /usr/bin/pg_ctlcluster "$@" || rc=$?
+[ "$3" != promote ] || [ ! -e /tmp/after-promote ] || mv /tmp/after-promote /tmp/quiet
 [ "$rc" != 2 ] || [ "$3" != start ] || rc=0
 exit $rc
 X
+# With /tmp/no-psql, psql has no connection; with /tmp/no-waldump, pg_waldump ends early, and
+# with /tmp/no-lsclusters there is no list.
+cat >$B/su <<'X'
+#!/bin/sh
+case "$*" in *psql* ) [ ! -e /tmp/no-psql ] || { echo "FATAL:  sorry, too many clients already" >&2; exit 2; } ;; esac
+exec /usr/bin/su "$@"
+X
+printf '#!/bin/sh\n[ ! -e /tmp/no-lsclusters ] || { echo "perl: cannot open shared object file" >&2; exit 127; }\nexec /usr/bin/pg_lsclusters "$@"\n' >$B/pg_lsclusters
+W=/usr/lib/postgresql/$PG_VERSION/bin/pg_waldump
+R=/usr/local/lib/pg_waldump; mkdir -p /usr/local/lib; [ -e $R ] || mv $W $R
+printf '#!/bin/sh\n[ ! -e /tmp/no-waldump ] || { %s "$@" 2>/dev/null | head -n 1; echo "pg_waldump: error: could not read file: Input/output error" >&2; exit 1; }\nexec %s "$@"\n' $R $R >$W; chmod 755 $W
 # The primary's role gives a standby ten minutes to attach; here, one that was refused.
 part() { sed -n "/$2/,/$3/p" "$E/roles/$1/setup.sh" | sed -e '$d' -e 's/"$PG_PORT" 300/"$PG_PORT" 20/'; }
 {
