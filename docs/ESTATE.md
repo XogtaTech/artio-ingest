@@ -464,7 +464,17 @@ every card.
     cp -Rp "$B/estate-state" "$B/estate.inventory" .
 
 In this `estate.inventory` put the new public addresses of these hosts. The others may stay as they are. Keep `VERSION`, the names, the private
-addresses and `PARTITIONS` as they were. Then:
+addresses and `PARTITIONS` as they were.
+
+**No load may reach the vaults from here until step 6 is done.** Stop Orchestra's loads, again and
+again until it says that none is running:
+
+<!-- steps: restore-pause -->
+
+    sh estate.sh pause
+
+If the orchestra host is lost too, it starts none. Stop your own programs that call the keyring
+(port 18091 of its host) or the token gateway as well. Then:
 
 <!-- steps: restore-empty -->
 
@@ -473,7 +483,7 @@ addresses and `PARTITIONS` as they were. Then:
     ONLY="$HOSTS" sh estate.sh install
 
 You see `every role installed`. If not, run the last line again until you do. **This is not your vault yet:**
-it is empty and has keys of its own. No load may reach it.
+it is empty and has keys of its own.
 
 Only now, and never while that install is unfinished, put the old unseal key back:
 
@@ -487,6 +497,8 @@ Only now, and never while that install is unfinished, put the old unseal key bac
 
     scp "$B/keyring-base.tar" "$B/keyring-keys.tar" "$B/keyring.sql" root@$KR:/root/
     ssh root@$KR 'set -e
+      n=$(cd /tmp; runuser -u postgres -- psql -At -p 5432 -d keyring -c "select count(*) from subject") || n=unknown
+      [ "$n" = 0 ] && [ ! -e /srv/pg/postgresql/17/keyring.empty ] || { echo "STOP: keyring here is not the empty vault of step 1 (rows: $n), or it was set aside before. Nothing was changed"; exit 1; }
       systemctl stop xogta-artio-keyringd postgresql@17-keyring
       cd /srv/pg/postgresql/17; mv keyring keyring.empty
       install -d -o postgres -g postgres -m 0700 keyring
@@ -498,7 +510,8 @@ Only now, and never while that install is unfinished, put the old unseal key bac
       cd /tmp; runuser -u postgres -- psql -At -p 5432 -d keyring </root/keyring.sql'
     cat "$B/keyring.counts"
 
-You see the cluster `keyring` online, and the same counts twice. The first may be higher by what was
+If you see `STOP`, this host has a vault with rows, or this block ran before: find out which before
+you go on. Else you see the cluster `keyring` online, and the same counts twice. The first may be higher by what was
 taken in during the backup, never lower.
 
 If the highest number after "people under KEK" is not 1, the KEK was rotated, and the unit of the new
@@ -512,6 +525,8 @@ vault does not know that. Put the number in before you go on, here for 2:
 
     scp "$B/custody-base.tar" "$B/custody-keys.tar" "$B/custody.sql" root@$CU:/root/
     ssh root@$CU 'set -e
+      n=$(cd /tmp; runuser -u postgres -- psql -At -p 5432 -d tokenization -c "select count(*) from vault") || n=unknown
+      [ "$n" = 0 ] && [ ! -e /srv/pg/postgresql/17/custody.empty ] || { echo "STOP: custody here is not the empty vault of step 1 (rows: $n), or it was set aside before. Nothing was changed"; exit 1; }
       systemctl stop xogta-tok-gateway xogta-tok-tokenize xogta-tok-vaultsvc xogta-tok-hmacsvc vault postgresql@17-custody
       cd /srv/pg/postgresql/17; mv custody custody.empty
       install -d -o postgres -g postgres -m 0700 custody
@@ -525,7 +540,7 @@ vault does not know that. Put the number in before you go on, here for 2:
     cat "$B/custody.counts"
     sh estate.sh unseal
 
-You see the counts twice, `Initialized true`, `Sealed true`, and then `unsealed`. **`Sealed true` before the
+`STOP` means the same as in step 2. Else you see the counts twice, `Initialized true`, `Sealed true`, and then `unsealed`. **`Sealed true` before the
 last line and `unsealed` after it is the proof that the unseal key and `/var/lib/vault` belong
 together.** If it stays sealed, one of the two is of another vault: stop, nothing is lost.
 
@@ -536,15 +551,34 @@ next step names every one that the restored Vault has.
 #### 4. The install again, over the restored vault
 
 The two standbys are copies of the empty vaults, and an install does not replace a database that is
-another one than its primary's. They are set aside first:
+another one than its primary's. They are set aside first, and only a standby that is a copy of the
+empty vault of step 1 is:
 
 <!-- steps: restore-standbys -->
 
-    for h in "$KR_SB keyring_standby" "$CU_SB custody_standby"; do
-      ssh root@${h% *} "pg_ctlcluster 17 ${h#* } stop; d=\$(readlink -f /var/lib/postgresql/17/${h#* }); mv \$d \$d.empty; pg_dropcluster 17 ${h#* }; pg_lsclusters"
-    done
+    aside() {
+      ssh root@$1 "/usr/lib/postgresql/17/bin/pg_controldata /srv/pg/postgresql/17/$3.empty" | sed -n "s/^Database system identifier: *//p" >"$3.empty.id"
+      ssh root@$2 "empty='$(cat "$3.empty.id")' c=$3_standby;"' set -e
+        stop() { echo "STOP: $c on this host $1. It was left as it is"; exit 1; }
+        d=$(readlink -f /var/lib/postgresql/17/$c)
+        if [ -d "$d" ]; then
+          id=$(/usr/lib/postgresql/17/bin/pg_controldata "$d" | sed -n "s/^Database system identifier: *//p")
+          [ -n "$empty" ] && [ "$id" = "$empty" ] || stop "is no copy of the empty vault"
+          port=$(pg_lsclusters -h | awk -v c=$c "\$2 == c { print \$3 }")
+          is=$(cd /tmp; runuser -u postgres -- psql -At -p "$port" -c "select pg_is_in_recovery()") || is=unknown
+          [ "$is" = t ] || stop "is not a running standby (in recovery: $is)"
+          [ ! -e "$d.empty" ] || stop "has $d.empty beside it already"
+          pg_ctlcluster 17 $c stop
+          mv "$d" "$d.empty"
+        fi
+        [ -d "$d.empty" ] || stop "has no data directory"
+        pg_dropcluster 17 $c
+        echo "set aside: $c"; pg_lsclusters'
+    }
+    aside "$KR" "$KR_SB" keyring && aside "$CU" "$CU_SB" custody
 
-You see neither of the two in the lists. Then:
+You see `set aside` twice, and neither of the two in the lists. After `STOP` do not go on: a name in the
+first block of step 1 is wrong, or the vault failed over since. Then:
 
 <!-- steps: restore-install -->
 
@@ -599,8 +633,9 @@ loaded since: load it again, from the source.
 
 #### 7. Open it, and clean up
 
-Install the other hosts (`sh estate.sh push && sh estate.sh install`). Then this directory is the
-estate's; put the old one away. The files in `/root` hold keys in the clear:
+Install the other hosts (`sh estate.sh push && sh estate.sh install`), let the loads start again
+(`sh estate.sh resume`) and start your own programs. Then this directory is the estate's; put the old
+one away. The files in `/root` hold keys in the clear:
 
 <!-- steps: restore-clean -->
 
@@ -615,7 +650,7 @@ empty vault of step 1. They can go once step 5 is done. Take a new backup.
 - Do not install on an empty custody host with your only copy of `estate-state` (step 1).
 - **Do not take `every role installed` or `ready` for a restored vault.** An empty vault says the same.
 - **Do not set `XOGTA_VAULT_RESET=yes`** when Vault is sealed. It begins with an empty one.
-- Do not let a load reach the vault before step 6 is done. New people and cards would be taken into an empty
+- Do not let a load reach the vault before step 6 is done (`sh estate.sh pause`, step 1). New people and cards would be taken into an empty
   vault, or erased ones used again.
 - Do not restore over a database that still runs, nor one vault's keys beside another's rows.
 - Do not mix two backups. Keys that are newer than the database are fine; older ones may not be.

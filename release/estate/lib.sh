@@ -1119,18 +1119,14 @@ pg_dir_facts() {
 		[ "$(stat -c %s "$1/global/pg_control")" != 8192 ] || { df_unread "pg_controldata fails: $(printf '%s\n' "$df_ctl" | tail -n 1)"; return; }
 		df_bad="global/pg_control cannot be read"
 	fi
-	df_pos="" df_rc=0
-	[ -n "$df_bad" ] || df_pos=$(pg_position "$1" "${2:-}") || df_rc=$?
-	case $df_rc in 0 ) ;; 2 ) df_unread "its log could not be read: $df_pos"; return ;; * ) df_bad="how far it goes could not be read" ;; esac
+	df_rc=0
+	[ -n "$df_bad" ] || pg_log "$1" "${2:-}" || df_rc=$?
+	case $df_rc in 0 ) ;; 2 ) df_unread "its log could not be read: $lg_why"; return ;; * ) df_bad="how far it goes could not be read" ;; esac
 	if [ -n "$df_bad" ]; then printf 'kind=damaged\nwhy=its data directory is damaged: %s\n' "$df_bad"; return; fi
 	printf '%s\n' "$df_ctl" | sed -n -e 's/^Database system identifier: */sys=/p' -e 's/^Bytes per WAL segment: */seg=/p' -e 's/^Database cluster state: */state=/p'
-	echo "tl=${df_pos%% *}"
-	df_end=${df_pos#* }; df_did=${df_end#* }; df_end=$(later "${df_end% *}" "$df_did")
-	echo "end=$df_end"; echo "did=$df_did"
+	echo "tl=$lg_tl"; echo "end=$(later "$lg_end" "$lg_did")"; echo "did=$lg_did"
 	echo "hist=$(pg_history "$1" | tr ' ' @ | paste -sd, -)"
-	df_at=$(printf '%s\n' "$df_ctl" | sed -n "s/^Latest checkpoint's REDO location: *//p")
-	df_last=$({ pg_wal_dump "$1" "${df_pos%% *}" "$df_at" -r Transaction || [ $? = 2 ] || echo "$WAL_UNREAD"; } |
-		sed -n -e 's/.*desc: COMMIT \([-0-9]* [0-9:]*\).*/\1/p' -e "s/^$WAL_UNREAD\$/unknown/p" | tail -n 1)
+	df_last=$lg_last
 	[ -n "$df_last" ] || df_last=$(TZ=UTC date -d "$(printf '%s\n' "$df_ctl" | sed -n 's/^Time of latest checkpoint: *//p')" '+%Y-%m-%d %H:%M:%S' 2>/dev/null || true)
 	echo "last=${df_last:-unknown} UTC"
 	df_ask() { su postgres -c "psql -p $2 -Atqc \"$1\"" 2>/dev/null || true; }
@@ -1150,35 +1146,70 @@ pg_dir_facts() {
 	fi
 }
 
-# pg_position <data directory> [<port, if it is up>]: "<timeline> <received> <replayed>":
-# the end of the last WAL it holds, and how far its data is. They are two questions, as a
-# primary brought back from an older image writes its own WAL over what its standby has
-# replayed: the first can then be behind the second, or be of the other history. 1 when
-# its control file does not say, and 2, with why, when its log could not be read.
-pg_position() {
-	pp_ctl=$(pg_control "$1") || return 1
-	pp_of() { printf '%s\n' "$pp_ctl" | sed -n "s/^$1: *//p"; }
-	pp_tl=$(pp_of "Latest checkpoint's TimeLineID") pp_at=$(pp_of 'Latest checkpoint location') pp_did=0/0
-	[ -n "$pp_tl" ] && [ -n "$pp_at" ] || return 1
-	if [ "$(pp_of "Min recovery ending loc's timeline")" = "$pp_tl" ]; then pp_did=$(pp_of 'Minimum recovery ending location'); fi
-	pp_up=""
-	[ -z "${2:-}" ] || pp_up=$(su postgres -c "psql -p $2 -Atqc 'SELECT pg_last_wal_replay_lsn()'" 2>/dev/null) || pp_up=""
-	[ -z "$pp_up" ] || pp_did=$(later "$pp_did" "$pp_up")
-	# A primary that is up says how far it is. What is read from its files can be short: right
-	# after a copy was made of it, its last segment has ended and the next is not there yet.
-	pp_now=""
-	[ -z "${2:-}" ] || pp_now=$(su postgres -c "psql -p $2 -Atqc 'SELECT CASE WHEN NOT pg_is_in_recovery() THEN pg_current_wal_flush_lsn() END'" 2>/dev/null) || pp_now=""
-	# WAL of a newer timeline than the checkpoint's begins where its history says.
-	for pp_h in $(find "$1/pg_wal" -maxdepth 1 -name '*.history' 2>/dev/null | sort -r); do
-		pp_t=$(printf '%d' "0x$(basename "$pp_h" .history)")
-		[ "$pp_t" -gt "$pp_tl" ] || break
-		pp_end=$(pg_wal_records "$1" "$pp_t" "$(awk '$1 ~ /^[0-9]+$/ { at = $2 } END { print at }' "$pp_h")" | tail -n 1)
-		case $pp_end in "$WAL_UNREAD"* ) echo "${pp_end#"$WAL_UNREAD"}"; return 2 ;; esac
-		[ -z "$pp_end" ] || { echo "$pp_t $(later "$pp_end" "${pp_now:-0/0}") $pp_did"; return 0; }
+# pg_timeline <data directory> <its control file>: "<timeline> <position>": the one that its log is
+# on, and where to read it from: from its last checkpoint, or, when it went on to a newer
+# timeline since, from where that one begins. 1 when the control file does not say, and 2, with
+# why, when its log could not be read.
+pg_timeline() {
+	pt_tl=$(printf '%s\n' "$2" | sed -n "s/^Latest checkpoint's TimeLineID: *//p") pt_at=$(printf '%s\n' "$2" | sed -n "s/^Latest checkpoint's REDO location: *//p")
+	[ -n "$pt_tl" ] && [ -n "$pt_at" ] || return 1
+	for pt_h in $(find "$1/pg_wal" -maxdepth 1 -name '*.history' 2>/dev/null | sort -r); do
+		pt_t=$(printf '%d' "0x$(basename "$pt_h" .history)")
+		[ "$pt_t" -gt "$pt_tl" ] || break
+		pt_from=$(awk '$1 ~ /^[0-9]+$/ { at = $2 } END { print at }' "$pt_h")
+		pt_rc=0; pg_wal_dump "$1" "$pt_t" "$pt_from" -n 1 >/dev/null || pt_rc=$?
+		case $pt_rc in 0 ) echo "$pt_t $pt_from"; return 0 ;; 1 ) printf '%s\n' "$wd_why" | tail -n 1; return 2 ;; esac
 	done
-	pp_end=$(pg_wal_records "$1" "$pp_tl" "$pp_at" | tail -n 1)
-	case $pp_end in "$WAL_UNREAD"* ) echo "${pp_end#"$WAL_UNREAD"}"; return 2 ;; esac
-	echo "$pp_tl $(later "$(later "$pp_at" "${pp_end:-0/0}")" "${pp_now:-0/0}") $pp_did"
+	echo "$pt_tl $pt_at"
+}
+
+# pg_log <data directory> [<port, if it is up>]: reads its log once, from its last checkpoint
+# on, for all that pg_dir_facts and pg_promotable ask about it. There can be tens of GB, and when
+# a primary's host is lost the vault is down meanwhile.
+#   lg_tl lg_from       the timeline, and where the reading began
+#   lg_end lg_did       the end of the last WAL it holds, and how far its data is. They are two
+#                       questions, as a primary brought back from an older image writes its own
+#                       WAL over what its standby has replayed: the first can then be behind the
+#                       second, or be of the other history
+#   lg_was lg_redo lg_cp   its last checkpoint; lg_iscp: whether the log has that one there
+#   lg_leads            whether the records lead to lg_did
+#   lg_last             the time of the last commit in it
+#   lg_time lg_late     the time of the last transaction that a standby which is up replayed, and
+#                       "after" when that is later than its checkpoint for certain; lg_asked is no
+#                       when it did not say. lg_has: whether the log has it
+# 1 when its control file does not say, and 2, with lg_why, when its log could not be read.
+pg_log() {
+	lg_ctl=$(pg_control "$1") || return 1
+	lg_of() { printf '%s\n' "$lg_ctl" | sed -n "s/^$1: *//p"; }
+	lg_was=$(lg_of "Latest checkpoint's TimeLineID") lg_cp=$(lg_of 'Latest checkpoint location') lg_redo=$(lg_of "Latest checkpoint's REDO location")
+	lg_did=0/0 lg_now="" lg_time="" lg_late="" lg_asked=yes
+	[ -n "$lg_was" ] && [ -n "$lg_cp" ] && [ -n "$lg_redo" ] || return 1
+	if [ "$(lg_of "Min recovery ending loc's timeline")" = "$lg_was" ]; then lg_did=$(lg_of 'Minimum recovery ending location'); fi
+	# Before the log is read, so that it has all that is said here.
+	if [ -n "${2:-}" ]; then
+		lg_up=$(su postgres -c "psql -p $2 -Atqc 'SELECT pg_last_wal_replay_lsn()'" 2>/dev/null) || lg_up=""
+		[ -z "$lg_up" ] || lg_did=$(later "$lg_did" "$lg_up")
+		# A primary that is up says how far it is. What is read from its files can be short: right
+		# after a copy was made of it, its last segment has ended and the next is not there yet.
+		lg_now=$(su postgres -c "psql -p $2 -Atqc 'SELECT CASE WHEN NOT pg_is_in_recovery() THEN pg_current_wal_flush_lsn() END'" 2>/dev/null) || lg_now=""
+		lg_time=$(su postgres -c "psql -p $2 -Atq" 2>/dev/null <<-'SQL'
+			SELECT to_char(pg_last_xact_replay_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS.US') || '|' ||
+			       CASE WHEN pg_last_xact_replay_timestamp() < checkpoint_time + interval '2 seconds' THEN 'near' ELSE 'after' END
+			  FROM pg_control_checkpoint() WHERE pg_last_xact_replay_timestamp() IS NOT NULL
+		SQL
+		) || lg_time="" lg_asked=no
+		lg_late=${lg_time#*|} lg_time=${lg_time%|*}
+	fi
+	lg_rc=0; lg_tl=$(pg_timeline "$1" "$lg_ctl") || lg_rc=$?
+	[ "$lg_rc" = 0 ] || { lg_why=$lg_tl; return "$lg_rc"; }
+	lg_from=${lg_tl#* } lg_tl=${lg_tl%% *}
+	pg_wal_read "$1" "$lg_tl" "$lg_from" || return 2
+	lg_end=$(later "$(later "$lg_cp" "$lg_end")" "${lg_now:-0/0}")
+}
+# pg_position <data directory>: "<timeline> <received> <replayed>", of pg_log.
+pg_position() {
+	pg_log "$1" "${2:-}" || { lg_rc=$?; echo "${lg_why:-}"; return "$lg_rc"; }
+	echo "$lg_tl $lg_end $lg_did"
 }
 
 # pg_wal_dump <data directory> <timeline> <position> [<option>...]: its records from there.
@@ -1208,48 +1239,58 @@ pg_wal_dump_in() {
 }
 # In a pipe that status is lost. This line then stands for a 1.
 WAL_UNREAD="pg_waldump failed"
-# pg_wal_records <data directory> <timeline> <position>: where each record from there
-# on begins, and last where the last one ends, or WAL_UNREAD and why. That end is counted
-# from the record's own length: pg_waldump does not say it when it falls on the end of a page.
-pg_wal_records() {
-	wr_size=$(pg_seg_size "$1") || { echo "$WAL_UNREAD pg_controldata does not say the size of a segment"; return 0; }
-	{
+# pg_wal_read <data directory> <timeline> <position>: the log from there on, for pg_log: lg_end,
+# lg_iscp, lg_leads, lg_has and lg_last. Each record names the one before it, so that the reading
+# ends where the log of another history was written over this one. The end is counted from the last
+# record's own length: pg_waldump does not say it when it falls on the end of a page.
+pg_wal_read() {
+	lg_why="pg_controldata does not say the size of a segment"; wr_size=$(pg_seg_size "$1") || return 1
+	wr_out=$({
 		pg_wal_dump "$1" "$2" "$3" || [ $? = 2 ] || echo "$WAL_UNREAD (exit $wd_rc) $(printf '%s\n' "$wd_why" | tail -n 1)"
-	} | awk -v no="$WAL_UNREAD" -v size="$wr_size" '
+	} | awk -v no="$WAL_UNREAD" -v size="$wr_size" -v did="$lg_did" -v ckpt="$lg_cp" -v redo="$lg_redo" -v time="${lg_time:-none} UTC" '
 		function hex(h, i, n) { n = 0; for (i = 1; i <= length(h); i++) n = n * 16 + index("0123456789ABCDEF", substr(h, i, 1)) - 1; return n }
+		function full(p, i) { i = index(p, "/"); return substr(p, 1, i) substr("0000000", length(p) - i) substr(p, i + 1) }
+		BEGIN {
+			ckpt = full(ckpt); redo = full(redo); did = full(did); want[did]
+			# At the start of a page a record begins after the header of the page.
+			if (hex(substr(did, length(did) - 3)) % 8192 == 0) { want[substr(did, 1, length(did) - 2) "18"]; want[substr(did, 1, length(did) - 2) "28"] }
+			is = leads = has = "no"
+		}
 		index($0, no) == 1 { print; bad = 1; exit }
-		match($0, /, lsn: [0-9A-F]+\/[0-9A-F]+, prev /) {
-			at = substr($0, RSTART + 7, RLENGTH - 14); print at; last = $0
+		{
+			i = index($0, ", lsn: "); if (!i) next
+			at = substr($0, i + 7, 20); at = substr(at, 1, index(at, ",") - 1); if (length(at) - index(at, "/") < 8) at = full(at)
+			last = $0
+			if (at in want) leads = "yes"
+			if (at == ckpt && match($0, /desc: CHECKPOINT_[A-Z]* redo [0-9A-F]+\/[0-9A-F]+;/)) {
+				i = substr($0, RSTART, RLENGTH - 1); sub(/.* /, "", i); if (full(i) == redo) is = "yes"
+			}
+			if (substr($0, 1, 17) == "rmgr: Transaction") {
+				if (index($0, " " time)) has = "yes"
+				if (match($0, /desc: COMMIT [-0-9]+ [0-9:]+/)) commit = substr($0, RSTART + 13, RLENGTH - 13)
+			}
 		}
 		END {
-			if (bad || at == "") exit
-			len = last; sub(/^.*len \(rec\/tot\): *[0-9]+\/ */, "", len); len += 0; turn = last ~ /^rmgr: XLOG .*desc: SWITCH/
-			split(at, p, "/"); pos = hex(p[1]) * 4294967296 + hex(p[2])
-			while (len > 0) {
-				if (pos % 8192 == 0) pos += (pos % size == 0) ? 40 : 24
-				room = 8192 - pos % 8192; if (room > len) room = len
-				pos += room; len -= room
+			if (bad) exit
+			pos = 0
+			if (last != "") {
+				len = last; sub(/^.*len \(rec\/tot\): *[0-9]+\/ */, "", len); len += 0; turn = last ~ /^rmgr: XLOG .*desc: SWITCH/
+				split(at, p, "/"); pos = hex(p[1]) * 4294967296 + hex(p[2])
+				while (len > 0) {
+					if (pos % 8192 == 0) pos += (pos % size == 0) ? 40 : 24
+					room = 8192 - pos % 8192; if (room > len) room = len
+					pos += room; len -= room
+				}
+				if (pos % 8) pos += 8 - pos % 8
+				if (turn && pos % size) pos += size - pos % size
 			}
-			if (pos % 8) pos += 8 - pos % 8
-			if (turn && pos % size) pos += size - pos % size
-			printf "%X/%X\n", int(pos / 4294967296), pos % 4294967296
-		}'
-}
-
-# pg_wal_reaches <data directory> <timeline> <from> <to>: whether the records from the one
-# place on lead to the other: 0 yes, 1 no, 2 it could not be read. Each names the one before
-# it, so that the reading ends where the log of another history was written over this one.
-pg_wal_reaches() {
-	we_at=$((0x$(lsn "$4")))
-	# At the start of a page a record begins after the page's header.
-	we_ends=$(for we_o in 0 24 40; do
-		printf '%016X\n' $((we_at + we_o))
-		[ $((we_at % 8192)) -eq 0 ] || break
-	done)
-	we_seen=$(pg_wal_records "$1" "$2" "$3" |
-		awk -F/ -v no="$WAL_UNREAD" 'index($0, no) == 1 { print no; exit } { a = sprintf("%8s%8s", $1, substr($2, length($2) > 8 ? length($2) - 7 : 1)); gsub(" ", "0", a); print a }' |
-		grep -xF -m 1 -e "$we_ends" -e "$WAL_UNREAD") || return 1
-	[ "$we_seen" != "$WAL_UNREAD" ] || return 2
+			end = sprintf("%X/%X", int(pos / 4294967296), pos % 4294967296); if (full(end) in want) leads = "yes"
+			print end, is, leads, has, commit
+		}')
+	case $wr_out in "$WAL_UNREAD"* | "" ) lg_why=${wr_out#"$WAL_UNREAD"}; return 1 ;; esac
+	read -r lg_end lg_iscp lg_leads lg_has lg_last <<-EOF
+		$wr_out
+	EOF
 }
 
 # pg_seg_file <data directory> <timeline> <number>: a segment of its WAL, if it has it.
@@ -1331,7 +1372,7 @@ pg_wal_pieces() {
 # which table, as <database>/<file>:<rows>.
 pg_tail() {
 	ta_t=$2 ta_at=$3 ta_end=$4
-	sf_size=$(pg_seg_size "$1") && ta_own=$(pg_position "$1" "${5:-}") || { echo commits=unknown; return; }
+	sf_size=$(pg_seg_size "$1") && ta_own=$(pg_control "$1") && ta_own=$(pg_timeline "$1" "$ta_own") || { echo commits=unknown; return; }
 	ta_own=${ta_own%% *}
 	{ ta_records "$1" && echo whole; } | awk '
 		$0 == "whole" { whole = 1; next }
@@ -1370,73 +1411,55 @@ ta_records() {
 	done
 }
 
-# pg_promotable <data directory> [<port, if it is up>]: whether the standby here still has
+# pg_promotable <data directory> [<port, if it is up>]: after pg_log, whether the standby here still has
 # the WAL that it replayed. To promote it, and to start it again, Postgres reads the last of
 # that once more. A primary brought back from an older image sends its own WAL, and the
 # standby writes it over what it had: it goes on answering with all its rows, and neither a
 # promotion nor a restart brings them back. 0 yes, 1 no, 2 it could not be told.
 pg_promotable() {
-	# Its checkpoint first: one that runs may make another meanwhile, and that would be further
-	# than the place that was asked before.
-	pr_ctl=$(pg_control "$1") && pr_at=$(pg_position "$1" "${2:-}") && sf_size=$(pg_seg_size "$1") || return 2
-	pr_tl=${pr_at%% *} pr_did=${pr_at##* }
-	pr_of() { printf '%s\n' "$pr_ctl" | sed -n "s/^$1: *//p"; }
-	pr_from=$(pr_of 'Latest checkpoint location') pr_redo=$(pr_of "Latest checkpoint's REDO location")
-	[ -n "$pr_from" ] && [ -n "$pr_redo" ] || return 2
-	pr_was=$(pr_of "Latest checkpoint's TimeLineID") pr_cpat=$pr_from
-	if [ "$pr_was" = "$pr_tl" ]; then
-		# From its own last checkpoint. What it reads there has to be that one.
-		pr_rc=0; pr_cp=$(pg_wal_dump "$1" "$pr_tl" "$pr_from" -n 1) || pr_rc=$?
-		pg_seg_file "$1" "$pr_tl" $((0x$(lsn "$pr_from") / sf_size)) >/dev/null || return 2 # it is gone
-		[ "$pr_rc" != 1 ] || return 2
-		pr_cp=$(printf '%s\n' "$pr_cp" | sed -n 's/.*, lsn: \([0-9A-F/]*\), prev .*desc: CHECKPOINT_[A-Z]* redo \([0-9A-F/]*\);.*/\1 \2/p')
-		[ -n "$pr_cp" ] && [ "$(lsn "${pr_cp% *}") $(lsn "${pr_cp#* }")" = "$(lsn "$pr_from") $(lsn "$pr_redo")" ] || return 1
-	else
-		# It went on to another timeline since: from where that has log.
-		pr_from=$(pg_history "$1" | tail -n 1); pr_from=${pr_from#* }; [ -n "$pr_from" ] || return 2
+	sf_size=$(pg_seg_size "$1") || return 2
+	pr_past() { [ "$(later "$lg_did" "$1")" != "$1" ]; } # it has replayed more than up to there
+	if [ "$lg_was" = "$lg_tl" ]; then
+		# From its own last checkpoint. What the log has there has to be that one.
+		for pr_at in "$lg_redo" "$lg_cp"; do pg_seg_file "$1" "$lg_tl" $((0x$(lsn "$pr_at") / sf_size)) >/dev/null || return 2; done # it is gone
+		[ "$lg_iscp" = yes ] || return 1
+		! pr_past "$lg_cp" || [ "$lg_leads" = yes ] || return 1
+	elif pr_past "$lg_from"; then [ "$lg_leads" = yes ] || return 1 # it went on to another timeline since
+	elif pr_past "$lg_cp"; then
+		( pg_wal_read "$1" "$lg_was" "$lg_cp" || exit 2; [ "$lg_leads" = yes ] ) || return $?
 	fi
-	pr_past() { [ "$(later "$pr_did" "$1")" != "$1" ]; } # it has replayed more than up to there
-	if pr_past "$pr_from"; then pg_wal_reaches "$1" "$pr_tl" "$pr_from" "$pr_did" || return $?
-	elif [ "$pr_was" != "$pr_tl" ] && pr_past "$pr_cpat"; then pg_wal_reaches "$1" "$pr_was" "$pr_cpat" "$pr_did" || return $?; fi
 	# When the other history left this one after that checkpoint, its log leads on from there
 	# too, and a record of it can end at that place by chance. Its transactions do not have the
 	# times of the ones replayed. So the last of these has to be there.
 	[ -n "${2:-}" ] || return 0
-	pr_time=$(su postgres -c "psql -p $2 -Atq" 2>/dev/null <<-'SQL'
-		SELECT to_char(pg_last_xact_replay_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS.US') || '|' ||
-		       CASE WHEN pg_last_xact_replay_timestamp() < checkpoint_time + interval '2 seconds' THEN 'near' ELSE 'after' END
-		  FROM pg_control_checkpoint() WHERE pg_last_xact_replay_timestamp() IS NOT NULL
-	SQL
-	) || {
+	if [ "$lg_asked" = no ]; then
 		# One that is starting or ending has only what its files say. Any other may hold more.
 		case $(su postgres -c "psql -p $2 -Atqc 'SELECT 1'" 2>&1) in
 			*"starting up"* | *"not yet accepting connections"* | *"not accepting connections"* | *"shutting down"* | *"connection to server"*"No such file or directory"* ) return 0 ;;
 		esac
 		return 2
-	}
-	[ -n "$pr_time" ] || return 0 # it replayed no transaction
-	pr_is=${pr_time#*|} pr_time=${pr_time%|*}
-	pg_wal_has "$1" "$pr_tl" "$pr_from" && return 0 || [ $? = 1 ] || return 2
+	fi
+	[ -n "$lg_time" ] && [ "$lg_has" != yes ] || return 0 # or it replayed no transaction
 	# Or it is before that checkpoint, which was found here, and then nothing is missing. Its time
 	# alone is not believed: a checkpoint has whole seconds, and clocks are set. The log before that
 	# place is looked at, near it first and then all that there is, on the checkpoint's timeline.
-	pr_n=$((0x$(lsn "$pr_cpat") / sf_size)) pr_k=0
+	pr_n=$((0x$(lsn "$lg_cp") / sf_size)) pr_k=0
 	for pr_far in 1 16 256; do
 		pr_had=$pr_k
-		while [ "$pr_k" -lt "$pr_far" ] && [ "$pr_n" -gt 1 ] && pg_seg_file "$1" "$pr_was" $((pr_n - 1)) >/dev/null; do pr_n=$((pr_n - 1)) pr_k=$((pr_k + 1)); done
+		while [ "$pr_k" -lt "$pr_far" ] && [ "$pr_n" -gt 1 ] && pg_seg_file "$1" "$lg_was" $((pr_n - 1)) >/dev/null; do pr_n=$((pr_n - 1)) pr_k=$((pr_k + 1)); done
 		[ "$pr_far" = 1 ] || [ "$pr_k" -gt "$pr_had" ] || break
 		pr_to=$((pr_n * sf_size))
-		pg_wal_has "$1" "$pr_was" "$(printf '%X/%X' $((pr_to / 4294967296)) $((pr_to % 4294967296)))" "$pr_cpat" && return 0 || [ $? = 1 ] || return 2
+		pg_wal_has "$1" "$lg_was" "$(printf '%X/%X' $((pr_to / 4294967296)) $((pr_to % 4294967296)))" "$lg_cp" && return 0 || [ $? = 1 ] || return 2
 	done
 	# Nowhere. It is lost if it is later than the checkpoint for certain, and else not told.
-	[ "$pr_is" = after ] && [ "$pr_was" = "$pr_tl" ] || return 2
+	[ "$lg_late" = after ] && [ "$lg_was" = "$lg_tl" ] || return 2
 	return 1
 }
-# pg_wal_has <data directory> <timeline> <position> [<end>]: whether a transaction of pr_time is
+# pg_wal_has <data directory> <timeline> <position> [<end>]: whether a transaction of lg_time is
 # in the log from there on: 0 yes, 1 no, 2 it could not be read.
 pg_wal_has() {
 	pr_seen=$({ pg_wal_dump "$1" "$2" "$3" -r Transaction ${4:+-e "$4"} || [ $? = 2 ] || echo "$WAL_UNREAD"; } |
-		grep -F -m 1 -e " $pr_time UTC" -e "$WAL_UNREAD") || return 1
+		grep -F -m 1 -e " $lg_time UTC" -e "$WAL_UNREAD") || return 1
 	[ "$pr_seen" != "$WAL_UNREAD" ] || return 2
 }
 
@@ -1758,11 +1781,17 @@ pg_create_standby() {
 # from conf.d, and TLS where a file there sets it. One that was started without them is
 # restarted once; if they are not in force then, this ends.
 pg_in_force() {
-	if_conf=/etc/postgresql/$PG_VERSION/$1/conf.d if_again=no
+	if_conf=/etc/postgresql/$PG_VERSION/$1/conf.d if_again=no if_s=0
 	while :; do
 		if_n=0; until if_is=$(su postgres -c "psql -p $(pg_port_of "$1") -Atqc \"SELECT (SELECT count(*) FROM pg_settings WHERE sourcefile LIKE '$if_conf/%') || ' ' || current_setting('ssl')\"" 2>&1) && [ -n "$if_is" ]; do
 			# After a crash it replays its log first, however long that takes.
-			case $if_is in *"starting up"* | *"not yet accepting connections"* | *"not accepting connections"* ) sleep 1; continue ;; esac
+			case $if_is in *"starting up"* | *"not yet accepting connections"* | *"not accepting connections"* )
+				if_s=$((if_s + 1)); [ $((if_s % 30)) -ne 0 ] || say "  $1 is starting up: it replays its log"
+				# One that waits for log that nobody sends it says so for ever.
+				[ "$if_s" -lt "${STANDBY_UP_TRIES:-1800}" ] || [ ! -e "$(pg_data_of "$1")/standby.signal" ] ||
+					fail "$1, a standby, still takes no connection after $((if_s / 60)) minutes. It was left running, and its primary does not need it to serve. See what it waits for in /var/log/postgresql/postgresql-$PG_VERSION-$1.log, and run this again"
+				sleep 1; continue ;;
+			esac
 			if_n=$((if_n + 1)); [ "$if_n" -lt 60 ] || fail "$1 does not say with which settings it runs"; sleep 1
 		done
 		case $if_is in 0* ) ;; *" on" ) return 0 ;; * ) [ -e "$if_conf/20-xogta-tls.conf" ] || return 0 ;; esac

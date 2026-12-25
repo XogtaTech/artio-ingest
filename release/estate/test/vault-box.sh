@@ -43,10 +43,11 @@ cat >$B/ssh <<'X'
 #!/bin/sh
 for a in "$@"; do last=$a; case $a in root@*) h=${a#root@} ;; esac; done
 [ "$h" != "$(cat /tmp/unreachable 2>/dev/null)" ] || exit 255
-# /tmp/quiet, "<host> <what it is asked>": that host does not answer this once.
+# /tmp/quiet, "<host> <what it is asked>": that host does not answer this once,
+# or once for each such line.
 if [ -e /tmp/quiet ]; then
 	read -r qh qa </tmp/quiet
-	case "$h $last" in "$qh "*"$qa"* ) rm /tmp/quiet; cat >/dev/null; exit 255 ;; esac
+	case "$h $last" in "$qh "*"$qa"* ) sed -i 1d /tmp/quiet; [ -s /tmp/quiet ] || rm /tmp/quiet; cat >/dev/null; exit 255 ;; esac
 fi
 FAKE_HOST=$h PATH=${PATH#/operator:}; export FAKE_HOST PATH
 # /tmp/cut: the two hosts answer the operator, and not each other.

@@ -136,7 +136,8 @@ steered() {
 steered; (. $E/lib.sh; . /etc/xogta/estate.conf; pg_facts keyring_standby) >/tmp/out 2>&1
 grep -qx log=lost /tmp/out && ok "a log that was written over is known, also where a record of the other history begins at the same place" || bad "a log that was written over"
 steered later; lib pg_facts keyring_standby >/tmp/out
-lib pg_wal_reaches $P/keyring_standby 1 "$(printf '0/%X000000' $((0x${at#*/} / 16777216)))" "$at" || bad "the test: no record of the other history ends where the standby is ($at)"
+# shellcheck disable=SC2034 # read by pg_wal_read
+(. $E/lib.sh; lg_did=$at lg_cp=0/0 lg_redo=0/0 lg_time=""; pg_wal_read $P/keyring_standby 1 "$(printf '0/%X000000' $((0x${at#*/} / 16777216)))" && [ "$lg_leads" = yes ]) || bad "the test: no record of the other history ends where the standby is ($at)"
 grep -qx log=lost /tmp/out && ok "  and on a vault that was idle after its last checkpoint" || bad "a log written over after an idle standby's checkpoint: $(grep '^log=' /tmp/out)"
 
 echo "-- a promotion that fails, and a log lost at the wrong moment"
@@ -204,6 +205,8 @@ rm -rf $P/keyring.stale-*
 : >/tmp/no-psql; lib pg_begin_again keyring 5432 >/tmp/out 2>&1; rm /tmp/no-psql; [ -n "$(find $P -maxdepth 1 -name 'keyring.stale-*')" ] && ok "  and one that takes no connection stays beside the new one" || bad "a database that takes no connection was removed"
 rm -f /etc/xogta/opening-keyring
 fresh; echo "127.0.0.3 ACT=sums" >/tmp/after-install
+estate install && [ ! -e /tmp/quiet ] && [ ! -e /tmp/after-install ] && ! grep -q "could not be read" /tmp/out && ok "a host silent once at the end of an install is asked again" || bad "a host silent once at the end of an install"
+printf '127.0.0.3 ACT=sums\n127.0.0.3 ACT=sums\n' >/tmp/after-install
 estate install && grep -q "whether its two sides are in order could not be read" /tmp/out && ok "a host silent at the end of an install: it says so, and the rest of the install goes on" || bad "a host silent at the end of an install"
 # In the middle of a promote, with the services stopped and the old primary fenced.
 fresh; printf 'echo "127.0.0.3 ACT=sums" >/tmp/quiet\n' >/tmp/at-fence
@@ -300,6 +303,11 @@ done
 echo "-- where the standby's own checkpoint is"
 says_log() { lib pg_facts "${1:-keyring_standby}" | grep '^log='; }
 fresh; [ "$(says_log)" = log=ok ] && ok "a standby just copied, with no checkpoint of its own yet" || bad "just copied: $(says_log)"
+# One that is starting up: said every half minute, and a standby is given up on, a primary not.
+# shellcheck disable=SC2034 # read by pg_in_force
+up_after() { (. $E/lib.sh; sleep() { echo x >>/tmp/tried; }; su() { [ "$(wc -l </tmp/tried)" -lt 100 ] || { echo "9 on"; return 0; }; echo "FATAL:  the database system is starting up" >&2; return 2; }; STANDBY_UP_TRIES=70; pg_in_force "$1") >/tmp/out 2>&1; }
+: >/tmp/tried; up_after keyring_standby && bad "it waits for a standby without end" || { [ "$(grep -c 'is starting up: it replays its log' /tmp/out)" = 2 ] && grep -q "a standby, still takes no connection" /tmp/out && ok "a standby that goes on starting up is given up on, and says so meanwhile" || bad "a standby that goes on starting up"; }
+: >/tmp/tried; up_after keyring && [ "$(grep -c 'is starting up' /tmp/out)" = 3 ] && ok "  and a primary is waited for" || bad "a primary that goes on starting up"
 # Its checkpoint moves while it is read.
 minting; (while [ ! -e /tmp/enough ]; do q 5432 CHECKPOINT; q 5433 CHECKPOINT; done) & said=$(for _ in $(seq 1 25); do says_log; done | sort | uniq -c | xargs); : >/tmp/enough
 pg_ctlcluster $PG_VERSION keyring stop -m immediate; wait; rm /tmp/enough; pg_ctlcluster $PG_VERSION keyring start; until_state 5432 "SELECT 1 FROM pg_stat_replication WHERE sync_state = 'sync'" 1 # what writes ends with it
@@ -388,9 +396,22 @@ mkdir -p /work/backup; { echo 'KR=127.0.0.2 KR_DB=127.0.0.2 B=/work/backup'; ste
 (cd /work && sh /tmp/take.sh) >/tmp/out 2>&1; [ "$(grep -c '^ok ' /tmp/out)" = 2 ] && grep -q "people under KEK 1|150" /work/backup/keyring.counts && ok "the backup is taken" || bad "the backup"
 fresh; for k in kek kek-restricted; do openssl rand -hex 32 >/etc/xogta/keyring/$k; done; : >/var/lib/keyring/resolve.idx
 { echo 'KR=127.0.0.2 KR_SB=127.0.0.3 CU_SB=127.0.0.3 B=/work/backup'; steps restore-keyring; } >/tmp/back.sh; (cd /work && sh /tmp/back.sh) >/tmp/out 2>&1
+[ "$(rows 5432)/$(rows 5433)" = 100/100 ] && [ ! -e $P/keyring.empty ] && grep -q "^STOP: keyring here is not the empty vault.*rows: 100" /tmp/out && ok "  a vault with rows is not set aside for it" || bad "the restore over a vault with rows"
+q 5432 'TRUNCATE subject'; (cd /work && sh /tmp/back.sh) >/tmp/out 2>&1
 [ "$(rows 5432)" = 150 ] && [ "$(cat /etc/xogta/keyring/kek)" = "$was" ] && ok "the database and the keys are back" || bad "the restore: $(rows 5432) rows"
 estate install && bad "an install replaced the standby of another database" || { grep -q "two different databases" /tmp/out && ok "  an install does not replace the standby, a copy of the empty vault" || bad "an install beside another database"; }
-{ echo 'KR_SB=127.0.0.3 CU_SB=127.0.0.3'; steps restore-standbys | sed 's/, "$CU_SB custody_standby"//; s/ "$CU_SB custody_standby"//'; } >/tmp/aside.sh; (cd /work && sh /tmp/aside.sh) >/tmp/out 2>&1
+# The block for the keyring alone. left <what> <words>: it has to leave the standby as it is.
+aside() { (cd /work && sh -c "KR=$KR_IS KR_SB=127.0.0.3; $(steps restore-standbys | sed 's/ && aside "$CU".*//')") >/tmp/out 2>&1; }
+left() { aside; grep -q "^STOP: keyring_standby on this host $2" /tmp/out && [ -s $P/keyring_standby/PG_VERSION ] && [ ! -e $P/keyring_standby.empty ] && ok "  $1: left alone" || bad "$1"; }
+steps restore-standbys | grep -q '&& aside "$CU" "$CU_SB" custody$' || bad "the block does not end with custody's"
+KR_IS=127.0.0.2; mv $P/keyring.empty $P/keyring.other; left "nothing to compare the standby with" "is no copy of the empty vault"
+mv $P/keyring.other $P/keyring.empty; mkdir $P/keyring_standby.empty; aside; rmdir $P/keyring_standby.empty; grep -q "^STOP.*beside it already" /tmp/out && [ -s $P/keyring_standby/PG_VERSION ] && ok "  one set aside before is in the way: left alone" || bad "a directory in the way"
+mv $B/pg_ctlcluster $B/pg_ctlcluster.off; printf '#!/bin/sh\nexit 1\n' >$B/pg_ctlcluster; chmod +x $B/pg_ctlcluster; aside; mv $B/pg_ctlcluster.off $B/pg_ctlcluster; [ -s $P/keyring_standby/PG_VERSION ] && [ -n "$(q 5433 'SELECT 1')" ] && ok "  a stop that fails: left alone" || bad "a stop that fails"
+printf '#!/bin/sh\ncase "$*" in *keyring_standby* ) exit 1 ;; esac; exec /usr/bin/mv "$@"\n' >$B/mv; chmod +x $B/mv; aside; rm $B/mv; [ -s $P/keyring_standby/PG_VERSION ] && pg_lsclusters -h | grep -q keyring_standby && ok "  a move that fails: nothing is dropped" || bad "a move that fails"
+pg_ctlcluster $PG_VERSION keyring_standby start; until_state 5433 'SELECT pg_is_in_recovery()' t
+pg_ctlcluster $PG_VERSION keyring_standby promote; until_state 5433 'SELECT pg_is_in_recovery()' f; left "it was promoted" "is not a running standby"
+pg_ctlcluster $PG_VERSION keyring_standby stop -m immediate; left "it is stopped" "is not a running standby"; pg_ctlcluster $PG_VERSION keyring_standby start; until_state 5433 'SELECT pg_is_in_recovery()' f
+su postgres -c "touch $P/keyring_standby/standby.signal"; pg_ctlcluster $PG_VERSION keyring_standby restart -m fast; until_state 5433 'SELECT pg_is_in_recovery()' t; aside; grep -q "^set aside: keyring_standby" /tmp/out && [ -d $P/keyring_standby.empty ] || bad "the standby was not set aside"
 estate install && [ "$(rows 5432)/$(rows 5433)" = 150/150 ] && [ "$(q 5432 "SELECT sync_state FROM pg_stat_replication")" = sync ] && [ "$(cat /etc/xogta/keyring/kek)" = "$was" ] && ok "  and with that set aside it goes through, with every row on both sides" || bad "the install over the restored vault: $(rows 5432)/$(rows 5433)"
 mv $B/systemctl.stub $B/systemctl; rm $B/scp; rm -rf $P/*.empty
 

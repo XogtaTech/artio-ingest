@@ -2734,8 +2734,8 @@ facts() {
 # both_facts: of a pair that takes rows meanwhile, the standby is asked before the primary,
 # or it would seem to have some of its own.
 both_facts() {
-	A_FACTS=$(facts A) B_FACTS=$(facts B)
-	[ "$(of A kind)$(of B kind)" != primarystandby ] || A_FACTS=$(facts A)
+	B_FACTS=$(facts B); A_FACTS=$(facts A)
+	[ "$(of A kind)$(of B kind)" != standbyprimary ] || B_FACTS=$(facts B)
 }
 
 # pair_state <vault>: everything that pair_decides decides by.
@@ -3072,7 +3072,7 @@ switch_to() {
 		both_facts
 		# Without it settle would not know what the old primary has.
 		case $o_was in primary | standby ) compare || fail "$vault: $(at "$T") was promoted, and is the primary now. The rest is not done: the services on $A_NAME are stopped, and the vault serves nobody until you run estate.sh rejoin $vault, which goes on from here" ;; esac
-	elif [ "$T" = A ]; then A_FACTS=$(facts A); else B_FACTS=$(facts B); fi
+	else is_primary "$T"; fi
 	settle "$T"
 }
 # apart: when the hosts of the two sides, which both answer here, do not reach each other on
@@ -3098,6 +3098,12 @@ together() {
 	[ -z "$t_a" ] || fail "$vault: $t_a. Nothing has been changed"
 }
 
+# is_primary <A|B>: what settle needs of the side just promoted when the other is lost. Asked
+# for its facts it would read its log once more, with the vault down.
+is_primary() {
+	p_now="$(printf '\nup=yes\nkind=primary')"
+	if [ "$1" = A ]; then A_FACTS=$A_FACTS$p_now; else B_FACTS=$B_FACTS$p_now; fi
+}
 # back_to <A|B> <why>: nothing was promoted, and that side and the services run again. Not
 # when the other side has rows that this one lacks: started, it would write its own log over
 # the one that those rows need.
@@ -3248,7 +3254,7 @@ cmd_promote() {
 				# Its host has the services, and does not answer either.
 				step "$vault: promote $(at "$t")"
 				side "$t" ACT=up && side "$t" ACT=promote || fail "$vault: $(at "$t") did not become a primary. Run estate.sh verify"
-				B_FACTS=$(facts B); USED=B; settle B
+				is_primary "$t"; USED=B; settle B
 			else switch_to "$t"; fi ;;
 		*" either "* )
 			[ -n "$t" ] || fail "$vault: $SAY. $WAY"
