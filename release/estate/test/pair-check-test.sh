@@ -29,6 +29,7 @@ cat >bin/ssh <<STUB
 case \$* in *203.0.113.11*) H=kr ;; *203.0.113.12*) H=kr-sb ;; *) H=src ;; esac
 export H; s=\$(cat)
 # What estate.sh asks to know whose vault it is: one history, and nobody has more.
+case \$* in *ANSWER=xogta-answer* ) echo "Welcome to \$H"; echo xogta-answer ;; esac
 case \$* in
 	*ACT=facts* ) [ ! -e "$T/\$H.away" ] || exit 255; cat "$T/\$H.facts"; exit ;;
 	*ACT=sums* ) [ ! -e "$T/\$H.nosums" ] || exit 1; printf '2 aa\n3 bb\nmark\n'; exit ;;
