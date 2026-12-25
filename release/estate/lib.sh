@@ -443,6 +443,8 @@ db_elsewhere() {
 # whose primary is elsewhere. A cluster that is here is left as it is: rejoin is
 # what rebuilds a stale one.
 pg_follow() {
+	# shellcheck disable=SC2034 # what pg_conninfo and the gate need, also when nothing is copied here
+	primary_host=${3%:*} primary_port=${3##*:} replpass=$4
 	if pg_lsclusters -h | awk '{print $1, $2}' | grep -q "^$PG_VERSION $1$" && [ ! -d "$(pg_place "$1").cloning" ]; then
 		say "the vault's database is on $3; $1 here stays as it is (estate.sh rejoin rebuilds it)"
 		return 0
@@ -1233,7 +1235,7 @@ pg_create_primary() {
 	# argument, because a psql command line is visible in ps.
 	pg_own "$port" "-qtAc \"SELECT 1 FROM pg_roles WHERE rolname='replicator'\"" | grep -q 1 ||
 		printf "CREATE ROLE replicator WITH REPLICATION LOGIN;\n" | pg_own "$port" "-q -v ON_ERROR_STOP=1" >/dev/null
-	printf "ALTER ROLE replicator WITH REPLICATION LOGIN PASSWORD '%s';\n" "$replpass" |
+	printf "ALTER ROLE replicator WITH REPLICATION LOGIN PASSWORD '%s';\n" "$(pg_scram "$replpass")" |
 		pg_own "$port" "-q -v ON_ERROR_STOP=1" >/dev/null
 	pg_own "$port" "-qtAc \"SELECT 1 FROM pg_replication_slots WHERE slot_name='standby1'\"" | grep -q 1 ||
 		pg_own "$port" "-qtAc \"SELECT pg_create_physical_replication_slot('standby1')\"" >/dev/null
@@ -1242,6 +1244,17 @@ pg_create_primary() {
 # pg_own <port> <psql arguments>: a statement of the installer's own. It does not wait for
 # the standby, which may not be there. The setting that makes a vault's commits wait stays
 # as it is: taken away, it would let a commit that waits at this moment report success.
+# pg_scram <password>: what Postgres itself keeps of it, which logs nobody in. The text of a statement
+# can get into the server's log and into pg_stat_statements, so no password is ever in one.
+pg_scram() {
+	ps_v=$(printf '%s' "$1" | perl -MDigest::SHA=hmac_sha256,sha256 -MMIME::Base64 -e 'local $/; my $p = <STDIN>;
+		open(my $r, "<:raw", "/dev/urandom") or die "$!\n"; read($r, my $s, 16) == 16 or die "no random bytes\n";
+		my $u = hmac_sha256($s . pack("N", 1), $p); my $k = $u; for (2 .. 4096) { $u = hmac_sha256($u, $p); $k ^= $u }
+		my $b = sub { encode_base64($_[0], "") };
+		print "SCRAM-SHA-256\$4096:", $b->($s), "\$", $b->(sha256(hmac_sha256("Client Key", $k))), ":", $b->(hmac_sha256("Server Key", $k))') &&
+		[ -n "$1" ] && [ -n "$ps_v" ] || fail "the verifier of a database password could not be made. Nothing was changed"
+	printf '%s\n' "$ps_v"
+}
 pg_own() { su postgres -c "PGOPTIONS='-c synchronous_commit=local' psql -p $1 $2"; }
 
 # A vault opens once: its service starts for the first time, and takes people or cards.
@@ -2437,7 +2450,7 @@ pg_app_role() {
 	# configured with the new one: the database then refuses its own
 	# application with "password authentication failed", which looks like a
 	# configuration error and is really a stale role.
-	printf "ALTER ROLE %s LOGIN PASSWORD '%s';\n" "$role" "$pass" |
+	printf "ALTER ROLE %s LOGIN PASSWORD '%s';\n" "$role" "$(pg_scram "$pass")" |
 		pg_own "$port" "-q -v ON_ERROR_STOP=1" >/dev/null
 	su postgres -c "psql -p $port -qtAc \"SELECT 1 FROM pg_database WHERE datname='$db'\"" | grep -q 1 ||
 		su postgres -c "PGOPTIONS='-c synchronous_commit=local' createdb -p $port -O $role $db"

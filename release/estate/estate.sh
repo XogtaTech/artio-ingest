@@ -304,6 +304,8 @@ known_hosts_prime() {
 }
 
 # hosts_each <function>: call it with name, role, public, private, extras.
+# An empty ONLY is a name that was not set, and not every host.
+[ -z "${ONLY+set}" ] || [ -n "$(printf '%s' "$ONLY" | tr -d ' ')" ] || fail "ONLY is there and empty. Name the hosts, or leave it out for all of them. Nothing was done"
 hosts_each() {
 	fn=$1
 	hosts_lines | while read -r name role public private extras; do
@@ -1498,12 +1500,13 @@ harvest_host() {
 			to="$t/pglogs/$(echo "$d" | tr / _)"; mkdir -p "$to"
 			# Without the lines that have people in them: parameters of statements, and rows and keys
 			# that an error was about. A release before 1.0.0.104 let these into the log.
-			with="DETAIL:  .*(arameters: |Failing row contains|Key \\()" out=0
+			# What goes on in the next line begins with a tab there. A password can be in a statement.
+			with="DETAIL:  .*(arameters: |Failing row contains|Key [(])|ROLE .*PASSWORD"; : >"$t/left-out"
 			for l in "$d"/*; do
-				[ -f "$l" ] || continue
-				out=$((out + $(grep -cE "$with" "$l"))); grep -vE "$with" "$l" >"$to/$(basename "$l")"
+				[ ! -f "$l" ] || LC_ALL=C awk -v n="$t/left-out" "/$with/ { skip = 1; left++; next } /^\t/ && skip { next } { skip = 0; print } END { print left + 0 >>n }" "$l" >"$to/$(basename "$l")"
 			done
-			[ "$out" = 0 ] || echo "  $d: $out lines with identifiers, keys or rows were left out. They are still in the files on that host"
+			out=$(awk "{ n += \$1 } END { print n + 0 }" "$t/left-out"); rm "$t/left-out"
+			[ "$out" = 0 ] || echo "  $d: $out lines with identifiers, keys, rows or passwords were left out. They are still in the files on that host"
 		done
 		for c in $(pg_lsclusters -h 2>/dev/null | awk "{print \$1, \$2, \$3}" | tr " " ":"); do
 			v=${c%%:*}; rest=${c#*:}; cl=${rest%%:*}; port=${rest##*:}
@@ -1511,7 +1514,7 @@ harvest_host() {
 			su postgres -c "psql -p $port -d postgres -qAtc \"SELECT * FROM pg_stat_replication\"" >"$t/pgstats/$cl-replication.tsv" 2>/dev/null
 			for db in keyring tokenization cards; do
 				su postgres -c "psql -p $port -d $db -qAtc \"SELECT relname||chr(9)||n_live_tup||chr(9)||pg_total_relation_size(relid) FROM pg_stat_user_tables\"" >"$t/pgstats/$cl-$db-tables.tsv" 2>/dev/null
-				su postgres -c "psql -p $port -d $db -qAtc \"SELECT calls||chr(9)||total_exec_time||chr(9)||rows||chr(9)||left(query, 200) FROM pg_stat_statements ORDER BY total_exec_time DESC LIMIT 200\"" >"$t/pgstats/$cl-$db-statements.tsv" 2>/dev/null
+				su postgres -c "psql -p $port -d $db -qAtc \"SELECT calls||chr(9)||total_exec_time||chr(9)||rows||chr(9)||left(query, 200) FROM pg_stat_statements WHERE query !~* \$\$password\$\$ ORDER BY total_exec_time DESC LIMIT 200\"" >"$t/pgstats/$cl-$db-statements.tsv" 2>/dev/null
 			done
 		done
 		# Whatever the runs wrote: manifests, timings, stage output.
@@ -2129,7 +2132,7 @@ EOF
 	esac
 	if [ -n "$standby" ]; then case ${ours:-0} in 0 )
 		wrong="${wrong:+$wrong; }NONE OF THE SETTINGS IN /etc/postgresql/$v/$cl/conf.d IS IN FORCE, its address and TLS among them: run estate.sh install, which mends that" ;; esac; fi
-	old=$(grep -lsE "DETAIL:  .*(arameters: .1 = |Failing row contains|Key [(])" "$(readlink -f "/var/lib/postgresql/$v/$cl")"/log/* | xargs)
+	old=$(grep -alsE "DETAIL:  .*(arameters: .1 = |Failing row contains|Key [(])|ROLE .*PASSWORD .[^S]" "$(readlink -f "/var/lib/postgresql/$v/$cl")"/log/* | xargs)
 	[ -z "$old" ] || echo "  $cl: PEOPLE'\''S KEYS OR CARDS ARE IN ITS LOG, from before 1.0.0.104. Delete these files (docs/ESTATE.md, \"Logs of the databases\"): $old"
 	case ",$listen," in *",$THIS_BIND_IP,"* )
 		ss -ltnH "sport = :$port" | awk "{ print \$4 }" | grep -qxF "$THIS_BIND_IP:$port" ||
