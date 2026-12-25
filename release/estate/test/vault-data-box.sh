@@ -319,19 +319,53 @@ seg=$(q 5433 "SELECT pg_walfile_name(checkpoint_lsn) FROM pg_control_checkpoint(
 mkdir -p /tmp/gone-wal; mv "$P/keyring_standby/pg_wal/$seg" /tmp/gone-wal/; [ "$(says_log)" = log=unknown ] && ok "with the segment of its checkpoint gone it cannot be told, and is not called lost" || bad "with that segment gone: $(says_log)"; mv "/tmp/gone-wal/$seg" "$P/keyring_standby/pg_wal/"
 [ "$(says_log)" = log=ok ] || bad "the segment back: $(says_log)"
 # One that went on to a new timeline after its checkpoint, without being copied again.
-fresh; q 5432 'INSERT INTO subject VALUES (9002)'; q 5432 CHECKPOINT; pg_ctlcluster $PG_VERSION keyring stop -m fast; pg_ctlcluster $PG_VERSION keyring_standby promote; until_state 5433 'SELECT pg_is_in_recovery()' f; q 5433 "SELECT pg_create_physical_replication_slot('standby1')" >/dev/null
-here 'INSERT INTO subject VALUES (9003)' 5433
-(
-	. $E/lib.sh
-	# shellcheck disable=SC2034 # read by pg_conninfo
-	replpass=pw primary_host=127.0.0.1 primary_port=5433
-	pg_conninfo keyring "$P/keyring"; su postgres -c "touch $P/keyring/standby.signal"; pg_tls keyring_standby
-)
-echo "primary_slot_name = 'standby1'" >>$P/keyring/postgresql.auto.conf
-printf 'host replication replicator 127.0.0.1/32 scram-sha-256\n' >>/etc/postgresql/$PG_VERSION/keyring_standby/pg_hba.conf; pg_ctlcluster $PG_VERSION keyring_standby reload; pg_ctlcluster $PG_VERSION keyring start; until_state 5432 'SELECT count(*) FROM subject WHERE id = 9003' 1
+crosses() { # the other side is promoted, and keyring follows it
+	[ "$(q 5433 'SELECT pg_is_in_recovery()')" = f ] || pg_ctlcluster $PG_VERSION keyring_standby promote; until_state 5433 'SELECT pg_is_in_recovery()' f; q 5433 "SELECT pg_create_physical_replication_slot('standby1')" >/dev/null
+	(
+		. $E/lib.sh
+		# shellcheck disable=SC2034 # read by pg_conninfo
+		replpass=pw primary_host=127.0.0.1 primary_port=5433
+		pg_conninfo keyring "$P/keyring"; su postgres -c "touch $P/keyring/standby.signal"; pg_tls keyring_standby
+	)
+	echo "primary_slot_name = 'standby1'" >>$P/keyring/postgresql.auto.conf
+	printf 'host replication replicator 127.0.0.1/32 scram-sha-256\n' >>/etc/postgresql/$PG_VERSION/keyring_standby/pg_hba.conf; pg_ctlcluster $PG_VERSION keyring_standby reload; pg_ctlcluster $PG_VERSION keyring start
+}
+# Its last commit is after its checkpoint, and before the new timeline begins.
+fresh; q 5432 CHECKPOINT; sleep 1; q 5432 'INSERT INTO subject VALUES (9001)'; sleep 1; pg_ctlcluster $PG_VERSION keyring stop -m immediate; crosses; until_state 5432 "SELECT count(*) FROM pg_stat_wal_receiver WHERE received_tli = 2 AND status = 'streaming'" 1; sleep 1
+[ "$(q 5432 'SELECT timeline_id FROM pg_control_checkpoint()')/$(lib pg_position $P/keyring 5432 | cut -d' ' -f1)" = 1/2 ] && [ -n "$(q 5432 'SELECT pg_last_xact_replay_timestamp()')" ] || bad "the test made no standby that crossed with a commit before that"
+[ "$(says_log keyring)" = log=ok ] && ok "one that crossed to a new timeline, on which nobody has written yet" || bad "one that crossed, and idle since: $(says_log keyring)"
+fresh; q 5432 'INSERT INTO subject VALUES (9002)'; q 5432 CHECKPOINT; pg_ctlcluster $PG_VERSION keyring stop -m fast; pg_ctlcluster $PG_VERSION keyring_standby promote; until_state 5433 'SELECT pg_is_in_recovery()' f
+here 'INSERT INTO subject VALUES (9003)' 5433; crosses; until_state 5432 'SELECT count(*) FROM subject WHERE id = 9003' 1
 [ "$(lib pg_position $P/keyring 5432 | cut -d' ' -f1)" = 2 ] || bad "the test made no standby that crossed: $(lib pg_position $P/keyring 5432)"
 [ "$(says_log keyring)" = log=ok ] && ok "one that crossed to a new timeline after its checkpoint" || bad "one that crossed: $(says_log keyring)"
 q 5433 CHECKPOINT; sleep 1; q 5432 CHECKPOINT; sleep 1; [ "$(says_log keyring)" = log=ok ] && ok "  and with a checkpoint on that one" || bad "one that crossed, with a checkpoint since: $(says_log keyring)"
+
+echo "-- the primary's host is lost"
+# The standby has replayed all of its log, and only the end of it is read, however much it is. It
+# is cut off first, makes a checkpoint right after its promotion, and is not restarted before.
+lost_host() { echo 127.0.0.2 >/tmp/unreachable; estate promote keyring --old-primary-is-down=powered-off; l_rc=$?; rm -f /tmp/unreachable; return $l_rc; }
+long_log() { # a pair with some segments since the standby's checkpoint, and its primary gone
+	fresh; for port in 5432 5433; do q $port "ALTER SYSTEM SET checkpoint_timeout = '1d'"; q $port 'SELECT pg_reload_conf()' >/dev/null; done; q 5432 CHECKPOINT; sleep 1; q 5433 CHECKPOINT
+	for i in 1 2 3 4 5 6 7 8; do q 5432 "INSERT INTO subject VALUES (910$i)"; q 5432 'SELECT pg_switch_wal()' >/dev/null; done; here 'INSERT INTO subject VALUES (9110)'; sleep 2; had=$(rows 5433)
+	pg_ctlcluster $PG_VERSION keyring stop -m immediate
+	seg_of() { echo $((0x$(q 5433 "SELECT split_part($1::text, '/', 2)${2:-}") / 16777216)); }
+	from=$(seg_of checkpoint_lsn ' FROM pg_control_checkpoint()') to=$(seg_of 'pg_last_wal_replay_lsn()'); began=$(q 5433 'SELECT pg_postmaster_start_time()')
+}
+beyond() { [ "$(q 5433 "SELECT timeline_id = 2 AND redo_lsn >= split_part(trim(E'\\n' FROM pg_read_file('pg_wal/00000002.history')), E'\\t', 2)::pg_lsn FROM pg_control_checkpoint()")" = t ]; }
+long_log; rm -rf /tmp/gone-wal; mkdir /tmp/gone-wal; n=$((from + 1)); while [ $n -lt $((to - 1)) ]; do mv "$P/keyring_standby/pg_wal/$(printf '00000001%016X' $n)" /tmp/gone-wal/; n=$((n + 1)); done; [ "$(find /tmp/gone-wal -type f | wc -l)" -ge 4 ] || bad "the test took no log away ($from to $to)"
+[ "$(says_log)" != log=ok ] && ok "with a hole in the middle of its log, a standby is not in order for anything else" || bad "a hole in the log is not seen"
+lost_host && beyond || bad "a promotion with the end of the log alone"
+pg_ctlcluster $PG_VERSION keyring_standby stop -m immediate; pg_ctlcluster $PG_VERSION keyring_standby start; until_state 5433 'SELECT pg_is_in_recovery()' f
+[ "$(rows 5433)" = "$had" ] && ok "  it is promoted, makes its checkpoint, and has every row after a crash" || bad "after the promotion and a crash: $(rows 5433) of $had rows"
+# Without that checkpoint a crash would open it, without an error, and rows would be missing.
+long_log; : >/tmp/no-checkpoint; lost_host && bad "it goes on without a checkpoint" || { grep -q "DO NOT RESTART THIS DATABASE" /tmp/out && [ "$(q 5433 'SELECT pg_postmaster_start_time()')" = "$began" ] && [ "$(rows 5433)" = "$had" ] && ok "no checkpoint after the promotion: it stops there, says so, and has restarted nothing" || bad "no checkpoint after the promotion"; }
+rm -f /tmp/no-checkpoint; pg_ctlcluster $PG_VERSION keyring start; sleep 1; estate rejoin keyring && [ "$(rows 5432)/$(rows 5433)" = "$had/$had" ] && ok "  and rejoin goes on from there" || bad "rejoin after a promotion that made no checkpoint"
+# Without the segment of its last record PostgreSQL ends the promotion, and the cluster with it.
+long_log; last=$(printf '00000001%016X' "$to"); mv "$P/keyring_standby/pg_wal/$last" /tmp/gone-wal/
+lost_host && bad "a standby without its last segment is promoted" || { [ "$(q 5433 'SELECT pg_is_in_recovery()')/$(rows 5433)/$(q 5433 'SELECT pg_postmaster_start_time()')" = "t/$had/$began" ] && ok "without the last segment of its log: refused, and it still runs and answers with all its rows" || bad "without the last segment of its log"; }
+# Its end written over, by a primary from an older image that is lost after that.
+steered later; [ "$(says_log)" = log=lost ] || bad "the test wrote over no log: $(says_log)"; had=$(rows 5433); began=$(q 5433 'SELECT pg_postmaster_start_time()'); pg_ctlcluster $PG_VERSION keyring stop -m immediate
+lost_host && bad "a standby whose log was written over is promoted" || { [ "$(q 5433 'SELECT pg_is_in_recovery()')/$(rows 5433)/$(q 5433 'SELECT pg_postmaster_start_time()')" = "t/$had/$began" ] && grep -q "was cut off from" /tmp/out && ok "the end of its log written over: refused, and it still answers with all its rows" || bad "a log that was written over, and the primary lost"; }
 
 echo "-- the time of the last commit, and of the checkpoint"
 # pg_promotable compares the two to know whether the standby's log is whole. Each of these is a

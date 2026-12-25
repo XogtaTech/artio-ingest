@@ -2272,6 +2272,17 @@ PROMOTE_SCRIPT='
 [ ! -r /etc/xogta/estate.conf ] || . /etc/xogta/estate.conf
 : "${PG_VERSION:=17}"
 q() { su postgres -c "psql -p $PORT -qtAc \"$1\"" 2>/dev/null; }
+# cut_off: from here on this standby takes nothing from its primary.
+cut_off() {
+	auto=$(pg_data_of "$CL")/postgresql.auto.conf
+	no_primary() { grep -v "^primary_conninfo = " "$auto"; echo "primary_conninfo = '"'"''"'"'"; }
+	put_output "$auto" 0600 postgres:postgres no_primary
+	! pg_down || return 0 # one that is stopped reads it when it starts
+	pg_ctlcluster "$PG_VERSION" "$CL" reload >/dev/null
+	n=0; until [ "$(q "SELECT count(*) FROM pg_stat_wal_receiver")" = 0 ]; do
+		n=$((n + 1)); [ $n -lt 60 ] || fail "$CL is still connected to its primary"; sleep 0.5
+	done
+}
 # pg_down: true only when cluster CL is verifiably not running. WHY says what
 # is still there when it is not.
 pg_down() {
@@ -2319,9 +2330,12 @@ start_units() {
 side_dir() { if [ -n "${DIR:-}" ]; then echo "$DIR"; else pg_data_of "$CL"; fi; }
 case $ACT in
 facts )
+	# A primary that is said to be lost and is not could write over the log while it is read.
+	if [ "${LOST_PRIMARY:-}" = yes ] && [ "$(q "SELECT pg_is_in_recovery()")" = t ]; then cut_off; fi
 	pg_facts "$CL"
 	set -- ${DSN_FILES:-}
 	[ $# = 0 ] || [ ! -s "$1" ] || echo "dsn=$(sed -n "s#.*@\([^/@]*\)/.*#\1#p" "$1" | head -1)" ;;
+here ) echo here ;;
 copy-facts ) pg_dir_facts "$DIR" ;;
 copies )
 	all=$(pg_copies)
@@ -2392,21 +2406,14 @@ up )
 cut-off )
 	# This standby is ahead of its primary, whose log would be written over the one that this
 	# one needs to be promoted. From here on it takes nothing from it.
-	auto=$(pg_data_of "$CL")/postgresql.auto.conf
-	cut_off() { grep -v "^primary_conninfo = " "$auto"; echo "primary_conninfo = '"''"'"; }
-	put_output "$auto" 0600 postgres:postgres cut_off
-	if ! pg_down; then # one that is stopped reads it when it starts
-		pg_ctlcluster "$PG_VERSION" "$CL" reload >/dev/null
-		n=0; until [ "$(q "SELECT count(*) FROM pg_stat_wal_receiver")" = 0 ]; do
-			n=$((n + 1)); [ $n -lt 60 ] || fail "$CL is still connected to its primary"; sleep 0.5
-		done
-	fi
+	cut_off
 	echo "cut off: $CL takes nothing from its primary" ;;
 promote )
 	[ "$(q "SELECT pg_is_in_recovery()")" = f ] || pg_ctlcluster "$PG_VERSION" "$CL" promote >/dev/null || true
 	n=0; until [ "$(q "SELECT pg_is_in_recovery()")" = f ]; do
 		n=$((n + 1)); [ $n -lt ${PROMOTE_TRIES:-60} ] || fail "$CL did not leave recovery"; sleep 1
 	done
+	pg_past_fork "$CL"
 	pg_keep_fork "$(pg_data_of "$CL")"
 	echo "promoted: $CL" ;;
 serve )
@@ -2417,6 +2424,7 @@ serve )
 	# The vault'"'"'s primary, whichever side it is, serves the estate certificate, answers on
 	# the private address, and admits its standby and (when the services are on another
 	# host) the vault application role, all over TLS. What is so already stays.
+	pg_past_fork "$CL"
 	pg_heal "$CL"
 	pg_tls "$CL"
 	again=no doing="its address"
@@ -2725,7 +2733,7 @@ plain() { tool tr -cd 'A-Za-z0-9 ._:/,@()=\n-' | tool sed -E '/^(tl|end|did|hist
 # answer. After any other failure nobody knows what is there (unread).
 facts() {
 	f_rc=0
-	f_out=$(ask_side "$1" ACT=facts DSN_FILES="'$([ "$1" = B ] || echo "$DSN_FILES")'") || f_rc=$?
+	f_out=$(ask_side "$1" ACT=facts LOST_PRIMARY="${2:-}" DSN_FILES="'$([ "$1" = B ] || echo "$DSN_FILES")'") || f_rc=$?
 	if [ "$f_rc" = 0 ] && [ -n "$f_out" ]; then printf '%s\n' "$f_out" | plain; return; fi
 	if [ "$f_rc" = 255 ]; then echo kind=unreachable; else echo kind=unread; fi
 	echo "why=ended with $f_rc$(why_asked)" | plain
@@ -2738,12 +2746,28 @@ both_facts() {
 	[ "$(of A kind)$(of B kind)" != standbyprimary ] || B_FACTS=$(facts B)
 }
 
-# pair_state <vault>: everything that pair_decides decides by.
+# lost_facts: with --old-primary-is-down, and one host that does not answer: the other one is
+# cut off from it first, and reads only the end of its log if that is enough to promote it. The
+# vault is down meanwhile, and all of the log can be tens of GB.
+lost_facts() {
+	for l_s in A B; do
+		l_o=$(other $l_s) l_rc=0
+		ask_side $l_o ACT=here >/dev/null || l_rc=$?
+		[ "$l_rc" = 255 ] || continue
+		l_f=$(facts $l_s yes) || return 1
+		if [ $l_s = A ]; then A_FACTS=$l_f B_FACTS=$(facts B); else B_FACTS=$l_f A_FACTS=$(facts A); fi
+		[ "$(of $l_s kind)$(of $l_s up)" != standbyyes ] || say "$vault: $(of $l_o NAME) does not answer, so $(at $l_s) was cut off from $(at $l_o), before its log was read. If this ends without a promotion and $(of $l_o NAME) comes back, estate.sh rejoin $vault connects them again"
+		return 0
+	done
+	return 1
+}
+
+# pair_state <vault> [lost]: everything that pair_decides decides by. lost: see lost_facts.
 pair_state() {
 	promote_sides "$1"
 	[ -n "$RELEASE_LIB" ] || RELEASE_LIB=$(release_lib) || exit 1
 	rm -f "$STATE/.tool-failed"
-	both_facts
+	if [ "${2:-}" != lost ] || ! lost_facts; then both_facts; fi
 	A_IS=$(of A kind) B_IS=$(of B kind)
 	A_ASK="ask_side A" B_ASK="ask_side B"
 	SAME="" A_MORE="" B_MORE="" FORKED=""
@@ -3237,7 +3261,7 @@ cmd_promote() {
 		* ) fail "--old-primary-is-down takes powered-off or isolated: how the old primary was fenced" ;;
 	esac
 	O_GONE=no
-	pair_state "$want"
+	pair_state "$want" "${down:+lost}"
 	if [ -n "$to" ]; then
 		case $to in "$A_CL" ) t=A ;; "$B_CL" ) t=B ;; * ) fail "--to is $A_CL (on $A_NAME) or $B_CL (on $B_NAME)" ;; esac
 	else t=""; fi

@@ -1178,6 +1178,13 @@ takes nobody new until the host is back and `rejoin` has run. The services and c
 HashiCorp Vault live on the vault host, so while that one is down the vault does not
 answer at all ("Losing a vault host", below).
 
+The standby is cut off from that primary first, also if this then ends in a refusal: `rejoin` connects
+them again. Of its log only the end is read, when that shows that nothing is missing; the rest is in
+its database. So it takes no longer after a big load than on a quiet day. The new primary writes all
+of that to its disk before it serves. **If it cannot, `promote` stops and says not to restart that
+database.** Do not: it could come up without some of its rows, and it is the only copy. Free its disk, run
+`CHECKPOINT` in it as the message says, and then `estate.sh verify`.
+
 **`--to=<cluster>`** says which side becomes the primary when nothing else does: two
 standbys, or two primaries that both have everything. It is refused for a side that lacks something.
 
