@@ -1160,6 +1160,12 @@ pg_tune() {
 		printf 'log_temp_files = 0\n'
 		printf 'log_autovacuum_min_duration = 0\n'
 		printf 'log_min_duration_statement = 5000\n'
+		# The statement and its time, and never its parameters: those of a slow batch are people's
+		# identifiers with their wrapped keys, or sealed card numbers. Nor the row that an error is
+		# about, which is in the DETAIL that terse leaves out.
+		printf 'log_parameter_max_length = 0\n'
+		printf 'log_parameter_max_length_on_error = 0\n'
+		printf 'log_error_verbosity = terse\n'
 		printf 'log_rotation_size = 0\n'
 		printf 'track_io_timing = on\n'
 		printf 'compute_query_id = on\n'
@@ -2051,8 +2057,10 @@ pg_create_standby() {
 # restarted once; if they are not in force then, this ends.
 pg_in_force() {
 	if_conf=/etc/postgresql/$PG_VERSION/$1/conf.d if_again=no if_s=0
+	# What it may write of a statement's parameters. A host of an earlier release does not say.
+	if_log=$(sed -n 's/^log_parameter_max_length = //p' "$if_conf/10-xogta.conf" 2>/dev/null) || true; if_log=${if_log:-*}
 	while :; do
-		if_n=0; until if_is=$(su postgres -c "psql -p $(pg_port_of "$1") -Atqc \"SELECT (SELECT count(*) FROM pg_settings WHERE sourcefile LIKE '$if_conf/%') || ' ' || current_setting('ssl')\"" 2>&1) && [ -n "$if_is" ]; do
+		if_n=0; until if_is=$(su postgres -c "psql -p $(pg_port_of "$1") -Atqc \"SELECT (SELECT count(*) FROM pg_settings WHERE sourcefile LIKE '$if_conf/%') || ' ' || current_setting('log_parameter_max_length') || ' ' || current_setting('ssl')\"" 2>&1) && [ -n "$if_is" ]; do
 			# After a crash it replays its log first, however long that takes.
 			case $if_is in *"starting up"* | *"not yet accepting connections"* | *"not accepting connections"* )
 				if_s=$((if_s + 1)); [ $((if_s % 30)) -ne 0 ] || say "  $1 is starting up: it replays its log"
@@ -2063,8 +2071,12 @@ pg_in_force() {
 			esac
 			if_n=$((if_n + 1)); [ "$if_n" -lt 60 ] || fail "$1 does not say with which settings it runs"; sleep 1
 		done
-		case $if_is in 0* ) ;; *" on" ) return 0 ;; * ) [ -e "$if_conf/20-xogta-tls.conf" ] || return 0 ;; esac
-		[ "$if_again" = no ] || fail "$1 runs without the settings in $if_conf (from there and TLS: $if_is), so without its address, its TLS or its standby's setting. See include_dir in /etc/postgresql/$PG_VERSION/$1/postgresql.conf"
+		case $if_is in
+			0\ * ) ;;
+			*\ $if_log\ on ) return 0 ;;
+			*\ $if_log\ off ) [ -e "$if_conf/20-xogta-tls.conf" ] || return 0 ;;
+		esac
+		[ "$if_again" = no ] || fail "$1 runs without the settings in $if_conf (how many from there, log_parameter_max_length, TLS: $if_is), so without its address, its TLS or its standby's setting, or with people's keys in its log. Something set after them can be why (postgresql.auto.conf). See include_dir in /etc/postgresql/$PG_VERSION/$1/postgresql.conf"
 		say "$1 runs without its settings in $if_conf; it is restarted"
 		if_again=yes; pg_ctlcluster "$PG_VERSION" "$1" restart >/dev/null 2>&1 || true
 	done

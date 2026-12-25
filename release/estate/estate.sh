@@ -1494,7 +1494,16 @@ harvest_host() {
 		done
 		# Postgres logs and the statistics that explain a run.
 		for d in /srv/pg/postgresql/*/*/log /var/lib/postgresql/*/*/log; do
-			[ -d "$d" ] && cp -r "$d" "$t/pglogs/$(echo "$d" | tr / _)" 2>/dev/null
+			[ -d "$d" ] && [ ! -L "${d%/log}" ] || continue # a link to one of the others
+			to="$t/pglogs/$(echo "$d" | tr / _)"; mkdir -p "$to"
+			# Without the lines that have people in them: parameters of statements, and rows and keys
+			# that an error was about. A release before 1.0.0.104 let these into the log.
+			with="DETAIL:  .*(arameters: |Failing row contains|Key \\()" out=0
+			for l in "$d"/*; do
+				[ -f "$l" ] || continue
+				out=$((out + $(grep -cE "$with" "$l"))); grep -vE "$with" "$l" >"$to/$(basename "$l")"
+			done
+			[ "$out" = 0 ] || echo "  $d: $out lines with identifiers, keys or rows were left out. They are still in the files on that host"
 		done
 		for c in $(pg_lsclusters -h 2>/dev/null | awk "{print \$1, \$2, \$3}" | tr " " ":"); do
 			v=${c%%:*}; rest=${c#*:}; cl=${rest%%:*}; port=${rest##*:}
@@ -2120,6 +2129,8 @@ EOF
 	esac
 	if [ -n "$standby" ]; then case ${ours:-0} in 0 )
 		wrong="${wrong:+$wrong; }NONE OF THE SETTINGS IN /etc/postgresql/$v/$cl/conf.d IS IN FORCE, its address and TLS among them: run estate.sh install, which mends that" ;; esac; fi
+	old=$(grep -lsE "DETAIL:  .*(arameters: .1 = |Failing row contains|Key [(])" "$(readlink -f "/var/lib/postgresql/$v/$cl")"/log/* | xargs)
+	[ -z "$old" ] || echo "  $cl: PEOPLE'\''S KEYS OR CARDS ARE IN ITS LOG, from before 1.0.0.104. Delete these files (docs/ESTATE.md, \"Logs of the databases\"): $old"
 	case ",$listen," in *",$THIS_BIND_IP,"* )
 		ss -ltnH "sport = :$port" | awk "{ print \$4 }" | grep -qxF "$THIS_BIND_IP:$port" ||
 			wrong="${wrong:+$wrong; }IT DOES NOT LISTEN on $THIS_BIND_IP:$port, so no other host reaches it: systemctl restart $unit" ;;

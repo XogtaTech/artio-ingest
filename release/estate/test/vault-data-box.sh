@@ -384,6 +384,25 @@ fresh; q 5432 CHECKPOINT; pg_ctlcluster $PG_VERSION keyring stop -m fast; rm -rf
 for i in 1 2 3; do q 5432 CHECKPOINT; here "SELECT pg_logical_emit_message(false, '', repeat('x', 9000))" >/dev/null; done; q 5432 CHECKPOINT; sleep 2; pg_ctlcluster $PG_VERSION keyring_standby stop -m fast; older only
 if ONLY=kr estate install; then bad "a standby was set aside that nobody copies"; else [ -e $P/keyring_standby/standby.signal ] && [ ! -s /tmp/installed ] && grep -q "Run estate.sh rejoin keyring" /tmp/out && estate rejoin keyring && ONLY=kr estate install && ok "is refused, and goes through after rejoin" || bad "an install of the vault's host alone"; fi
 
+echo "-- what a database writes into its log"
+# With the settings of the real pg_tune, of which the boxes otherwise have a stand-in. Everything is slow.
+log_of() { cat "$(readlink -f /var/lib/postgresql/$PG_VERSION/$1)"/log/*; }
+logs() { # logs <file of settings>: both sides with them, a batch as the keyring sends it, and a row that is refused
+	for c in keyring keyring_standby; do { cat "$1"; printf "logging_collector = on\nlog_directory = 'log'\nlog_filename = 'postgresql-%%Y%%m%%d.log'\nlog_min_duration_statement = 0\n"; } >/etc/postgresql/$PG_VERSION/$c/conf.d/90-log.conf; chmod 0644 /etc/postgresql/$PG_VERSION/$c/conf.d/90-log.conf; rm -f "$(readlink -f /var/lib/postgresql/$PG_VERSION/$c)"/log/*; pg_ctlcluster $PG_VERSION $c restart; done
+	until_state 5432 "SELECT 1 FROM pg_stat_replication WHERE sync_state = 'sync'" 1
+	printf '%s\n' "INSERT INTO minted SELECT * FROM unnest(\$1::text[], \$2::bytea[]) \\bind '{holder:4242}' '{\\\\\\\\x${mark}}' \\g" "INSERT INTO minted VALUES ('holder:4343', '\\x$mark')" | su postgres -c 'psql -p 5432 -d keyring -q' >/tmp/out 2>&1
+	printf '%s\n' "SELECT count(*) FROM minted WHERE id = ANY(\$1::text[]) OR ct = ANY(\$2::bytea[]) \\bind '{holder:4242}' '{\\\\\\\\x${mark}}' \\g" | su postgres -c 'psql -p 5433 -d keyring -q' >>/tmp/out 2>&1; sleep 1
+}
+mark=6b65792d6f662d736f6d65626f6479; fresh; q 5432 "CREATE TABLE minted (id text CHECK (id <> 'holder:4343'), ct bytea)"
+# shellcheck disable=SC2034 # read by pg_tune
+(. $E/lib.sh; PG_ETC=/tmp/tuned; for c in keyring keyring_standby; do pg_tune $c primary; done); grep '^log_[pe]' /tmp/tuned/$PG_VERSION/keyring/conf.d/10-xogta.conf >/tmp/settings; cmp -s /tmp/tuned/$PG_VERSION/keyring/conf.d/10-xogta.conf /tmp/tuned/$PG_VERSION/keyring_standby/conf.d/10-xogta.conf || bad "the standby's settings are others"
+: >/tmp/none; logs /tmp/none; for c in keyring keyring_standby; do log_of $c | grep -q "$mark" && log_of $c | grep -q "holder:4242" || bad "the test finds nothing in the log of $c without the settings"; done
+estate verify; grep -q " keyring: PEOPLE'S KEYS OR CARDS ARE IN ITS LOG.*/keyring/log/postgresql-" /tmp/out && grep -q " keyring_standby: PEOPLE'S KEYS OR CARDS ARE IN ITS LOG.*/keyring_standby/log/postgresql-" /tmp/out && ok "verify names old logs that have people's keys, on both sides" || bad "verify and old logs"
+t=/tmp/harvest; mkdir $t; sed -n '/^\t\tfor d in .srv.pg.postgresql.*log/,/^\t\tdone/p' $E/estate.sh >/tmp/harvest.sh; grep -q pglogs /tmp/harvest.sh || bad "what harvest takes of the logs is gone"; . /tmp/harvest.sh >/tmp/out; [ "$(grep -c "lines with identifiers, keys or rows were left out" /tmp/out)" = 2 ] && cat $t/pglogs/*/* | grep -q "duration: " && ! cat $t/pglogs/*/* | grep -v "INSERT INTO minted VALUES" | grep -q "$mark\|holder:4" && ok "  and harvest takes them along without" || bad "harvest and old logs"
+logs /tmp/settings; for c in keyring keyring_standby; do log_of $c | grep -q "duration: .*minted" && ! log_of $c | grep -q "holder:4242\|bind.*$mark\|arameters: \|Failing row" && ok "$c: the statement and its time are there, and nobody's identifier or key" || bad "$c: $(log_of $c | grep "holder:4242\|$mark\|Failing" | head -n 3)"; done
+cat /tmp/settings >>/etc/postgresql/$PG_VERSION/keyring/conf.d/10-xogta.conf; (. $E/lib.sh; pg_in_force keyring) >/tmp/out 2>&1 && ok "  the settings are asked for" || bad "settings in force"
+q 5432 "ALTER SYSTEM SET log_parameter_max_length = -1"; q 5432 'SELECT pg_reload_conf()' >/dev/null; sleep 1; (. $E/lib.sh; pg_in_force keyring) >/tmp/out 2>&1 && bad "a log with parameters is in order" || { grep -q "people's keys in its log" /tmp/out && ok "  and when something else sets them, it says so" || bad "settings that something else sets"; }
+
 echo "-- hosts of an earlier release"
 fresh; echo 'fail() { echo "error: $*" >&2; exit 1; }' >/opt/xogta/keyring/current/role/lib.sh
 estate promote keyring && estate promote keyring && [ "$(rows 5432)/$(rows 5433)" = 100/100 ] && ok "promote and back, with this release's functions" || bad "promote on hosts of an earlier release"

@@ -31,7 +31,7 @@ concurrency:
 
 env:
   # The products the vault roles are built from. Moved with the release that needs them.
-  KEYRING_REF: 796ae98130b4c2161964157e35134f4c757a742a
+  KEYRING_REF: 6fe48bd0fe0dfa96febce9f083fe01ab94c63a16
   CUSTODY_REF: 887689a38e6b0d4e5638ee5c3cfd13a961fada36
 
 jobs:

@@ -575,7 +575,7 @@ Only now, and never while that install is unfinished, put the old unseal key bac
     may keyring && scp "$B/keyring.dump" "$B/keyring-keys.tar" "$B/keyring.sql" "$B/keyring.counts" root@$KR:/root/ &&
     ssh root@$KR 'set -e
       stop() { echo "STOP: $1"; exit 1; }
-      p() { (cd /tmp; runuser -u postgres -- "$@"); }
+      p() { (cd /tmp; PGOPTIONS="-c synchronous_commit=local" runuser -u postgres -- "$@"); }
       there() { [ "$(p psql -XAt -p 5432 -c "select count(*) from pg_database where datname = \$\$$1\$\$")" = 1 ]; }
       triggers() { p psql -XAt -p 5432 -d $1 -c "select concat_ws(chr(32), tgrelid::regclass, tgname, tgenabled) from pg_trigger where not tgisinternal order by 1"; }
       if ! there keyring_empty; then
@@ -755,6 +755,26 @@ one away. The files in `/root` hold keys in the clear:
 `/etc/xogta/keyring.empty`, `custody.empty`, `/var/lib/vault.empty` and the like, on the standbys too, are of the
 empty vault of step 1. What ends in `.cut-<time>` is of a step that was cut short, and holds keys.
 They can go once step 5 is done. Take a new backup.
+
+### Logs of the databases
+
+Both vaults' databases, and their standbys, write a statement that takes longer than five seconds into their log.
+Until 1.0.0.104 with its parameters: for a batch of the keyring the identifiers of its people and their wrapped keys,
+for custody the sealed card numbers. From this release on only the statement and its time are there, and of an
+error not the row it was about.
+
+**An upgrade does not delete the old files.** On every vault host and standby host, as root:
+
+    grep -lsE 'DETAIL:  .*(arameters: .1 = |Failing row contains|Key [(])' /srv/pg/postgresql/*/*/log/* /var/lib/postgresql/*/*/log/*
+
+Each file that this names has such lines; `verify` names them too. Look at what you need of them, and delete them with
+`shred -u <file>`, the one of today after midnight. The directories that end in `.stale-<time>` or `.empty` have a log of
+their own. `estate.sh harvest` and `watch` of earlier releases copied
+these files to the operator's machine, into `pglogs` of each host's results: delete them there too. This one leaves such
+lines out, and says how many.
+
+There is one file a day, and nothing removes them. Keep none longer than 30 days, like the backups: custody's base
+backup and an image of the disk have them inside.
 
 ### What not to do
 
