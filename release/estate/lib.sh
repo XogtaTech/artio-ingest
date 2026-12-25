@@ -425,7 +425,9 @@ tls_prepare() {
 # installed gets it without an install.
 address_before_interface() {
 	printf '# Written by the Artio estate installer: listen on the estate address before its interface is up.\nnet.ipv4.ip_nonlocal_bind = 1\n' \
-		>"${SYSCTL_DIR:-/etc/sysctl.d}/62-xogta-address.conf"
+		>"${SYSCTL_DIR:-/etc/sysctl.d}/.62-xogta-address.new" &&
+		mv -f "${SYSCTL_DIR:-/etc/sysctl.d}/.62-xogta-address.new" "${SYSCTL_DIR:-/etc/sysctl.d}/62-xogta-address.conf" ||
+		fail "could not write ${SYSCTL_DIR:-/etc/sysctl.d}/62-xogta-address.conf; is the disk full?"
 	sysctl -q -w net.ipv4.ip_nonlocal_bind=1 >/dev/null ||
 		fail "net.ipv4.ip_nonlocal_bind cannot be set here; after a restart the services would miss the estate address"
 }
