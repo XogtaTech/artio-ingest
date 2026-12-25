@@ -397,7 +397,15 @@ mkdir -p /work/backup; { echo 'KR=127.0.0.2 KR_DB=127.0.0.2 B=/work/backup'; ste
 fresh; for k in kek kek-restricted; do openssl rand -hex 32 >/etc/xogta/keyring/$k; done; : >/var/lib/keyring/resolve.idx
 { echo 'KR=127.0.0.2 KR_SB=127.0.0.3 CU_SB=127.0.0.3 B=/work/backup'; steps restore-keyring; } >/tmp/back.sh; (cd /work && sh /tmp/back.sh) >/tmp/out 2>&1
 [ "$(rows 5432)/$(rows 5433)" = 100/100 ] && [ ! -e $P/keyring.empty ] && grep -q "^STOP: keyring here is not the empty vault.*rows: 100" /tmp/out && ok "  a vault with rows is not set aside for it" || bad "the restore over a vault with rows"
-q 5432 'TRUNCATE subject'; (cd /work && sh /tmp/back.sh) >/tmp/out 2>&1
+q 5432 'TRUNCATE subject'
+# Cut after a move, and further on: the same block says STOP, and what puts the empty vault back.
+{ echo 'KR=127.0.0.2'; steps restore-keyring-again; } >/tmp/again.sh; (cd /work && sh /tmp/again.sh) >/tmp/out 2>&1; grep -q "^STOP: nothing was set aside" /tmp/out && [ "$(rows 5432)" = 0 ] && ok "  nothing is put back where nothing was set aside" || bad "the empty vault put back over itself"
+for cut in 'mv keyring keyring.empty' 'tar -C keyring -xf' 'mv .etc.xogta.keyring '; do
+	grep -q "$cut" /tmp/back.sh || bad "the block has no \"$cut\""
+	sed "s#$cut.*#&; exit 9#" /tmp/back.sh >/tmp/cut.sh; (cd /work && sh /tmp/cut.sh) >/tmp/out 2>&1; (cd /work && sh /tmp/back.sh) >/tmp/out 2>&1
+	grep -q "^STOP: keyring here is not the empty vault" /tmp/out && (cd /work && sh /tmp/again.sh) >/tmp/out 2>&1 && [ "$(rows 5432)" = 0 ] && [ ! -e $P/keyring.empty ] && [ -s /etc/xogta/keyring/kek ] && ok "  cut at \"$cut\": STOP, and then the empty vault is back" || bad "cut at \"$cut\""
+done
+(cd /work && sh /tmp/back.sh) >/tmp/out 2>&1
 [ "$(rows 5432)" = 150 ] && [ "$(cat /etc/xogta/keyring/kek)" = "$was" ] && ok "the database and the keys are back" || bad "the restore: $(rows 5432) rows"
 estate install && bad "an install replaced the standby of another database" || { grep -q "two different databases" /tmp/out && ok "  an install does not replace the standby, a copy of the empty vault" || bad "an install beside another database"; }
 # The block for the keyring alone. left <what> <words>: it has to leave the standby as it is.

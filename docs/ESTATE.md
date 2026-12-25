@@ -510,8 +510,25 @@ Only now, and never while that install is unfinished, put the old unseal key bac
       cd /tmp; runuser -u postgres -- psql -At -p 5432 -d keyring </root/keyring.sql'
     cat "$B/keyring.counts"
 
-If you see `STOP`, this host has a vault with rows, or this block ran before: find out which before
-you go on. Else you see the cluster `keyring` online, and the same counts twice. The first may be higher by what was
+If you see `STOP`, this host has a vault with rows, or this block ran before. Which of the two is in the
+message: with `rows: 0` or `unknown`, and if you know that this block was cut short, put the empty vault back
+and run the block again from its first line. What the cut run left stays beside it as `.cut-<time>`. With
+other rows, stop and find out whose they are.
+
+<!-- steps: restore-keyring-again -->
+
+    ssh root@$KR 'set -e
+      [ -e /srv/pg/postgresql/17/keyring.empty ] || { echo "STOP: nothing was set aside here"; exit 1; }
+      systemctl stop xogta-artio-keyringd postgresql@17-keyring
+      cut=cut-$(date -u +%Y%m%dT%H%M%SZ)
+      for d in /srv/pg/postgresql/17/keyring /etc/xogta/keyring /var/lib/keyring/resolve.idx; do
+        [ -e "$d.empty" ] || continue
+        [ ! -e "$d" ] || mv "$d" "$d.$cut"
+        mv "$d.empty" "$d"
+      done
+      systemctl start postgresql@17-keyring; sleep 5; pg_lsclusters'
+
+Else you see the cluster `keyring` online, and the same counts twice. The first may be higher by what was
 taken in during the backup, never lower.
 
 If the highest number after "people under KEK" is not 1, the KEK was rotated, and the unit of the new
@@ -540,7 +557,22 @@ vault does not know that. Put the number in before you go on, here for 2:
     cat "$B/custody.counts"
     sh estate.sh unseal
 
-`STOP` means the same as in step 2. Else you see the counts twice, `Initialized true`, `Sealed true`, and then `unsealed`. **`Sealed true` before the
+`STOP` means the same as in step 2. For custody the empty vault is put back with:
+
+<!-- steps: restore-custody-again -->
+
+    ssh root@$CU 'set -e
+      [ -e /srv/pg/postgresql/17/custody.empty ] || { echo "STOP: nothing was set aside here"; exit 1; }
+      systemctl stop xogta-tok-gateway xogta-tok-tokenize xogta-tok-vaultsvc xogta-tok-hmacsvc vault postgresql@17-custody
+      cut=cut-$(date -u +%Y%m%dT%H%M%SZ)
+      for d in /srv/pg/postgresql/17/custody /var/lib/vault /etc/xogta/custody /etc/xogta/vault-unseal.cred; do
+        [ -e "$d.empty" ] || continue
+        [ ! -e "$d" ] || mv "$d" "$d.$cut"
+        mv "$d.empty" "$d"
+      done
+      systemctl start postgresql@17-custody; sleep 5; pg_lsclusters'
+
+Else you see the counts twice, `Initialized true`, `Sealed true`, and then `unsealed`. **`Sealed true` before the
 last line and `unsealed` after it is the proof that the unseal key and `/var/lib/vault` belong
 together.** If it stays sealed, one of the two is of another vault: stop, nothing is lost.
 
@@ -643,7 +675,7 @@ one away. The files in `/root` hold keys in the clear:
     ssh root@$CU 'shred -u /root/custody-base.tar /root/custody-keys.tar'
 
 `keyring.empty`, `custody.empty`, `/var/lib/vault.empty` and the like, on the standbys too, are of the
-empty vault of step 1. They can go once step 5 is done. Take a new backup.
+empty vault of step 1. What ends in `.cut-<time>` is of a step that was cut short, and holds keys. They can go once step 5 is done. Take a new backup.
 
 ### What not to do
 

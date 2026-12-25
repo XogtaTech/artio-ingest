@@ -2753,7 +2753,7 @@ pair_state() {
 			# On a pair that is written to, the log that is asked about can go meanwhile. So one
 			# that runs is asked a second time before it is said that it cannot be compared.
 			if [ "$(of A up)$(of B up)" != yesyes ] || ! compare 2>/dev/null || [ "$SAME" = unknown ]; then
-				[ "$(of A up)$(of B up)" != yesyes ] || both_facts
+				[ "$(of A up)$(of B up)" != yesyes ] || { both_facts; A_IS=$(of A kind) B_IS=$(of B kind); }
 				compare || exit 1
 			fi
 		fi ;;
