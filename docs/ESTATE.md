@@ -157,11 +157,12 @@ Change `VERSION` in the inventory, then:
     sh estate.sh verify
     sh estate.sh resume
 
-A vault that failed over has to be failed back first (`sh estate.sh promote custody`,
-or `keyring`): an install makes the vault host's database the primary. It keeps a
-standby that follows, and copies one again that does not. `install` and `up` ask both hosts of each vault what they hold
-before they touch any, and refuse when the pair is the other way round, or when one of
-them does not answer.
+`install` and `up` ask both hosts of each vault what they hold before they touch any.
+A vault that failed over is installed as it is, with its database where the failover
+put it (a pair that shares one host has to be failed back first). They refuse when a
+host does not answer, when the pair is not in order (`rejoin` first), and on a vault host that holds
+nothing while its standby, or `estate-state`, has a vault: see "Losing a vault host".
+An install keeps a standby that follows, and copies one again that does not.
 
 `install` upgrades the Master before the Agents, which Orchestra needs; keep
 that order if you go host by host with `ONLY`. It restarts the vaults, the
@@ -275,20 +276,37 @@ Some secrets must not come from the operator's machine, and these do not:
 | Postgres replication and application passwords | each vault host | recoverable; reinstall regenerates them |
 | the FF1 key | the source host, once (`/etc/xogta/source-secrets/fpe-key`, 0400) | FPE columns cannot be reproduced |
 
-Back these up the way an HSM partition would be:
+An install makes a key only for a vault that never had one. It asks the database, and
+makes none when it holds rows, when a wrapped key is on the host, or when the database
+cannot be asked, and says what to restore. `XOGTA_VAULT_RESET=yes` is refused beside
+cards for the same reason.
 
-- keyring host: `/etc/xogta/keyring/` (the KEKs, DSN and API token, one 0400 file
-  each), `/etc/xogta/keyring.env`, `keyring-db.env` and `keyring-pg.env`, and the number after
-  `-kek-version` in `xogta-artio-keyringd`;
-- custody host: `/var/lib/vault`, which holds `k_index` and the DEK, and
-  `/etc/xogta/custody-pg.env`;
-- `estate-state/<custody host>/vault-operator.env`, which has the unseal key. **It belongs to
-  one `/var/lib/vault`.** An install that makes a new Vault puts its own there and keeps the one
-  before beside it, with the time in its name: keep it as long as you keep a backup of that Vault.
+### What opens a vault, and what to keep
+
+A vault is its database and what opens it. Keep both, and not in one place.
+
+| | Keys in files, the default | Keys in a KMS |
+|---|---|---|
+| keyring | `/etc/xogta/keyring/`: the KEKs, in the clear, and the number after `-kek-version` in `xogta-artio-keyringd` | the key set: `/etc/xogta/keyring/kms/` **and** `/etc/xogta/keyring-kms.env` |
+| custody | `/var/lib/vault`, and `estate-state/<custody host>/vault-operator.env` with its unseal key | the key set: `/etc/xogta/custody/kms/` **and** `/etc/xogta/custody-kms.env` |
+| to reach the database again | `/etc/xogta/keyring-db.env` and `keyring-pg.env`; `/etc/xogta/custody-pg.env` | the same |
+| elsewhere | | the KMS and its keys, and `KMS_DIR`, which is not to be kept with the copy |
+
+`estate.sh` keeps a copy of all of this but the keys in the clear and what logs in to a KMS, in
+`estate-state/<vault host>/copy-<vault>/`. It takes one after every install and `check`, and
+after every command that changes a key set. So with keys in a KMS a backup of `estate-state` and one of `KMS_DIR` have what a lost vault
+host needs, and with keys in files the first two cells are yours to back up, the way
+an HSM partition would be.
+A copy that differs from the last is kept beside it, by the time it was replaced, and
+a copy is never replaced by one of another vault.
+
+`vault-operator.env` belongs to one `/var/lib/vault`. An install that makes a new Vault puts its own
+there and keeps the one before beside it, with the time in its name: keep it as long as you keep a
+backup of that Vault.
 
 **The keys alone are no backup.** Without the vault's database nobody's key and no card is there,
 and without these files the database opens nothing. How to take both, and how to bring a vault back
-from them, is in "Backups, and a vault restored from a backup alone", below.
+from them when both databases are gone, is in "Backups, and a vault restored from a backup alone", below.
 
 An install makes a key only for a vault without rows. When there are rows and the key
 is missing, or the database cannot be asked, it makes none and says what to restore.
@@ -365,7 +383,8 @@ cannot be told where they are, no copy is made, and the command says why.
 For the case that both hosts of a vault are gone, or both databases. While a standby still
 has the database, use that one: this way loses everything since the last backup.
 
-Not tried yet: a vault whose KEK or `k_index` was rotated, and one with its keys in a KMS. The lines
+If only the vault's own host is lost, see "Losing a vault host": `restore` is for that, also with the keys in
+a KMS. Not tried yet: this way for a vault whose KEK or `k_index` was rotated, and for one with its keys in a KMS. The lines
 are meant to be run as they stand; only the values in the first block of each part
 are yours. "You see" is what must be there before you go on.
 
@@ -462,9 +481,12 @@ every card.
     (cd "$B" && shasum -a 256 -c SHA256SUMS >/dev/null) && echo "backup is whole"
     umask 077; mkdir restore && cp -p estate.sh lib.sh restore/ && cd restore
     cp -Rp "$B/estate-state" "$B/estate.inventory" .
+    find estate-state -mindepth 2 -maxdepth 2 -name 'copy-*' | while read -r c; do mv "$c" "${c%/*}/old-${c##*/}"; done
 
 In this `estate.inventory` put the new public addresses of these hosts. The others may stay as they are. Keep `VERSION`, the names, the private
-addresses and `PARTITIONS` as they were.
+addresses and `PARTITIONS` as they were. `estate-state` keeps a copy of what each vault host had,
+`copy-keyring` and `copy-custody`, and an install refuses a new vault beside the one of another. So the old
+ones got another name above, and those of the empty vault get one in step 4.
 
 **No load may reach the vaults from here until step 6 is done.** Stop Orchestra's loads, again and
 again until it says that none is running:
@@ -614,6 +636,7 @@ first block of step 1 is wrong, or the vault failed over since. Then:
 
 <!-- steps: restore-install -->
 
+    find estate-state -mindepth 2 -maxdepth 2 -name 'copy-*' | while read -r c; do mv "$c" "${c%/*}/empty-${c##*/}"; done
     ONLY="$HOSTS" sh estate.sh install
     cmp "$B/estate-state/$CU_NAME/vault-operator.env" "estate-state/$CU_NAME/vault-operator.env" && echo "the old unseal key is kept"
     ssh root@$KR 'curl -s -o /dev/null -w "keyring ready: %{http_code}\n" http://$(. /etc/xogta/estate.conf; echo $THIS_BIND_IP):18091/ready
@@ -1141,6 +1164,14 @@ primary its synchronous standby, points the services at the new primary, and wai
 to be ready. If the promotion fails, the old primary and the services run again. The vault takes
 nobody new until the new standby is synchronous. The same command fails back.
 
+The two services that hold a key, `artio-keyringd` and custody's `vaultsvc`, are held and not
+stopped: frozen, so nothing writes while the database changes hands. They then read their DSN
+file again and go on with the keys they opened at start. A failover asks nothing for a key, so it
+works while the KMS that keeps them, or custody's own Vault, is down. One that is still starting
+has no key yet; it is stopped, and started on the new primary. A vault installed by v1.10.7 or
+earlier cannot follow its database: there every service is stopped and started, until an install
+of this release.
+
 **`verify` says whose vault it is, and what to run.** `install`, `promote`, `rejoin` and
 `verify` read it from both sides' files, up or down, and from no note of an earlier run. So
 one that was cut short needs nothing special:
@@ -1249,18 +1280,31 @@ history, or refuses the password or the certificate. It opens by itself once tha
 and `rejoin` gives the standby the password there is now. The password itself lies in `/run`
 for the moment in which Postgres connects, for the postgres user alone.
 
+An install over a failed-over estate leaves the database where it is. The
+promoted cluster stays the primary, and is never dropped for a base backup.
+
 ### Losing a vault host
 
-When the vault host itself is gone, its standby has the database and your backup has
-the keys. **This release has no command that puts the two together on a new host.** An
-install would make a new and empty vault there, so `install` refuses on an empty vault
-host whose standby holds data, promoted or not. Until a release brings that command:
+The database went on at the standby. The host needs its keys, and the word where
+that database is; a plain install would make a new and empty vault and clone the
+standby from it. So `install` refuses on a vault host that holds nothing while its
+standby has a database, promoted or not, or while `estate-state` has a copy of its
+vault. Until the host is back, leave the standby host as it is.
 
-- Leave the standby host as it is, and running. It holds the vault's only database. Do
-  not install it again, drop its cluster, or free its disk.
-- Keep the backup of the keys ("What each host generates for itself", above) and
-  `estate-state`. The database cannot be read without them.
-- The vault serves nothing meanwhile: no key, token or reveal.
+    sh estate.sh promote keyring --old-primary-is-down=powered-off
+    # a new host, at the old one's address
+    ONLY=kr sh estate.sh push
+    sh estate.sh restore keyring        # from estate-state/kr/copy-keyring
+    ONLY=kr sh estate.sh install        # on the promoted database, as its standby
+    sh estate.sh promote keyring        # when convenient, back to this host
+
+The same with `custody` and its host. `restore` refuses a host that has a vault
+already, and one whose standby was not promoted. With keys in files it says which
+to put back from your own backup before the install: the KEKs into
+`/etc/xogta/keyring/`, with `KEK_VERSION=<number>` on that host's line in the inventory (1 if the KEK was
+never rotated), or custody's `/var/lib/vault`. Custody's shard files are not
+restored; the tokenize service reads the index again from the database at its first
+start.
 
 An install by v1.10.7 or earlier did replace such a database. What it replaced is still
 on that host, beside the new one, as
@@ -1369,6 +1413,318 @@ The steps are in artio-custody's README, "Rotation". On an estate, three things 
 - An install that finds several versions of `k_index` and no `-key-version` in the unit takes
   the one hmacsvc has logged at each start. If it logged two, the install stops:
   give the right one as `K_INDEX_VERSION=<number>` on that host's line in the inventory.
+
+## Keys in a KMS
+
+By default the keyring's KEKs are hex files on its host, and custody's `k_index` and DEK
+are secrets in the HashiCorp Vault on its own. Either vault can keep its keys in a KMS
+instead, and later move from that KMS to another with the approval of whoever answers for
+the one it leaves. What that protects, and what it does not, is in artio-keyring's
+[ADR 0003](https://github.com/xogtatech/artio-keyring/blob/main/docs/adr/0003-keks-are-wrapped-by-a-kms.md)
+and [ADR 0004](https://github.com/xogtatech/artio-keyring/blob/main/docs/adr/0004-a-vault-moves-between-kmss-with-approval.md),
+and in artio-custody's
+[ADR 0001](https://github.com/xogtatech/artio-custody/blob/main/docs/adr/0001-keys-wrapped-by-a-kms.md).
+
+| `KMS=` | |
+|---|---|
+| `vault-transit` | HashiCorp Vault Transit |
+| `ranger-kms` | Ranger KMS |
+| `aws-kms`, `gcp-kms`, `azure-keyvault` | AWS KMS, Google Cloud KMS, Azure Key Vault and Managed HSM. Tested against simulated servers and not yet against the real services |
+
+The vault host then has a **key set**: its keys as ciphertext, which one KMS opens, and
+the vault's login to that KMS. After a move from one KMS to another it has two, of the KMS in
+use and of the previous one, with the same keys. An estate is installed on files and
+then moved, one vault at a time, whether it is new or holds data. No row and no token
+changes. `install` never moves a vault.
+
+### What a KMS needs
+
+**In the KMS**, make four keys for the vaults and one for the approver, and these logins. No
+login gets more than its line.
+
+| Login | May | Who has it |
+|---|---|---|
+| `keyring` | open with both keyring keys | the keyring host |
+| `custody-hmac` | open with the index key | the custody host |
+| `custody-vault` | open with the DEK's key | the custody host |
+| `custodian` | wrap with all four | you, in `KMS_DIR`. It is lent to a vault host's memory for one command |
+| the approver's | wrap and open with the approver's key | the approver alone, on a machine of their own |
+
+A secret id must not be single-use: a service logs in at every start. In Ranger KMS, to
+open is `Decrypt EEK`, and to wrap takes `Generate EEK` **and** `Decrypt EEK`, because
+generating returns only the encrypted key. So there the custodian can open what they wrap
+as well; in Vault Transit they cannot.
+
+**On the machine you run `estate.sh` from**, `KMS_DIR` (`./estate-kms` unless the inventory
+says another) has a directory for each KMS, under a name you give it:
+
+    estate-kms/vault-a/kms.conf           which KMS it is, and its keys
+    estate-kms/vault-a/approver.pub       from its approver, below
+    estate-kms/vault-a/keyring/           a login: kms.env and the files it names
+    estate-kms/vault-a/custody-hmac/
+    estate-kms/vault-a/custody-vault/
+    estate-kms/vault-a/custodian/
+
+    # kms.conf
+    KMS=vault-transit
+    KEY_OPERATIONAL=transit/keyring-operational
+    KEY_RESTRICTED=transit/keyring-restricted
+    KEY_K_INDEX=transit/custody-index
+    KEY_DEK=transit/custody-dek
+
+    # keyring/kms.env; @file is a file beside it
+    VAULT_ADDR=https://vault.bank.example:8200
+    VAULT_CACERT=@ca.pem
+    VAULT_ROLE_ID=6f2c...
+    VAULT_SECRET_ID_FILE=@secret-id
+
+`release/estate/kms-examples/` has a `kms.conf` and a `kms.env` for each KMS above. The
+variables of the clouds are in artio-keyring's
+[cloud-kms.md](https://github.com/xogtatech/artio-keyring/blob/main/docs/cloud-kms.md).
+
+**Keep `KMS_DIR` and `estate-state` apart, in different backups too.** `estate-state` has a
+copy of each key set, and `KMS_DIR` the logins that open it: together they open the keys.
+To bring a lost vault host back you need both.
+
+**The approver** has `tok-keys`, from `xogta-approver-<version>-<os>-<arch>.tar.gz` of the
+release, on their own machine, for macOS or Linux. It makes the key they sign with, which
+their KMS keeps, and prints what goes into `approver.pub`:
+
+<!-- steps: approver-new -->
+
+    tok-keys set approver-new -kms vault-transit -kms-key transit/approver \
+      -identity ./login -approver-key ./approver.key >approver.pub
+
+It also prints a fingerprint. Read it to each other by telephone: it is what the vault
+trusts from then on. One approver for each KMS signs for both vaults, each move by itself.
+
+On Linux the program locks its memory, so that the key reaches no swap, and stops with
+"refusing to hold key material: ... mlockall" when the limit for that is low, as it is for an
+ordinary user. This raises it for the shell it is typed in, and needs `sudo` once:
+
+    sudo prlimit --memlock=unlimited --pid $$
+
+### From files into a KMS
+
+Install this release first. Then, for each vault:
+
+<!-- steps: move -->
+
+    sh estate.sh key-custody keyring move vault-a
+    sh estate.sh key-custody keyring check
+    sh estate.sh key-custody keyring forget
+    sh estate.sh key-custody custody move vault-a
+    sh estate.sh key-custody custody check
+    sh estate.sh key-custody custody forget
+
+- `move` wraps the keys on the vault host, opens every one again with the vault's own login,
+  compares it with the one it came from, and only then restarts the vault on them. So a KMS
+  that refuses the vault costs no outage. A vault that does not come up goes back to its
+  files, and says so. A move that did not finish leaves nothing and is run again as it is.
+  A version of custody's keys that is soft-deleted in its Vault is still a key: `move`
+  stops until you undelete or destroy it.
+- `check` is clean when both services have opened stored rows with every key they hold rows
+  for, every key opens now, and the standby has the same vault id and the same rows. Until
+  it is, keep the files.
+- `forget` destroys the hex files, or every version of both keys in custody's Vault, where
+  their empty entries stay. One that was cut short is run again as it is. A clean `check` is not enough for it: at that moment the vault host opens every key
+  and compares it with the one it is about to destroy. One that is missing, extra or different
+  stops it, and so does a card under a DEK that is not among them, which takes reading
+  every row: minutes on a large vault. And so does a copy in `estate-state` that is not of
+  the same key set. It cannot reach backups, snapshots and images of the host: those still
+  hold the keys. Destroy them, or rotate. No approver is ever asked for a copy like that,
+  so a second KMS is refused until `forget` has run.
+- **A vault that lacks a KEK its rows need** can be moved, with a loud warning. `forget` is
+  refused: if that KEK is found, in a safe or an old backup, it can be added to the hex files as
+  a prior one, and not to a key set. `check` and `verify` fail on it, on hex files as well, and
+  name the kind, the version and how many rows. It is what is left when both old KEKs were
+  destroyed after a rotation, as earlier releases said "can be retired" without looking at the
+  copies retained past an erasure. Do not purge those copies to get past it.
+- `back`, before `forget`, returns to the files.
+
+Then say in the inventory where the vaults are meant to be, `KMS=vault-a`. It moves nothing:
+`status` tells you when a vault is somewhere else.
+
+**Do not install an earlier release over a vault whose keys are in a KMS.** It knows nothing of
+key sets. After `forget`, 1.0.0.103's install makes no key: the keyring's stops, with the vault
+running on, and custody's leaves custody down, without a wrong token. Install this release
+again and the vault comes back. Its `promote` and `rejoin` stop and start the services where
+this release's hold them, so they need the KMS. And with `XOGTA_VAULT_RESET=yes` it deletes custody's
+Vault without looking at the database: never set that on a vault that holds cards.
+
+A vault's units name the directory of the version they were installed with,
+`/opt/xogta/<vault>/versions/<version>`, and no longer `current`. So to go back to another
+release, install it; changing the link `current` moves no service.
+
+### From one KMS to another
+
+The new KMS needs what is above, and an approver of its own. The approver of the KMS **in
+use** has to agree. First the request; `estate.sh` says where it put it:
+
+<!-- steps: request -->
+
+    sh estate.sh key-custody keyring request vault-b
+    sh estate.sh key-custody custody request vault-b
+
+Bring both to the approver. On their machine they read what they sign, answer yes, and
+give you what it prints. It says which vault, from where, to where, and who approves there:
+
+<!-- steps: approve-switch -->
+
+    tok-keys set approve -kms vault-transit -kms-key transit/approver \
+      -identity ./login -approver-key ./approver.key \
+      -request request-keyring-switch >approval-keyring
+    tok-keys set approve -kms vault-transit -kms-key transit/approver \
+      -identity ./login -approver-key ./approver.key \
+      -request request-custody-switch >approval-custody
+
+An approval is good for a day, for that vault with the keys it has, and for one move:
+
+<!-- steps: switch -->
+
+    sh estate.sh key-custody keyring switch vault-b approval-keyring
+    sh estate.sh key-custody keyring check
+    sh estate.sh key-custody custody switch vault-b approval-custody
+    sh estate.sh key-custody custody check
+
+`switch` restarts the vault, once every key has been opened through the new KMS and
+compared. It refuses while the vault's database pair is not in order. A vault that does not
+come up goes back to the KMS it was on.
+
+**How long new people or cards wait** is the time that the restart takes, and nothing else: the
+keys are wrapped and opened through the new KMS before it, while the vault serves. The restart
+opens the keys again, so a slow KMS makes it longer, and so does a large vault, which reads its
+index: on a vault of many millions of rows, measure it on a copy first, and `forget` and
+`reseal` too, which read every row. `move`, `switch` and `back` say before they begin how long
+the last restart took on that host. A caller that is refused meanwhile tries again. If the vault has to go back, that is a
+second restart, after a wait for the first.
+
+The vault now has both key sets. **Keep the previous KMS running and the vault's logins to
+it valid** until you are sure of the new one: it is the way back, and without it no key can be
+rotated. `verify` opens the keys through both and warns loudly when the previous one does
+not. When you no longer need it, its approver, the one who signed the move, gives it up:
+
+<!-- steps: request-retire -->
+
+    sh estate.sh key-custody keyring request-retire
+    sh estate.sh key-custody custody request-retire
+
+<!-- steps: approve-retire -->
+
+    tok-keys set approve -kms vault-transit -kms-key transit/approver \
+      -identity ./login -approver-key ./approver.key \
+      -request request-keyring-retire >approval-keyring
+    tok-keys set approve -kms vault-transit -kms-key transit/approver \
+      -identity ./login -approver-key ./approver.key \
+      -request request-custody-retire >approval-custody
+
+<!-- steps: retire -->
+
+    sh estate.sh key-custody keyring retire approval-keyring
+    sh estate.sh key-custody custody retire approval-custody
+
+Then revoke the vault's logins there. A key set of before the move still opens through that
+KMS, in every backup, for as long as its keys exist.
+
+### The KMS is down, lost, or held to ransom
+
+Nothing that runs is affected, `promote` and `rejoin` included: a running vault has its keys
+in memory. A vault host that restarts then waits, and comes up by itself when the KMS is
+back. **So do not restart a vault host, nor its services, while the KMS does not answer.**
+
+If the KMS will not come back, or you no longer trust it, and the previous one is still
+there, go back. It asks nothing of the KMS it leaves, and nobody's approval:
+
+<!-- steps: ransomware -->
+
+    sh estate.sh key-custody keyring back
+    sh estate.sh key-custody keyring check
+    sh estate.sh key-custody custody back
+    sh estate.sh key-custody custody check
+
+If somebody else could use the KMS that you left, and may have had a key set as well, from a
+vault host, a backup or `estate-state`, they could open the keys. Rotate them then (below).
+
+Without a previous KMS the way back is the KMS's own backup. **When its keys are lost for good,
+so is the vault.** Protect them from deletion, and back the KMS up as you would the vault.
+
+### A vault host lost, with its keys in a KMS
+
+"Losing a vault host", above, with `KMS_DIR` at hand. `restore` puts the copy and the logins
+on the new host, opens every key there, and changes nothing when one does not open:
+
+<!-- steps: lost-host -->
+
+    sh estate.sh promote keyring --old-primary-is-down=powered-off
+    ONLY=kr sh estate.sh push
+    sh estate.sh restore keyring
+    ONLY=kr sh estate.sh install
+    sh estate.sh promote keyring
+
+When the KMS in use is gone as well, the previous one opens the same keys. The vault then
+comes back on that one:
+
+<!-- steps: lost-host-previous -->
+
+    sh estate.sh promote custody --old-primary-is-down=powered-off
+    ONLY=cu sh estate.sh push
+    sh estate.sh restore custody --through=previous
+    ONLY=cu sh estate.sh install
+    sh estate.sh promote custody
+
+### Logins, rotation, and what is watched
+
+    sh estate.sh key-custody keyring identity vault-a    # renewed logins, from KMS_DIR
+    sh estate.sh key-custody keyring add operational     # a new KEK, for new people
+    sh estate.sh key-custody keyring add restricted      # and for the copies kept past an erasure
+    sh estate.sh key-custody custody add dek             # a new DEK, for new cards
+    sh estate.sh key-custody custody reseal              # the cards there are, under it as well
+    sh estate.sh key-custody custody remove dek.1        # one that no card needs any more
+    sh estate.sh key-custody keyring rewrap              # after the KMS's own key was rotated
+
+- `identity` takes a login once it opens every key, for the KMS in use or the previous one.
+  The vault uses it at its next start, so leave the old one valid until then.
+- `add` makes a key in both key sets, takes the copy, and only then restarts the vault, so no row
+  is ever under a key that is in one place. While a previous KMS that is not retired does not
+  answer, it refuses and says so. For `k_index` go on with the steps in artio-custody's
+  README, "Rotation": `estate.sh key-custody custody rotate <phase> <flags>` runs each phase
+  with the key set.
+- The rows there are move with artio-keyring's own `rotate -kind operational|restricted`, each
+  with its own approval. It says what is still under the other one: keep that KEK until nothing is.
+- `remove` asks the database, and refuses while a row needs the key. A backup or an older copy
+  can still need it.
+- Only `remove` and `rotate` can mark a version of custody's keys as retired in its database. They
+  use a login that exists there while they run. For that the database has to be on the custody
+  host: run `promote` first after a failover.
+
+One command of a vault runs at a time, whoever starts it. An install does not begin while one is
+at work, nor does one while an install works on that vault's host; do not start one during the
+rest of an install either. A connection
+that breaks does not end the command on the vault host: `estate.sh` then says that it is not
+known how it ended, and the next command is refused, with who holds the vault and since when.
+When it has ended, `estate.sh key-custody <vault> clear` takes away what it left. It refuses
+while one is running. Then look at `status`, and run `check`, which takes a copy.
+
+If a command hangs for good, end it on the vault's host as root, and then `clear`:
+
+    pgrep -af key-custody.sh                             # what it is, and since when: ps -p <pid> -o lstart
+    pkill -f '/keyring/current/role/key-custody.sh'      # or /custody/
+    grep -ls KEY_CUSTODY_LOCK= /proc/[0-9]*/environ      # what it started and is still there: kill <pid>
+
+Each of them can be cut: the vault is on the key set it had or on the new one, `status` says
+which, and a `forget` that was cut is run again.
+
+Every command that changes something writes a line before it and one of how it ended into
+`estate-state/fence-audit.log`: the vault, the KMSs and the approver. When one fails, the host is
+asked which KMS the vault is on, as a check at the end can fail after the move is done. The approver's KMS
+has the signing in its own log.
+
+`status` says which KMS each vault is on and which was the previous one, when each last
+opened the keys, and when the CA it is verified with ends. It asks no KMS. `verify` does, and
+fails when the one in use does not open the keys, when the file that puts a vault on its key
+set is gone, and when a command that was cut short left a login on the host. It goes to the KMSs at most once an hour,
+however often you run it, so it neither locks a login out nor fills the KMS's log; `check`
+asks now.
 
 ## Reading data back: reveal
 

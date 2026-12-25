@@ -91,6 +91,14 @@ step "firewall"
 fw_apply "$TRANSPORT" "$PRIVATE_CIDR" "${SSH_PORT:-22}" "${MESH_PORT:-51820}"
 
 step "base backup"
+# After a failover this cluster is the vault's primary, and the one on the vault's
+# host follows it. An install leaves it so.
+cl="${STANDBY_OF}_standby"
+if pg_facts "$cl" | grep -qx kind=primary; then
+	pg_ctlcluster "$PG_VERSION" "$cl" start >/dev/null 2>&1 || true # it may be up
+	say "done: $cl was promoted and is the primary of $STANDBY_OF; it stays as it is"
+	exit 0
+fi
 # The primary is installing at the same time; pg_create_standby retries until
 # it is listening with the estate's certificate rather than the distribution's.
 say "attaching to $STANDBY_PRIMARY_IP:$PRIMARY_PORT (retries while the primary finishes installing)"

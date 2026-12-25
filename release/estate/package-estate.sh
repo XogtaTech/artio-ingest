@@ -13,6 +13,9 @@
 #   <outdir>/latest.txt                                       the default version
 #   <outdir>/<version>/xogta-<role>-<version>-<os>-<arch>.tar.gz
 #   <outdir>/<version>/xogta-<role>-<version>-<os>-<arch>.BUILDINFO.txt
+#   <outdir>/<version>/xogta-approver-<version>-<os>-<arch>.tar.gz   tok-keys alone, for the
+#                                             machine of whoever approves a move
+#                                             from one KMS to another (docs/ESTATE.md)
 #   <outdir>/<version>/SHA256SUMS                         archives and inventories
 #
 # Each archive carries BUILDINFO.txt (`go version -m` per binary) and its own
@@ -24,6 +27,8 @@
 #                                             servers, and every other platform
 #                                             in package.sh is a workstation
 #   XOGTA_ROLES="keyring custody source"      default is all of them
+#   XOGTA_APPROVER_TARGETS="darwin/arm64"     default is linux and darwin, amd64
+#                                             and arm64; made with the custody role
 #   XOGTA_ALLOW_DIRTY=yes                     rehearse from uncommitted trees
 #   XOGTA_SET_LATEST=no                       publish without moving latest.txt
 #   XOGTA_COMPONENT_VERSIONS="artio-ingest=1.6.0.1.0.0.0-1 artio-keyring=..."
@@ -89,6 +94,24 @@ for sibling in artio-keyring artio-custody artio-etl mainframego; do
 	fi
 done
 
+# The units send these two a SIGHUP to follow a failover, and only from these
+# releases on do they take it as that: an earlier one would end.
+for need in artio-keyring/keyvault/cmd/artio-keyringd/follow.go artio-custody/vaultsvc/cmd/vaultsvc/follow.go; do
+	if [ ! -f "$estate/$need" ]; then
+		echo "OLD_SIBLING: ${need%%/*} is earlier than v1.7.0, which this installer needs." >&2
+		exit 1
+	fi
+done
+
+# The vault roles keep keys in key sets, and give the two repositories' programs commands
+# that only these releases on have.
+for need in artio-keyring/kms/set/command.go artio-custody/tokenizesvc/keyversions/keyversions.go; do
+	if [ ! -f "$estate/$need" ]; then
+		echo "OLD_SIBLING: ${need%%/*} has no key sets, which this installer needs." >&2
+		exit 1
+	fi
+done
+
 if command -v sha256sum >/dev/null 2>&1; then
 	sha256() { sha256sum "$@"; }
 elif command -v shasum >/dev/null 2>&1; then
@@ -133,6 +156,7 @@ artio-custody/tokenizesvc:./cmd/tokenize:tok-tokenize
 artio-custody/vaultsvc:./cmd/vaultsvc:tok-vaultsvc
 artio-custody/hmacsvc:./cmd/hmacsvc:tok-hmacsvc
 artio-custody/rotatesvc:./cmd/rotate:tok-rotate
+artio-custody/keycustody:./cmd/tok-keys:tok-keys
 artio-custody/core:./cmd/schemagen:tok-schemagen
 artio-custody/core:./cmd/shardinit:tok-shardinit"
 
@@ -250,7 +274,7 @@ pg_stat_replication pg_stat_wal_receiver pg_read_all_stats pg_is_in_recovery
 pg_prewarm pg_roles pg_authid pg_replication_slots pg_tables pg_class pg_namespace
 tls_cert_file tls_key_file tls_min_version"
 
-for rolefile in "$here"/release/estate/roles/*/setup.sh "$here"/release/estate/roles/*/run.sh; do
+for rolefile in "$here"/release/estate/roles/*/setup.sh "$here"/release/estate/roles/*/run.sh "$here"/release/estate/roles/*/key-custody.sh; do
 	[ -r "$rolefile" ] || continue
 	# Command position is not only the start of a line: the helper that went
 	# missing was reached through "if pg_tls ...", and mem_mb is only ever
@@ -258,7 +282,7 @@ for rolefile in "$here"/release/estate/roles/*/setup.sh "$here"/release/estate/r
 	# which is how a guard against this defect failed to catch this defect.
 	# Comments go first so that prose naming a helper cannot fail a build.
 	called=$(sed 's/#.*//' "$rolefile" |
-		grep -oE '(^|[[:space:];&|(){}]|\$\()[[:space:]]*(pg_[a-z0-9_]+|fw_[a-z0-9_]+|tls_[a-z0-9_]+|metrics_[a-z0-9_]+|storage_[a-z0-9_]+|net_[a-z0-9_]+|host_[a-z0-9_]+|install_unit|docker_install|bucket_ready|ensure_user|write_secret_env|wait_http|rand_hex|numa_nodes|mem_mb|need_root|os_check|pkg_install|kube_secret|dockerconfigjson)' |
+		grep -oE '(^|[[:space:];&|(){}]|\$\()[[:space:]]*(pg_[a-z0-9_]+|fw_[a-z0-9_]+|tls_[a-z0-9_]+|metrics_[a-z0-9_]+|storage_[a-z0-9_]+|net_[a-z0-9_]+|host_[a-z0-9_]+|kms_[a-z0-9_]+|unit_log|vault_db|install_unit|docker_install|bucket_ready|ensure_user|write_secret_env|wait_http|rand_hex|numa_nodes|mem_mb|need_root|os_check|pkg_install|kube_secret|dockerconfigjson)' |
 		grep -oE '[a-z0-9_]+$' | sort -u)
 	for fn in $called; do
 		skip=no
@@ -535,6 +559,25 @@ artio-orchestra/deploy/helm/postgres:-:-" "$root"
 		rm -rf "$root"
 	done
 done
+
+# What an approver signs with, on their own machine and no server.
+case " $roles " in *" custody "* )
+	for target in ${XOGTA_APPROVER_TARGETS:-linux/amd64 linux/arm64 darwin/amd64 darwin/arm64}; do
+		os=${target%/*} arch=${target#*/}
+		name="xogta-approver-$version-$os-$arch"
+		root="$work/$name"
+		mkdir -p "$root"
+		printf '  %-14s %-8s %s\n' "$target" approver tok-keys
+		( cd "$estate/artio-custody/keycustody" && CGO_ENABLED=0 GOOS=$os GOARCH=$arch \
+			go build -trimpath -buildvcs=false -ldflags "$(stamp_for artio-custody)" -o "$root/tok-keys" ./cmd/tok-keys )
+		! grep -q -F "$estate" "$root/tok-keys" || { echo "PATH_LEAK: $name contains $estate" >&2; exit 1; }
+		cp "$here/LICENSE" "$root/LICENSE"
+		copy_notices "artio-custody/keycustody:./cmd/tok-keys:tok-keys" "$root"
+		printf '%s\n' "$version" >"$root/VERSION"
+		( cd "$work" && tar $tarflags -cf - "$name" | gzip -9 >"$stage/$name.tar.gz" )
+		rm -rf "${root:?}"
+	done ;;
+esac
 
 # Nothing from the Kerberos test cluster (tests/kerberos-cdp) is released.
 sh "$here/ci/no-test-jars.sh" "$stage"/*.tar.gz

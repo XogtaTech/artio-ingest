@@ -4,6 +4,8 @@
 . /test/vault-box.sh
 D=/var/lib/postgresql/$PG_VERSION P=/srv/pg/postgresql/$PG_VERSION
 here() { su postgres -c "PGOPTIONS='-c synchronous_commit=local' psql -p ${2:-5432} -d keyring -qtAc \"$1\"" 2>/dev/null; }
+# refuses <what> <words> <command>...: and no role ran.
+refuses() { r_what=$1 r_words=$2; shift 2; if estate "$@"; then bad "$r_what: it went through"; else [ ! -s /tmp/installed ] && grep -q -- "$r_words" /tmp/out && ok "$r_what" || bad "$r_what"; fi; }
 lib() { (. $E/lib.sh; . /etc/xogta/estate.conf; set +e; "$@"); }
 copies() { find $P $D -maxdepth 1 \( -name '*.stale-*' -o -name '*.removing-*' -o -name '*.cloning' \) | sort | xargs; }
 
@@ -13,7 +15,16 @@ was=$(stat -c %i $P/keyring_standby); again 100/100 "an install over a healthy p
 : >/tmp/no-greeting; estate rejoin keyring && grep -q "nothing to do" /tmp/out && ok "  and no host that greets at a login: the pair is in order" || bad "without a greeting"; rm /tmp/no-greeting
 [ "$(stat -c %i $P/keyring_standby)" = "$was" ] && ok "  its standby follows, and is not copied again" || bad "a standby in order was copied again"
 
+echo "-- both databases gone, and a copy of the vault's files kept"
+fresh; drop keyring keyring_standby; mkdir -p /work/estate-state/kr/copy-keyring
+refuses "both databases gone, and a copy of the vault's files kept" "is of one it had" install
+mv /work/estate-state/kr/copy-keyring /work/estate-state/kr/copy-keyring.20260101T000000Z
+refuses "and a copy that was never put in its place" "is of one it had" install
+rm -r /work/estate-state/kr/copy-keyring.*
+
+kek_part() { (echo 'set -eu; . /estate/lib.sh; . /etc/xogta/secrets.env; PG_PORT=5432 ENVFILE=/etc/xogta/keyring.env primary_at='; part keyring '^SECRETS=\/etc' '^if \[ ! -s "\$SECRETS\/api-token"') >/tmp/kek.sh; sh /tmp/kek.sh >/tmp/out 2>&1; }
 echo "-- what a replaced side leaves"
+fresh # the databases were dropped above
 minting() { for w in 1 2 3 4; do (i=0; while su postgres -c "psql -p 5432 -d keyring -qc 'INSERT INTO subject VALUES ($w$i)'" 2>/dev/null; do i=$((i + 1)); done) & done; }
 q 5432 "CREATE TABLE dek (id int, ct text); INSERT INTO dek VALUES (1, 'WRAPPED-KEY-OF-SOMEBODY')"; q 5432 CHECKPOINT; sleep 1
 minting; sleep 2
@@ -423,7 +434,6 @@ su postgres -c "touch $P/keyring_standby/standby.signal"; pg_ctlcluster $PG_VERS
 estate install && [ "$(rows 5432)/$(rows 5433)" = 150/150 ] && [ "$(q 5432 "SELECT sync_state FROM pg_stat_replication")" = sync ] && [ "$(cat /etc/xogta/keyring/kek)" = "$was" ] && ok "  and with that set aside it goes through, with every row on both sides" || bad "the install over the restored vault: $(rows 5432)/$(rows 5433)"
 mv $B/systemctl.stub $B/systemctl; rm $B/scp; rm -rf $P/*.empty
 
-kek_part() { (echo 'set -eu; . /estate/lib.sh; . /etc/xogta/secrets.env; PG_PORT=5432 ENVFILE=/etc/xogta/keyring.env'; part keyring '^SECRETS=\/etc' '^if \[ ! -s "\$SECRETS\/api-token"') >/tmp/kek.sh; sh /tmp/kek.sh >/tmp/out 2>&1; }
 echo "-- the KEKs lost, and the rows not"
 fresh
 no_kek() { # no_kek <what> <words>
@@ -447,13 +457,13 @@ mkdir -p /var/lib/vault /run/xogta
 printf 'disable_mlock = true\nstorage "file" { path = "/var/lib/vault" }\nlistener "tcp" {\n address = "127.0.0.1:8200"\n tls_disable = true\n}\n' >/etc/vault.hcl
 vault_up() { [ ! -s /tmp/vault.pid ] || kill "$(cat /tmp/vault.pid)" 2>/dev/null; sleep 1; vault server -config=/etc/vault.hcl >/tmp/vault.log 2>&1 & echo $! >/tmp/vault.pid; n=0; until vault status >/dev/null 2>&1 || [ $? = 2 ] || [ $n -gt 20 ]; do n=$((n + 1)); sleep 0.5; done; }
 {
-	echo 'set -eu; . /estate/lib.sh; PG_PORT=5434 VAULT_UNSEAL=local VAULT_CACERT=/dev/null'
+	echo 'set -eu; . /estate/lib.sh; PG_PORT=5434 VAULT_UNSEAL=local VAULT_CACERT=/dev/null CONF=/etc/xogta/custody BIN=/tmp/bin'
 	echo 'vault_wait() { sleep 1; }; unseal_key_here() { cat /tmp/here-key 2>/dev/null; }'
 	echo 'systemctl() { case "$*" in "stop vault" ) kill "$(cat /tmp/vault.pid)"; sleep 1 ;; "start vault" ) c=$(sed -n "s/.*-config=//p" /run/systemd/system/vault.service.d/*.conf 2>/dev/null) || c=""; echo "${c:-usual}" >>/tmp/configs; vault server -config="${c:-/etc/vault.hcl}" >/tmp/vault.log 2>&1 & echo $! >/tmp/vault.pid; sleep 2 ;; "restart vault" ) systemctl stop vault; systemctl start vault ;; esac; }'
 	echo 'curl() { cat >/dev/null; vault operator unseal "$VAULT_UNSEAL_KEY" >/dev/null; }'
 	part custody '^UNSEAL_CRED=' '^install -d -m 0700 \/run\/xogta'
 	echo 'HANDOFF_ENV=/run/xogta/handoff VAULT_UNSEAL_KEY=${KEY:-} VAULT_ROOT_TOKEN=${ROOT:-} VAULT_INSTALLER_SECRET_ID= handoff=no'
-	part custody '^# cards_here' '^vault_init() {'
+	part custody '^# opens_keys: whether the key set' '^vault_init() {'
 	part custody '^vault_init() {' '^# ---- An administrative token' | sed 's#/etc/vault.d/vault.hcl#/etc/vault.hcl#'
 	part custody '^	# However this ends, the root token' '^	# Set up with the root token' | sed -e '1i if [ -n "$VAULT_ROOT_TOKEN" ]; then export VAULT_TOKEN=$VAULT_ROOT_TOKEN' -e '/^	trap /d'
 	echo 'fi'
@@ -488,6 +498,20 @@ vault_up # sealed, and its key gone
 before=$(sum)
 no_keys "custody: XOGTA_VAULT_RESET does not destroy the keys of cards" "Nothing was destroyed" XOGTA_VAULT_RESET=yes
 [ "$(sum)" = "$before" ] && ok "custody: and /var/lib/vault is as it was" || bad "custody: /var/lib/vault was changed"
+# With the keys in a KMS this Vault has none that are needed, if the wrapped ones open.
+S=/etc/xogta/custody/kms/active/current; mkdir -p /tmp/bin $S
+printf '#!/bin/sh\n[ -z "$VAULT_TOKEN" ] && [ -e /tmp/kms-up ]\n' >/tmp/bin/tok-keys; chmod +x /tmp/bin/tok-keys
+echo "HMAC_CUSTODY_ARGS='-key-set $S'" >/etc/xogta/custody-kms.env
+touch /tmp/kms-up
+no_keys "custody: nor with the keys in a KMS and the key set lost" "may have the only copy" XOGTA_VAULT_RESET=yes
+touch $S/k_index.1 $S/dek.1; rm /tmp/kms-up
+no_keys "custody: nor when the key set does not open" "does not open now, so this Vault may have the only copy" XOGTA_VAULT_RESET=yes
+(. $E/lib.sh; touch /tmp/kms-up; export CONF=/etc/xogta/custody BIN=/tmp/bin VAULT_TOKEN=installer
+	sed -n '/^opens_keys() {/,/^}/p' $E/roles/custody/setup.sh >/tmp/opens.sh; . /tmp/opens.sh; opens_keys) &&
+	ok "custody: the installer's own Vault token is not used on the KMS" || bad "custody: the installer's Vault token went to the KMS"
+rm -f /tmp/kms-up
+[ "$(sum)" = "$before" ] && ok "custody: and /var/lib/vault is still as it was" || bad "custody: /var/lib/vault was changed"
+rm -r /etc/xogta/custody/kms /etc/xogta/custody-kms.env
 kill "$(cat /tmp/vault.pid)"; sleep 1; mv /var/lib/vault /var/lib/vault.lost; mkdir /var/lib/vault; vault_up
 no_keys "custody: an empty Vault beside cards is not initialised" "Restore /var/lib/vault" A=1
 pg_ctlcluster $PG_VERSION custody stop -m fast; mv /srv/pg /srv/pg.off 2>/dev/null; mv /var/lib/postgresql/$PG_VERSION/custody /tmp/custody.off

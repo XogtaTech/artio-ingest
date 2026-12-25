@@ -21,7 +21,7 @@ fails=0
 # try <what> <k_index versions> <DEK versions> <want, or what the refusal says>
 try() {
 	echo "$2" >"$T/k_index"; echo "$3" >"$T/dek"
-	got=$(PATH="$T/bin:$PATH" K_INDEX_VERSION="${GIVEN:-}" sh -euc 'say() { :; }; fail() { echo "refused: $*"; exit 0; }; . "$1"; echo "$hmac_args|$vault_args|$tokenize_args"' sh "$T/part" 2>&1)
+	got=$(PATH="$T/bin:$PATH" K_INDEX_VERSION="${GIVEN:-}" KMS_STATE="$T/custody-kms.env" sh -euc 'say() { :; }; set_versions() { sort -n "$(dirname "$KMS_STATE")/set-$1"; }; fail() { echo "refused: $*"; exit 0; }; . "$1"; echo "$hmac_args|$vault_args|$tokenize_args"' sh "$T/part" 2>&1)
 	case $got in *"$4"* ) echo "ok   $1" ;; * ) echo "FAIL $1: got '$got', want '$4'"; fails=$((fails + 1)) ;; esac
 }
 try "a first install names version 1" 1 1 " -key-version 1||"
@@ -41,4 +41,9 @@ echo "{$(v 1),$(v 2 true),$(v 3)}" >"$T/versions"; try "a third, and the second 
 echo "{$(v 1),$(v 2 false 2026-12-01T00:00:00Z),$(v 10)}" >"$T/versions"; try "and one that was deleted" 1 10 "| -dek-versions 1,10|"
 printf 'ExecStart=/x/tok-vaultsvc -principals p -dek-versions 2 \\\n' >"$T/units/xogta-tok-vaultsvc.service"
 try "and one that was retired stays out" 1 2 "| -dek-versions 2|"
+# In a KMS the versions are those of the key set, and which DEK new cards get is in custody-kms.env.
+touch "$T/custody-kms.env"; echo 1 >"$T/set-k_index"; printf '1\n2\n' >"$T/set-dek"
+printf 'ExecStart=/x/tok-vaultsvc -principals p -dek-versions 1,2 -current-dek 1 \\\n' >"$T/units/xogta-tok-vaultsvc.service"
+rm "$T/units/xogta-tok-hmacsvc.service" "$T/units/xogta-tok-tokenize.service" "$T/journal"
+try "on a key set the unit names no DEK" 9 9 " -key-version 1||"
 [ "$fails" = 0 ] || exit 1

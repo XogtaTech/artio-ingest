@@ -90,7 +90,7 @@ part() { sed -n "/$2/,/$3/p" "$E/roles/$1/setup.sh" | sed -e '$d' -e 's/"$PG_POR
 	echo 'TLS=/etc/xogta/tls PG_PORT=5432 PG_STANDBY_PORT=5433 PG_REPL_PASS=pw STATE=/var/lib/keyring ENVFILE=/etc/xogta/keyring.env KEYRING_POOL_MAX_CONNS=8'
 	echo 'pg_numa_interleave() { :; }; . /test/pg-tune-stub.sh'
 	grep '^vault_opening keyring' $E/roles/keyring/setup.sh
-	part keyring '^if \[ -n "${KEYRING_STANDBY_IP' '^# 2. The env file'
+	part keyring '^primary_at=' '^# 2. The env file'
 	echo 'echo >"$ENVFILE"'
 	grep '^vault_opens keyring' $E/roles/keyring/setup.sh
 } >/tmp/keyring.sh
