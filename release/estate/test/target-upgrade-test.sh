@@ -86,7 +86,7 @@ printf '%064d' 7 >"$T/kek"; chmod 644 "$T/kek"; put "$T/kek" /etc/s3/sse_kek; pu
 # A bucket that had ownership controls once, and an object anybody may read.
 echo '<OwnershipControls xmlns="http://s3.amazonaws.com/doc/2006-03-01/"><Rule><ObjectOwnership>ObjectWriter</ObjectOwnership></Rule></OwnershipControls>' >"$T/own"; chmod 644 "$T/own"
 as ESTATE:estate-secret PUT '/landing?ownershipControls' "$T/own" >/dev/null; as ESTATE:estate-secret DELETE '/landing?ownershipControls' >/dev/null
-other curl -sk -o /dev/null --aws-sigv4 aws:amz:us-east-1:s3 --user ESTATE:estate-secret -H 'x-amz-acl: public-read' -T "$T/x" "https://$THIS_BIND_IP:9000/landing/public"
+other curl -sk -o /dev/null --aws-sigv4 aws:amz:us-east-1:s3 --user "$S3_ACCESS_KEY:$S3_SECRET_KEY" -H 'x-amz-acl: public-read' -T "$T/x" "https://$THIS_BIND_IP:9000/landing/public"
 as ESTATE:estate-secret PUT '/landing?policy' "$T/policy" >/dev/null; as ESTATE:estate-secret PUT '/landing?lifecycle' "$T/lifecycle" >/dev/null
 key_before=$(other curl -s "http://$THIS_BIND_IP:8888/etc/iam/sts_signing_key" | sha256sum)
 sleep 3
