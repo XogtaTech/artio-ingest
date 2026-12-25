@@ -63,6 +63,11 @@
   before the vault opens, and an install that was cut goes on from any point. A package
   that was being installed is finished first. No Postgres here starts on the
   distribution's own certificate, which such a cut could leave empty for good.
+- Estate installer: after a power cut while PostgreSQL's packages were being installed, a
+  vault's database could not be made any more, or ran without any setting of ours, its address
+  and TLS among them, and nobody said so. The settings no longer depend on the file that such a
+  cut leaves empty. `install`, `promote` and `rejoin` ask Postgres whether they are in force
+  after each start, and `verify` says when they are not.
 - Estate installer: `verify` and `status` say when the operator's machine has no unseal key
   or installer credential of custody's Vault. An install that was cut could leave them with
   nobody while the vault looked well.
@@ -70,6 +75,12 @@
   the KEKs, or `k_index` and the DEK when HashiCorp Vault was empty or
   `XOGTA_VAULT_RESET=yes` was given. It asks the database first, and makes none when
   there are rows or it cannot be asked.
+- Estate installer: an install or an upgrade wrote `-kek-version 1` into the keyring's unit,
+  also after its KEK was rotated. With the previous KEK still there the keyring did not start.
+  With that one retired it was never ready, opened nobody it had, and still wrapped new
+  people, under a number that is another key's. The install keeps what the unit says.
+  **If you rotated the keyring's KEK and installed since**, look for `-kek-version` in
+  `xogta-artio-keyringd` before you go on.
 - Estate installer: custody's units name the versions of `k_index` and the DEK that are in
   use. Without them, a restart of the host during a rotation gave known cards a second
   token, and cards under an older DEK did not open.

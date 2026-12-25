@@ -854,6 +854,14 @@ on that host, beside the new one, as
 `/srv/pg/postgresql/<version>/<vault>_standby.stale-<time>`. `discard-copies` says what it
 may hold. Do not name it for removal before you know that you need nothing of it.
 
+### Rotating the keyring's KEK on an estate
+
+A rotation gives the KEK a new number, and `-kek-version` in `xogta-artio-keyringd` names it. Change
+it with `systemctl edit --full xogta-artio-keyringd` at the step of the rotation that says so. An
+install keeps what the unit says. Releases before 1.0.0.104 wrote 1 there: if you rotated and
+installed since, put the right number back before anybody new is taken. For a host that lost its
+unit and not its KEK, give the number as `KEK_VERSION=<number>` on that host's line in the inventory.
+
 ### Rotating custody's keys on an estate
 
 The steps are in artio-custody's README, "Rotation". On an estate, three things come with them:

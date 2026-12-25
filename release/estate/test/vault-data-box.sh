@@ -52,6 +52,18 @@ begun() { drop keyring keyring_standby; rm -f /etc/xogta/keyring/* /etc/xogta/ke
 # cluster is pointed at is empty.
 : >/etc/ssl/certs/ssl-cert-snakeoil.pem; : >/etc/ssl/private/ssl-cert-snakeoil.key
 begun; estate install && rows0 && ok "before there was a database, the distribution's certificate empty" || bad "cut before there was a database"
+# What pg_createcluster takes the include of conf.d from, empty for good.
+cc=/etc/postgresql-common/createcluster.conf; cp -p $cc /tmp/cc; : >$cc
+ours() { [ "$(su postgres -c "psql -p $1 -Atqc \"SELECT current_setting('ssl') || (SELECT count(*) > 0 FROM pg_settings WHERE sourcefile LIKE '%/conf.d/%')\"")" = ontrue ]; }
+begun; estate install && rows0 && ours 5432 && ours 5433 && ok "createcluster.conf empty: both sides run with our settings all the same" || bad "createcluster.conf empty: $(grep -c include_dir /etc/postgresql/$PG_VERSION/keyring*/postgresql.conf | xargs)"
+# A vault that was made so by an earlier release, and runs.
+make-ssl-cert generate-default-snakeoil --force-overwrite # it was emptied above, and without our settings Postgres needs it
+fresh; bare() { for c in "$@"; do sed -i '/^include_dir/d' /etc/postgresql/$PG_VERSION/$c/postgresql.conf; echo "listen_addresses = '*'" >>/etc/postgresql/$PG_VERSION/$c/postgresql.conf; pg_ctlcluster $PG_VERSION $c restart; done; sleep 6; ! ours 5433 || bad "the test made no cluster without our settings"; }
+bare keyring keyring_standby; estate verify; [ "$(grep -c "NONE OF THE SETTINGS IN" /tmp/out)" -ge 2 ] && ok "a vault that runs without them: verify says so" || bad "verify of a vault without our settings"
+again 100/100 "  an install mends it"; ours 5432 && ours 5433 && ok "  on both sides" || bad "an install left a side without our settings"
+bare keyring keyring_standby; estate promote keyring && bad "a standby that does not follow took over"; estate rejoin keyring && ours 5432 && ours 5433 && [ "$(rows 5432)/$(rows 5433)" = 100/100 ] && ok "  and so does rejoin, as promote says" || bad "rejoin of a vault without our settings"
+bare keyring_standby; estate promote keyring && ours 5432 && ours 5433 && [ "$(rows 5432)/$(rows 5433)" = 100/100 ] && ok "  and promote, of a standby without them" || bad "promote of a standby without our settings"
+cp -p /tmp/cc $cc
 begun; pg_createcluster $PG_VERSION keyring -p 5432 >/dev/null; : >/etc/postgresql/$PG_VERSION/keyring/start.conf; : >/etc/postgresql/$PG_VERSION/keyring/postgresql.conf; : >$D/keyring/PG_VERSION
 estate install && rows0 && ok "after pg_createcluster, with its files empty" || bad "cut after pg_createcluster"
 begun; pg_createcluster $PG_VERSION keyring -p 5432 >/dev/null; mkdir -p $P; cp -a $D/keyring $P/keyring.moving; rm $P/keyring.moving/PG_VERSION
@@ -233,11 +245,15 @@ edge() {
 	done
 	return 1
 }
-if edge; then
-	(. $E/lib.sh; pg_stop_now keyring_standby; pg_stop_now keyring); found=$(lib pg_position $P/keyring)
-	[ "$(echo "$found" | cut -d' ' -f2)" = "$e_end" ] && ok "a commit that ends with a page of the log is in it, read from the files" || bad "the log ends at $e_end, and is read as: $found"
+# Postgres writes a record of its own every fifteen seconds. One that came between is tried again.
+for e_try in 1 2 3; do
+	edge || { found="no commit that ends with a page"; break; }
+	(. $E/lib.sh; pg_stop_now keyring_standby; pg_stop_now keyring); found=$(lib pg_position $P/keyring | cut -d' ' -f2)
+	own=$(lib pg_wal_dump $P/keyring 1 "$e_end" -n 1 2>/dev/null | grep -c RUNNING_XACTS)
 	pg_ctlcluster $PG_VERSION keyring start; pg_ctlcluster $PG_VERSION keyring_standby start; sleep 3
-else bad "the test made no commit that ends with a page"; fi
+	[ "$found" != "$e_end" ] && [ "$own" = 1 ] && [ "$e_try" -lt 3 ] || break
+done
+[ "$found" = "$e_end" ] && ok "a commit that ends with a page of the log is in it, read from the files" || bad "the log ends at $e_end, and is read as: $found"
 # asked <how many>: the whole state, that often, and what was said of it, counted.
 cat >/tmp/ask.sh <<'X'
 . /tmp/part.sh

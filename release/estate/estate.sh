@@ -1996,10 +1996,11 @@ for c in $(printf "%s\n" "$all" | awk "\$2 ~ /^(keyring|custody)(_standby)?\$/ {
 SELECT pg_is_in_recovery(), replace(current_setting('\''listen_addresses'\''), '\'' '\'', '\'''\''),
 	(SELECT string_agg(application_name || '\'' '\'' || coalesce(host(client_addr), '\''local'\'') || '\'' '\'' || sync_state, '\'', '\'') FROM pg_stat_replication WHERE state = '\''streaming'\''),
 	(SELECT count(*) FROM pg_stat_replication WHERE state = '\''streaming'\'' AND sync_state IN ('\''sync'\'', '\''quorum'\'')),
-	(SELECT status FROM pg_stat_wal_receiver LIMIT 1)
+	(SELECT status FROM pg_stat_wal_receiver LIMIT 1),
+	(SELECT count(*) FROM pg_settings WHERE sourcefile LIKE '\''%/conf.d/%'\'')
 SQL
 	) || got=""
-	IFS="|" read -r standby listen attached synced receiver <<EOF
+	IFS="|" read -r standby listen attached synced receiver ours <<EOF
 $got
 EOF
 	case $standby in
@@ -2009,6 +2010,8 @@ EOF
 		* ) say="primary, ${attached:-no standby attached}"
 			[ "$synced" != 0 ] || wrong="NO SYNCHRONOUS STANDBY: the vault does not mint" ;;
 	esac
+	if [ -n "$standby" ]; then case ${ours:-0} in 0 )
+		wrong="${wrong:+$wrong; }NONE OF THE SETTINGS IN /etc/postgresql/$v/$cl/conf.d IS IN FORCE, its address and TLS among them: run estate.sh install, which mends that" ;; esac; fi
 	case ",$listen," in *",$THIS_BIND_IP,"* )
 		ss -ltnH "sport = :$port" | awk "{ print \$4 }" | grep -qxF "$THIS_BIND_IP:$port" ||
 			wrong="${wrong:+$wrong; }IT DOES NOT LISTEN on $THIS_BIND_IP:$port, so no other host reaches it: systemctl restart $unit" ;;
@@ -2410,6 +2413,7 @@ serve )
 	fi
 	doing="restart"
 	[ "$again" = no ] || pg_ctlcluster "$PG_VERSION" "$CL" restart >/dev/null || fail "$CL did not start again"
+	pg_in_force "$CL"
 	# It may still be starting, or finishing its promotion.
 	doing="the slot for its standby" n=0 first=""
 	until [ "$(q "SELECT count(*) FROM pg_replication_slots WHERE slot_name = '"'"'standby1'"'"'")" = 1 ]; do
@@ -2428,6 +2432,7 @@ rebuild )
 	# TLS too, so the local exporter (and an operator) can still read it.
 	pg_tls "$CL"
 	pg_ctlcluster "$PG_VERSION" "$CL" restart >/dev/null
+	pg_in_force "$CL"
 	echo "following: $CL on $THIS_BIND_IP:$PORT follows $PEER:$PEERPORT" ;;
 attached ) pg_wait_attached "$PORT" "$COUNT" ;;
 sync )
@@ -2609,19 +2614,25 @@ compare() {
 	else all_ran; return; fi # two promotions of one past: neither has the other's
 	c_at=$c_from; [ "$(later "$c_from" "$c_bto")" != "$c_from" ] || c_at=$c_bto
 	c_num=$(number "$c_at"); [ -n "$c_num" ] || { all_ran; return 1; }
-	for c_n in 2 32; do
-		c_a=$($A_ASK ACT=sums TL="$c_tl" AT="$c_at" COUNT="$c_n") && c_b=$($B_ASK ACT=sums TL="$c_tl" AT="$c_at" COUNT="$c_n") || no_answer || return 1
-		case $c_a$c_b in *mark* ) break ;; esac
-	done
-	# Those that both have, in one row up to the last.
-	c_both=$(both_of "$c_a" "$c_b" |
-		tool awk '$2 == "mark" { next } $1 == "a" { a[$2] = $3 } $1 == "b" && ($2 in a) { print $2, (a[$2] == $3) ? "same" : "differs" }' | tool sort -n)
-	case $c_a$c_b in *mark* ) c_mark=yes ;; * ) c_mark=no ;; esac
-	c_want=$(((c_num - 1) / c_size))
+	# The last two segments, or more until a commit or a checkpoint is in them. One alone will do
+	# if that has a commit or a checkpoint in it: a vault that ran without our settings, and so
+	# without wal_keep_size, keeps no more.
+	c_want=$(((c_num - 1) / c_size)) c_mark=no
 	c_least=$((c_want - 1)); [ "$c_least" -ge 1 ] || c_least=1
-	for c_s in "$c_least" "$c_want"; do case "
+	for c_n in 2 32 1; do
+		c_a=$($A_ASK ACT=sums TL="$c_tl" AT="$c_at" COUNT="$c_n") && c_b=$($B_ASK ACT=sums TL="$c_tl" AT="$c_at" COUNT="$c_n") || no_answer || return 1
+		# Those that both have, in one row up to the last.
+		c_both=$(both_of "$c_a" "$c_b" |
+			tool awk '$2 == "mark" { next } $1 == "a" { a[$2] = $3 } $1 == "b" && ($2 in a) { print $2, (a[$2] == $3) ? "same" : "differs" }' | tool sort -n)
+		[ "$c_n" != 1 ] || c_least=$c_want
+		c_here=yes
+		for c_s in "$c_least" "$c_want"; do case "
 $c_both" in *"
-$c_s "* ) ;; * ) all_ran; return ;; esac; done
+$c_s "* ) ;; * ) c_here=no ;; esac; done
+		case $c_a$c_b in *mark* ) c_mark=yes ;; * ) c_mark=no ;; esac
+		case $c_here$c_mark$c_both in yesyes* | yes*differs* ) break ;; esac
+	done
+	[ "$c_here" = yes ] || { all_ran; return; }
 	case $c_both in
 		*differs* )
 			SAME=no
@@ -2701,7 +2712,9 @@ pair_state() {
 	SAME="" A_MORE="" B_MORE="" FORKED=""
 	case $A_IS/$B_IS in primary/primary | primary/standby | standby/primary | standby/standby )
 		if [ -z "$(of A sys)" ] || [ -z "$(of B sys)" ]; then no_comparison "a host did not say which database it has" || exit 1; fi
-		[ "$(of A sys)" != "$(of B sys)" ] || compare || exit 1 ;;
+		[ "$(of A sys)" != "$(of B sys)" ] || compare || exit 1
+		# On a pair that is written to, the log that was asked about can go meanwhile.
+		if [ "$SAME" = unknown ] && [ "$(of A up)$(of B up)" = yesyes ]; then both_facts; compare || exit 1; fi ;;
 	esac
 	dsn=$(of A dsn)
 	USED=""

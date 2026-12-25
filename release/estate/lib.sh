@@ -951,6 +951,7 @@ pg_create_primary() {
 		pg_ctlcluster "$PG_VERSION" "$cluster" start ||
 		{ tail -20 "/var/log/postgresql/postgresql-$PG_VERSION-$cluster.log" 2>/dev/null
 		  fail "the $cluster cluster would not start"; }
+	pg_in_force "$cluster"
 	# Created if absent, and its password set every time. A cluster that
 	# survives a re-run keeps the role from the previous one, whose password no
 	# longer matches what the standby was given — which looks exactly like a
@@ -1701,6 +1702,22 @@ pg_create_standby() {
 	pg_comes_up "$cluster"
 }
 
+# pg_in_force <cluster>: Postgres itself says that it runs with our settings: that some come
+# from conf.d, and TLS where a file there sets it. One that was started without them is
+# restarted once; if they are not in force then, this ends.
+pg_in_force() {
+	if_conf=/etc/postgresql/$PG_VERSION/$1/conf.d if_again=no
+	while :; do
+		if_n=0; until if_is=$(su postgres -c "psql -p $(pg_port_of "$1") -Atqc \"SELECT (SELECT count(*) FROM pg_settings WHERE sourcefile LIKE '$if_conf/%') || ' ' || current_setting('ssl')\"" 2>/dev/null) && [ -n "$if_is" ]; do
+			if_n=$((if_n + 1)); [ "$if_n" -lt 60 ] || fail "$1 does not say with which settings it runs"; sleep 1
+		done
+		case $if_is in 0* ) ;; *" on" ) return 0 ;; * ) [ -e "$if_conf/20-xogta-tls.conf" ] || return 0 ;; esac
+		[ "$if_again" = no ] || fail "$1 runs without the settings in $if_conf (from there and TLS: $if_is), so without its address, its TLS or its standby's setting. See include_dir in /etc/postgresql/$PG_VERSION/$1/postgresql.conf"
+		say "$1 runs without its settings in $if_conf; it is restarted"
+		if_again=yes; pg_ctlcluster "$PG_VERSION" "$1" restart >/dev/null 2>&1 || true
+	done
+}
+
 # pg_comes_up <cluster>: starts it, or ends this with what Postgres itself said: systemd
 # only says that it failed.
 pg_comes_up() {
@@ -1722,6 +1739,7 @@ pg_comes_up() {
 		fi
 		sleep 1
 	done
+	pg_in_force "$1"
 }
 
 # pg_conninfo <data directory>: whom pg_create_standby's cluster follows. Appended by this
@@ -1749,6 +1767,11 @@ pg_conninfo_lines() {
 # names some that are not there goes until pg_tls writes both back.
 pg_heal() {
 	he_etc="/etc/postgresql/$PG_VERSION/$1"
+	# Every setting of ours is in conf.d. pg_createcluster takes the line that includes it from
+	# createcluster.conf, which a cut in the package step can leave empty for good: Postgres
+	# then starts without any of them, and says nothing.
+	grep -Eqs "^[[:space:]]*include_dir[[:space:]]*=?[[:space:]]*'(conf\.d|$he_etc/conf\.d)/?'" "$he_etc/postgresql.conf" ||
+		printf "include_dir = 'conf.d'\n" | add_to_file "$he_etc/postgresql.conf"
 	[ -s "$he_etc/start.conf" ] || echo auto | put_file "$he_etc/start.conf" 0644 postgres:postgres
 	for he_f in environment pg_ctl.conf pg_ident.conf; do
 		[ -s "$he_etc/$he_f" ] || echo '# nothing set' | put_file "$he_etc/$he_f" 0644 postgres:postgres

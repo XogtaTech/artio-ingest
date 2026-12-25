@@ -19,16 +19,27 @@ A_NAME=kr A_CL=keyring A_PORT=5432 A_PUB=a B_NAME=kr-sb B_CL=keyring_standby B_P
 facts_of() { printf 'kind=%s\nup=yes\nsys=1\nseg=16777216\ntl=1\nend=%s\ndid=%s\nhist=%s\nlast=2026-12-25 10:00:00 UTC\nlog=ok\nstartable=yes\nfollows=no\n' "$1" "$2" "$2" "${3:-}"; }
 A_FACTS=$(facts_of primary 0/A123456) B_FACTS=$(facts_of standby 0/A200000) A_IS=primary B_IS=standby
 a_sums='8 aa\n9 bb\n10 cc\nmark\n' b_sums=$a_sums a_page=same b_page=same a_tail='commits=0\n' b_tail='commits=1\nfirst=2026-12-25 09:00:00\nlast=2026-12-25 09:00:01\nwrote=16385/16400:1335\n'
+CASE_IS=$1
 case $1 in
 	behind ) ;; # the older image, and nothing written since
 	far ) A_FACTS=$(facts_of primary 0/A123456) B_FACTS=$(facts_of standby 0/9A000000) ;; # by many segments
 	differs ) b_sums='8 aa\n9 bb\n10 dd\nmark\n' b_page=other ;; # it wrote log since, and no commit
 	both ) b_sums='8 aa\n9 bb\n10 dd\nmark\n' b_page=other a_tail='commits=2\nfirst=2026-12-25 09:30:00\nlast=2026-12-25 09:30:02\nwrote=16385/16400:20\n' ;;
+	alone ) b_sums='10 cc\nmark\n' ;; # the one before it is not there, and this one has a commit in it
+	unmarked ) a_sums='8 aa\n9 bb\n10 cc\n' b_sums='8 aa\n9 bb\n10 dd\n' b_page=other ;; # no commit in any, and one is another
+	bare ) a_sums='8 aa\n9 bb\n10 cc\nmark\n' b_sums='10 cc\n' ;; # nor is there a commit in this one
 	gone ) b_sums='8 aa\n9 bb\n' ;; # a segment is not there
 	order ) B_FACTS=$(facts_of standby 0/A123456 | sed 's/follows=no/follows=streaming/') b_tail='commits=0\n' ;;
 	quiet ) ask_fails=yes ;;
 	# One side fails to answer one of the questions, having said the first of it.
 	*:* ) fails_at=${1#*:} b_sums='8 aa\n9 bb\n10 dd\nmark\n' b_page=other a_tail='commits=2\nfirst=2026-12-25 09:30:00\nlast=2026-12-25 09:30:02\nwrote=16385/16400:20\n' ;;
+	twice ) # the standby's log is gone the first time, and there the second
+		B_WAS=$(facts_of standby 0/A123456 | sed 's/follows=no/follows=streaming/') A_WAS="$A_FACTS
+dsn=localhost:5432" b_tail='commits=0\n'; : >"$T/asked"
+		facts() { eval "printf '%s\n' \"\$$1_WAS\""; }; promote_sides() { :; }; RELEASE_LIB=x DSN_FILES=x B_IP=127.0.0.1
+		ask_side() { t_s=$1; shift; if [ $t_s = A ]; then answer a "$a_sums" "$a_page" "$a_tail" "$@"; else
+			case $* in *ACT=sums* ) echo x >>"$T/asked"; [ "$(grep -c x "$T/asked")" -gt 3 ] || { echo '8 aa'; return 0; } ;; esac; answer b "$b_sums" "$b_page" "$b_tail" "$@"; fi; }
+		TWICE=yes ;;
 	kind* )
 		side() { case $CASE in kind255 ) echo "ssh: connect to host" >&2; return 255 ;; kindnone ) ;; * ) echo kind=primary; echo "no space left" >&2; return "${CASE#kind}" ;; esac; }
 		promote_sides() { :; }; RELEASE_LIB=x CASE=$1 DSN_FILES=x
@@ -39,10 +50,10 @@ esac
 answer() { # answer <sums> <page> <tail> ACT=... ...
 	[ "${ask_fails:-}" != yes ] || return 255
 	an_w=$1 an_s=$2 an_p=$3 an_t=$4; shift 4
-	for an_v in "$@"; do case $an_v in ACT=* | OFFSET=* | SIZE=* ) eval "$an_v" ;; esac; done
+	for an_v in "$@"; do case $an_v in ACT=* | OFFSET=* | SIZE=* | COUNT=* ) eval "$an_v" ;; esac; done
 	case ${fails_at:-} in "$an_w-$ACT" ) [ $ACT != tail ] || echo commits=0; return 1 ;; esac
 	case $ACT in
-		sums ) printf "$an_s" ;;
+		sums ) if [ "$COUNT" != 1 ]; then printf "$an_s"; else printf "$an_s" | grep "^10 " || true; [ "$CASE_IS" = bare ] || [ "$CASE_IS" = unmarked ] || echo mark; fi ;;
 		pieces ) for n in 0 1 2 3; do if [ $n = 2 ] && [ "$an_p" = other ]; then echo "x$n"; else echo "p$n"; fi; done ;; # the third page, and in it the third piece
 		list ) printf '0/A000028\n0/A003F00\n0/A004010\n0/A004018\n0/A005000\n' ;;
 		tail ) printf "$an_t"; echo "$*" | sed -n 's/.*\(AT=[^ ]*\).*/\1/p' >"$T/at" ;;
@@ -50,7 +61,8 @@ answer() { # answer <sums> <page> <tail> ACT=... ...
 }
 ask_a() { answer a "$a_sums" "$a_page" "$a_tail" "$@"; }
 ask_b() { answer b "$b_sums" "$b_page" "$b_tail" "$@"; }
-ask_side() { shift; case $* in *ACT=names* ) echo "16385/16400 subject" ;; esac; }
+[ "${TWICE:-}" = yes ] || ask_side() { shift; case $* in *ACT=names* ) echo "16385/16400 subject" ;; esac; }
+if [ "${TWICE:-}" = yes ]; then pair_state keyring; echo "kind=$A_IS CAN=$CAN LOOK=$LOOK"; echo "$SAY"; echo "$WAY"; exit; fi
 A_ASK=ask_a B_ASK=ask_b
 compare || exit 1; pair_decides; all_ran
 echo "SAME=$SAME A_MORE=$A_MORE B_MORE=$B_MORE V=$V CAN=$CAN AT=$(sed 's/AT=//' "$T/at" 2>/dev/null)"
@@ -74,6 +86,9 @@ for c in behind far differs both; do
 done
 ! ${TEST_SH:-sh} "$T/one.sh" order 2>&1 | grep -q "systemctl stop" || { echo "FAIL a pair in order is told to stop its services"; fails=$((fails + 1)); }
 try "a log that is gone" gone "SAME=unknown A_MORE=unknown B_MORE=unknown V= CAN= AT=" "cannot be compared"
+try "one segment alone, with a commit in it" alone "SAME=yes A_MORE=0 B_MORE=1 V=B CAN=switch AT=0/A123456" "Run estate.sh promote keyring"
+try "a segment that differs, with no commit in any" unmarked "SAME=no A_MORE=0 B_MORE=1 V=B CAN=switch AT=0/A004010" "Run estate.sh promote keyring"
+try "one alone without a commit in it" bare "SAME=unknown A_MORE=unknown B_MORE=unknown V= CAN= AT=" "cannot be compared"
 try "a pair in order" order "SAME=yes A_MORE=0 B_MORE=0 V=A CAN=ok switch AT=0/A123456" "follows it"
 # What could not be asked, or a tool of this machine that fails, is no finding.
 said="error: keyring: the logs of the two sides could not be compared"
@@ -90,6 +105,7 @@ for n in 1 2 127 none; do
 	try "  any other end ($n) is not" kind$n "kind=unread CAN= LOOK=yes" "That says nothing about it"
 	! ${TEST_SH:-sh} "$T/one.sh" kind$n 2>&1 | grep -q "old-primary-is-down" || { echo "FAIL   and it says how to promote without that host"; fails=$((fails + 1)); }
 done
+try "a log that went between two questions is asked about again" twice "kind=primary CAN=ok switch LOOK=no" "follows it"
 mkdir "$T/bin"; real=$(command -v awk)
 # Each call of awk in turn refuses its expression, up to the last there is. Some run at the
 # same time, so each takes its number with a mkdir: with a counter in a file two could take

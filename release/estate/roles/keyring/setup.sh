@@ -109,6 +109,7 @@ if [ -n "${KEYRING_STANDBY_IP:-}" ]; then
 	pg_move_datadir keyring "${PG_DATA_ROOT:-/srv/pg}"
 	pg_tls keyring
 	pg_ctlcluster "$PG_VERSION" keyring restart >/dev/null 2>&1 || true
+	pg_in_force keyring
 	# The standby is installing at the same time. It needs this primary
 	# listening with the estate's certificate and holding the replication
 	# role, so synchronous replication is switched on only once it has
@@ -125,8 +126,10 @@ else
 	pg_move_datadir keyring "${PG_DATA_ROOT:-/srv/pg}"
 	pg_tls keyring
 	pg_ctlcluster "$PG_VERSION" keyring restart >/dev/null 2>&1 || true
+	pg_in_force keyring
 	pg_create_standby keyring_standby "$PG_STANDBY_PORT" 127.0.0.1 "$PG_PORT" "$PG_REPL_PASS"
 	pg_ctlcluster "$PG_VERSION" keyring_standby restart >/dev/null 2>&1 || true
+	pg_in_force keyring_standby
 	pg_wait_attached "$PG_PORT" 120 || fail "the local standby never attached"
 	pg_enable_sync keyring "$PG_PORT"
 	pg_wait_sync "$PG_PORT" || fail "the standby did not reach sync; artio-keyringd would refuse to mint"
@@ -196,6 +199,7 @@ for k in kek kek-restricted; do
   empty vault: pg_dropcluster --stop $PG_VERSION keyring here and pg_dropcluster --stop $PG_VERSION keyring_standby on the
   standby's host, rm -r $SECRETS $ENVFILE here, and install both again."
 done
+keks_made=no
 if [ ! -s "$SECRETS/kek" ] || [ ! -s "$SECRETS/kek-restricted" ]; then
 	! holds_rows keyring "$PG_PORT" keyring subject retained_copy ||
 		fail "the database holds keys that the KEKs wrapped, and a KEK is missing from $SECRETS. No KEK was made: a new one would make them unreadable. Restore $SECRETS from your backup."
@@ -204,6 +208,7 @@ if [ ! -s "$SECRETS/kek" ] || [ ! -s "$SECRETS/kek-restricted" ]; then
 	# An install that was cut before this vault was ever opened may have left one of them.
 	[ -s "$SECRETS/kek" ] || keyring_put kek "$(rand_hex 32)"
 	[ -s "$SECRETS/kek-restricted" ] || keyring_put kek-restricted "$(rand_hex 32)"
+	keks_made=yes
 	say "generated the two KEKs in $SECRETS (back the directory up)"
 fi
 if [ ! -s "$SECRETS/api-token" ]; then
@@ -250,6 +255,24 @@ say "secrets in $SECRETS (0400, keyvault); $ENVFILE names them"
 # artio-keyringd reads the certificate and key as its own user.
 tls_for "$STATE" keyvault:keyvault
 
+# Which version the KEK is: a rotation makes it 2 and more, and the unit names it. Under a
+# wrong number the vault opens nobody it has, and wraps new people so that they do not open
+# once the number is right. So what the unit says stays, and nothing is assumed for a KEK
+# that this install did not make.
+kek_version=$(cat /etc/systemd/system/xogta-artio-keyringd.service /etc/systemd/system/xogta-artio-keyringd.service.d/*.conf 2>/dev/null | sed -n 's/^[^#]*-kek-version[ =]\([0-9][0-9]*\).*/\1/p' | tail -n 1)
+if [ -n "${KEK_VERSION:-}" ]; then
+	case $KEK_VERSION in *[!0-9]* | 0* ) fail "KEK_VERSION is the number of a version, 1 or more" ;; esac
+	[ -z "$kek_version" ] || [ "$kek_version" = "$KEK_VERSION" ] ||
+		fail "xogta-artio-keyringd runs with -kek-version $kek_version, and the inventory has KEK_VERSION=$KEK_VERSION. Nothing was changed. If the unit is wrong, change it there (systemctl edit --full xogta-artio-keyringd); else take KEK_VERSION out"
+	kek_version=$KEK_VERSION
+elif [ -z "$kek_version" ]; then
+	[ "$keks_made" = yes ] || [ -e /etc/xogta/opening-keyring ] ||
+		fail "this host has a KEK, and no unit that says which version it is (-kek-version). Nothing was changed: with the wrong one nobody in the vault can be read, and new people are written so that they cannot be read later.
+  Say which with KEK_VERSION=<number> on this host's line in the inventory, and install again. It is 1 if no KEK of this vault was ever rotated"
+	kek_version=1
+fi
+say "the KEK in use is version $kek_version"
+
 step "schema and index"
 # The same files and the same strict mode the service runs with. Any secret
 # variable this shell holds (secrets.env sets the API token) is dropped first:
@@ -261,7 +284,7 @@ keyringd_once() {
 		# shellcheck disable=SC1090 # $ENVFILE is /etc/xogta/keyring.env, which this script writes above
 		. "$ENVFILE"
 		set +a
-		exec "$XOGTA_INSTALL_DIR/current/bin/artio-keyringd" -require-secret-files "$@"
+		exec "$XOGTA_INSTALL_DIR/current/bin/artio-keyringd" -require-secret-files -kek-version "$kek_version" "$@"
 	)
 }
 keyringd_once -migrate
@@ -308,7 +331,7 @@ ExecStart=$XOGTA_INSTALL_DIR/current/bin/artio-keyringd \\
   -admin-addr $THIS_BIND_IP:$KEYRING_ADMIN_PORT \\
   -index $STATE/resolve.idx \\
   -tls-cert $STATE/tls.crt -tls-key $STATE/tls.key -client-ca $STATE/ca.pem \\
-  -kek-version 1 -require-secret-files${reveal_args:+ $reveal_args}
+  -kek-version $kek_version -require-secret-files${reveal_args:+ $reveal_args}
 Restart=on-failure
 RestartSec=5s
 # artio-keyringd locks its heap so keys cannot reach swap or a core dump. Without
