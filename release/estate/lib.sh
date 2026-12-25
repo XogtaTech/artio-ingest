@@ -1013,7 +1013,7 @@ metrics_postgres() {
 # control host does none of that. The Prometheus data source is in the package.
 # The last two are asked for by the browser: the news feed and people's pictures.
 grafana_quiet() {
-	_gq_d=${1:-/etc/systemd/system/grafana-server.service.d}
+	_gq_d=${GRAFANA_UNIT_DIR:-/etc/systemd/system/grafana-server.service.d}
 	mkdir -p "$_gq_d"
 	cat >"$_gq_d/10-xogta-quiet.conf" <<'EOF'
 # Written by the Artio estate installer: nothing here calls Grafana's makers.

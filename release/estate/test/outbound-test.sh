@@ -14,7 +14,7 @@ fails=0
 check() { if [ "$2" = "$3" ]; then echo "ok   $1"; else echo "FAIL $1: got '$2', want '$3'"; fails=$((fails + 1)); fi; }
 unit=$(sed -n '/^ExecStart=\/usr\/local\/bin\/weed/,/[^\\]$/p' "$HERE/../roles/target/setup.sh")
 check "the object store's unit turns its reports off" "$(printf '%s\n' "$unit" | grep -c -- ' -master.telemetry=false ')" 1
-grafana_quiet "$T" 2>/dev/null || true
+GRAFANA_UNIT_DIR=$T grafana_quiet 2>/dev/null || true
 for s in ANALYTICS_REPORTING_ENABLED=false ANALYTICS_CHECK_FOR_UPDATES=false ANALYTICS_CHECK_FOR_PLUGIN_UPDATES=false \
 	PLUGINS_PREINSTALL_DISABLED=true NEWS_NEWS_FEED_ENABLED=false SECURITY_DISABLE_GRAVATAR=true; do
 	check "Grafana's unit has $s" "$(cat "$T"/*.conf 2>/dev/null | grep -cx "Environment=GF_$s" || true)" 1
