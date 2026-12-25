@@ -1025,6 +1025,12 @@ Install this release first. Then, for each vault:
   the same key set. It cannot reach backups, snapshots and images of the host: those still
   hold the keys. Destroy them, or rotate. No approver is ever asked for a copy like that,
   so a second KMS is refused until `forget` has run.
+- **A vault that lacks a KEK its rows need** can be moved, with a loud warning. `forget` is
+  refused: if that KEK is found, in a safe or an old backup, it can be added to the hex files as
+  a prior one, and not to a key set. `check` and `verify` fail on it, on hex files as well, and
+  name the kind, the version and how many rows. It is what is left when both old KEKs were
+  destroyed after a rotation, as earlier releases said "can be retired" without looking at the
+  copies retained past an erasure. Do not purge those copies to get past it.
 - `back`, before `forget`, returns to the files.
 
 Then say in the inventory where the vaults are meant to be, `KMS=vault-a`. It moves nothing:
@@ -1161,6 +1167,7 @@ comes back on that one:
 
     sh estate.sh key-custody keyring identity vault-a    # renewed logins, from KMS_DIR
     sh estate.sh key-custody keyring add operational     # a new KEK, for new people
+    sh estate.sh key-custody keyring add restricted      # and for the copies kept past an erasure
     sh estate.sh key-custody custody add dek             # a new DEK, for new cards
     sh estate.sh key-custody custody reseal              # the cards there are, under it as well
     sh estate.sh key-custody custody remove dek.1        # one that no card needs any more
@@ -1173,6 +1180,8 @@ comes back on that one:
   answer, it refuses and says so. For `k_index` go on with the steps in artio-custody's
   README, "Rotation": `estate.sh key-custody custody rotate <phase> <flags>` runs each phase
   with the key set.
+- The rows there are move with artio-keyring's own `rotate -kind operational|restricted`, each
+  with its own approval. It says what is still under the other one: keep that KEK until nothing is.
 - `remove` asks the database, and refuses while a row needs the key. A backup or an older copy
   can still need it.
 - Only `remove` and `rotate` can mark a version of custody's keys as retired in its database. They

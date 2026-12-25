@@ -132,7 +132,7 @@ move )
 	m=0; match || m=$?
 	case $m in
 		0 ) ;;
-		3 ) warn "this vault LACKS A KEK that rows need (above), and lacked it before. The move goes on, as it destroys nothing; key-custody forget will not. Keep the hex files, and look for that KEK" ;;
+		3 ) warn "this vault LACKS A KEK that rows need, or it could not be read whether it does (above). That is as it was before. The move goes on, as it destroys nothing; key-custody forget will not. Keep the hex files, and look for that KEK" ;;
 		* ) fail "the vault cannot open every KEK in the set, or one is not its hex twin (above); it was not touched and stays on its files" ;;
 	esac
 	sync
