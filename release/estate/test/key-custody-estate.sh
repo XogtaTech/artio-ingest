@@ -121,6 +121,8 @@ opens() { # opens <subject> <sealed> <value> <when>
 }
 CARDS='{"pans":["4000000000000002","4111111111111111"]}'
 known() { [ "$(ask cu lookup "$CARDS" | jq -c .tokens)" = "$TOKENS" ] || die "a card has another token, or none: $1"; }
+settled() { # after a restart: until both answer, whatever they answer
+	for _ in $(seq 1 60); do [ -z "$(ask cu lookup "$CARDS" | jq -c '.tokens // empty')" ] || [ -z "$(ask kr decrypt '{"subjects":["customer:0"],"values":["x"]}')" ] || return 0; sleep 1; done; }
 all_there() { opens customer:1 "$A" first "$1"; known "$1"; ok "$1: every value opens and every card has its token"; }
 new_ones() { # new_ones <n> <when>
 	local v; v=$(seal "customer:$1" new ',"retention_class":"aml"'); [ -n "$v" ] || die "no new key: $2"
@@ -232,14 +234,14 @@ ONLY=cu refuses "the same for custody" "is missing. Restore it" install
 on kr 'ls /etc/xogta/keyring/kek* 2>/dev/null' && die "a KEK was made"
 on kr 'mv /root/keyring-kms.env /etc/xogta/'; on cu 'mv /root/custody-kms-hmac.env /etc/xogta/'
 must push # and no install: what runs must still start
-on kr 'systemctl restart xogta-artio-keyringd'; on cu 'systemctl restart xogta-tok-hmacsvc xogta-tok-vaultsvc xogta-tok-tokenize xogta-tok-gateway'; sleep 5
+on kr 'systemctl restart xogta-artio-keyringd'; on cu 'systemctl restart xogta-tok-hmacsvc xogta-tok-vaultsvc xogta-tok-tokenize xogta-tok-gateway'; settled
 must install # all four hosts
 all_there "after an install over it"
 # An inventory that names another KMS is no move to it.
 on op 'cp -a /work/estate-kms /root/kms-before; sed -i "s#^VAULT_ADDR=.*#VAULT_ADDR=https://127.0.0.9:8200#" /work/estate-kms/keyring/kms.env /work/estate-kms/custody-hmac/kms.env /work/estate-kms/custody-vault/kms.env'
 must push; ONLY="kr cu" must install
 [ "$(grep -c 'does not open its keys now' "$W/out")" = 3 ] || die "an identity for another KMS was taken without a word"
-on kr 'systemctl restart xogta-artio-keyringd'; on cu 'systemctl restart xogta-tok-hmacsvc xogta-tok-vaultsvc xogta-tok-tokenize xogta-tok-gateway'; sleep 5
+on kr 'systemctl restart xogta-artio-keyringd'; on cu 'systemctl restart xogta-tok-hmacsvc xogta-tok-vaultsvc xogta-tok-tokenize xogta-tok-gateway'; settled
 all_there "with another KMS in the inventory, and restarted"
 on op 'rm -r /work/estate-kms; mv /root/kms-before /work/estate-kms'
 # A renewed identity opens them, and is taken.
