@@ -259,6 +259,8 @@ change_set() {
 	cs_log=$(mktemp)
 	cs_new=$(key_set "$@" 2>"$cs_log") && key_set activate -prepared "$cs_new" >/dev/null 2>>"$cs_log" || { why "$cs_log"; rm -f "$cs_log"; return 1; }
 	rm -f "$cs_log"
+	# What a check said is of the set there was. When each KMS last opened the keys stays.
+	[ ! -e "/etc/xogta/key-custody-$VAULT.proved" ] || edit_file "/etc/xogta/key-custody-$VAULT.proved" '/^asked=/d; /^rc=/d; /^said=/d'
 }
 tidy_sets() {
 	ts_log=$(mktemp)
@@ -325,7 +327,7 @@ all_in_set() {
 # was asked in the last hour, however it ended, is answered with what came out then.
 check_set() {
 	ck_file=/etc/xogta/key-custody-$VAULT.proved ck_now=$(date +%s)
-	ck_was=$(sed -n 's/^asked=//p' "$ck_file" 2>/dev/null)
+	ck_was=$(sed -n 's/^asked=//p' "$ck_file" 2>/dev/null) || ck_was="" # nobody asked yet
 	if [ "${1:-}" = recently ] && [ $((ck_now - ${ck_was:-0})) -lt 3600 ]; then
 		sed -n 's/^said=//p' "$ck_file"
 		say "  (asked $(((ck_now - ck_was) / 60)) minutes ago; estate.sh key-custody $VAULT check asks again)"

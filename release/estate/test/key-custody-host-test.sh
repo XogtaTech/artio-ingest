@@ -75,6 +75,7 @@ moved keyring custody
 [ "$(wc -l </f/asked)" -eq 0 ] && ok "a check that is asked for often goes to the KMS once in an hour, and the move was one" || bad "the KMS was asked $(wc -l </f/asked) times"
 : >/f/down-one; run keyring check && bad "a KMS that is down passes a check" || ok "check asks now"
 rm /f/down-one; run keyring asked && bad "a check that failed is forgotten" || { grep -q "does not open" /f/out && ok "and what came of it is said for that hour, without asking again" || bad "asked, after a failure"; }
+: >/f/asked; rm -f /etc/xogta/key-custody-keyring.proved; run keyring asked && grep -q "opens all" /f/out && [ "$(wc -l </f/asked)" -eq 1 ] && ok "one that nobody asked yet is asked" || bad "the first question"
 run keyring check; run keyring state
 grep -q 'in the KMS one, last proved 2' /f/out && grep -q 'hex files as well' /f/out && ok "status says where the keys are and when that was proved" || bad "state"
 touch /f/ca-ends; run keyring state two; rm /f/ca-ends
@@ -88,7 +89,8 @@ run keyring identity && grep -q NEW $KS/identity/kms.env && [ "$(on keyring)" = 
 
 # A rotation.
 forgotten keyring custody
-lend one; run custody add dek && ! restarted && [ -s $CS/dek.2 ] && grep -q -- '-current-dek 1' /etc/xogta/custody-kms.env && ok "a new DEK is made, and not used before there is a copy" || bad "add dek"
+lend one; run custody asked; : >/f/asked; run custody add dek && ! restarted && [ -s $CS/dek.2 ] && grep -q -- '-current-dek 1' /etc/xogta/custody-kms.env && ok "a new DEK is made, and not used before there is a copy" || bad "add dek"
+run custody asked; [ "$(wc -l </f/asked)" -gt 0 ] && ok "a changed key set is asked about again" || bad "an answer of the set before"
 run custody use && restarted && grep -q -- '-current-dek 2' /etc/xogta/custody-kms.env && ok "then it is" || bad "use"
 run custody remove dek.2 && bad "removed the DEK that new cards get" || ok "the DEK that new cards get is not removed"
 echo dek.1 >/f/needed; : >/f/sql; run custody remove dek.1 && bad "removed a DEK that rows need" || { [ -s $CS/dek.1 ] && ok "nor one that rows need" || bad "dek.1 is gone"; }
