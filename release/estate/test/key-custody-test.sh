@@ -245,6 +245,7 @@ mv "$T/kms/2" "$T/kms/two"
 echo yes >"$T/has-a-vault"; restores "a host that has a vault" "" "has a keyring already"
 : >"$T/has-a-vault"; restores "one that does not say whether it has" "" "does not say whether it has a keyring"
 
+an_install() { FAKE=$T PATH="$T/bin:$PATH" INVENTORY=$T/inventory ESTATE_STATE=$T/state sh "$HERE/../estate.sh" install >"$T/out" 2>&1; }
 # Two at once, whoever starts them, and one that was cut short.
 mkdir "$T/lock"; echo "0a1b somebody@elsewhere 2026-01-01T00:00:00Z" >"$T/lock/owner"; echo one >"$T/kms-current"; : >"$T/kms-previous"
 try "a second command of a vault does not begin" "" "was cut short: somebody@elsewhere 2026-01-01T00:00:00Z" move one
@@ -252,13 +253,14 @@ try "nor one that lends nothing" "" "another key-custody command is at work on k
 [ -d "$T/lock" ] && good "and what the first one has stays" || bad "a refused command took the first one's directory"
 echo "77 sh /opt/xogta/keyring/current/role/key-custody.sh move" >"$T/running"
 try "it is not cleared while one runs" "" "a command is running on kr" clear
-FAKE=$T PATH="$T/bin:$PATH" INVENTORY=$T/inventory ESTATE_STATE=$T/state sh "$HERE/../estate.sh" install >"$T/out" 2>&1 && bad "an install beside a key-custody command" ||
+an_install && bad "an install beside a key-custody command" ||
 	{ grep -q "somebody@elsewhere.*Nothing has been installed" "$T/out" && good "nor does an install begin beside it" || bad "an install: $(cat "$T/out")"; }
+out=$(ONLY=krsb an_install; cat "$T/out")
+case $out in *"key-custody command"* ) bad "an install that leaves the vault's host out is held up: $out" ;; * ) good "one that leaves the vault's host out is not held up by it" ;; esac
 rm "$T/running"; try "and is when none does" "takeback" "what this left: somebody@elsewhere" clear
 try "nothing to clear" "" "nothing to clear" clear
 
 # A lock that says nothing of whose it is: /run was full, or a login came late.
-an_install() { FAKE=$T PATH="$T/bin:$PATH" INVENTORY=$T/inventory ESTATE_STATE=$T/state sh "$HERE/../estate.sh" install >"$T/out" 2>&1; }
 for state in "no owner" "an empty one"; do
 	mkdir -p "$T/lock/to"; [ "$state" = "no owner" ] || : >"$T/lock/owner"
 	try "a lock with $state keeps a second command away" "" "it does not say whose" back

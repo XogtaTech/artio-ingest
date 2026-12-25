@@ -945,7 +945,8 @@ $da"
 }
 
 # no_key_command: no install while a key-custody command of that vault is at work, or was cut
-# short: both change the units and the key sets.
+# short: both change the units and the key sets. After vaults_in_place, which says what to do
+# about a vault host that does not answer; one that this install leaves out is not asked.
 no_key_command() {
 	for vault in keyring custody; do
 		[ -n "$(role_addr "$vault")" ] || continue
@@ -960,8 +961,8 @@ cmd_install() {
 	load_inventory
 	known_hosts_prime
 	disks_apart
-	no_key_command
 	vaults_in_place
+	no_key_command
 	began=$(date -u +%Y%m%dT%H%M%SZ)
 	vaults_begin
 	rm -f "$STATE"/.install-rc.* "$STATE"/.install-log.*
