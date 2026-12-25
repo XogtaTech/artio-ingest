@@ -29,7 +29,9 @@ cat >bin/ssh <<STUB
 case \$* in *203.0.113.11*) H=kr ;; *203.0.113.12*) H=kr-sb ;; *) H=src ;; esac
 export H; s=\$(cat)
 # What estate.sh asks to know whose vault it is: one history, and nobody has more.
-case \$* in *ANSWER=xogta-answer* ) echo "Welcome to \$H"; echo xogta-answer ;; esac
+case \$* in *ANSWER=xogta-answer* )
+	[ \$H = kr ] || [ -e "$T/no-greeting" ] || echo "Welcome to \$H" # one host greets, one does not
+	[ -e "$T/\$H.nomark" ] || echo xogta-answer ;; esac
 case \$* in
 	*ACT=facts* ) [ ! -e "$T/\$H.away" ] || exit 255; cat "$T/\$H.facts"; exit ;;
 	*ACT=sums* ) [ ! -e "$T/\$H.nosums" ] || exit 1; printf '2 aa\n3 bb\nmark\n'; exit ;;
@@ -65,6 +67,11 @@ says() { grep -c -- "$1" out || true; }
 
 well
 check "a pair as it should be passes" "$(verify) $(says 'database keyring: primary, standby1 10.0.0.12 sync$') $(says '<-')" "0 1 0"
+touch no-greeting
+check "  and with no greeting on either host" "$(verify) $(says 'kr/keyring is the vault.s primary, and kr-sb/keyring_standby follows it')" "0 1"
+rm no-greeting; touch kr.nomark
+check "an answer that does not begin as ours is no answer" "$(verify) $(says 'what kr/keyring holds could not be read')" "1 1"
+rm kr.nomark
 # After a restart in which the tunnel came second.
 echo "LISTEN 0 200 127.0.0.1:5432 0.0.0.0:*" >kr.ss
 echo "f|localhost,10.0.0.11||0|" >kr.answer

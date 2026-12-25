@@ -51,8 +51,8 @@ fi
 FAKE_HOST=$h PATH=${PATH#/operator:}; export FAKE_HOST PATH
 # /tmp/cut: the two hosts answer the operator, and not each other.
 [ ! -e /tmp/cut ] || last=$(printf '%s\n' "$last" | sed '/ACT=reach/s/PEER=[^ ]*/PEER=240.0.0.1/')
-# Something that a login on that host prints comes before every answer.
-case $last in *ANSWER=* ) echo "Welcome. 3 updates can be applied." ;; esac
+# On one of the two a login prints something before every answer, unless /tmp/no-greeting.
+[ -e /tmp/no-greeting ] || case $h/$last in 127.0.0.3/*ANSWER=* ) echo "Welcome. 3 updates can be applied." ;; esac
 case $last in *WANT=*) cat >/dev/null; echo ok; exit ;; esac # verify's look at the secrets, which both hosts share here
 exec sh -c "$last"
 X

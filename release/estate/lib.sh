@@ -1024,11 +1024,11 @@ pg_wal_records() {
 		function hex(h, i, n) { n = 0; for (i = 1; i <= length(h); i++) n = n * 16 + index("0123456789ABCDEF", substr(h, i, 1)) - 1; return n }
 		index($0, no) == 1 { print; bad = 1; exit }
 		match($0, /, lsn: [0-9A-F]+\/[0-9A-F]+, prev /) {
-			at = substr($0, RSTART + 7, RLENGTH - 14); print at
-			len = $0; sub(/^.*len \(rec\/tot\): *[0-9]+\/ */, "", len); len += 0; turn = /^rmgr: XLOG .*desc: SWITCH/
+			at = substr($0, RSTART + 7, RLENGTH - 14); print at; last = $0
 		}
 		END {
 			if (bad || at == "") exit
+			len = last; sub(/^.*len \(rec\/tot\): *[0-9]+\/ */, "", len); len += 0; turn = last ~ /^rmgr: XLOG .*desc: SWITCH/
 			split(at, p, "/"); pos = hex(p[1]) * 4294967296 + hex(p[2])
 			while (len > 0) {
 				if (pos % 8192 == 0) pos += (pos % size == 0) ? 40 : 24
@@ -1194,7 +1194,7 @@ pg_promotable() {
 	) || {
 		# One that is starting or ending has only what its files say. Any other may hold more.
 		case $(su postgres -c "psql -p $2 -Atqc 'SELECT 1'" 2>&1) in
-			*"starting up"* | *"not yet accepting connections"* | *"not accepting connections"* | *"shutting down"* | *"No such file or directory"* ) return 0 ;;
+			*"starting up"* | *"not yet accepting connections"* | *"not accepting connections"* | *"shutting down"* | *"connection to server"*"No such file or directory"* ) return 0 ;;
 		esac
 		return 2
 	}
