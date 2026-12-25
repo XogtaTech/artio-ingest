@@ -79,7 +79,7 @@ custody: /etc/apt/sources.list.d/hashicorp.list
 custody: estate-state/<host>/vault-operator.env
 custody: >"$OPEN_HCL"
 custody: >"$OPENED"
-custody: mv -T /var/lib/vault "$aside"
+custody: -exec mv -t "$aside"
 lib.sh: /etc/grafana/grafana.ini
 lib.sh: 10-xogta-quiet.conf
 lib.sh: /security.toml

@@ -848,6 +848,15 @@ vaults_begin() {
 		[ -n "$(install_lines | awk -v a="$A_NAME" -v b="$B_NAME" '$1 == a || $1 == b')" ] || continue
 		for h_ in "$A_PUB" "$B_PUB"; do ssh -o StrictHostKeyChecking=accept-new "$SSH_USER@$h_" "rm -f /run/xogta/failed-$v" </dev/null || true; done
 		pair_state "$v"
+		# A standby whose log is not the primary's to its end, and that has no commit of its
+		# own, is copied again. Shown now: once the primary goes on, the role on that host
+		# could not tell any more.
+		if [ "$V" = A ] && [ "$B_IS" = standby ] && [ "$(more B)" = 0 ] &&
+			{ [ "$SAME" != yes ] || [ "$(later "$(of A end)" "$(of B end)")" != "$(of A end)" ]; }; then
+			audit "$v: $(at B) has no commit that $(at A) lacks, and other log; it is set aside, and copied again"
+			side B ACT=aside || fail "$v: $(at B) could not be set aside"
+			continue
+		fi
 		[ "$CAN" = new ] && [ "$B_IS" != none ] || continue
 		case $v in keyring ) d_t="subject retained_copy" ;; * ) d_t="vault pan_index" ;; esac
 		side B ACT=clear DB="$DB" TABLES="'$d_t'" || fail "$v: $B_NAME was not cleared"
@@ -858,9 +867,9 @@ cmd_install() {
 	load_inventory
 	known_hosts_prime
 	vaults_in_place
+	began=$(date -u +%Y%m%dT%H%M%SZ)
 	vaults_begin
 	rm -f "$STATE"/.install-rc.* "$STATE"/.install-log.*
-	began=$(date -u +%Y%m%dT%H%M%SZ)
 
 	# A vault primary waits for its standby to attach, and the standby waits
 	# for the primary to be listening. They are installed together, in the
@@ -2245,13 +2254,18 @@ fence )
 		echo "stopped: $UNITS"
 	fi
 	if [ -n "$CL" ]; then
-		pg_ctlcluster "$PG_VERSION" "$CL" stop -m ${MODE:-fast} >/dev/null 2>&1 ||
-			pg_ctlcluster "$PG_VERSION" "$CL" stop -m immediate >/dev/null 2>&1 || true
+		[ "${MODE:-fast}" = immediate ] || pg_ctlcluster "$PG_VERSION" "$CL" stop >/dev/null 2>&1 || true
+		pg_down || pg_stop_now "$CL"
 		n=0; until pg_down; do
 			n=$((n + 1)); [ $n -lt 15 ] || fail "$CL is not verifiably stopped: $WHY"; sleep 1
 		done
 		echo "fenced: $CL is down (no live postmaster, no postgres process in its data directory, nothing answers on port $PORT)"
 	fi ;;
+aside )
+	pg_ctlcluster "$PG_VERSION" "$CL" stop >/dev/null 2>&1 || true
+	pg_down || pg_stop_now "$CL"
+	pg_set_aside "$CL"
+	echo "set aside: $CL" ;;
 clear )
 	# Of an install that never opened this vault: the copy of a database nobody was in.
 	said=$(holds_rows "$CL" "$PORT" "$DB" $TABLES 2>&1) && fail "$CL on this host has rows; nothing was removed"
@@ -2261,15 +2275,19 @@ clear )
 	rm -rf "$(pg_place "$CL").cloning"
 	echo "cleared: $CL" ;;
 up )
-	if [ -z "$(q "SELECT 1")" ]; then
-		pg_heal "$CL"
-		pg_ctlcluster "$PG_VERSION" "$CL" start >/dev/null 2>&1 || true
-		n=0; until [ -n "$(q "SELECT 1")" ]; do
-			n=$((n + 1)); [ $n -lt ${UP_TRIES:-120} ] || { tail -5 "/var/log/postgresql/postgresql-$PG_VERSION-$CL.log" >&2 || true; fail "$CL does not start"; }
-			sleep 1
-		done
-	fi
+	if [ -z "$(q "SELECT 1")" ]; then pg_heal "$CL"; pg_comes_up "$CL"; fi
 	echo "up: $CL" ;;
+cut-off )
+	# This standby is ahead of its primary, whose log would be written over the one that this
+	# one needs to be promoted. From here on it takes nothing from it.
+	auto=$(pg_data_of "$CL")/postgresql.auto.conf
+	cut_off() { grep -v "^primary_conninfo = " "$auto"; echo "primary_conninfo = '"''"'"; }
+	put_output "$auto" 0600 postgres:postgres cut_off
+	pg_ctlcluster "$PG_VERSION" "$CL" reload >/dev/null
+	n=0; until [ "$(q "SELECT count(*) FROM pg_stat_wal_receiver")" = 0 ]; do
+		n=$((n + 1)); [ $n -lt 60 ] || fail "$CL is still connected to its primary"; sleep 0.5
+	done
+	echo "cut off: $CL takes nothing from its primary" ;;
 promote )
 	[ "$(q "SELECT pg_is_in_recovery()")" = f ] || pg_ctlcluster "$PG_VERSION" "$CL" promote >/dev/null || true
 	n=0; until [ "$(q "SELECT pg_is_in_recovery()")" = f ]; do
@@ -2664,6 +2682,8 @@ pair_in_order() {
 		if [ "$(of "$2" up)" = yes ] && [ "$(more "$1")" = 0 ] && can_take_over "$2"; then
 			CAN="settle switch" WAY="$WAY, or estate.sh promote $vault, which makes $(at "$2") the primary"
 		fi
+	elif [ "$(later "$(of "$1" end)" "$(of "$2" end)")" != "$(of "$1" end)" ]; then
+		SAY="$SAY. $(at "$2"), its standby, has more log than it, with no row in it, and could confirm rows that it does not take" CAN=settle WAY="Run estate.sh rejoin $vault, which copies it again"
 	elif [ "$(of "$2" up)" != yes ]; then SAY="$SAY. $(at "$2"), its standby, is stopped" CAN=settle WAY="Run estate.sh rejoin $vault"
 	elif [ "$(of "$2" follows)" != streaming ]; then
 		SAY="$SAY. $(at "$2") does not follow it$([ "$(of "$2" follows)" != paused ] || echo ": its replay is paused")" CAN=settle WAY="Run estate.sh rejoin $vault"
@@ -2753,7 +2773,8 @@ settle() {
 	fi
 	# A standby that is only stopped, or lost its connection, is started; else it is made again.
 	follows=no
-	if [ "$(of "$O" kind)" = standby ] && [ "$(of "$O" tl)" = "$(of "$N" tl)" ] && [ "$SAME" = yes ] && can_take_over "$O"; then
+	if [ "$(of "$O" kind)" = standby ] && [ "$(of "$O" tl)" = "$(of "$N" tl)" ] && [ "$SAME" = yes ] && can_take_over "$O" &&
+		[ "$(later "$(of "$N" end)" "$(of "$O" end)")" = "$(of "$N" end)" ]; then
 		if [ "$(of "$O" up)" = yes ] && [ "$(of "$O" follows)" = streaming ]; then follows=yes
 		elif [ "$(of "$O" up)" != yes ]; then
 			step "$vault: start $(at "$O"), its standby"
@@ -2793,8 +2814,13 @@ switch_to() {
 	step "$vault: stop the vault services and fence $(at "$O")"
 	promote_on "$A_PUB" ACT=fence CL="''" UNITS="'$UNITS'" || fail "$vault: the services on $A_NAME did not stop; nothing has been promoted. Run estate.sh rejoin $vault, which starts them"
 	# A clean stop ends with a checkpoint, which goes to the standby. One that is ahead would
-	# write it over its own log, and could not be promoted after that. So this primary, which
-	# has nothing of its own, is stopped without.
+	# write it over its own log, and could not be promoted after that. So such a standby is cut
+	# off first, and this primary, which has nothing of its own, is stopped without. The
+	# standby stays cut off, also when this ends in a refusal: the primary may start again
+	# with its host, and must not reach it.
+	if [ "$t_had" != 0 ] && [ "$(of "$T" up)" = yes ] && ! side "$T" ACT=cut-off; then
+		back_to "$O" "$(at "$T") could not be cut off from $(at "$O"), which still runs"
+	fi
 	s_mode=fast; [ "$t_had" = 0 ] || s_mode=immediate
 	if [ "$O_GONE" != yes ] && [ "$(of "$O" kind)" != none ] && ! side "$O" ACT=fence MODE="$s_mode" UNITS="''"; then
 		back_to "$O" "$(at "$O") could not be verified stopped"

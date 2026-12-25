@@ -48,8 +48,9 @@ case $last in *WANT=*) cat >/dev/null; echo ok; exit ;; esac # verify's look at 
 exec sh -c "$last"
 X
 printf '#!/bin/sh\necho 200\n' >$B/curl
+# Where the box has a systemd, Postgres is its business, as on a host. The rest is stubs.
 # /tmp/at-fence is run when the services are stopped, for what happens at that moment.
-printf '#!/bin/sh\ncase $1 in is-active ) exit 3 ;; stop ) [ ! -e /tmp/at-fence ] || { sh /tmp/at-fence; rm /tmp/at-fence; } ;; esac\nexit 0\n' >$B/systemctl
+printf '#!/bin/sh\ncase "$*" in *postgresql@* | daemon-reload ) [ ! -d /run/systemd/system ] || exec /usr/bin/systemctl "$@" ;; esac\ncase $1 in is-active ) exit 3 ;; stop ) [ ! -e /tmp/at-fence ] || { sh /tmp/at-fence; rm /tmp/at-fence; } ;; esac\nexit 0\n' >$B/systemctl
 printf '#!/bin/sh\nexit 0\n' >$B/ssh-keyscan
 printf '#!/bin/sh\necho "$*" >>/tmp/journal\n' >$B/logger; printf '#!/bin/sh\necho "$*" >>/tmp/timers\n' >$B/systemd-run
 # Starting a cluster that is up is no error where systemd does it.

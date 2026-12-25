@@ -3,7 +3,9 @@
 . /test/vault-box.sh
 D=/var/lib/postgresql/$PG_VERSION P=/srv/pg/postgresql/$PG_VERSION
 KEEP=/saved; mkdir -p $KEEP
-stop() { pg_ctlcluster $PG_VERSION "$1" stop -m "${2:-fast}" >/dev/null 2>&1; }
+stop() { # stop <cluster> [immediate]: a crash, whatever starts and stops Postgres here
+	if [ "${2:-}" = immediate ]; then (. $E/lib.sh; pg_stop_now "$1"); else pg_ctlcluster $PG_VERSION "$1" stop >/dev/null 2>&1; fi
+}
 start() { pg_ctlcluster $PG_VERSION "$1" start >/dev/null 2>&1; }
 here() { su postgres -c "PGOPTIONS='-c synchronous_commit=local' psql -p $1 -d keyring -qtAc \"$2\"" 2>/dev/null; }
 until_rows() { n=0; until [ "$(rows "$1")" = "$2" ] || [ $n -gt 40 ]; do n=$((n + 1)); sleep 0.25; done; }
@@ -11,6 +13,7 @@ up() { [ "$(q "$1" 'SELECT 1')" = 1 ]; }
 save() { mkdir -p "$KEEP/$1"; for d in /srv/pg /etc/postgresql /var/lib/postgresql/$PG_VERSION /etc/xogta; do mkdir -p "$KEEP/$1$(dirname "$d")"; cp -a "$d" "$KEEP/$1$d"; done; }
 restore() {
 	pkill -KILL -u postgres postgres 2>/dev/null; while pgrep -u postgres postgres >/dev/null; do sleep 0.1; done
+	[ ! -d /run/systemd/system ] || { systemctl stop 'postgresql@*'; systemctl reset-failed 'postgresql@*'; } 2>/dev/null
 	rm -f /tmp/unreachable /var/run/postgresql/.s.PGSQL.*; rm -rf /work/estate-state/.[a-z]*
 	for d in /srv/pg /etc/postgresql /var/lib/postgresql/$PG_VERSION /etc/xogta; do rm -rf "$d"; cp -a "$KEEP/$1$d" "$d"; done
 }
@@ -49,10 +52,13 @@ m_old_primary_back() { lost_power; start keyring; sleep 1; }
 m_old_primary_back_vault_stopped() { lost_power; stop keyring_standby; start keyring; sleep 1; }
 m_old_primary_back_with_rows() { pair; off_line; here 5432 'INSERT INTO subject VALUES (901)'; stop keyring immediate; echo 127.0.0.2 >/tmp/unreachable; must estate promote keyring --old-primary-is-down=powered-off; rm /tmp/unreachable; here 5433 'INSERT INTO subject SELECT generate_series(101, 150)'; start keyring; sleep 1; }
 newer() { pair; stop keyring; rm -rf /tmp/older; cp -a $P/keyring /tmp/older; start keyring; sleep 1; n=0; until [ "$(q 5432 "SELECT 1 FROM pg_stat_replication WHERE sync_state = 'sync'")" = 1 ] || [ $n -gt 60 ]; do n=$((n + 1)); sleep 0.25; done; q 5432 'INSERT INTO subject SELECT generate_series(101, 200)'; until_rows 5433 200; }
+# newer0: B has more log than the image, and no commit in it.
+newer0() { pair; q 5432 CHECKPOINT; stop keyring; rm -rf /tmp/older; cp -a $P/keyring /tmp/older; start keyring; sleep 1; for i in 1 2 3; do q 5432 CHECKPOINT; here 5432 "SELECT pg_logical_emit_message(false, '', repeat('x', 9000))" >/dev/null; done; q 5432 CHECKPOINT; sleep 2; stop keyring_standby; }
 older() { stop keyring; rm -rf $P/keyring; mv /tmp/older $P/keyring; start keyring; }
 used() { here 5432 'INSERT INTO subject SELECT generate_series(301, 320)'; here 5432 'CREATE TABLE more AS SELECT generate_series(1, 20000)' >/dev/null; }
 m_older_image_standby_stopped() { newer; stop keyring_standby; older; }
-m_older_image() { newer; older; sleep 1; }
+# Its standby is connected to it, as it is on a host some seconds after the boot.
+m_older_image() { newer; older; n=0; until [ "$(q 5432 'SELECT count(*) FROM pg_stat_replication')" = 1 ] || [ $n -gt 40 ]; do n=$((n + 1)); sleep 0.5; done; }
 m_older_image_standby_paused() { m_older_image; q 5433 'SELECT pg_wal_replay_pause()' >/dev/null; sleep 1; }
 m_older_image_standby_target() { m_older_image; echo "recovery_target_action = 'promote'" >>$P/keyring_standby/postgresql.auto.conf; }
 m_older_image_used() { newer; stop keyring_standby; older; used; }
@@ -64,6 +70,7 @@ m_set_aside_cut() { pair; stop keyring_standby; mv $P/keyring_standby $P/keyring
 m_both_used() { promoted; start keyring; sleep 1; here 5432 'INSERT INTO subject SELECT generate_series(301, 320)'; }
 m_promotion_cut() { pair; stop keyring; stop keyring_standby; rm $P/keyring_standby/standby.signal; start keyring; }
 m_two_standbys() { pair; stop keyring; touch $P/keyring/standby.signal; start keyring; }
+m_standby_log_ahead() { newer0; older; }
 m_two_databases() { pair; drop keyring_standby; pg_createcluster $PG_VERSION keyring_standby -p 5433 -d $P/keyring_standby >/dev/null; touch $P/keyring_standby/standby.signal; }
 m_never_opened() { pair; stop keyring; stop keyring_standby; start keyring; here 5432 'TRUNCATE subject' ; start keyring_standby; sleep 1; stop keyring immediate; tear keyring; : >/etc/xogta/opening-keyring; }
 

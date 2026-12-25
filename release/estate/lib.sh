@@ -796,6 +796,18 @@ vault_opens() {
 	sync /etc/xogta
 	say "everything on this host is on its disk ($(($(date +%s) - vo_t)) s)"
 }
+# pg_stop_now <cluster>: stops it at once, without a shutdown checkpoint. Not through
+# pg_ctlcluster as root alone: under systemd that hands over to "systemctl stop" and drops
+# the mode, and the unit then stops the cluster cleanly. systemd is told afterwards, so that
+# it can be started again.
+pg_stop_now() {
+	pg_ctlcluster --skip-systemctl-redirect "$PG_VERSION" "$1" stop -m immediate >/dev/null 2>&1 || true
+	if [ -d /run/systemd/system ]; then
+		systemctl stop "postgresql@$PG_VERSION-$1" >/dev/null 2>&1 || true
+		systemctl reset-failed "postgresql@$PG_VERSION-$1" >/dev/null 2>&1 || true
+	fi
+}
+
 # pg_begin_again <vault> <port>: takes away what an install that never came to opening
 # this vault left of its database.
 pg_begin_again() {
@@ -807,7 +819,7 @@ pg_begin_again() {
 		! (holds_rows "$@") 2>/dev/null || fail "$1 on this host has rows, and /etc/xogta/opening-$1 says that it was never opened. It was not touched. If it is a vault in use, remove that file, and run this again"
 	fi
 	say "an earlier install stopped before $1 was opened; its database is begun again"
-	pg_ctlcluster "$PG_VERSION" "$1" stop -m immediate >/dev/null 2>&1 || true
+	pg_stop_now "$1"
 	pg_dropcluster "$PG_VERSION" "$1" >/dev/null 2>&1 || true
 	rm -rf "/var/lib/postgresql/${PG_VERSION:?}/$1" "/etc/postgresql/${PG_VERSION:?}/$1" "$(pg_place "$1")" "$(pg_place "$1").moving"
 }
@@ -1197,7 +1209,9 @@ pg_may_replace() {
 		mr_stop "$1 on this host is ahead of the primary at $2:$3: timeline and position $lk_tl $lk_end here, $lk_ptl $lk_lsn there."
 	fi
 	rm -f "$lk_pass"
-	if [ "$lk_ptl" = "$lk_tl" ] && mr_is kind=standby && mr_is log=ok && mr_is startable=yes && ! mr_is follows=paused; then pg_keeps "$1" && mr_keep=yes; fi
+	# One with more log than the primary, if no commit is in it, could confirm rows that it
+	# cannot take. It is copied again.
+	if [ "$lk_ptl" = "$lk_tl" ] && [ "$mr_at" = "$lk_end" ] && mr_is kind=standby && mr_is log=ok && mr_is startable=yes && ! mr_is follows=paused; then pg_keeps "$1" && mr_keep=yes; fi
 	return 0
 }
 
@@ -1361,8 +1375,14 @@ pg_create_standby() {
 # only says that it failed.
 pg_comes_up() {
 	cu_said=$(pg_ctlcluster "$PG_VERSION" "$1" start 2>&1) || true
-	cu_n=0; until [ -n "$(su postgres -c "psql -p $(pg_port_of "$1") -Atqc 'SELECT 1'" 2>/dev/null)" ]; do
-		cu_n=$((cu_n + 1))
+	cu_n=0 cu_s=0
+	until cu_now=$(su postgres -c "psql -p $(pg_port_of "$1") -Atqc 'SELECT 1'" 2>&1) && [ "$cu_now" = 1 ]; do
+		# One that replays much log says that it is starting up, however long that takes.
+		case $cu_now in
+			*"starting up"* | *"not yet accepting connections"* | *"not accepting connections"* )
+				cu_s=$((cu_s + 1)); [ $((cu_s % 30)) -ne 0 ] || say "  $1 is starting up: it replays its log" ;;
+			* ) cu_n=$((cu_n + 1)) ;;
+		esac
 		if [ "$cu_n" -gt "${UP_TRIES:-60}" ]; then
 			printf '%s\n' "$cu_said" >&2
 			for cu_l in "/var/log/postgresql/postgresql-$PG_VERSION-$1.log" $(find "$(pg_data_of "$1")/log" -type f 2>/dev/null | sort | tail -n 1); do
