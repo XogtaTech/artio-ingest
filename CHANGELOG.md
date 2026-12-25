@@ -17,17 +17,68 @@
 - Estate installer: `install`, `up` and an upgrade could replace a vault's database.
   After a failover the standby's host was cloned again, which took the promoted
   primary out of service. On a vault host replaced by an empty one the standby was
-  cloned from the new and empty database, and the install reported success. Both are
-  refused before any host is touched, and the clone itself is only made from a primary
-  that is the same database and has all that the standby has; a vault host brought back
-  from an older image does not. A clone that was cut short is finished by the next
-  `install` or `promote`. **Fail a vault back before you upgrade.** What an earlier
-  release replaced is still on the standby host, in a directory ending in
-  `.stale-<time>`.
+  cloned from the new and empty database, and the install reported success.
+  - `install`, `promote`, `rejoin` and `verify` now read from both sides' files, up or
+    down, whose vault it is, and no longer from notes of an earlier run. No side with a
+    row that the other lacks is given up: the command says what each side has, and
+    changes nothing. A command that was cut short is finished by `rejoin`, or by
+    itself.
+  - After a power failure, `rejoin` on a returned vault host could stop the promoted
+    primary and leave both down. It makes the returned one the standby.
+  - A vault host brought back from an older image is recognised. If its standby has
+    everything, `promote` makes that one the primary. If both took rows, a person
+    decides, and is told what each has.
+  - `promote` shows that the other side can take over before it stops anything, asks the
+    old primary again once it is stopped, and puts it back if the promotion fails.
+  - **An `install` keeps a standby that follows.** It was copied again each time, and the
+    vault did not mint meanwhile.
+  - **Fail a vault back before you upgrade.** What an earlier release replaced is still on
+    its host, in a directory ending in `.stale-<time>`.
+- Estate installer: **an erasure did not reach the data directories that `promote`,
+  `rejoin` and `install` set aside**, beside the keys that open them. One goes now as soon
+  as it is shown to hold nothing the vault lacks. The others, and those of earlier
+  releases, are listed by `verify` and `status`; `estate.sh discard-copies` removes them.
+- Estate installer: a power cut during a first install could leave a vault that takes
+  people or cards with files that were never on the disk. Everything is written out once
+  before the vault opens, and an install that was cut goes on from any point. A package
+  that was being installed is finished first.
 - Estate installer: an install made new keys beside rows that only the lost ones open:
   the KEKs, or `k_index` and the DEK when HashiCorp Vault was empty or
   `XOGTA_VAULT_RESET=yes` was given. It asks the database first, and makes none when
   there are rows or it cannot be asked.
+- Estate installer: custody's units name the versions of `k_index` and the DEK that are in
+  use. Without them, a restart of the host during a rotation gave known cards a second
+  token, and cards under an older DEK did not open.
+- Estate installer: an install took the setting away that makes a vault's commits wait for
+  the standby, and a commit that waited at that moment reported success. It stays.
+- Estate installer: two programs it sets up called their makers, as they do by
+  default, and no longer do.
+  - SeaweedFS, on the target: a minute after each start and once a day, when it
+    holds 10 GiB or more, it posts its version, the system, how much it holds in
+    how many volumes, how many of its parts run and an id of the cluster.
+  - Grafana, on the orchestra host: a usage report once a day, update checks
+    every ten minutes, and six plugins it downloads by itself on its first start.
+    Those on an installed host stay until you remove them
+    (`/var/lib/grafana/plugins`).
+- **Estate installer, security: any host of an estate, and any user of the
+  target, could read, change and delete everything in the target's object store
+  without a credential**, past S3 and its TLS, through SeaweedFS's filer, master
+  and volume ports, and make an S3 administrator there. Hosts outside the estate
+  could not reach these ports.
+  - They now listen on the target's loopback, where only root and the store's
+    own user reach them. S3's gRPC port asks for a certificate that only the
+    store holds. The S3 credentials reach the landing bucket and no other.
+  - An `install` of the target sets aside every identity, policy and bucket
+    setting that the installer did not write, names them, has the store ignore
+    public ACLs, and gives it a new signing key, before S3 answers again. If the
+    store does not answer completely that nothing else is left, it stays stopped,
+    after a restart of the host too.
+  - The rules that keep others out are loaded again every minute. If they had
+    gone, `estate.sh status` says so and the next install looks again.
+  - `estate.sh renew-store-credentials` makes new S3 credentials.
+  - docs/ESTATE.md, "The object store, and who reaches it", says what the owner
+    of an estate that ran with these ports open should do, and how to close them
+    today.
 - Estate installer: after a full disk on the orchestra host, an `install` failed
   for good. k3s ends its pods, starts others when there is room again, and keeps
   the old ones listed; the installer waited for those too. It clears them, and
