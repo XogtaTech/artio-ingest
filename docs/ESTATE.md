@@ -694,10 +694,13 @@ custodian can open what they wrap as well; in Vault Transit they cannot.
     sh estate.sh key-custody keyring forget
     # and the same three for custody
 
-- `move` wraps the keys on the vault host, opens every one again to compare it with
-  the one it came from, and restarts the vault on them. If the vault does not come
-  up it goes back to the keys it had, and says so. The vault does not serve while it
-  restarts. A version of custody's keys that is soft-deleted in its Vault is still a
+- `move` wraps the keys on the vault host, opens every one again as the service will,
+  with the service's own identity, to compare it with the one it came from, and only
+  then restarts the vault on them. So a KMS that refuses the service costs no outage.
+  If the vault does not come up all the same, it goes back to the keys it had, at once
+  when the service ends each time it is started, and says so. The vault does not serve
+  while it restarts. A move that did not finish leaves nothing on the host and is run
+  again as it is. A version of custody's keys that is soft-deleted in its Vault is still a
   key: `move` stops until you undelete or destroy it. The custodian's identity is
   taken off the host however the move ends.
 - `check` is clean when the running vault has opened stored rows with every key
