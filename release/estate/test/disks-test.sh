@@ -60,9 +60,9 @@ disk raw; raw raw 0; refuses "raw data and no partition" "data on it, at byte 0"
 disk tail; raw tail 1168; refuses "data at the very end alone" "data on it, at byte 122" tail
 disk mid; head -c 1048576 /dev/urandom | dd of="$(dev mid)" bs=1M seek=600 conv=fsync status=none; refuses "1 MiB of raw data in the middle" "data on it, at byte 629" mid
 disk parts; printf 'label: gpt\nstart=40960, size=1M\n' | sfdisk -q "$(dev parts)"; partprobe "$(dev parts)"; udevadm settle; refuses "a partition with raw bytes in it" "it has partitions" parts
-disk luks; echo pass | cryptsetup -q luksFormat "$(dev luks)" -; refuses "a LUKS volume" "crypto_LUKS" luks
-disk detached; truncate -s 16M "$T/header"; echo pass | cryptsetup -q luksFormat --header "$T/header" "$(dev detached)" -
-echo pass | cryptsetup open --header "$T/header" "$(dev detached)" artiotest-held -; refuses "a LUKS volume that is open, with its header elsewhere" "in use by" detached
+disk luks; printf pass | cryptsetup -q luksFormat --key-file - "$(dev luks)"; refuses "a LUKS volume" "crypto_LUKS" luks
+disk detached; truncate -s 16M "$T/header"; printf pass | cryptsetup -q luksFormat --key-file - --header "$T/header" "$(dev detached)"
+printf pass | cryptsetup open --key-file - --header "$T/header" "$(dev detached)" artiotest-held; refuses "a LUKS volume that is open, with its header elsewhere" "in use by" detached
 dd if=/dev/zero of=/dev/mapper/artiotest-held bs=1M count=32 conv=fsync status=none; cryptsetup close artiotest-held; refuses "and closed" "data on it, at byte" detached
 disk pv; pvcreate -qq "$(dev pv)"; refuses "a member of LVM" "LVM2_member" pv
 vgcreate -qq artiotest "$(dev pv)"; lvcreate -qq -Zn -Wn -l 10 -n held artiotest; refuses "and one with a volume" "in use by" pv
