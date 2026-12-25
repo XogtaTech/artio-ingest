@@ -294,14 +294,52 @@ alone. Take the copy as soon as it does.
 
 ## Disks
 
-Each host claims its spare NVMe devices: one filesystem at `/srv/pg` for a
-vault or a standby, and every spare device striped into `/srv/xogta` on a
-source system, because the extract is read back once at full speed and a lost
-stripe loses a file that is regenerated rather than data that matters. A device
-that already holds a filesystem, a partition or an array is never touched.
+**An install formats no disk that you did not name for that host.** Data goes to `/srv/pg` on a
+vault or a standby, `/srv/xogta` on a source system and `/srv/target` on the target. If
+something is mounted there, it is used as it is, and that is all there is to do. Otherwise
+it stays on the disk that directory is on, usually the boot disk, and the install says how
+much room is there: a 228 GiB extract on a 500 GB boot disk fails hours into a run.
 
-Without this everything lands on the boot disk, and a 228 GiB extract on a
-500 GB boot disk fails hours into a run rather than at install time.
+To have an install make the file system, name the disk on that host's line in the inventory,
+by its lasting name:
+
+    src1  source  203.0.113.15  10.0.0.15  DISKS=/dev/disk/by-id/nvme-A,/dev/disk/by-id/nvme-B
+
+then `init`, `push` and `install`. An install without `DISKS` lists the disks that look empty,
+by these names. That one looks empty does not mean that nobody needs it: a raw database
+device or an encrypted volume can have neither a partition nor a signature. A vault or a
+standby takes one disk. A source system and the target take several, striped without
+redundancy, because what they hold can be made again.
+
+A disk that you name is still refused, with what was found, when it is or carries the boot
+disk, has a partition, a mount, swap or any known signature, belongs to an array, a volume or a
+multipath device, cannot be read, or has data where it is looked for: in the first and last
+16 MiB, in 64 KiB at every GiB, and in 64 KiB at 4,096 places evenly over the disk. All are
+looked at before the first is formatted. **This is a sample.** A few small pieces of data
+between those places are not found, and whether the disk is free is for you to know. To use
+one that had data, wipe it yourself. Nothing is formatted over files that are in the
+directory already, nor from inside a container.
+
+A disk belongs to one host alone. `estate.sh` refuses the same name on two hosts, and `install`
+asks each host for the WWN or the serial number of its disks and refuses one that two of them
+see. A shared disk that has neither is not recognised.
+
+Once a disk is in use it is in `/etc/fstab`, and no later install looks for one. If it is
+missing after a restart, the install stops: it takes no other in its place, and does not
+begin again on the boot disk.
+
+**On 1.0.0.103 and earlier**, an install formatted every NVMe device on which `lsblk` showed no
+file system. That includes a disk with raw data, with or without partitions, such as a
+database's own devices or an encrypted volume with its header elsewhere. Before you install
+one of those releases on a host that has such a disk, mount something at that host's
+directory, and it looks for none. Without a disk of its own, mount the directory on itself:
+
+<!-- steps: before-1.0.0.103 -->
+
+    mkdir -p /srv/pg /srv/xogta /srv/target
+    for d in /srv/pg /srv/xogta /srv/target; do mount --bind $d $d; done
+
+Do it again after a restart, before the next install of such a release.
 
 ## NUMA and DDR4
 

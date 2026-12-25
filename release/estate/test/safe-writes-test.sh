@@ -76,6 +76,7 @@ lib.sh: mv "$new" "$stale"
 lib.sh: mv -fT "$po_new" "$po_to"
 lib.sh: "$@" >"$po_new"
 lib.sh: /sys/kernel/mm/transparent_hugepage/
+lib.sh: sort { $a <=> $b } keys
 lib.sh: >"$_ks_dir/$_ks_i"
 custody: /etc/apt/sources.list.d/hashicorp.list
 custody: estate-state/<host>/vault-operator.env

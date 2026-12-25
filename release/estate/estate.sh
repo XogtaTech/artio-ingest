@@ -118,6 +118,17 @@ check_inventory() {
 			if (seen_name[$1]++) { printf "host name %s appears twice\n", $1; bad = 1 }
 			if (seen_ip[$4]++)   { printf "private address %s appears twice\n", $4; bad = 1 }
 			n = split($2, r, ",")
+			# The disks an install may format, for this host alone (lib.sh, "storage").
+			for (j = 5; j <= NF; j++) if ($j ~ /^DISKS=/) {
+				m = split(substr($j, 7), d, ",")
+				for (i = 1; i <= m; i++) if (d[i] !~ /^\/dev\/disk\/by-id\/[A-Za-z0-9._:+@-]+$/ || d[i] ~ /-part[0-9]+$/) {
+					printf "host %s: DISKS takes whole disks as /dev/disk/by-id/<name>, separated by commas, and not %s\n", $1, d[i]; bad = 1
+				} else if (d[i] in disk_of) {
+					printf "%s is in DISKS of %s and of %s: a disk is one host\047s alone, and each would format it\n", d[i], disk_of[d[i]], $1; bad = 1
+				} else disk_of[d[i]] = $1
+				where = ((("," $2 ",") ~ /,(keyring|custody|standby),/) ? 1 : 0) + ((("," $2 ",") ~ /,source,/) ? 1 : 0) + ((("," $2 ",") ~ /,target,/) ? 1 : 0)
+				if (where != 1) { printf "host %s: DISKS is for a host with one data directory, and the roles %s have %d. Mount the disks where you want them yourself, and leave DISKS out\n", $1, $2, where; bad = 1 }
+			}
 			for (i = 1; i <= n; i++) {
 				role = r[i]
 				if (role !~ /^(keyring|custody|standby|source|target|orchestra|agent)$/) {
@@ -162,8 +173,10 @@ check_inventory() {
 
 load_inventory() {
 	[ -r "$INVENTORY" ] || fail "no inventory at $INVENTORY (see the header of this script)"
+	DISKS=""
 	# shellcheck disable=SC1090 # $INVENTORY is the operator's inventory file (INVENTORY, default ./estate.inventory), named at run time
 	. "$INVENTORY"
+	[ -z "$DISKS" ] || fail "DISKS stands by itself in $INVENTORY. It names the disks of one host that an install may format, so it goes on the line of that host"
 	: "${ESTATE_NAME:?inventory must set ESTATE_NAME}"
 	: "${VERSION:?inventory must set VERSION}"
 	: "${HOSTS:?inventory must set HOSTS}"
@@ -869,9 +882,47 @@ vaults_begin() {
 	done
 }
 
+# disks_apart: that no disk an install may format is on two hosts, whatever its name there:
+# by the WWN where both hosts know it, or else by the serial number (same_disk in lib.sh). A
+# host that this run does not install, and that does not answer, does not stop it.
+disks_apart() {
+	da=$(hosts_lines | awk '{ for (j = 5; j <= NF; j++) if ($j ~ /^DISKS=/) print $1, $3, substr($j, 7) }' | while read -r da_name da_pub da_disks; do
+		ssh -o StrictHostKeyChecking=accept-new -o ConnectTimeout=10 "$SSH_USER@$da_pub" "for d in $(printf '%s' "$da_disks" | tr ',' ' '); do
+			r=\$(readlink -f \$d); [ -b \"\$r\" ] || { echo \"$da_name|\$d|missing|\"; continue; }; n=\${r##*/}
+			w=\$(lsblk -dnro WWN \$r); [ -n \"\$w\" ] || w=\$(cat /sys/class/block/\$n/wwid /sys/class/block/\$n/device/wwid 2>/dev/null | head -n 1)
+			echo \"$da_name|\$d|\$w|\$(lsblk -dnro SERIAL \$r)\"
+		done" </dev/null || echo "$da_name|unreachable||"
+	done | grep '^[^| ]*|[^|]*|.*|') || da=""
+	[ -n "$da" ] || return 0
+	for da_name in $(printf '%s\n' "$da" | awk -F'|' '$2 == "unreachable" { print $1 }'); do
+		[ -n "${ONLY:-}" ] || fail "$da_name does not say which disks it has, and DISKS names some of them. Nothing has been installed"
+		case " $ONLY " in *" $da_name "* ) fail "$da_name does not say which disks it has, and DISKS names some of them. Nothing has been installed" ;; esac
+		warn "$da_name does not answer, so its disks were not compared with those of $ONLY. If they share storage, make sure that no disk is named for both"
+	done
+	da=$(printf '%s\n' "$da" | awk -F'|' '
+		function trim(v) { gsub(/^[ \t]+|[ \t]+$/, "", v); return v }
+		$2 == "unreachable" { next }
+		$3 == "missing" { print "warning: " $2 " is not on " $1; next }
+		{
+			w = trim(tolower($3)); sub(/^0x/, "", w); sub(/^[a-z0-9]*\./, "", w); s = trim($4)
+			if (w == "" && s == "") print "warning: " $2 " on " $1 " has neither a WWN nor a serial number, so it was not compared with the disks of other hosts"
+			for (i = 1; i <= n; i++) {
+				if (host[i] == $1) continue
+				same = (w != "" && wwn[i] != "") ? (w == wwn[i]) : (s != "" && s == serial[i])
+				if (same) print "  " name[i] " on " host[i] " and " $2 " on " $1
+			}
+			n++; host[n] = $1; name[n] = $2; wwn[n] = w; serial[n] = s
+		}')
+	printf '%s\n' "$da" | grep '^warning' >&2 || true
+	da=$(printf '%s\n' "$da" | grep '^  ') || return 0
+	fail "one disk is on two hosts, and each would format it. Nothing has been installed:
+$da"
+}
+
 cmd_install() {
 	load_inventory
 	known_hosts_prime
+	disks_apart
 	vaults_in_place
 	began=$(date -u +%Y%m%dT%H%M%SZ)
 	vaults_begin

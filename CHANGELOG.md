@@ -14,6 +14,15 @@
   upgrade, and turn the same ones on again.
 
 ### Fixed
+- **Estate installer: an install could format a disk that was in use.** On a host whose data
+  directory was not mounted, it took every NVMe device on which `lsblk` showed no file system
+  for a spare one, and formatted it by force. A disk with raw data looks like that, with or
+  without partitions: a database's own devices, an encrypted volume with its header
+  elsewhere, a former member of an array. So does every disk of the machine from inside a
+  privileged container. An install now formats only disks that the inventory names for that
+  host (`DISKS=/dev/disk/by-id/...`), and refuses one with anything on it. Hosts that have
+  their disk already are not asked. **If you install 1.0.0.103 or earlier**, see "Disks" in
+  docs/ESTATE.md for what to do first.
 - Estate installer: **a vault host that was brought back from an older image cost the newer rows
   on its standby.** The standby connected to it within seconds, and that primary wrote over
   the log those rows needed. A standby now looks before every connection whether the
