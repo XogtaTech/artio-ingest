@@ -1382,7 +1382,7 @@ pg_promotable() {
 	# the times of the ones replayed.
 	[ -n "${2:-}" ] || return 0
 	pr_time=$(su postgres -c "psql -p $2 -Atq" 2>/dev/null <<-'SQL'
-		SELECT to_char(pg_last_xact_replay_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS.US') || '|' || redo_lsn
+		SELECT to_char(pg_last_xact_replay_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS.US') || '|' || redo_lsn || '|' || (pg_last_xact_replay_timestamp() >= checkpoint_time + interval '2 seconds')
 		  FROM pg_control_checkpoint() WHERE pg_last_xact_replay_timestamp() >= checkpoint_time
 	SQL
 	) || {
@@ -1393,8 +1393,26 @@ pg_promotable() {
 		return 2
 	}
 	[ -n "$pr_time" ] || return 0 # it replayed no transaction since
-	pr_seen=$({ pg_wal_dump "$1" "${pr_at%% *}" "${pr_time#*|}" -r Transaction || [ $? = 2 ] || echo "$WAL_UNREAD"; } |
-		grep -F -m 1 -e " ${pr_time%|*} UTC" -e "$WAL_UNREAD") || return 1
+	pr_redo=${pr_time#*|} pr_late=${pr_time##*|}; pr_redo=${pr_redo%|*} pr_time=${pr_time%%|*}
+	pg_wal_has "$1" "${pr_at%% *}" "$pr_redo" && return 0 || [ $? = 1 ] || return 2
+	# The time of a checkpoint is in whole seconds, and taken before its place in the log is. A
+	# commit of the same second can be before that place, on a vault that is idle since for as
+	# long as it is idle; and so can one of before the clock was set back. So all the log
+	# before it is looked at too: one that is whole is never called lost.
+	sf_size=$(pg_seg_size "$1") || return 2
+	pr_n=$((0x$(lsn "$pr_redo") / sf_size)) pr_k=0
+	while [ "$pr_k" -lt 256 ] && [ "$pr_n" -gt 1 ] && pg_seg_file "$1" "${pr_at%% *}" $((pr_n - 1)) >/dev/null; do pr_n=$((pr_n - 1)) pr_k=$((pr_k + 1)); done
+	pr_n=$((pr_n * sf_size))
+	pg_wal_has "$1" "${pr_at%% *}" "$(printf '%X/%X' $((pr_n / 4294967296)) $((pr_n % 4294967296)))" && return 0 || [ $? = 1 ] || return 2
+	# Nowhere: it is lost if it is later than that checkpoint for certain.
+	[ "$pr_late" = true ] || return 2
+	return 1
+}
+# pg_wal_has <data directory> <timeline> <position>: whether a transaction of pr_time is in the
+# log from there on: 0 yes, 1 no, 2 it could not be read.
+pg_wal_has() {
+	pr_seen=$({ pg_wal_dump "$1" "$2" "$3" -r Transaction || [ $? = 2 ] || echo "$WAL_UNREAD"; } |
+		grep -F -m 1 -e " $pr_time UTC" -e "$WAL_UNREAD") || return 1
 	[ "$pr_seen" != "$WAL_UNREAD" ] || return 2
 }
 
