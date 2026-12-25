@@ -118,6 +118,15 @@ check_inventory() {
 			if (seen_name[$1]++) { printf "host name %s appears twice\n", $1; bad = 1 }
 			if (seen_ip[$4]++)   { printf "private address %s appears twice\n", $4; bad = 1 }
 			n = split($2, r, ",")
+			# The disks an install may format, for this host alone (lib.sh, "storage").
+			for (j = 5; j <= NF; j++) if ($j ~ /^DISKS=/) {
+				m = split(substr($j, 7), d, ",")
+				for (i = 1; i <= m; i++) if (d[i] !~ /^\/dev\/disk\/by-id\/[A-Za-z0-9._:+@-]+$/ || d[i] ~ /-part[0-9]+$/) {
+					printf "host %s: DISKS takes whole disks as /dev/disk/by-id/<name>, separated by commas, and not %s\n", $1, d[i]; bad = 1
+				}
+				where = ((("," $2 ",") ~ /,(keyring|custody|standby),/) ? 1 : 0) + ((("," $2 ",") ~ /,source,/) ? 1 : 0) + ((("," $2 ",") ~ /,target,/) ? 1 : 0)
+				if (where != 1) { printf "host %s: DISKS is for a host with one data directory, and the roles %s have %d. Mount the disks where you want them yourself, and leave DISKS out\n", $1, $2, where; bad = 1 }
+			}
 			for (i = 1; i <= n; i++) {
 				role = r[i]
 				if (role !~ /^(keyring|custody|standby|source|target|orchestra|agent)$/) {
@@ -162,8 +171,10 @@ check_inventory() {
 
 load_inventory() {
 	[ -r "$INVENTORY" ] || fail "no inventory at $INVENTORY (see the header of this script)"
+	DISKS=""
 	# shellcheck disable=SC1090 # $INVENTORY is the operator's inventory file (INVENTORY, default ./estate.inventory), named at run time
 	. "$INVENTORY"
+	[ -z "$DISKS" ] || fail "DISKS stands by itself in $INVENTORY. It names the disks of one host that an install may format, so it goes on the line of that host"
 	: "${ESTATE_NAME:?inventory must set ESTATE_NAME}"
 	: "${VERSION:?inventory must set VERSION}"
 	: "${HOSTS:?inventory must set HOSTS}"
