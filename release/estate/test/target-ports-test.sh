@@ -60,6 +60,7 @@ for _ in 1 2 3 4 5 6 7 8 9 10; do
 	printf 's3.bucket.create -name landing\ns3.bucket.create -name elsewhere\n' | timeout 30 "$WEED" shell -master $master:9333 >/dev/null 2>&1 || true
 	printf 's3.bucket.list\n' | timeout 30 "$WEED" shell -master $master:9333 2>/dev/null | grep -q elsewhere && break; sleep 2
 done
+check "it reports to nobody" "$(grep -c 'Reporting anonymous cluster statistics' "$T/out" || true)" 0
 echo hello >"$T/hello"
 for _ in $(seq 1 45); do [ "$(signed $E /landing/a PUT "$T/hello")" = 200 ] && break; sleep 2; done
 

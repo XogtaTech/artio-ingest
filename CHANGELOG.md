@@ -14,14 +14,30 @@
   upgrade, and turn the same ones on again.
 
 ### Fixed
-- **Estate installer, security: any host of an estate could read, change and
-  delete everything in the target's object store without a credential**, past
-  S3 and its TLS, through SeaweedFS's filer, master and volume ports. They now
-  listen on the target's loopback only, S3's gRPC port asks for a certificate
-  that only the store holds, and the S3 credentials reach the landing bucket and
-  no other. Hosts outside the estate could not reach these ports. An installed
-  target needs an `install`; docs/ESTATE.md, "The object store, and who reaches
-  it", also says how to close the ports today.
+- Estate installer: two programs it sets up called their makers, as they do by
+  default, and no longer do.
+  - SeaweedFS, on the target: a minute after each start and once a day, when it
+    holds 10 GiB or more, it posts its version, the system, how much it holds in
+    how many volumes, how many of its parts run and an id of the cluster.
+  - Grafana, on the orchestra host: a usage report once a day, update checks
+    every ten minutes, and six plugins it downloads by itself on its first start.
+    Those on an installed host stay until you remove them
+    (`/var/lib/grafana/plugins`).
+- **Estate installer, security: any host of an estate, and any user of the
+  target, could read, change and delete everything in the target's object store
+  without a credential**, past S3 and its TLS, through SeaweedFS's filer, master
+  and volume ports, and make an S3 administrator there. Hosts outside the estate
+  could not reach these ports.
+  - They now listen on the target's loopback, where only root and the store's
+    own user reach them. S3's gRPC port asks for a certificate that only the
+    store holds. The S3 credentials reach the landing bucket and no other.
+  - An `install` of the target sets aside every identity, policy and bucket
+    setting that the installer did not write, names them, and gives the store a
+    new signing key, before S3 answers again.
+  - `estate.sh renew-store-credentials` makes new S3 credentials.
+  - docs/ESTATE.md, "The object store, and who reaches it", says what the owner
+    of an estate that ran with these ports open should do, and how to close them
+    today.
 - Estate installer: **after a restart, a vault's host could come up without its
   standby, and the vault then did not mint until somebody restarted its
   Postgres.** Postgres can start before the WireGuard tunnel or the VLAN

@@ -28,6 +28,9 @@
 #   sh estate.sh resume    let the jobs that pause stopped start again
 #   sh estate.sh api <method> <path> [json file]
 #                          call the Orchestra Master's API (see "agents" below)
+#   sh estate.sh renew-store-credentials
+#                          new S3 credentials for the object store; it names the
+#                          hosts to push and install for them
 #   sh estate.sh signed-bundle <host> <run id>
 #                          one run's signed evidence bundle, on stdout
 #
@@ -1111,6 +1114,26 @@ cmd_pause() {
 	[ -n "$cp_names" ] || fail "$1: no host here has the agent role"
 	# shellcheck disable=SC2086 # host names, one argument each
 	orchestra_jobs "$1" $cp_names || fail "$1 did not finish; run it again"
+}
+
+# cmd_renew_store: new S3 credentials, here. Every host that uses them, the
+# target and the sources, gets them with a push and an install, and one that
+# has not had its install yet is refused by the store. So it is not part of an
+# upgrade: a source that is down that day would come back to loads that fail.
+cmd_renew_store() {
+	load_inventory
+	[ -n "$(role_addr target)" ] || fail "no host has the target role: there is no object store"
+	[ -r "$STATE/secrets.env" ] || fail "no $STATE/secrets.env; run: sh estate.sh init"
+	(
+		umask 077
+		grep -v '^S3_ACCESS_KEY=\|^S3_SECRET_KEY=' "$STATE/secrets.env"
+		printf 'S3_ACCESS_KEY=%s\nS3_SECRET_KEY=%s\n' "$(openssl rand -hex 10)" "$(openssl rand -hex 24)"
+	) >"$STATE/secrets.env.new"
+	chmod 600 "$STATE/secrets.env.new"; mv -f "$STATE/secrets.env.new" "$STATE/secrets.env"
+	hosts_each write_host_secrets
+	rs_hosts=$(hosts_lines | awk '$2 ~ /(^|,)(target|source)(,|$)/ { print $1 }' | paste -sd' ' -)
+	say "new S3 credentials are in $STATE. They work once these hosts have them; pause the loads until then:"
+	say "  ONLY=\"$rs_hosts\" sh estate.sh push && ONLY=\"$rs_hosts\" sh estate.sh install"
 }
 
 # cmd_signed_bundle <host> <run id>: artio-orchestra's own export, run where
@@ -2381,5 +2404,6 @@ case ${1:-} in
 	resume )  shift; cmd_pause resume ;;
 	api )     shift; cmd_api "$@" ;;
 	signed-bundle ) shift; cmd_signed_bundle "$@" ;;
-	* ) sed -n '2,54p' "$0"; exit 2 ;;
+	renew-store-credentials ) shift; cmd_renew_store ;;
+	* ) sed -n '2,57p' "$0"; exit 2 ;;
 esac

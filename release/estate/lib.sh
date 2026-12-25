@@ -1000,6 +1000,27 @@ EOF
 	say "postgres exporter on $THIS_BIND_IP:9187"
 }
 
+# grafana_quiet: Grafana as packaged reports its usage to its makers once a day,
+# asks grafana.com about updates every ten minutes, and downloads half a dozen
+# plugins from there on its first start and keeps them up to date. An estate's
+# control host does none of that. The Prometheus data source is in the package.
+# The last two are asked for by the browser: the news feed and people's pictures.
+grafana_quiet() {
+	_gq_d=${1:-/etc/systemd/system/grafana-server.service.d}
+	mkdir -p "$_gq_d"
+	cat >"$_gq_d/10-xogta-quiet.conf" <<'EOF'
+# Written by the Artio estate installer: nothing here calls Grafana's makers.
+[Service]
+Environment=GF_ANALYTICS_REPORTING_ENABLED=false
+Environment=GF_ANALYTICS_CHECK_FOR_UPDATES=false
+Environment=GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES=false
+Environment=GF_PLUGINS_PREINSTALL_DISABLED=true
+Environment=GF_NEWS_NEWS_FEED_ENABLED=false
+Environment=GF_SECURITY_DISABLE_GRAVATAR=true
+EOF
+	systemctl daemon-reload
+}
+
 # metrics_server: Prometheus and Grafana on the control host. The scrape
 # configuration is written by estate.sh from the inventory and delivered as
 # /etc/xogta/prometheus.yml — a target list maintained apart from the estate it
@@ -1094,7 +1115,9 @@ datasources:
     isDefault: true
 EOF
 		sed -i "s/^;\?http_addr =.*/http_addr = $THIS_BIND_IP/" /etc/grafana/grafana.ini 2>/dev/null || true
-		systemctl enable --now grafana-server >/dev/null 2>&1 || true
+		grafana_quiet
+		systemctl enable grafana-server >/dev/null 2>&1 || true
+		systemctl restart grafana-server >/dev/null 2>&1 || true
 		say "grafana on $THIS_BIND_IP:3000 (admin/admin, change it)"
 	else
 		warn "grafana did not install; prometheus has the data regardless"
@@ -1263,6 +1286,36 @@ store_internal_tls() {
 		done
 	} >"${SEAWEEDFS_CONF_DIR:-/etc/seaweedfs}/security.toml"
 	chmod 0644 "${SEAWEEDFS_CONF_DIR:-/etc/seaweedfs}/security.toml"
+}
+
+# store_fence <user> <file> [host that scrapes]: only root and the store's own
+# user reach SeaweedFS's parts on this host. They ask nobody who he is, and one
+# file written through the filer makes an S3 administrator, so on loopback they
+# were open to every user of the target. SeaweedFS can sign requests to the
+# filer and the volume server, but its master hands the signature to whoever
+# asks it, so the kernel decides instead, by who owns the socket. The store's
+# unit loads this before it starts and does not start without it. The metrics
+# port serves Go's profiler too, so only the host that scrapes it gets there.
+store_fence() {
+	_sf_uid=$(id -u "$1")
+	cat >"$2" <<EOF
+# Written by the Artio estate installer (store_fence in lib.sh).
+table inet artio_store
+delete table inet artio_store
+table inet artio_store {
+	chain local {
+		type filter hook output priority 0; policy accept;
+		oif lo tcp dport { $MASTER_PORT, $VOLUME_PORT, 8888, $((MASTER_PORT + 10000)), $((VOLUME_PORT + 10000)), 18888, $((S3_PORT + 10000)), $METRICS_PORT } meta skuid != { 0, $_sf_uid } reject
+		ip daddr 127.0.0.0/8 tcp dport $S3_PORT meta skuid != { 0, $_sf_uid } reject
+	}
+	chain estate {
+		type filter hook input priority -5; policy accept;
+		iif != lo ${3:+ip saddr != $3 }tcp dport $METRICS_PORT drop
+	}
+}
+EOF
+	chmod 0644 "$2"
+	nft -f "$2" || fail "could not load $2; the object store must not run without it"
 }
 
 # bucket_ready <seaweed master> <bucket>: the bucket is there, made now or by an

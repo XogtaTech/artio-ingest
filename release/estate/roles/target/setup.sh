@@ -140,6 +140,21 @@ chown seaweed:seaweed "$DATA/conf/s3.json"
 chmod 0600 "$DATA/conf/s3.json"
 store_internal_tls "$DATA/conf/internal" seaweed
 
+# Closed is: installed by a release that keeps everybody but root and the store
+# itself from its parts. The mark says so, and an earlier release's unit in
+# place (somebody went back to one) says otherwise.
+unit=/etc/systemd/system/xogta-seaweedfs.service closed=/etc/xogta/object-store.closed
+if [ -e "$closed" ] && grep -q store.nft "$unit" 2>/dev/null; then closed_before=yes; else closed_before=no; fi
+systemctl stop xogta-seaweedfs-health.timer xogta-seaweedfs.service >/dev/null 2>&1 || true
+pkg_install nftables
+store_fence seaweed /etc/xogta/store.nft "${ARTIO_ORCHESTRA_BIND_IP:-}"
+if [ "$closed_before" = no ] && [ -d "$DATA/data/filerldb2" ]; then
+	step "what was put into the store while it was open"
+	rm -f "$closed"
+	DATA=$DATA MASTER_PORT=$MASTER_PORT VOLUME_PORT=$VOLUME_PORT S3_PORT=$S3_PORT sh "$here/store-close.sh" close ||
+		fail "the object store is stopped until this is settled (above)"
+fi
+
 install_unit xogta-seaweedfs.service <<EOF
 [Unit]
 Description=xogtatech target object store (seaweedfs, s3)
@@ -160,11 +175,17 @@ Group=seaweed
 # deletes from whoever reaches them, so they stay on this host; so do their
 # gRPC ports. S3's own gRPC port follows S3 to the estate address, whatever
 # the flags say, so store_internal_tls guards it. The Iceberg, Lance and IAM
-# services are not used here and are off.
+# services are not used here and are off. So are its reports to its makers: 61
+# seconds after every start and once a day, from 10 GiB stored on, it posts its
+# version, the system, how much it holds in how many volumes and an id of the
+# cluster to telemetry.seaweedfs.com unless told not to.
+# Who may reach its parts on this host. "+": as root. If it fails, the store
+# does not start.
+ExecStartPre=+/usr/sbin/nft -f /etc/xogta/store.nft
 ExecStart=/usr/local/bin/weed -logdir=$DATA/logs server \
   -dir=$DATA/data \
   -ip=127.0.0.1 -ip.bind=127.0.0.1 \
-  -master.port=$MASTER_PORT \
+  -master.port=$MASTER_PORT -master.telemetry=false \
   -volume.max=0 \
   -volume.port=$VOLUME_PORT \
   -s3 -s3.ip.bind=$THIS_BIND_IP -s3.port=$S3_PORT \
@@ -191,6 +212,7 @@ PrivateTmp=true
 WantedBy=multi-user.target
 EOF
 systemctl restart xogta-seaweedfs.service
+: >"$closed"
 
 # A process that is alive but not serving is worse than one that died: systemd
 # would keep reporting success. This asks the S3 port the only question that
@@ -202,6 +224,8 @@ After=xogta-seaweedfs.service
 
 [Service]
 Type=oneshot
+# Whoever flushes the host's firewall takes the store's away with it.
+ExecStart=/bin/sh -c '/usr/sbin/nft list table inet artio_store >/dev/null 2>&1 || /usr/sbin/nft -f /etc/xogta/store.nft || systemctl stop xogta-seaweedfs.service'
 ExecStart=/bin/sh -c 'test "$(systemctl show -p SubState --value xogta-seaweedfs.service)" = running || exit 0; curl -sk --max-time 5 -o /dev/null https://$THIS_BIND_IP:$S3_PORT || systemctl restart xogta-seaweedfs.service'
 EOF
 install_unit xogta-seaweedfs-health.timer <<'EOF'
