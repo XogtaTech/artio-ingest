@@ -101,7 +101,7 @@ rm /etc/xogta/keyring/kek-prior
 : >/tmp/older-release; copy /holder/rsa.pem && says "rows: not checked: this release of the keyring cannot" && ok "a release that cannot check them: a copy, and it says so" || bad "an older release"; rm /tmp/older-release
 for w in no-database cut silent; do : >/tmp/$w; copy /holder/rsa.pem && bad "a copy with $w" || { [ -z "$(ls estate-state/kr/*.new 2>/dev/null)" ] && ok "$w: no copy, and nothing half made stays" || bad "$w left something"; }; rm /tmp/$w; done
 : >/tmp/silent; warned && says "did not say which keys it has" && ok "a host that does not answer verify is no host without a copy" || bad "verify of a silent host"; rm /tmp/silent
-copy /holder/other.pem "$(print_of /holder/rsa.pem)" && bad "a certificate that is another's" || { says "It may be another's certificate" && ok "another certificate under the same name is refused by its fingerprint" || bad "another's certificate"; }
+copy /holder/other.pem "$(print_of /holder/rsa.pem)" && bad "a certificate that is another's" || { says "It may be another's certificate" && ! says "$(print_of /holder/other.pem | tr -d : | tr A-F a-f)" && ok "another certificate under the same name is refused by its fingerprint" || bad "another's certificate"; }
 estate backup-keys keyring --for /holder/rsa.pem && bad "a certificate without its fingerprint" || { says "openssl x509 -noout -fingerprint -sha256 -in rsa.pem" && ok "without a fingerprint it asks for it" || bad "without a fingerprint"; }
 for w in "signs is not for encryption" "host was signed by this estate" "hostkey has the key of estate-state/kr/host.crt\|has the key of ./estate-state/kr/host.crt" "weak has an RSA key of 2048 bits" "old has expired\|old.pem is no certificate" "none is no certificate"; do c=${w%% *}; copy /holder/$c.pem "x$(print_of /holder/$c.pem)" && bad "a wrong fingerprint"; copy /holder/$c.pem && bad "a certificate that is no good: $w" || { grep -q "$c.pem ${w#* }\|${w#*|}" /tmp/out && ok "refused: $c.pem" || bad "why $c.pem is refused"; }; done
 # Where its keys are cannot be told: no copy, and why.
@@ -129,9 +129,10 @@ rm /usr/local/bin/openssl; mv /tmp/psql /usr/local/bin/psql
 mkdir /run/xogta-keys.dead; warned && says "keys in the clear in /run/xogta-keys.dead" && ok "  and verify names what a kill -9 left" || bad "verify with a directory that was left"; rm -r /run/xogta-keys.dead
 # The way back, with the command that docs/ESTATE.md has, on the host.
 copy /holder/ec.pem; cp "$(ls -t estate-state/kr/keys-keyring-*.cms | head -n 1)" /holder/kept.cms; cp -a /etc/xogta /tmp/was
-back=$(sed -n 's/^    \(sh estate.sh backup-keys --restore .*\)/\1/p' /ESTATE.md | sed -e 's/keys-keyring-<time>.cms/kept.cms/' -e 's/holder.key/ec.key/'); [ -n "$back" ] || bad "docs/ESTATE.md has no command for the way back"
+word=$(sh /estate/estate.sh backup-keys --verify /holder/kept.cms --key /holder/ec.key | sed -n 's/^  word //p'); export word
+back=$(sed -n 's/^    \(sh estate.sh backup-keys --restore .*\)/\1/p' /ESTATE.md | sed -e 's/keys-keyring-<time>.cms/kept.cms/' -e 's/holder.key/ec.key/' -e 's/<word>/$word/'); [ -n "$back" ] || bad "docs/ESTATE.md has no command for the way back"
 mkdir -p /opt/xogta/keyring/current/role; cp /estate/lib.sh /opt/xogta/keyring/current/role/ # as installed there
-restore() { (cd /holder && cp /estate/estate.sh . && sh -c "$back") >/tmp/out 2>&1; }
+restore() { (cd /holder && cp /estate/estate.sh . && sh -c "$back ${MORE:-}") >/tmp/out 2>&1; }
 kept() { diff -r /tmp/now /etc/xogta >/dev/null; }
 # refused <what> <words>: and nothing there is changed, nor left in the clear.
 refused() { rm -rf /tmp/now; cp -a /etc/xogta /tmp/now; if restore; then bad "$1: it was put back"; else says "$2" && kept && [ -z "$(ls -d /run/xogta-keys.* 2>/dev/null)" ] && ok "not put back: $1" || bad "$1"; fi; }
@@ -146,22 +147,43 @@ evil() { openssl cms -encrypt -binary -aes-256-gcm -outform DER -in "$1" -out /h
 python3 -c 'import sys; b = bytearray(open("/holder/good.cms", "rb").read()); b[-300] ^= 1; open("/holder/kept.cms", "wb").write(b)'; refused "a copy that was changed" "does not open with that key, or was changed"
 head -c 4000 /holder/good.cms >/holder/kept.cms; refused "one cut short" "does not open with that key, or was changed"
 python3 - <<'PY'
-import io, tarfile
-def made(name, extra=None, drop=None, edit=None):
+import hashlib, io, re, tarfile
+def made(name, extra=None, drop=None, edit=None, to=None, word=None):
     old = tarfile.open("/tmp/good.tar"); new = tarfile.open(name, "w")
     for m in old.getmembers():
         if m.name == drop: continue
         data = old.extractfile(m).read() if m.isfile() else b""
-        if m.name == edit: data = b"0" * 64 + b"\n"; m.size = len(data)
+        if m.name == edit: data = to or b"0" * 64 + b"\n"; m.size = len(data)
+        if m.name == "LIST" and to: # by somebody who also writes the list
+            data = re.sub(rb"[0-9a-f]{64}(  " + edit.encode() + rb")\n", hashlib.sha256(to).hexdigest().encode() + rb"\1\n", data); m.size = len(data)
+        if m.name == "LIST" and word: data = re.sub(rb"word [0-9a-f]+", b"word " + word.encode(), data); m.size = len(data)
         new.addfile(m, io.BytesIO(data))
     if extra:
         i = tarfile.TarInfo(extra[0]); i.type = extra[1]; i.linkname = "/etc/passwd"; i.size = 4 if extra[1] == tarfile.REGTYPE else 0
         new.addfile(i, io.BytesIO(b"evil"))
     new.close()
 made("/tmp/e1", ("etc/cron.d/x", tarfile.REGTYPE)); made("/tmp/e2", ("etc/xogta/../../tmp/x", tarfile.REGTYPE)); made("/tmp/e3", ("etc/xogta/keyring/kek-prior", tarfile.SYMTYPE))
+made("/tmp/e7", edit="etc/xogta/keyring.env", to=b"X=$(touch /tmp/ran)\n"); made("/tmp/e8", edit="etc/xogta/keyring.env", to=b"A='x' touch /tmp/ran\n"); made("/tmp/e9", word="00" * 16)
 made("/tmp/e4", drop="etc/xogta/keyring/kek"); made("/tmp/e5", edit="etc/xogta/keyring/kek"); made("/tmp/e6", drop="LIST")
 PY
-n=0; for w in "is not a file of a keyring" "is not a file of a keyring" "is not a file of a keyring" "does not have the files that its list names" "is not what the list says" "has no list"; do n=$((n + 1)); evil /tmp/e$n; refused "made for the holder by somebody else ($n: $w)" "$w"; done
-mv /holder/good.cms /holder/kept.cms; rm -f /etc/xogta/keyring/api-token; echo mine >/etc/xogta/keyring.env
+n=0; for w in "is not a file of a keyring" "is not a file of a keyring" "is not a file of a keyring" "does not have the files that its list names" "is not what the list says" "has no list" "a shell reads it" "a shell reads it" "the word in it is another"; do n=$((n + 1)); evil /tmp/e$n; refused "made for the holder by somebody else ($n: $w)" "$w"; done
+[ ! -e /tmp/ran ] || bad "something in a copy was run"
+mv /holder/good.cms /holder/kept.cms; w=$word; word=0123456789abcdef0123456789abcdef; refused "with the word of another copy" "the word in it is another"; word=0123; refused "with a word that is none" "32 letters and digits"; word=$w
+mv /etc/xogta/keyring/dsn /tmp/dsn; refused "with no database settings but those of the copy" "those in the copy name localhost:5432"
+MORE="--database attacker:5432"; refused "  at another address" "those in the copy name localhost:5432"; MORE=""
+mv /opt/xogta/keyring/current/bin/artio-keyringd /tmp/bin; MORE="--database localhost:5432"; refused "on a host without the keyring's program" "this host has no keyring"; mv /tmp/bin /opt/xogta/keyring/current/bin/artio-keyringd
+# Cut after each file in turn, and run again.
+mv /usr/bin/sync /tmp/sync; cat /dev/null >/tmp/cuts
+printf '#!/bin/sh\ncase "$*" in /etc/xogta/keyring | /etc/xogta ) n=$(cat /tmp/left 2>/dev/null || echo 99); n=$((n - 1)); echo $n >/tmp/left; [ $n -gt 0 ] || { kill -KILL $PPID; sleep 1; } ;; esac\nexec /tmp/sync "$@"\n' >/usr/local/bin/sync; chmod +x /usr/local/bin/sync
+for c in 1 2 3 4 5; do
+	rm -rf /etc/xogta/keyring /etc/xogta/keyring*.env; echo $c >/tmp/left; restore && bad "it was not cut ($c)"; echo 99 >/tmp/left
+	[ ! -e /etc/xogta/keyring/kek ] && [ ! -e /etc/xogta/restoring-keys ] || { warned; says "restore was cut short" || bad "verify after a cut ($c)"; }
+	restore && cmp -s /tmp/was/keyring/kek /etc/xogta/keyring/kek && cmp -s /tmp/was/keyring/kek-restricted /etc/xogta/keyring/kek-restricted && cmp -s /tmp/was/keyring/dsn /etc/xogta/keyring/dsn && [ ! -e /etc/xogta/restoring-keys ] && ok "cut after file $((c - 1)): run again, it goes on to the end" || bad "cut ($c)"
+	rm -rf /run/xogta-keys.*
+done
+rm /usr/local/bin/sync; mv /tmp/sync /usr/bin/sync
+echo 1 >/etc/xogta/restoring-keys; hex >/tmp/k2; cat /tmp/k2 >/etc/xogta/keyring/kek; refused "after a cut, over a KEK that is not the copy's" "kek is there"; rm /etc/xogta/restoring-keys
+rm -f /etc/xogta/keyring/kek* /etc/xogta/keyring.env; MORE=""; word=$(printf %s "$w" | sha256sum | cut -d' ' -f1); restore && cmp -s /tmp/was/keyring/kek /etc/xogta/keyring/kek && ok "with the digest, when the word is lost" || bad "with the digest"; word=$w; rm -f /etc/xogta/keyring/kek*
+rm -f /etc/xogta/keyring/api-token; echo mine >/etc/xogta/keyring.env
 restore && [ "$(stat -c '%U %a' /etc/xogta/keyring/kek)" = "keyvault 400" ] && cmp /tmp/was/keyring/kek /etc/xogta/keyring/kek && cmp /tmp/was/keyring/kek-restricted /etc/xogta/keyring/kek-restricted && cmp /tmp/was/keyring/api-token /etc/xogta/keyring/api-token && [ "$(cat /etc/xogta/keyring.env)" = mine ] && says "keyring.env is there, and stays" && says "was version 3" && [ -z "$(ls -d /run/xogta-keys.* 2>/dev/null)" ] && ok "with every key lost: the keys are put back, and what is there stays" || { ls -la /etc/xogta/keyring >>/tmp/out; bad "putting the keys back"; }
 [ "$fails" = 0 ]

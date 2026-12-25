@@ -321,7 +321,7 @@ holder, who runs this on their own machine. It needs no network, writes nothing 
 
 It needs OpenSSL 3 or later and python3. The `openssl` that comes with macOS cannot open such
 a file: name another with `OPENSSL=/opt/homebrew/bin/openssl`. It shows a word that is only inside the
-copy. When the holder has read it to you:
+copy. **The holder writes it down and keeps it with the key**: putting the copy back needs it. When the holder has read it to you:
 
     sh estate.sh backup-keys keyring --opened <word>
 
@@ -333,12 +333,18 @@ each change of a KEK.
 If the keys are lost, and only then: bring the vault's database up, take the copy, the private key and
 `estate.sh` to the keyring's host for as long as it takes, and run as root:
 
-    sh estate.sh backup-keys --restore keys-keyring-<time>.cms --key holder.key
+    sh estate.sh backup-keys --restore keys-keyring-<time>.cms --key holder.key --word <word>
+
+Anybody who has the holder's certificate can make a file that opens with that key. The word shows that
+it is the one which this estate made. If it is lost, give the digest of that file instead, the first
+word of its line in `estate-state/<host>/keys-keyring.copies`.
 
 It opens the copy in memory and puts nothing in place unless all of it is right: only the files that
 a copy has, for the vault that this database is of, with keys that open its rows where the installed
 release can check that. Where any KEK or a key set is there it refuses, as a copy could take
-the place of a key that nothing else has. Other files that are there stay. It says what to run
+the place of a key that nothing else has. If it is cut short, run it again: it goes on. On a host that
+has lost the vault's database settings too, it names the address in the copy, and takes it only when
+you give it back with `--database`. Other files that are there stay. It says what to run
 next, and which `-kek-version` the keyring's unit has to name.
 
 With the KEKs in a KMS there is nothing to copy with this: the host has them only as that KMS

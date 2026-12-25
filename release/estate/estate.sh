@@ -3198,6 +3198,7 @@ in_memory() { umask 077; d=$(mktemp -d /run/xogta-keys.XXXXXX); trap "rm -rf $d"
 # opens_rows <kek version> <directory of the key files>: 0 when a start with them would have its
 # keys, 1 when not, 2 when this release cannot say.
 opens_rows() {
+	[ -x "$BIN" ] || fail "this host has no keyring: $BIN is not there. Install it first"
 	usage=$("$BIN" -h 2>&1) || true
 	case $usage in *-migrate* ) ;; * ) fail "$BIN does not run, so whether these keys open the rows is not known" ;; esac
 	case $usage in *-check-keks* ) ;; * ) return 2 ;; esac
@@ -3229,6 +3230,7 @@ unsure() { [ "$DO" = which ] || fail "$1. No copy was made"; echo "unsure $1"; e
 [ ! -e /run/xogta/key-custody-keyring ] ||
 	unsure "its keys are being changed by a key-custody command, or one was cut short: estate.sh key-custody keyring clear"
 [ ! -e /etc/xogta/restoring-keyring ] || unsure "its keys are being restored, or that was cut short: finish it first (estate.sh restore keyring)"
+[ ! -e /etc/xogta/restoring-keys ] || unsure "backup-keys --restore was cut short on that host: run it again there"
 [ ! -e "$K/kms/forgetting" ] || unsure "forget is destroying the files of its keys, or was cut short: run it again (estate.sh key-custody keyring forget)"
 if [ -e /etc/xogta/keyring-kms.env ]; then
 	if [ -s "$K/kms/active/current/set.json" ] && has operational && has restricted; then echo kms; exit 0; fi
@@ -3323,7 +3325,7 @@ cert_for() {
 	cf=$(openssl x509 -in "$1") || fail "$1 is no certificate (PEM)"
 	cf_is=$(printf '%s\n' "$cf" | openssl x509 -noout -fingerprint -sha256 | sed 's/^.*=//; s/://g' | tr A-F a-f)
 	cf_said=$(printf '%s' "$2" | tr -d ': ' | tr A-F a-f)
-	[ -n "$cf_is" ] && [ "$cf_is" = "$cf_said" ] || fail "the SHA-256 fingerprint of $1 is $cf_is, and not the one you gave. It may be another's certificate: a copy for it could be opened by them, and not by the holder. Ask the holder again, not over the way the file came"
+	[ -n "$cf_is" ] && [ "$cf_is" = "$cf_said" ] || fail "$1 does not have the SHA-256 fingerprint that you gave. It may be another's certificate: a copy for it could be opened by them, and not by the holder. Ask the holder again, not over the way the file came"
 	printf '%s\n' "$cf" | openssl x509 -noout -checkend 0 >/dev/null || fail "$1 has expired"
 	cf_t=$(printf '%s\n' "$cf" | openssl x509 -noout -text)
 	cf_use=$(printf '%s\n' "$cf_t" | grep -A1 'X509v3 Key Usage' | tail -n 1)
@@ -3348,13 +3350,16 @@ cert_for() {
 
 # cmd_backup_keys keyring --for <certificate> --fingerprint <SHA-256>, and keyring --opened
 # <word>. On the machine of whoever keeps the copy: --verify <file> --key <private key>. On the
-# keyring's host, which lost its keys: --restore <file> --key <private key>.
+# keyring's host, which lost its keys: --restore <file> --key <private key> --word <word>.
 cmd_backup_keys() {
-	bk_usage="usage: estate.sh backup-keys keyring --for <certificate> --fingerprint <its SHA-256 fingerprint> | keyring --opened <word> | --verify <file> --key <private key> | --restore <file> --key <private key>"
-	case ${1:-} in --verify | --restore )
-		[ $# = 4 ] && [ "$3" = --key ] || fail "$bk_usage"
-		if [ "$1" = --verify ]; then keys_open "$2" "$4" ""; else keys_back "$2" "$4"; fi
-		return ;;
+	bk_usage="usage: estate.sh backup-keys keyring --for <certificate> --fingerprint <its SHA-256 fingerprint> | keyring --opened <word> | --verify <file> --key <private key> | --restore <file> --key <private key> --word <word> [--database <host:port>]"
+	case ${1:-} in
+		--verify )
+			[ $# = 4 ] && [ "$3" = --key ] || fail "$bk_usage"
+			keys_open "$2" "$4" "" ""; return ;;
+		--restore )
+			[ $# = 6 ] || [ $# = 8 ] && [ "$3 $5 ${7:---database}" = "--key --word --database" ] || fail "$bk_usage. The word is the one that --verify showed. If it is lost, give the digest of this file in keys-keyring.copies, on the machine that the copy was made from"
+			keys_back "$2" "$4" "$6" "${8:-}"; return ;;
 	esac
 	[ "${1:-}" != custody ] || fail "custody's keys are in its HashiCorp Vault, and this does not copy them yet. See docs/ESTATE.md, \"What each host generates for itself\""
 	[ "${1:-}" = keyring ] && [ $# -ge 3 ] || fail "$bk_usage"
@@ -3408,7 +3413,9 @@ cmd_backup_keys() {
 	esac
 }
 
-# keys_open <file> <private key> <directory or "">: whether a copy opens and is whole. It is
+# keys_open <file> <private key> <directory or ""> <word or "">: whether a copy opens and is
+# whole. Anybody who has the holder's certificate can make a file that does. Only the word, or
+# its digest, says that it is the one which this estate made, and it is looked at first. It is
 # opened in memory and no key is shown. Nothing is written, but for the files of KEYS_FILES into
 # that directory, once all of the copy was found right.
 keys_open() {
@@ -3416,8 +3423,8 @@ keys_open() {
 	case $("$bk_o" version) in "OpenSSL "[3-9]* ) ;; * ) fail "this needs OpenSSL 3 or later, and $bk_o is $("$bk_o" version). macOS's own cannot open such a file. Name another: OPENSSL=/opt/homebrew/bin/openssl sh estate.sh backup-keys --verify ..." ;; esac
 	command -v python3 >/dev/null 2>&1 || fail "this needs python3"
 	python3 -I -c '
-import hashlib, io, os, subprocess, sys, tarfile
-tool, file, key, known, into = sys.argv[1:]
+import hashlib, io, os, re, subprocess, sys, tarfile
+tool, file, key, known, into, word = sys.argv[1:]
 def no(why): sys.exit("error: " + why + ". This copy does not count")
 run = subprocess.run([tool, "cms", "-decrypt", "-binary", "-inform", "DER", "-in", file, "-inkey", key], stdout=subprocess.PIPE)
 if run.returncode: no("it does not open with that key, or was changed or cut short")
@@ -3431,6 +3438,8 @@ if listing is None: no("it has no list of what is in it")
 lines = listing.decode().splitlines()
 sums = {l[66:]: l[:64] for l in lines if len(l) > 66 and l[64:66] == "  "}
 says = {k: v for k, _, v in (l.partition(" ") for l in lines if l[64:66] != "  ")}
+if word and word not in (says.get("word"), hashlib.sha256(says.get("word", "").encode()).hexdigest()):
+    no("the word in it is another: it is not the copy that you were given that word for, and may be made by somebody else")
 if set(sums) != set(held): no("it does not have the files that its list names")
 for name, data in held.items():
     if hashlib.sha256(data).hexdigest() != sums[name]: no(name + " is not what the list says")
@@ -3439,6 +3448,10 @@ for name in ("kek", "kek-restricted"):
     except (KeyError, ValueError): whole = False
     if not whole: no(name + " is no key")
 if not all(says.get(k) for k in ("vault", "word", "rows", "kek-version")): no("its list does not say which vault it is of")
+plain = re.compile(r"[A-Za-z_][A-Za-z0-9_]*=(\x27([^\x27\n]|\x27\\\x27\x27)*\x27|[A-Za-z0-9_./:@%+,=-]*)")
+for name, data in held.items():
+    if name.endswith(".env") and not all(plain.fullmatch(l) for l in data.decode("utf-8", "replace").splitlines() if l and not l.startswith("#")):
+        no(name + " has a line that is not NAME and a value, and a shell reads it")
 if into:
     for name, data in held.items():
         with open(os.path.join(into, name.replace("/", "%")), "xb") as f: f.write(data)
@@ -3449,27 +3462,39 @@ print("  keys " + ", ".join(sorted(n.rsplit("/", 1)[1] for n in held if "/kek" i
 print("  word " + says["word"])
 print("It opens, and is whole. Read that word to whoever made the copy: they do not have it, and whether the vault still uses these keys is known there."
     + ("" if says["rows"] == "checked" else " THESE KEYS WERE NOT CHECKED AGAINST THE ROWS OF THE VAULT: the release there could not."))
-' "$bk_o" "$1" "$2" "$(echo $KEYS_FILES)" "$3"
+' "$bk_o" "$1" "$2" "$(echo $KEYS_FILES)" "$3" "$4"
 }
 
 # KEYS_BACK, on the keyring's host: the files of a copy that keys_open found right, from $d to
 # their places. Only where there is no KEK and no key set, only for this vault, and only keys
 # that open its rows. What else is there already stays.
 KEYS_BACK='
+part() { printf "%s/%s" "$d" "$(printf %s "$1" | tr / %)"; }
+# Made before the first file and removed after the last. While it is there an earlier run was
+# cut short: a KEK that is the one of the copy is from that run, and no obstacle.
+mark=/etc/xogta/restoring-keys
 for f in kek kek-restricted kek-prior kek-restricted-prior kms; do
-	[ ! -e "$K/$f" ] || fail "$K/$f is there. A copy is put back only where every key is lost: it could take the place of one that nothing else has. Nothing was changed"
+	[ -e "$K/$f" ] || continue
+	[ ! -e "$mark" ] || ! cmp -s "$K/$f" "$(part "etc/xogta/keyring/$f")" || continue
+	fail "$K/$f is there. A copy is put back only where every key is lost: it could take the place of one that nothing else has. Nothing was changed"
 done
 [ ! -e /etc/xogta/keyring-kms.env ] || fail "/etc/xogta/keyring-kms.env is there: the keys of this vault are in a KMS. Nothing was changed"
 says() { sed -n "s/^$1 //p" "$d/LIST"; }
-part() { printf "%s/%s" "$d" "$(printf %s "$1" | tr / %)"; }
-# The database, by the settings there are, or by those of the copy.
-dsn_at=$K/dsn; [ -s "$dsn_at" ] || dsn_at=$(part etc/xogta/keyring/dsn)
+# The database, by the settings there are. By those of the copy only at the address that the
+# operator says: it is what confirms that these are the keys of this vault.
+dsn_at=$K/dsn
+if [ ! -s "$dsn_at" ]; then
+	dsn_at=$(part etc/xogta/keyring/dsn); at=$(sed "s#.*@\([^/@]*\)/.*#\1#" "$dsn_at" 2>/dev/null) || at=""
+	[ -n "$at" ] || fail "neither this host nor the copy says where the database of the vault is. Nothing was changed"
+	[ "$DATABASE" = "$at" ] || fail "this host has no settings of the database, and those in the copy name $at. If that is where the database of this vault is, run this again with --database $at. Nothing was changed"
+fi
 id=$(vault_of "$dsn_at") && [ -n "$id" ] || fail "the database did not say which vault it is of, so whether these are its keys is not known. Bring it up first. Nothing was changed"
 [ "$id" = "$(says vault)" ] || fail "this database is of the vault $id, and the copy of $(says vault). Nothing was changed"
 mkdir "$d/k"; for f in kek kek-restricted kek-prior kek-restricted-prior; do [ ! -e "$(part "etc/xogta/keyring/$f")" ] || cp "$(part "etc/xogta/keyring/$f")" "$d/k/$f"; done
 cp "$dsn_at" "$d/k/dsn"
 rc=0; opens_rows "$(says kek-version)" "$d/k" || rc=$?
 case $rc in 0 ) say "these keys open the rows of the vault" ;; 2 ) warn "this release of the keyring cannot check whether these keys open the rows of the vault" ;; * ) fail "these keys do not open the rows of this vault (above): it had others since the copy was made. Nothing was changed" ;; esac
+put_file "$mark" 0600 root:root </dev/null
 install -d -o keyvault -g keyvault -m 0700 "$K"
 for f in $FILES; do
 	p=$(part "$f"); [ -e "$p" ] || continue
@@ -3478,17 +3503,20 @@ for f in $FILES; do
 	say "put back: /$f"
 done
 sync
-say "Its KEK was version $(says kek-version), which the unit has to name: -kek-version $(says kek-version). Now, on the machine you run the estate from: ONLY=<this host> estate.sh install. Then remove the private key and the copy from this host"
+rm -f "$mark"; sync /etc/xogta
+say "Its KEK was version $(says kek-version), which the unit has to name: -kek-version $(says kek-version). Now, on the machine you run the estate from: ONLY=<this host> estate.sh install. Then remove the private key and the copy from this host, and the word from the history of this shell"
 '
 keys_back() {
 	[ "$(id -u)" = 0 ] && [ -d /etc/xogta ] || fail "--restore is for the keyring's host, as root"
+	case $3 in *[!0-9a-f]* | "" ) fail "the word has letters and digits, 0 to 9 and a to f" ;; esac
+	[ "${#3}" = 32 ] || [ "${#3}" = 64 ] || fail "the word has 32 letters and digits, and its digest 64"
 	kb_lib=$(release_lib_here) || exit 1
 	(
 		eval "$kb_lib"; eval "$KEYS_HOST"
 		in_memory
-		keys_open "$1" "$2" "$d" || exit 1
+		keys_open "$1" "$2" "$d" "$3" || exit 1
 		# shellcheck disable=SC2034 # read in KEYS_BACK
-		FILES=$KEYS_FILES; eval "$KEYS_BACK"
+		DATABASE=$4 FILES=$KEYS_FILES; eval "$KEYS_BACK"
 	)
 }
 # release_lib_here: lib.sh on a host: beside this script, or of the release installed there.
