@@ -223,12 +223,12 @@ login() { # login <kms> <name> <directory on op> <encrypt|decrypt>/<key>...
 as_written() {
 	local what; what=$(awk -v m="<!-- steps: $1 -->" '$0 == m { on = 1; next } on && /^    / { print substr($0, 5); n = 1; next } on && n && !/^    / { exit }' "$DOC" | sed -n "${3:-p}")
 	[ -n "$what" ] || die "docs/ESTATE.md has no steps marked $1"
-	docker exec -i -w "$2" "$N-op" bash -euc "$what" < <(yes yes) >"$W/out" 2>&1 || { tail -n 30 "$W/out" >&2; die "docs/ESTATE.md, the steps marked $1"; }
+	docker exec -i -w "$2" "$N-op" bash -euc "$what" < <(yes yes 2>/dev/null) >"$W/out" 2>&1 || { tail -n 30 "$W/out" >&2; die "docs/ESTATE.md, the steps marked $1"; }
 	tidy_copies
 }
 for k in a b; do
 	vk $k auth enable approle >/dev/null; vk $k secrets enable transit >/dev/null
-	for key in keyring-operational keyring-restricted custody-index custody-dek approver; do vk $k write -f "transit/keys/$key" >/dev/null; done
+	for kk in keyring-operational keyring-restricted custody-index custody-dek approver; do vk $k write -f "transit/keys/$kk" >/dev/null; done
 	D=/work/estate-kms/vault-$k
 	login $k keyring $D/keyring decrypt/keyring-operational # not the restricted KEK's: a mistake to find
 	login $k custody-hmac $D/custody-hmac decrypt/custody-index
