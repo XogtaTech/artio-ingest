@@ -32,8 +32,12 @@
     own user reach them. S3's gRPC port asks for a certificate that only the
     store holds. The S3 credentials reach the landing bucket and no other.
   - An `install` of the target sets aside every identity, policy and bucket
-    setting that the installer did not write, names them, and gives the store a
-    new signing key, before S3 answers again.
+    setting that the installer did not write, names them, has the store ignore
+    public ACLs, and gives it a new signing key, before S3 answers again. If the
+    store does not answer completely that nothing else is left, it stays stopped,
+    after a restart of the host too.
+  - The rules that keep others out are loaded again every minute. If they had
+    gone, `estate.sh status` says so and the next install looks again.
   - `estate.sh renew-store-credentials` makes new S3 credentials.
   - docs/ESTATE.md, "The object store, and who reaches it", says what the owner
     of an estate that ran with these ports open should do, and how to close them

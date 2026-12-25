@@ -7,12 +7,17 @@
 #                          store is running, nothing is changed
 #   store-close.sh close   set it aside, and give the store a new signing key
 #
-# Up to 1.0.0.103 any host of the estate, and up to this release any user of
-# the target, could write into the store's own settings (/etc in its filer).
-# An administrator made there outlives an upgrade, and so does a bucket policy
-# that lets everybody in. The installer writes neither: its one identity is in
-# conf/s3.json. So whatever is there goes aside, and somebody who meant it can
-# put it back (docs/ESTATE.md, "The object store, and who reaches it").
+# Up to 1.0.0.103 any host of the estate, and any user of the target, could
+# write into the store's own settings (/etc in its filer). An administrator made
+# there outlives an upgrade, and so does a bucket policy that lets everybody
+# in. The installer writes neither: its one identity is in conf/s3.json.
+#
+# So nothing is searched for: /etc goes aside whole, in one move that depends
+# on no name in it, and only the key that encrypts objects at rest comes back.
+# Then the filer has to answer, completely, that nothing else is there. If it
+# does not answer, or not to the end, this fails and the store stays stopped.
+# Somebody who meant a setting can put it back (docs/ESTATE.md, "The object
+# store, and who reaches it").
 #
 # Names are printed and logged, never a key.
 set -eu
@@ -21,122 +26,288 @@ here=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 . "$here/lib.sh"
 : "${DATA:=/srv/target}" "${MASTER_PORT:=9333}" "${VOLUME_PORT:=8080}" "${S3_PORT:=9000}" "${WEED:=/usr/local/bin/weed}" "${STORE_USER:=seaweed}"
 LOG=${STORE_LOG:-/var/log/xogta/object-store.log}
-ASIDE=/set-aside
-
-shell() { printf '%s\n' "$1" | timeout 20 "$WEED" shell -master "127.0.0.1:$MASTER_PORT" 2>/dev/null; }
-# files: every file under the filer's /etc, one path to a line. fs.meta.save
-# knows them all; fs.tree prints a drawing.
-files() {
-	shell "fs.tree /etc" | python3 -c '
-import re, sys
-path = []
-for line in sys.stdin:
-    m = re.match(r"^((?:│   |    )*)(?:├──|└──)(.+)$", line.rstrip("\n"))
-    if m:
-        depth = len(m.group(1)) // 4
-        path[depth:] = [m.group(2)]
-        print("/etc/" + "/".join(path))' | awk '{ all[NR] = $0 } END { for (i = 1; i <= NR; i++) if (index(all[i + 1], all[i] "/") != 1) print all[i] }'
-}
-# The key that encrypts objects at rest, if the store was ever asked to: moving
-# it would lose them. It gives nobody access.
-# A folder with nothing in it, which the drawing does not tell from a file,
-# is nobody's setting.
-foreign() {
-	files | { grep -v -e '^/etc/s3/sse_kek' -e '^/etc/iam/sts_signing_key$' || true; } | while IFS= read -r _f; do
-		shell "fs.meta.cat $_f" </dev/null | grep -q '"isDirectory": *true' || printf '%s\n' "$_f"
-	done
-}
-buckets() { shell "s3.bucket.list" | awk 'NF && $2 ~ /^size:/ { print $1 }'; }
-# settings <bucket>: the names of what is set on it.
-settings() {
-	shell "fs.meta.cat /buckets/$1" | python3 -c '
-import json, sys
-t = sys.stdin.read()
-print("\n".join(sorted(json.loads(t[t.index("{"):t.rindex("}") + 1]).get("extended") or {})))' 2>/dev/null
-}
-# A name is whatever somebody chose, so nothing in it reaches a terminal or the
-# log but letters.
-tell() {
-	_t=$(printf '%s' "$1" | tr -cd '[:print:]')
-	say "  $_t"; printf '%s %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$_t" >>"$LOG"
-}
 
 case ${1:-} in
-check )
-	found=$(foreign)
-	for b in $(buckets); do found="$found
-$(settings "$b" | sed "s|^|bucket $b: |")"; done
-	found=$(printf '%s\n' "$found" | sed '/^bucket [^:]*: $/d; /^$/d')
-	if [ -z "$found" ]; then say "the object store has only what the installer put there"; exit 0; fi
-	say "in the object store, and not from the installer:"; printf '%s\n' "$found" | sed 's/^/  /'
-	exit 3 ;;
-close ) ;;
-* ) sed -n '2,20p' "$0"; exit 2 ;;
+check | close ) ;;
+* ) sed -n '2,24p' "$0"; exit 2 ;;
 esac
 
-[ -z "$(ss -ltnH "sport = :$MASTER_PORT")" ] || fail "the object store is running; stop it first"
-mkdir -p "$(dirname "$LOG")"
 work=$(mktemp -d); chmod 0711 "$work"
 pid=""
 trap '[ -z "$pid" ] || kill "$pid" 2>/dev/null || true; rm -rf -- "$work"' EXIT
+
+cat >"$work/store.py" <<'PY'
+import base64, http.client, json, os, subprocess, sys, time
+from urllib.parse import quote, urlencode
+
+DIR = 1 << 31                       # Go's os.ModeDir
+KEK = "/etc/s3/sse_kek"
+SIGNING = "/etc/iam/sts_signing_key"
+SHOWN = 50
+# The exact names the store reads from a bucket (weed 4.57). Its marker
+# Seaweed-X-Amz-Ownership-Deleted says that there is none, and stays.
+SETTINGS = {
+    "policy": {"s3-bucket-policy"},
+    "ownershipControls": {"Seaweed-X-Amz-Ownership"},
+    "lifecycle": {"s3-bucket-lifecycle-configuration-xml", "s3-bucket-lifecycle-transition-default-minimum-object-size"},
+}
+BLOCK = "Seaweed-X-Amz-Public-Access-Block"
+
+
+class Unanswered(Exception):
+    pass
+
+
+def shown(name):
+    """A name is whatever somebody chose: only plain letters of it reach a terminal or the log."""
+    return "".join(c if " " <= c <= "~" and c != "\\" else c.encode("unicode_escape", "backslashreplace").decode() for c in name)
+
+
+def ask(method, path, want, **query):
+    url = quote(path) + ("?" + urlencode({k.replace("_", "."): v for k, v in query.items()}) if query else "")
+    try:
+        c = http.client.HTTPConnection("127.0.0.1", 8888, timeout=600)
+        c.request(method, url, headers={"Accept": "application/json"})
+        r = c.getresponse()
+        body = r.read()
+        c.close()
+    except (OSError, http.client.HTTPException) as e:
+        raise Unanswered(f"{method} {shown(path)}: {e}")
+    if r.status not in want:
+        raise Unanswered(f"{method} {shown(path)}: {r.status} {shown(body[:200].decode('utf-8', 'replace'))}")
+    return r.status, body
+
+
+def listing(path):
+    """Every entry of a folder, page by page. An answer that is no whole listing is none."""
+    last, out = "", []
+    while True:
+        _, body = ask("GET", path, {200}, limit=1000, lastFileName=last)
+        try:
+            page = json.loads(body)
+            if (page["Path"] or "/") != path:
+                raise ValueError("it is about " + shown(str(page["Path"])))
+            entries, more = page["Entries"] or [], page["ShouldDisplayLoadMore"]
+            for e in entries:
+                e["name"] = e["FullPath"][len(path.rstrip("/")) + 1:]
+                e["dir"] = bool(e["Mode"] & DIR)
+            if more and (not entries or entries[-1]["name"] == last or "�" in entries[-1]["name"]):
+                raise ValueError("it does not go on")
+        except (ValueError, KeyError, TypeError) as e:
+            raise Unanswered(f"the list of {shown(path)}: {e}")
+        out += entries
+        if not more:
+            return out
+        last = entries[-1]["name"]
+
+
+def files(top):
+    """Every path under a folder that is no folder."""
+    todo = [top]
+    while todo:
+        here = todo.pop()
+        for e in listing(here):
+            if e["dir"]:
+                todo.append(here + "/" + e["name"])
+            else:
+                yield here + "/" + e["name"]
+
+
+def has(path):
+    folder, name = path.rsplit("/", 1)
+    return any(e["name"] == name for e in listing(folder or "/"))
+
+
+def isfile(path):
+    status, body = ask("GET", path, {200, 404}, metadata="true")
+    if status == 404:
+        return False
+    try:
+        return not json.loads(body)["Mode"] & DIR
+    except (ValueError, KeyError, TypeError) as e:
+        raise Unanswered(f"what {path} is: {e}")
+
+
+def buckets():
+    return [e for e in listing("/buckets") if e["dir"]] if has("/buckets") else []
+
+
+def tell(line):
+    print("  " + line, flush=True)
+    with open(os.environ["LOG"], "a") as f:
+        f.write(time.strftime("%Y-%m-%dT%H:%M:%SZ ", time.gmtime()) + line + "\n")
+
+
+def refuse(line):
+    sys.exit(line + "; the object store stays stopped")
+
+
+def check():
+    found = [f for f in (files("/etc") if has("/etc") else []) if f not in (KEK, SIGNING)]
+    for b in buckets():
+        at = "bucket " + b["name"] + ": "
+        ext = b["Extended"] or {}
+        found += [at + k for k in sorted(ext) if not (k == BLOCK and ignores_acls(ext))]
+        if b["Content"]:
+            found.append(at + "CORS rules, tags or an encryption default")
+    if not found:
+        print("the object store has only what the installer put there")
+        return 0
+    print("in the object store, and not from the installer:")
+    for f in found:
+        print("  " + shown(f))
+    return 3
+
+
+def ignores_acls(ext):
+    return b"<IgnorePublicAcls>true</IgnorePublicAcls>" in base64.b64decode(ext.get(BLOCK) or "")
+
+
+def s3(method, bucket, what, out=os.devnull, body=None):
+    cmd = ["curl", "-K", os.environ["CURL"], "-X", method, "-o", out, "-w", "%{http_code}",
+           f"https://127.0.0.1:{os.environ['S3_PORT']}/{quote(bucket)}?{what}"]
+    if body:
+        cmd += ["--data-binary", body, "-H", "Content-Type: application/xml"]
+    return subprocess.run(cmd, stdout=subprocess.PIPE, text=True).stdout
+
+
+def settings_aside(folder, keep):
+    """The /etc of the filer, whole. True if there was more in it than the installer's."""
+    # One that a run which was cut off had moved, and not yet put back.
+    left = [f"/{e['name']}/s3/sse_kek" for e in listing("/") if e["dir"] and e["name"].startswith("set-aside-")]
+    if has("/etc"):
+        ask("POST", folder, {204}, mv_from="/etc")
+        left.append(folder + "/s3/sse_kek")
+    for kek in reversed(left):
+        if isfile(kek):
+            ask("POST", KEK, {204}, mv_from=kek)
+            tell(f"kept {KEK}, the key that encrypts objects at rest")
+            break
+    if not has(folder):
+        return False
+    # Every session it signed ends with it, and the next start makes another.
+    ask("DELETE", folder + SIGNING[len("/etc"):], {204})
+    try:
+        names = [f[len(folder):] for f in files(folder)]
+    except Unanswered as e:         # it is aside all the same
+        tell(f"set aside /etc, as {folder}, which cannot be listed whole ({e})")
+        return True
+    if not names:
+        ask("DELETE", folder, {204}, recursive="true")
+        return False
+    names.sort(key=lambda n: not n.startswith("/iam/"))     # who had access, first
+    for n in names[:SHOWN]:
+        tell(f"set aside /etc{shown(n)}, as {folder}{shown(n)}")
+    if len(names) > SHOWN:
+        os.makedirs(keep, 0o700, exist_ok=True)
+        with open(keep + "/files", "w") as f:
+            f.writelines(shown(n) + "\n" for n in names)
+        tell(f"set aside {len(names) - SHOWN} more, as {folder}; all their names are in {keep}/files")
+    return True
+
+
+def bucket_settings(b, keep):
+    """What lets somebody in, and what empties a bucket."""
+    name, at, found = b["name"], shown(b["name"]), False
+    ext = b["Extended"] or {}
+    # An ACL lets anybody read, on a bucket whatever its ownership says, and on
+    # an object where none is set. This has the store ignore them all.
+    code = s3("PUT", name, "publicAccessBlock", body="<PublicAccessBlockConfiguration>" + "".join(
+        f"<{k}>true</{k}>" for k in ("BlockPublicAcls", "IgnorePublicAcls", "BlockPublicPolicy", "RestrictPublicBuckets")) + "</PublicAccessBlockConfiguration>")
+    if code in ("400", "404"):
+        if name != ".system":        # its own, for its housekeeping
+            tell(f"left as it is: /buckets/{at}, which S3 does not serve as a bucket ({code})")
+        return False
+    if code != "200":
+        refuse(f"the bucket {at} took no public access block ({code})")
+    for what in ("policy", "ownershipControls", "lifecycle", "cors"):
+        if what in SETTINGS and not SETTINGS[what] & set(ext):
+            continue
+        got = os.environ["WORK"] + "/got"
+        code = s3("GET", name, what, got)
+        if what == "cors" and code == "404":
+            continue
+        gone = s3("DELETE", name, what)
+        if code != "200" or gone != "204":
+            # Something it cannot read back is still taken away, or this ends below.
+            tell(f"the {what} of the bucket {at}: read {code}, removed {gone}")
+            if what == "cors" and gone != "204":
+                refuse(f"the CORS rules of the bucket {at} did not go")
+        found = True
+        if code == "200":
+            os.makedirs(keep, 0o700, exist_ok=True)
+            to = keep + "/" + quote(name, safe="") + "." + what
+            with open(got, "rb") as f, open(to, "wb") as t:
+                t.write(f.read())
+            tell(f"set aside the {what} of the bucket {at}, as {to}")
+    return found
+
+
+def close():
+    stamp = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime())
+    keep = f"{os.environ['DATA']}/conf/set-aside/{stamp}"
+    found = settings_aside(f"/set-aside-{stamp}", keep)
+    for b in buckets():
+        found = bucket_settings(b, keep) or found
+    # The proof: asked again, of everything, and answered to the end.
+    for b in buckets():
+        ext, at = b["Extended"] or {}, shown(b["name"])
+        left = sorted(set(ext) & set().union(*SETTINGS.values()))
+        if left:
+            refuse(f"the bucket {at} still has {', '.join(left)}")
+        if not ignores_acls(ext) and s3("GET", b["name"], "location") == "200":
+            refuse(f"the bucket {at} has no public access block")
+        others = [shown(k) for k in sorted(ext) if k != BLOCK]
+        if others:
+            tell(f"left as it is, on the bucket {at}: {' '.join(others)}")
+    if has("/etc"):
+        left = set(files("/etc"))
+        if SIGNING in left:         # this start of the store made it
+            ask("DELETE", SIGNING, {204})
+            left = set(files("/etc"))
+        if left - {KEK}:
+            refuse("still in the store's settings: " + " ".join(shown(f) for f in sorted(left - {KEK})[:SHOWN]))
+    if not found:
+        tell("nothing in the object store but the installer's own; new signing key")
+    return 3 if found else 0
+
+
+os.umask(0o077)
+try:
+    sys.exit(check() if sys.argv[1] == "check" else close())
+except Unanswered as e:
+    sys.exit(f"the object store did not say what is in it ({e})" + ("" if sys.argv[1] == "check" else "; it stays stopped"))
+PY
+export DATA S3_PORT LOG WORK="$work" CURL="$work/curl"
+if [ "$1" = check ]; then python3 -I "$work/store.py" check; exit $?; fi
+
+for p in "$MASTER_PORT" "$VOLUME_PORT" "$S3_PORT" 8888; do
+	[ -z "$(ss -ltnH "sport = :$p")" ] || fail "something listens on port $p: the object store is running; stop it first"
+done
+mkdir -p "$(dirname "$LOG")"
 admin=$(rand_hex 10) secret=$(rand_hex 24)
 (umask 077; printf '{"identities":[{"name":"installer","credentials":[{"accessKey":"%s","secretKey":"%s"}],"actions":["Admin"]}]}' "$admin" "$secret" >"$work/s3.json"
-	printf 'user = "%s:%s"\naws-sigv4 = "aws:amz:us-east-1:s3"\nsilent\ninsecure\nmax-time = 20\n' "$admin" "$secret" >"$work/curl")
+	printf 'user = "%s:%s"\naws-sigv4 = "aws:amz:us-east-1:s3"\nsilent\ninsecure\nmax-time = 60\n' "$admin" "$secret" >"$work/curl")
 chown "$STORE_USER" "$work/s3.json"; install -d -o "$STORE_USER" -m 0700 "$work/log"
 unset secret
 # The store by itself: S3 too is on loopback, where store_fence lets only root
 # and the store in.
-runuser -u "$STORE_USER" -- "$WEED" -logdir="$work/log" server -dir="$DATA/data" -ip=127.0.0.1 -ip.bind=127.0.0.1 \
+(umask 077; exec runuser -u "$STORE_USER" -- "$WEED" -logdir="$work/log" server -dir="$DATA/data" -ip=127.0.0.1 -ip.bind=127.0.0.1 \
 	-master.port="$MASTER_PORT" -master.telemetry=false -volume.max=0 -volume.port="$VOLUME_PORT" -s3 -s3.port="$S3_PORT" \
 	-s3.port.iceberg=0 -s3.port.lance=0 -s3.iam=false -s3.config="$work/s3.json" \
-	-s3.cert.file="$DATA/conf/tls.crt" -s3.key.file="$DATA/conf/tls.key" >"$work/out" 2>&1 &
+	-s3.cert.file="$DATA/conf/tls.crt" -s3.key.file="$DATA/conf/tls.key") >"$work/out" 2>&1 &
 pid=$!
-until=$(($(date +%s) + 120)); until [ -n "$(buckets)" ]; do
+until=$(($(date +%s) + 120))
+until [ "$(curl -s -o /dev/null -w '%{http_code}' -m 5 http://127.0.0.1:8888/)" = 200 ] &&
+	[ "$(curl -K "$work/curl" -o /dev/null -w '%{http_code}' "https://127.0.0.1:$S3_PORT/")" = 200 ]; do
 	[ "$(date +%s)" -lt "$until" ] && kill -0 "$pid" 2>/dev/null || { tail -n 5 "$work/out" >&2; fail "the object store did not start by itself to be looked through; it stays stopped"; }
 	sleep 1
 done
-s3() { curl -K "$work/curl" -X "$1" -o "$3" -w '%{http_code}' "https://127.0.0.1:$S3_PORT/$2"; }
-
-stamp=$(date -u +%Y%m%dT%H%M%SZ)
-found=no
-foreign >"$work/foreign"
-if [ -s "$work/foreign" ]; then
-	found=yes
-	while IFS= read -r f; do tell "set aside $f, as $ASIDE/$stamp${f#/etc}"; done <"$work/foreign"
-	shell "fs.mkdir $ASIDE/$stamp" >/dev/null || true
-	cut -d/ -f3 "$work/foreign" | sort -u >"$work/tops"
-	while IFS= read -r d; do
-		case $d in s3 ) # beside a key that has to stay
-			shell "fs.mkdir $ASIDE/$stamp/s3" >/dev/null || true
-			grep '^/etc/s3/' "$work/foreign" >"$work/s3-files"
-			while IFS= read -r f; do shell "fs.mv $f $ASIDE/$stamp/s3/${f##*/}" >/dev/null || true; done <"$work/s3-files" ;;
-		* ) shell "fs.mv /etc/$d $ASIDE/$stamp/$d" >/dev/null || true ;; esac
-	done <"$work/tops"
-fi
-# Every session it signed ends with it, and the next start makes another.
-shell "fs.rm /etc/iam/sts_signing_key" >/dev/null || true
-shell "fs.rm $ASIDE/$stamp/iam/sts_signing_key" >/dev/null || true
-keep=$DATA/conf/set-aside/$stamp
-for b in $(buckets); do
-	# What lets somebody in, and what empties a bucket. Without ownershipControls
-	# the store pays no heed to ACLs, on the bucket or on an object.
-	for what in policy ownershipControls cors lifecycle; do
-		case $what in ownershipControls ) mark=ownership ;; * ) mark=$what ;; esac
-		settings "$b" | grep -qi "$mark" || continue
-		[ "$(s3 GET "$b?$what" "$work/got")" = 200 ] || : >"$work/got"
-		[ "$(s3 DELETE "$b?$what" /dev/null)" = 204 ] || continue
-		found=yes
-		install -d -o root -g root -m 0700 "$DATA/conf/set-aside" "$keep"
-		install -o root -g root -m 0600 "$work/got" "$keep/$b.$what"
-		tell "set aside the $what of the bucket $b, as $keep/$b.$what"
-	done
-	left=$(settings "$b" | grep -i -e policy -e ownership -e cors -e lifecycle | paste -sd' ' - || true)
-	[ -z "$left" ] || fail "the bucket $b still has $left; the store stays stopped"
-	left=$(settings "$b" | paste -sd' ' -)
-	[ -z "$left" ] || tell "left as it is, on the bucket $b: $left"
-done
-left=$(foreign)
-[ -z "$left" ] || fail "still in the store's settings: $(printf '%s' "$left" | paste -sd' ' -); it stays stopped"
+rc=0; python3 -I "$work/store.py" close || rc=$?
+kill -0 "$pid" 2>/dev/null || fail "the object store ended while it was looked through; it stays stopped"
 kill "$pid"; wait "$pid" 2>/dev/null || true; pid=""
-if [ "$found" = no ]; then tell "nothing in the object store but the installer's own; new signing key"
-else warn "the object store had settings the installer did not write (above, and in $LOG). If they are not yours, somebody else had access: docs/ESTATE.md, \"The object store, and who reaches it\""; fi
+case $rc in
+0 ) ;;
+3 ) warn "the object store had settings the installer did not write (above, and in $LOG). If they are not yours, somebody else had access: docs/ESTATE.md, \"The object store, and who reaches it\"" ;;
+* ) exit 1 ;;
+esac

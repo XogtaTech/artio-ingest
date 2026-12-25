@@ -141,18 +141,36 @@ chmod 0600 "$DATA/conf/s3.json"
 store_internal_tls "$DATA/conf/internal" seaweed
 
 # Closed is: installed by a release that keeps everybody but root and the store
-# itself from its parts. The mark says so, and an earlier release's unit in
-# place (somebody went back to one) says otherwise.
+# itself from its parts, and not opened since. The mark says so, and an earlier
+# release's unit in place (somebody went back to one) says otherwise.
 unit=/etc/systemd/system/xogta-seaweedfs.service closed=/etc/xogta/object-store.closed
-if [ -e "$closed" ] && grep -q store.nft "$unit" 2>/dev/null; then closed_before=yes; else closed_before=no; fi
-systemctl stop xogta-seaweedfs-health.timer xogta-seaweedfs.service >/dev/null 2>&1 || true
+fence=/usr/local/lib/xogta/store-fence.sh
 pkg_install nftables
-store_fence seaweed /etc/xogta/store.nft "${ARTIO_ORCHESTRA_BIND_IP:-}"
-if [ "$closed_before" = no ] && [ -d "$DATA/data/filerldb2" ]; then
-	step "what was put into the store while it was open"
-	rm -f "$closed"
-	DATA=$DATA MASTER_PORT=$MASTER_PORT VOLUME_PORT=$VOLUME_PORT S3_PORT=$S3_PORT sh "$here/store-close.sh" close ||
-		fail "the object store is stopped until this is settled (above)"
+# With the rules as they were, before this writes them anew.
+if [ -x "$fence" ] && [ -r /etc/xogta/store.nft ]; then "$fence" || true; fi
+if [ -e "$closed" ] && grep -q "$fence" "$unit" 2>/dev/null; then closed_before=yes; else closed_before=no; fi
+systemctl stop xogta-seaweedfs-health.timer xogta-seaweedfs-health.service xogta-seaweedfs.service >/dev/null 2>&1 || true
+if [ "$closed_before" = no ]; then
+	# Masked until this is through: the unit of an earlier release would open
+	# the ports again with the next restart of the host.
+	rm -f "$closed" "$unit"
+	ln -s /dev/null "$unit"
+	systemctl daemon-reload
+fi
+install -d -m 0755 /usr/local/lib/xogta
+install -m 0755 "$here/store-fence.sh" "$fence"
+# Prometheus of an estate whose target is its orchestra host too.
+prometheus=""
+case ",${THIS_ROLE:-}," in *,orchestra,* ) ensure_user prometheus; prometheus=prometheus ;; esac
+store_fence seaweed /etc/xogta/store.nft "${ARTIO_ORCHESTRA_BIND_IP:-}" $prometheus
+chmod -R go-rwx "$DATA/data"
+if [ "$closed_before" = no ]; then
+	if [ -n "$(ls -A "$DATA/data")" ]; then
+		step "what was put into the store while it was open"
+		DATA=$DATA MASTER_PORT=$MASTER_PORT VOLUME_PORT=$VOLUME_PORT S3_PORT=$S3_PORT sh "$here/store-close.sh" close ||
+			fail "the object store is stopped, and stays so after a restart of the host, until this is settled (above) and the target installed again"
+	fi
+	rm -f "$unit"
 fi
 
 install_unit xogta-seaweedfs.service <<EOF
@@ -181,7 +199,7 @@ Group=seaweed
 # cluster to telemetry.seaweedfs.com unless told not to.
 # Who may reach its parts on this host. "+": as root. If it fails, the store
 # does not start.
-ExecStartPre=+/usr/sbin/nft -f /etc/xogta/store.nft
+ExecStartPre=+$fence
 ExecStart=/usr/local/bin/weed -logdir=$DATA/logs server \
   -dir=$DATA/data \
   -ip=127.0.0.1 -ip.bind=127.0.0.1 \
@@ -198,6 +216,7 @@ Restart=on-failure
 RestartSec=5s
 LimitNOFILE=131072
 NoNewPrivileges=true
+UMask=0077
 ProtectSystem=strict
 ProtectHome=true
 ReadWritePaths=$DATA
@@ -213,6 +232,7 @@ WantedBy=multi-user.target
 EOF
 systemctl restart xogta-seaweedfs.service
 : >"$closed"
+rm -f "${closed%.closed}.opened"
 
 # A process that is alive but not serving is worse than one that died: systemd
 # would keep reporting success. This asks the S3 port the only question that
@@ -225,7 +245,7 @@ After=xogta-seaweedfs.service
 [Service]
 Type=oneshot
 # Whoever flushes the host's firewall takes the store's away with it.
-ExecStart=/bin/sh -c '/usr/sbin/nft list table inet artio_store >/dev/null 2>&1 || /usr/sbin/nft -f /etc/xogta/store.nft || systemctl stop xogta-seaweedfs.service'
+ExecStart=/bin/sh -c '$fence || systemctl stop xogta-seaweedfs.service'
 ExecStart=/bin/sh -c 'test "$(systemctl show -p SubState --value xogta-seaweedfs.service)" = running || exit 0; curl -sk --max-time 5 -o /dev/null https://$THIS_BIND_IP:$S3_PORT || systemctl restart xogta-seaweedfs.service'
 EOF
 install_unit xogta-seaweedfs-health.timer <<'EOF'

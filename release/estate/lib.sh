@@ -1306,7 +1306,7 @@ store_internal_tls() {
 # unit loads this before it starts and does not start without it. The metrics
 # port serves Go's profiler too, so only the host that scrapes it gets there.
 store_fence() {
-	_sf_uid=$(id -u "$1")
+	_sf_uid=$(id -u "$1") _sf_metrics=${4:+, $(id -u "${4:-root}")}
 	cat >"$2" <<EOF
 # Written by the Artio estate installer (store_fence in lib.sh).
 table inet artio_store
@@ -1314,7 +1314,8 @@ delete table inet artio_store
 table inet artio_store {
 	chain local {
 		type filter hook output priority 0; policy accept;
-		oif lo tcp dport { $MASTER_PORT, $VOLUME_PORT, 8888, $((MASTER_PORT + 10000)), $((VOLUME_PORT + 10000)), 18888, $((S3_PORT + 10000)), $METRICS_PORT } meta skuid != { 0, $_sf_uid } reject
+		oif lo tcp dport { $MASTER_PORT, $VOLUME_PORT, 8888, $((MASTER_PORT + 10000)), $((VOLUME_PORT + 10000)), 18888, $((S3_PORT + 10000)) } meta skuid != { 0, $_sf_uid } reject
+		oif lo tcp dport $METRICS_PORT meta skuid != { 0, $_sf_uid$_sf_metrics } reject
 		ip daddr 127.0.0.0/8 tcp dport $S3_PORT meta skuid != { 0, $_sf_uid } reject
 	}
 	chain estate {

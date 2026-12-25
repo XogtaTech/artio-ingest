@@ -533,7 +533,10 @@ estate's credentials; they read and write the landing bucket and nothing else.
 Its metrics, on 9327, answer the orchestra host. SeaweedFS's own parts (master,
 volume server, filer) ask nobody who he is, so they are on the target's loopback,
 and there only root and the store's own user reach them: the store's unit loads
-that firewall rule before it starts, and does not start without it. S3's gRPC
+that firewall rule before it starts, and does not start without it. It is loaded
+again every minute. If something had taken it away while the store ran (`nft
+flush ruleset`, say), `estate.sh status` says so and when, and the next
+install of the target looks through the store as below. S3's gRPC
 port, 19000, cannot be kept on loopback and answers only a certificate that the
 store itself holds.
 
@@ -547,16 +550,21 @@ To upgrade, pause the loads and run, with this release:
     sh estate.sh init && ONLY=<target host> sh estate.sh push
     ONLY=<target host> sh estate.sh install
 
-Before S3 answers again, the install looks through the store. An identity, policy,
-group, role or other setting that the installer did not write is set aside, and
-so are policies, lifecycles and CORS rules on buckets; the store gets a new
-signing key. Each is printed by name and kept in `/var/log/xogta/object-store.log`
-on the target. S3 is away for one to two minutes, once. What is stored stays.
+Before S3 answers again, the install empties the store's own settings (`/etc` in
+its filer), whatever is in them: identities, policies, groups, roles, mounts. Only
+the key that encrypts objects at rest, `/etc/s3/sse_kek`, stays, if there is one.
+Policies, lifecycles, ownership controls and CORS rules on buckets go too, every
+bucket is set to ignore public ACLs, on itself and on its objects, and the store
+gets a new signing key. What the installer did not write is kept, printed by name
+and logged in `/var/log/xogta/object-store.log` on the target. Then the store has to
+answer that nothing else is left. If it does not, the install fails and the store
+stays stopped, after a restart of the host too, until an install goes through.
+S3 is away for one to two minutes, once. What is stored stays.
 
 If something was set aside that you put there, put it back as root on the target,
 under the path the log gives:
 
-    printf 'fs.mv /set-aside/<time>/iam/identities/<name>.json /etc/iam/identities/<name>.json\n' |
+    printf 'fs.mv /set-aside-<time>/iam/identities/<name>.json /etc/iam/identities/<name>.json\n' |
       weed shell -master 127.0.0.1:9333
 
 A bucket's policy is a file under `/srv/target/conf/set-aside/<time>`, for the S3

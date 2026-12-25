@@ -450,7 +450,7 @@ jobs:
         run: |
           shellcheck -S warning release/estate/lib.sh release/estate/estate.sh release/estate/roles/*/setup.sh \
             release/estate/roles/agent/start.sh release/estate/roles/agent/job.sh release/estate/roles/orchestra/agent-keys.sh \
-            release/estate/roles/source/run.sh release/estate/roles/target/reveal.sh release/estate/roles/target/store-close.sh \
+            release/estate/roles/source/run.sh release/estate/roles/target/reveal.sh release/estate/roles/target/store-close.sh release/estate/roles/target/store-fence.sh \
             release/estate/package-estate.sh release/estate/rehearse-lxd.sh release/estate/test/*.sh
       - name: no download piped into a shell; checksum mismatch refused
         run: release/estate/test/pinned-downloads-test.sh
