@@ -1,0 +1,40 @@
+#!/bin/sh
+# The versions of k_index and the DEK that custody's units name: hmacsvc without one serves
+# the newest in Vault, and a restart in a rotation would give known cards a second token.
+#
+#   release/estate/test/custody-key-versions-test.sh
+#
+# Needs sh and jq. The part of the role that decides is run with a stand-in for Vault, the
+# journal and the units.
+set -eu
+HERE=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
+T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
+mkdir "$T/bin" "$T/units"
+sed -n '/^unit_flag() {/,/^say "keys in use/p' "$HERE/../roles/custody/setup.sh" | sed "s#/etc/systemd/system#$T/units#" >"$T/part"
+[ "$(wc -l <"$T/part")" -gt 10 ] || { echo "FAIL the part that decides is gone"; exit 1; }
+printf '#!/bin/sh\nfor a in "$@"; do last=$a; done\nprintf %s "{\\"data\\":{\\"current_version\\":$(cat "%s/$(basename "$last")")}}"\n' "'%s'" "$T" | sed "s/printf '%s' /printf '%s' /" >"$T/bin/vault"
+printf '#!/bin/sh\ncat "%s/journal" 2>/dev/null\n' "$T" >"$T/bin/journalctl"
+chmod +x "$T/bin/"*
+fails=0
+# try <what> <k_index versions> <DEK versions> <want, or what the refusal says>
+try() {
+	echo "$2" >"$T/k_index"; echo "$3" >"$T/dek"
+	got=$(PATH="$T/bin:$PATH" K_INDEX_VERSION="${GIVEN:-}" sh -euc 'say() { :; }; fail() { echo "refused: $*"; exit 0; }; . "$1"; echo "$hmac_args|$vault_args|$tokenize_args"' sh "$T/part" 2>&1)
+	case $got in *"$4"* ) echo "ok   $1" ;; * ) echo "FAIL $1: got '$got', want '$4'"; fails=$((fails + 1)) ;; esac
+}
+try "a first install names version 1" 1 1 " -key-version 1||"
+try "a rotation that was begun, and no log of the service" 2 1 "refused: Vault has more than one version"
+echo '{"msg":"hmac service listening","k_index_versions":[1],"primary_version":1,"key_locked":true}' >"$T/journal"
+try "with its log, the one it serves and not the newest" 2 1 " -key-version 1||"
+echo 'level=INFO msg="hmac service listening" primary_version=2 key_locked=true' >>"$T/journal"
+try "a log that names two says nothing" 2 1 "refused: Vault has more than one version"
+GIVEN=2; try "then the operator says it" 2 1 " -key-version 2||"; GIVEN=""
+printf 'ExecStart=/x/tok-hmacsvc -socket /run/s -key-version 1 -dual-write-versions 2 \\\n' >"$T/units/xogta-tok-hmacsvc.service"
+printf 'ExecStart=/x/tok-tokenize -partitions 64 -dual-write-table pan_index_v2 -dual-write-key-version 2 \\\n' >"$T/units/xogta-tok-tokenize.service"
+try "an install in a rotation keeps what the units say" 2 1 " -key-version 1 -dual-write-versions 2|| -dual-write-table pan_index_v2 -dual-write-key-version 2"
+GIVEN=2; try "an old line in the inventory does not undo what a unit says" 2 1 "refused: xogta-tok-hmacsvc runs with -key-version 1"
+GIVEN=1; try "and one that agrees is no matter" 2 1 " -key-version 1 -dual-write-versions 2||"; GIVEN=""
+try "a second DEK: the cards under the first are opened too" 1 2 "| -dek-versions 1,2|"
+printf 'ExecStart=/x/tok-vaultsvc -principals p -dek-versions 2 \\\n' >"$T/units/xogta-tok-vaultsvc.service"
+try "and one that was retired stays out" 1 2 "| -dek-versions 2|"
+[ "$fails" = 0 ] || exit 1

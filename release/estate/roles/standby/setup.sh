@@ -58,6 +58,8 @@ esac
 [ -n "$REPL_PASS" ] ||
 	fail "secrets.env has no replication password for $STANDBY_OF; estate.sh issues it"
 
+# shellcheck disable=SC2034 # read by given_up in lib.sh
+OF_VAULT=$STANDBY_OF
 tls_prepare
 
 step "packages"
@@ -80,20 +82,22 @@ pg_install
 PG_ONE_CLUSTER_PER_HOST=yes
 export PG_ONE_CLUSTER_PER_HOST
 
-step "base backup"
-# The primary is installing at the same time; pg_create_standby retries until
-# it is listening with the estate's certificate rather than the distribution's.
-say "attaching to $STANDBY_PRIMARY_IP:$PRIMARY_PORT (retries while the primary finishes installing)"
-pg_numa_interleave "${STANDBY_OF}_standby"
-pg_create_standby "${STANDBY_OF}_standby" "$PORT" "$STANDBY_PRIMARY_IP" "$PRIMARY_PORT" "$REPL_PASS"
-pg_ctlcluster "$PG_VERSION" "${STANDBY_OF}_standby" restart >/dev/null 2>&1 || true
-
+# Before the copy: the vault opens as soon as this standby follows, and may take rows then.
 step "metrics"
 metrics_node
 metrics_postgres "postgresql://postgres@localhost:$PORT/postgres?sslmode=disable"
 
 step "firewall"
 fw_apply "$TRANSPORT" "$PRIVATE_CIDR" "${SSH_PORT:-22}" "${MESH_PORT:-51820}"
+
+step "base backup"
+# The primary is installing at the same time; pg_create_standby retries until
+# it is listening with the estate's certificate rather than the distribution's.
+say "attaching to $STANDBY_PRIMARY_IP:$PRIMARY_PORT (retries while the primary finishes installing)"
+pg_numa_interleave "${STANDBY_OF}_standby"
+pg_create_standby "${STANDBY_OF}_standby" "$PORT" "$STANDBY_PRIMARY_IP" "$PRIMARY_PORT" "$REPL_PASS"
+pg_ctlcluster "$PG_VERSION" "${STANDBY_OF}_standby" restart >/dev/null 2>&1 || pg_comes_up "${STANDBY_OF}_standby"
+sync
 
 step "ready"
 # Asked of this host, about this host. The obvious check — connect to the
@@ -106,8 +110,15 @@ step "ready"
 # Whether the stream is up is visible here, in pg_stat_wal_receiver. Whether it
 # is *synchronous* is a fact about the primary, and the primary's own install
 # already blocks until it is, so nothing is lost by not asking twice.
-recovery=$(su postgres -c "psql -p $PORT -qtAc 'SELECT pg_is_in_recovery()'" 2>/dev/null || true)
-wal=$(su postgres -c "psql -p $PORT -qtAc \"SELECT status FROM pg_stat_wal_receiver\"" 2>/dev/null || true)
+#
+# It is given time: the primary restarts in the same install, and a standby that lost it
+# tries again every five seconds.
+n=0; while :; do
+	recovery=$(su postgres -c "psql -p $PORT -qtAc 'SELECT pg_is_in_recovery()'" 2>/dev/null || true)
+	wal=$(su postgres -c "psql -p $PORT -qtAc \"SELECT status FROM pg_stat_wal_receiver\"" 2>/dev/null || true)
+	[ "$recovery/$wal" != t/streaming ] && [ "$recovery" != f ] && [ "$n" -lt "${PG_KEEP_TRIES:-45}" ] || break
+	n=$((n + 1)); given_up 2
+done
 case "$recovery/$wal" in
 	"t/streaming" ) say "standby for $STANDBY_OF: in recovery, wal receiver streaming" ;;
 	"t/" ) fail "this standby is in recovery but has no wal receiver; it is not replicating from $STANDBY_PRIMARY_IP" ;;

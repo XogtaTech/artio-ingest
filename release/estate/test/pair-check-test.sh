@@ -28,6 +28,19 @@ cat >bin/ssh <<STUB
 #!/bin/sh
 case \$* in *203.0.113.11*) H=kr ;; *203.0.113.12*) H=kr-sb ;; *) H=src ;; esac
 export H; s=\$(cat)
+# What estate.sh asks to know whose vault it is: one history, and nobody has more.
+case \$* in *ANSWER=xogta-answer* )
+	[ \$H = kr ] || [ -e "$T/no-greeting" ] || echo "Welcome to \$H" # one host greets, one does not
+	[ -e "$T/\$H.nomark" ] || echo xogta-answer ;; esac
+case \$* in
+	*ACT=facts* ) [ ! -e "$T/\$H.away" ] || exit 255; cat "$T/\$H.facts"; exit ;;
+	*ACT=sums* ) [ ! -e "$T/\$H.nosums" ] || exit 1; printf '2 aa\n3 bb\nmark\n'; exit ;;
+	*ACT=tail* ) echo commits=0; exit ;;
+	*ACT=reach* ) if [ -e "$T/\$H.cut" ]; then echo "Connection timed out"; else echo reached; fi; exit ;;
+	*ACT=copies* ) [ ! -e "$T/\$H.nocopies" ] || exit 1; exit ;;
+	*ACT=* ) exit ;;
+	*vault-unseal.cred* ) [ ! -e "$T/\$H.quiet" ] || exit 255; [ ! -e "$T/\$H.nokey" ]; exit ;;
+esac
 case \$s in *pg_stat_wal_receiver* ) [ ! -e "$T/\$H.away" ] || exit 255
 	printf '%s' "\$s" | sed "s|/etc/xogta/estate.conf|$T/etc/\$H|" | sh ;;
 * ) echo ok ;; esac
@@ -38,7 +51,9 @@ printf '#!/bin/sh\ncat "%s/$H.ss"\n' "$T" >bin/ss
 chmod +x bin/*; PATH=$T/bin:$PATH; export PATH
 echo "17 keyring 5432 online postgres /d /l" >kr.clusters
 echo "17 keyring_standby 5432 online,recovery postgres /d /l" >kr-sb.clusters
+facts() { printf 'kind=%s\nup=%s\nsys=1\nseg=16777216\ntl=1\nend=0/3000100\ndid=0/3000100\nhist=\nlast=now\nlog=ok\nstartable=yes\nfollows=%s\ndsn=%s\n' "$@"; }
 well() {
+	facts primary yes "" localhost:5432 >kr.facts; facts standby yes streaming "" >kr-sb.facts
 	echo "f|localhost,10.0.0.11|standby1 10.0.0.12 sync|1|" >kr.answer
 	echo "t|localhost,10.0.0.12||0|streaming" >kr-sb.answer
 	for h in "kr 10.0.0.11" "kr-sb 10.0.0.12"; do
@@ -52,11 +67,16 @@ says() { grep -c -- "$1" out || true; }
 
 well
 check "a pair as it should be passes" "$(verify) $(says 'database keyring: primary, standby1 10.0.0.12 sync$') $(says '<-')" "0 1 0"
+touch no-greeting
+check "  and with no greeting on either host" "$(verify) $(says 'kr/keyring is the vault.s primary, and kr-sb/keyring_standby follows it')" "0 1"
+rm no-greeting; touch kr.nomark
+check "an answer that does not begin as ours is no answer" "$(verify) $(says 'what kr/keyring holds could not be read')" "1 1"
+rm kr.nomark
 # After a restart in which the tunnel came second.
 echo "LISTEN 0 200 127.0.0.1:5432 0.0.0.0:*" >kr.ss
 echo "f|localhost,10.0.0.11||0|" >kr.answer
 echo "t|localhost,10.0.0.12||0|" >kr-sb.answer
-check "a primary that missed the estate address fails verify" "$(verify) $(says 'error: .* on: kr kr-sb')" "1 1"
+check "a primary that missed the estate address fails verify" "$(verify) $(says 'error: .*: kr kr-sb')" "1 1"
 check "  it says no standby is attached" "$(says 'kr .*no standby attached  <- NO SYNCHRONOUS STANDBY: the vault does not mint')" 1
 check "  and where it does not listen, and what to restart" "$(says 'DOES NOT LISTEN on 10.0.0.11:5432.*systemctl restart postgresql@17-keyring$')" 1
 check "  and that the standby follows nobody" "$(says 'kr-sb .*standby, not connected to its primary  <-')" 1
@@ -64,12 +84,63 @@ sh "$HERE/../estate.sh" status >out 2>&1
 check "status says the same" "$(says 'DOES NOT LISTEN on 10.0.0.11:5432')" 1
 well; echo "f|localhost,10.0.0.11|standby1 10.0.0.12 async|0|" >kr.answer
 check "a standby that is not synchronous fails too" "$(verify) $(says 'NO SYNCHRONOUS STANDBY')" "1 1"
-well; : >kr.answer
-check "and a database that is down" "$(verify) $(says 'systemctl start postgresql@17-keyring')" "1 1"
+well; : >kr.answer; facts primary no "" localhost:5432 >kr.facts
+check "and a database that is down, with what to run" "$(verify) $(says 'kr/keyring is the vault.s primary, and is stopped')$(says 'Run estate.sh rejoin keyring, which starts it, or estate.sh promote keyring')" "1 11"
+# After a failover the primary is the cluster called standby.
+failed_over() { well; facts standby yes streaming 10.0.0.12:5432 >kr.facts; facts primary yes "" "" >kr-sb.facts; echo "f|localhost,10.0.0.12|$1" >kr-sb.answer; }
+failed_over "standby1 10.0.0.11 sync|1|"; echo "t|localhost,10.0.0.11||0|streaming" >kr.answer
+check "a pair that failed over and was rebuilt passes" "$(verify) $(says 'database keyring: standby, streaming$')" "0 1"
+failed_over "|0|"; : >kr.answer; facts standby no "" 10.0.0.12:5432 >kr.facts
+check "one that waits for its rebuild says rejoin" "$(verify) $(says 'kr/keyring, its standby, is stopped')$(says 'Run estate.sh rejoin keyring$')" "1 11"
 well; touch kr-sb.away
 check "and a host that does not answer" "$(verify) $(says 'kr-sb  databases: unreachable')" "1 1"
 rm kr-sb.away
+# Both answer the operator, and not each other.
+well; facts standby yes no "" >kr-sb.facts; touch kr.cut
+check "two hosts that do not reach each other are named, with the addresses" "$(verify) $(says 'First: kr and kr-sb do not reach each other .*from kr to 10.0.0.12:5432: Connection timed out)')" "1 1"
+sh "$HERE/../estate.sh" rejoin keyring >out 2>&1 && says="went through" || says=$(says 'do not reach each other.*Nothing has been changed')
+check "  and rejoin starts nothing" "$says" 1
+rm kr.cut
 # A pair on one host has no address to listen on.
 well; echo "f|localhost|standby1 local sync|1|" >kr.answer; echo "LISTEN 0 200 127.0.0.1:5432 0.0.0.0:*" >kr.ss
 check "a pair on one host is not asked for the estate address" "$(verify)" 0
+# Custody serves, and nobody has what opens its Vault.
+cat >estate.inventory <<'INV'
+ESTATE_NAME=lab
+VERSION=1.0.0
+TRANSPORT=wireguard
+HOSTS="
+cu     custody  203.0.113.11  10.0.0.11
+cu-sb  standby  203.0.113.12  10.0.0.12  STANDBY_OF=custody
+"
+INV
+well; echo "17 custody 5432 online postgres /d /l" >kr.clusters; echo "17 custody_standby 5432 online,recovery postgres /d /l" >kr-sb.clusters
+sed 's/dsn=.*/dsn=localhost:5432/' kr.facts >f && mv f kr.facts
+check "an operator without custody's unseal key is told so" "$(verify) $(says 'holds no unseal key and no installer credential of the Vault on cu')$(says 'Run ONLY=cu\|run ONLY=cu estate.sh install')" "1 11"
+sh "$HERE/../estate.sh" status >out 2>&1
+check "  by status too" "$(says 'holds no unseal key')" 1
+touch kr.nokey
+check "  and not to restart a host that does not keep it either" "$(verify) $(says 'do not restart it')" "1 1"
+touch kr.quiet
+check "  nor a host that did not say whether it does" "$(verify) $(says 'did not say whether it keeps the unseal key: do not restart it') $(says 'does not keep the unseal key')" "1 1 0"
+rm kr.quiet
+mkdir -p estate-state/cu; printf "VAULT_UNSEAL_KEY='k'\nVAULT_INSTALLER_ROLE_ID='r'\nVAULT_INSTALLER_SECRET_ID='s'\n" >estate-state/cu/vault-operator.env
+check "one who has it is not" "$(verify) $(says 'holds no')" "0 0"
+touch kr-sb.nocopies
+check "a host that did not say what copies it has is named, and verify fails" "$(verify) $(says 'cu-sb did not say whether it has copies')" "1 1"
+rm kr-sb.nocopies
+# Two vaults, and the first cannot be told.
+cat >estate.inventory <<'INV'
+ESTATE_NAME=lab
+VERSION=1.0.0
+TRANSPORT=wireguard
+HOSTS="
+kr     keyring  203.0.113.21  10.0.0.21
+kr-sb  standby  203.0.113.22  10.0.0.22  STANDBY_OF=keyring
+cu     custody  203.0.113.11  10.0.0.11
+cu-sb  standby  203.0.113.12  10.0.0.12  STANDBY_OF=custody
+"
+INV
+cp kr.facts src.facts; touch src.nosums
+check "verify goes on to custody when the keyring's logs could not be compared" "$(verify) $(says 'keyring: the logs of the two sides could not be compared') $(says 'custody: cu/custody is the vault.s primary, and cu-sb/custody_standby follows it')" "1 1 1"
 [ "$fails" = 0 ] || exit 1

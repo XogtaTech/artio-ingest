@@ -42,16 +42,43 @@ apt_quiet() {
 }
 
 pkg_install() {
+	export DEBIAN_FRONTEND=noninteractive
 	if [ -z "${APT_UPDATED:-}" ]; then
 		# apt checks signatures as its own user. An installer before v1.10.6
 		# left the keys the roles add root-only on a WireGuard host, and then
 		# every update fails, this one first.
 		for k in pgdg hashicorp grafana; do
 			[ ! -f "/usr/share/keyrings/$k.gpg" ] || chmod 0644 "/usr/share/keyrings/$k.gpg"
+			# Without its key an archive stops every update; apt_source puts both back.
+			[ -s "/usr/share/keyrings/$k.gpg" ] || rm -f "/etc/apt/sources.list.d/$k.list"
 		done
+		# What a power cut left half installed is finished first: apt does nothing else
+		# until it is. A configuration file that is there stays as it is.
+		dpkg --force-confold --configure -a </dev/null >/tmp/dpkg.log 2>&1 ||
+			{ tail -5 /tmp/dpkg.log >&2; fail "a package that was being installed could not be finished: dpkg --configure -a"; }
 		apt_quiet update; APT_UPDATED=1
 	fi
 	apt_quiet install -y --no-install-recommends "$@" >/dev/null
+	# dpkg syncs the files of a package, and not what its scripts make.
+	sync
+}
+
+# apt_source <name> <key's URL> <the line, with SIGNED for the key>: a package archive and
+# the key it is signed with. Either can be there and empty after a power cut, and apt then
+# does nothing at all.
+apt_source() {
+	as_key=/usr/share/keyrings/$1.gpg as_list=/etc/apt/sources.list.d/$1.list
+	if [ ! -s "$as_key" ]; then
+		as_tmp=$(mktemp)
+		curl -fsSL "$2" >"$as_tmp" && [ -s "$as_tmp" ] || { rm -f "$as_tmp"; return 1; }
+		put_output "$as_key" 0644 "" gpg --dearmor <"$as_tmp"
+		rm -f "$as_tmp"
+		APT_UPDATED=
+	fi
+	if [ ! -s "$as_list" ]; then
+		printf '%s\n' "$3" | sed "s#SIGNED#signed-by=$as_key#" | put_file "$as_list" 0644
+		APT_UPDATED=
+	fi
 }
 
 rand_hex() { openssl rand -hex "${1:-32}"; }
@@ -112,40 +139,70 @@ fetch_pinned() {
 	fi
 }
 
+# put_file <path> <mode> [<user:group>] writes a file from stdin so that a power cut
+# leaves the old one or the new one, whole. A file written in place and not synced can
+# come back empty: a certificate did, and Postgres would not start with it. Every file a
+# host cannot start without, or cannot get back, is written with this
+# (test/safe-writes-test.sh). A service may own the directory, and could have put a link
+# there: root writes to a new file of a name nobody knows, and follows none.
+put_file() { put_output "$1" "$2" "${3:-}" cat; }
+
+# put_output <path> <mode> <user:group or ""> <command>...: the same with what a command
+# prints. When it fails the file stays as it was, which a pipe into put_file cannot do.
+put_output() {
+	po_to=$1 po_mode=$2 po_as=$3; shift 3
+	po_new=$(mktemp "$(dirname "$po_to")/.$(basename "$po_to").XXXXXX") || return 1
+	"$@" >"$po_new" || { rm -f "$po_new"; fail "$po_to was not written: $1 failed"; }
+	[ -z "$po_as" ] || chown -h "$po_as" "$po_new"
+	chmod "$po_mode" "$po_new"
+	sync "$po_new"
+	mv -fT "$po_new" "$po_to"
+	sync "$(dirname "$po_to")"
+}
+
+# add_to_file <path> adds stdin to a file in the same way.
+add_to_file() {
+	af_as="644 root:root"
+	[ ! -e "$1" ] || af_as=$(stat -c '%a %U:%G' "$1")
+	put_output "$1" "${af_as% *}" "${af_as#* }" af_both "$1"
+}
+af_both() { { [ ! -e "$1" ] || cat "$1"; } && cat; }
+
+# copy_file <from> <to> <mode> <user:group>, unless the copy is the same already.
+copy_file() {
+	if [ -L "$2" ] || ! cmp -s "$1" "$2" || [ "$(stat -c '%04a %U:%G' "$2" 2>/dev/null)" != "$3 $4" ]; then
+		put_file "$2" "$3" "$4" <"$1"
+	fi
+}
+
 # write_secret_env writes a root-only environment file for a systemd unit.
 # Secrets reach a service through EnvironmentFile and never through a command
 # line, because /proc/<pid>/cmdline is world-readable and `ps` is how a key
 # ends up in a screenshot.
 write_secret_env() {
 	path=$1; shift
-	# In a subshell: umask is a property of the shell, and setting it here
-	# leaked into everything written afterwards — including postgresql.conf.d,
-	# which Postgres then could not read, so the cluster refused to start with
-	# a permission error three steps away from the cause.
-	(
-		umask 077
-		mkdir -p "$(dirname "$path")"
-		: >"$path"
-		# Values are single-quoted. These files are read two ways: systemd's
-		# EnvironmentFile=, which strips one layer of quotes, and "set -a; .
-		# file" in the install steps, which is the shell. Unquoted, a Postgres
-		# DSN carrying "?sslmode=disable&application_name=..." ends the
-		# assignment at the "&" — the shell runs it as a background job, so the
-		# variable is never set in the parent, and the step that needed it
-		# reported the value as missing while the file plainly contained it.
-		for kv in "$@"; do
-			k=${kv%%=*}
-			v=${kv#*=}
-			# A single quote inside a single-quoted string is closed, escaped
-			# and reopened; systemd and the shell both read this back correctly.
-			case $v in
-				*\'* ) v=$(printf '%s' "$v" | sed "s/'/'\\\\''/g") ;;
-			esac
-			printf "%s='%s'\n" "$k" "$v" >>"$path"
-		done
-	)
-	chmod 0600 "$path"
-	chown root:root "$path"
+	(umask 077; mkdir -p "$(dirname "$path")")
+	put_output "$path" 0600 root:root env_lines "$@"
+}
+# env_lines <NAME=value>...: the lines of such a file.
+env_lines() {
+	# Values are single-quoted. These files are read two ways: systemd's
+	# EnvironmentFile=, which strips one layer of quotes, and "set -a; .
+	# file" in the install steps, which is the shell. Unquoted, a Postgres
+	# DSN carrying "?sslmode=disable&application_name=..." ends the
+	# assignment at the "&" — the shell runs it as a background job, so the
+	# variable is never set in the parent, and the step that needed it
+	# reported the value as missing while the file plainly contained it.
+	for kv in "$@"; do
+		k=${kv%%=*}
+		v=${kv#*=}
+		# A single quote inside a single-quoted string is closed, escaped
+		# and reopened; systemd and the shell both read this back correctly.
+		case $v in
+			*\'* ) v=$(printf '%s' "$v" | sed "s/'/'\\\\''/g") ;;
+		esac
+		printf "%s='%s'\n" "$k" "$v"
+	done
 }
 
 ensure_user() {
@@ -171,7 +228,7 @@ docker_install() {
 	# environment this script runs in. Without one, nothing is written.
 	if [ -n "${https_proxy:-${HTTPS_PROXY:-}}" ]; then
 		install -d -m 0755 /etc/systemd/system/docker.service.d
-		cat >/etc/systemd/system/docker.service.d/xogta-proxy.conf <<PROXY
+		put_file /etc/systemd/system/docker.service.d/xogta-proxy.conf 0644 <<PROXY
 [Service]
 Environment="HTTP_PROXY=${http_proxy:-${HTTP_PROXY:-}}" "HTTPS_PROXY=${https_proxy:-${HTTPS_PROXY:-}}" "NO_PROXY=${no_proxy:-${NO_PROXY:-}}"
 PROXY
@@ -184,8 +241,7 @@ PROXY
 # so a role can write every unit first and then bring them up in order.
 install_unit() {
 	name=$1
-	cat >"/etc/systemd/system/$name"
-	chmod 0644 "/etc/systemd/system/$name"
+	put_file "/etc/systemd/system/$name" 0644
 	systemctl daemon-reload
 	# A unit an earlier install left crash-looping has used up its start limit,
 	# and systemd would refuse the restart that follows.
@@ -208,6 +264,7 @@ wait_http() {
 			code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 3 "$url" 2>/dev/null || true)
 		fi
 		[ "$code" = 200 ] && return 0
+		[ $((tries % 30)) -ne 20 ] || say "  still waiting for $url (${code:-no answer})"
 		tries=$((tries - 1))
 		sleep 1
 	done
@@ -246,7 +303,7 @@ EOF
 	# zone_reclaim on a NUMA box makes the kernel reclaim locally rather than
 	# use the other socket's memory — which for a shared buffer pool is the
 	# wrong trade.
-	cat >/etc/sysctl.d/61-xogta-host.conf <<'EOF'
+	put_file /etc/sysctl.d/61-xogta-host.conf 0644 <<'EOF'
 vm.swappiness = 1
 vm.zone_reclaim_mode = 0
 vm.dirty_background_ratio = 3
@@ -257,7 +314,7 @@ EOF
 	# session: a log that was rate-limited away, or that lived only in a ring
 	# buffer, is a question nobody can answer afterwards.
 	mkdir -p /etc/systemd/journald.conf.d
-	cat >/etc/systemd/journald.conf.d/xogta.conf <<'EOF'
+	put_file /etc/systemd/journald.conf.d/xogta.conf 0644 <<'EOF'
 [Journal]
 Storage=persistent
 Compress=yes
@@ -290,7 +347,7 @@ pg_numa_interleave() {
 	[ "$(ls -d /sys/devices/system/node/node[0-9]* 2>/dev/null | wc -l)" -gt 1 ] || return 0
 	unit="postgresql@$PG_VERSION-$cluster"
 	mkdir -p "/etc/systemd/system/$unit.service.d"
-	cat >"/etc/systemd/system/$unit.service.d/10-numa.conf" <<EOF
+	put_file "/etc/systemd/system/$unit.service.d/10-numa.conf" 0644 <<EOF
 [Service]
 ExecStart=
 ExecStart=/usr/bin/numactl --interleave=all /usr/bin/pg_ctlcluster --skip-systemctl-redirect $PG_VERSION-$cluster start
@@ -510,11 +567,10 @@ If nothing on it is needed any more, wipe it yourself and run this again. Look a
 	mkfs.xfs -q -K -L artio-data "$target" >/dev/null || { [ -z "$sp_md" ] || undo_stripe "$@"; fail "no file system was made on $target (above)"; }
 	uuid=$(blkid -s UUID -o value "$target")
 	[ -n "$uuid" ] || fail "the new file system on $target has no id"
-	[ -z "$sp_md" ] || mdadm --detail --brief "$target" >>/etc/mdadm/mdadm.conf
+	[ -z "$sp_md" ] || mdadm --detail --brief "$target" | add_to_file /etc/mdadm/mdadm.conf
 	mkdir -p "$mountpoint"
 	# awk, as the last line may lack its end, and the new one would be a part of it.
-	{ awk 1 /etc/fstab; printf 'UUID=%s %s xfs noatime,nodiratime 0 2\n' "$uuid" "$mountpoint"; } >/etc/fstab.new
-	chmod 0644 /etc/fstab.new; sync /etc/fstab.new; mv -f /etc/fstab.new /etc/fstab; sync /etc
+	{ awk 1 /etc/fstab; printf 'UUID=%s %s xfs noatime,nodiratime 0 2\n' "$uuid" "$mountpoint"; } | put_file /etc/fstab 0644
 	systemctl daemon-reload || true
 	mount "$mountpoint"
 	chmod 0755 "$mountpoint"
@@ -572,9 +628,17 @@ pg_move_datadir() {
 		mv "$new" "$stale"
 		warn "moved a data directory left by an earlier run to $stale ($(du -sh "$stale" 2>/dev/null | cut -f1))"
 	fi
-	mv "$old" "$new"
+	# Another disk, usually, so this is a copy. It is whole there before the first goes.
+	rm -rf "$new.moving"
+	cp -a "$old" "$new.moving"
+	sync
+	mv -T "$new.moving" "$new"
+	sync "$(dirname "$new")"
+	mv -T "$old" "$old.moved"
 	ln -sfn "$new" "$old"
 	chown -h postgres:postgres "$old"
+	sync "$(dirname "$old")"
+	rm -rf "$old.moved"
 }
 
 # tls_prepare makes the estate CA readable by the accounts that must verify
@@ -619,9 +683,8 @@ tls_prepare() {
 # starts. estate.sh push writes the same file, so a host that is already
 # installed gets it without an install.
 address_before_interface() {
-	printf '# Written by the Artio estate installer: listen on the estate address before its interface is up.\nnet.ipv4.ip_nonlocal_bind = 1\n' \
-		>"${SYSCTL_DIR:-/etc/sysctl.d}/.62-xogta-address.new" &&
-		mv -f "${SYSCTL_DIR:-/etc/sysctl.d}/.62-xogta-address.new" "${SYSCTL_DIR:-/etc/sysctl.d}/62-xogta-address.conf" ||
+	printf '# Written by the Artio estate installer: listen on the estate address before its interface is up.\nnet.ipv4.ip_nonlocal_bind = 1\n' |
+		put_file "${SYSCTL_DIR:-/etc/sysctl.d}/62-xogta-address.conf" 0644 ||
 		fail "could not write ${SYSCTL_DIR:-/etc/sysctl.d}/62-xogta-address.conf; is the disk full?"
 	sysctl -q -w net.ipv4.ip_nonlocal_bind=1 >/dev/null ||
 		fail "net.ipv4.ip_nonlocal_bind cannot be set here; after a restart the services would miss the estate address"
@@ -664,23 +727,20 @@ wg_configure() {
 	iface=$1 cidr=$2 port=$3 keyfile=$4 peers=$5
 	conf=${WG_DIR:-/etc/wireguard}/$iface.conf
 	mkdir -p "${WG_DIR:-/etc/wireguard}"
-	# In a subshell, as write_secret_env's: the umask must not outlive the key.
-	# It did, and everything the role made afterwards was root-only.
-	(
-		umask 077
-		{
+	key=$(cat "$keyfile") && [ -n "$key" ] || fail "$keyfile has no key"
+	# put_file's umask is in a subshell: it must not outlive the key. It did, and
+	# everything the role made afterwards was root-only.
+	{
 		printf '[Interface]\n'
 		printf 'Address = %s\n' "$cidr"
 		printf 'ListenPort = %s\n' "$port"
-		printf 'PrivateKey = %s\n' "$(cat "$keyfile")"
+		printf 'PrivateKey = %s\n' "$key"
 		while read -r pub allowed endpoint; do
 			[ -n "$pub" ] || continue
 			printf '\n[Peer]\nPublicKey = %s\nAllowedIPs = %s\n' "$pub" "$allowed"
 			[ "$endpoint" = "-" ] || printf 'Endpoint = %s\nPersistentKeepalive = 25\n' "$endpoint"
 		done <"$peers"
-		} >"$conf"
-	)
-	chmod 0600 "$conf"
+	} | put_file "$conf" 0600
 	if systemctl is-active --quiet "wg-quick@$iface"; then
 		# Up already: "enable --now" would leave it as it is, and a host added
 		# to the inventory would be in the file and never in the tunnel.
@@ -706,13 +766,8 @@ PG_VERSION=${PG_VERSION:-17}
 
 pg_install() {
 	pkg_install curl ca-certificates gnupg
-	if [ ! -f /usr/share/keyrings/pgdg.gpg ]; then
-		curl -fsSL https://www.postgresql.org/media/keys/ACCC4CF8.asc |
-			gpg --dearmor -o /usr/share/keyrings/pgdg.gpg
-		printf 'deb [signed-by=/usr/share/keyrings/pgdg.gpg] https://apt.postgresql.org/pub/repos/apt %s-pgdg main\n' \
-			"$OS_CODENAME" >/etc/apt/sources.list.d/pgdg.list
-		APT_UPDATED=
-	fi
+	apt_source pgdg https://www.postgresql.org/media/keys/ACCC4CF8.asc \
+		"deb [SIGNED] https://apt.postgresql.org/pub/repos/apt $OS_CODENAME-pgdg main" || fail "could not fetch PostgreSQL's signing key"
 	pkg_install "postgresql-$PG_VERSION" "postgresql-client-$PG_VERSION" "postgresql-contrib-$PG_VERSION"
 	# Debian creates a "main" cluster on install. The roles create their own
 	# with their own tuning, so the default is removed rather than left running
@@ -767,7 +822,7 @@ pg_tune() {
 		pages=$(( (buffers + 2047) / 2 ))    # 2 MiB huge pages, plus headroom
 		sysctl -q -w "vm.nr_hugepages=$pages" 2>/dev/null || true
 		grep -q '^vm.nr_hugepages' /etc/sysctl.d/60-xogta-pg.conf 2>/dev/null ||
-			printf 'vm.nr_hugepages = %s\n' "$pages" >/etc/sysctl.d/60-xogta-pg.conf
+			printf 'vm.nr_hugepages = %s\n' "$pages" | put_file /etc/sysctl.d/60-xogta-pg.conf 0644
 	fi
 	cpus=$(nproc 2>/dev/null || echo 8)
 	conf="${PG_ETC:-/etc/postgresql}/$PG_VERSION/$cluster/conf.d/10-xogta.conf"
@@ -857,10 +912,7 @@ pg_tune() {
 		else
 			printf 'hot_standby = on\n'
 		fi
-	} >"$conf"
-	# Postgres reads this as the postgres user; it is configuration, not a
-	# secret, and it must be readable.
-	chmod 0644 "$conf"
+	} | put_file "$conf" 0644 # read by the postgres user; no secret
 }
 
 # pg_create_primary <cluster> <port> <replication password> [standby cidr]
@@ -871,25 +923,29 @@ pg_tune() {
 # is local and only loopback is allowed.
 pg_create_primary() {
 	cluster=$1 port=$2 replpass=$3 standby_cidr=${4:-}
+	pg_begin_again "$cluster" "$port"
 	if ! pg_lsclusters -h | awk '{print $1, $2}' | grep -q "^$PG_VERSION $cluster$"; then
 		pg_createcluster "$PG_VERSION" "$cluster" -p "$port" >/dev/null
 	fi
 	pg_tune "$cluster" primary
-	pg_tls_clear_stale "$cluster"
+	pg_heal "$cluster"
+	# Before its first start: pg_createcluster points a cluster at the distribution's own
+	# certificate (ssl-cert-snakeoil), which a cut in the package step can leave empty, and
+	# nothing makes that again. No cluster here starts on it.
+	pg_tls "$cluster"
 	# The pair talks over the loopback of this host: a vault's standby is on
 	# the same machine as its primary in this estate, and nothing else may
 	# reach the database at all.
 	hba="/etc/postgresql/$PG_VERSION/$cluster/pg_hba.conf"
 	grep -q 'xogta replication' "$hba" 2>/dev/null || {
-		printf '# xogta replication\nhost replication replicator 127.0.0.1/32 scram-sha-256\n' >>"$hba"
-		[ -n "$standby_cidr" ] &&
-			printf 'hostssl replication replicator %s scram-sha-256\n' "$standby_cidr" >>"$hba"
-	}
+		printf '# xogta replication\nhost replication replicator 127.0.0.1/32 scram-sha-256\n'
+		[ -z "$standby_cidr" ] ||
+			printf 'hostssl replication replicator %s scram-sha-256\n' "$standby_cidr"
+	} | add_to_file "$hba"
 	# A primary whose standby is elsewhere must answer on the private address.
 	conf="/etc/postgresql/$PG_VERSION/$cluster/conf.d/10-xogta.conf"
 	if [ -n "$standby_cidr" ] && ! grep -q '^listen_addresses' "$conf" 2>/dev/null; then
-		printf "listen_addresses = 'localhost,%s'\n" "$THIS_BIND_IP" >>"$conf"
-		chmod 0644 "$conf"
+		printf "listen_addresses = 'localhost,%s'\n" "$THIS_BIND_IP" | add_to_file "$conf"
 	fi
 	pg_ctlcluster "$PG_VERSION" "$cluster" start >/dev/null 2>&1 ||
 		pg_ctlcluster "$PG_VERSION" "$cluster" start ||
@@ -900,13 +956,688 @@ pg_create_primary() {
 	# longer matches what the standby was given — which looks exactly like a
 	# pg_hba problem and is not one. The password goes in on stdin, never as an
 	# argument, because a psql command line is visible in ps.
-	su postgres -c "psql -p $port -qtAc \"SELECT 1 FROM pg_roles WHERE rolname='replicator'\"" | grep -q 1 ||
-		printf "CREATE ROLE replicator WITH REPLICATION LOGIN;\n" |
-			su postgres -c "psql -p $port -q -v ON_ERROR_STOP=1" >/dev/null
+	pg_own "$port" "-qtAc \"SELECT 1 FROM pg_roles WHERE rolname='replicator'\"" | grep -q 1 ||
+		printf "CREATE ROLE replicator WITH REPLICATION LOGIN;\n" | pg_own "$port" "-q -v ON_ERROR_STOP=1" >/dev/null
 	printf "ALTER ROLE replicator WITH REPLICATION LOGIN PASSWORD '%s';\n" "$replpass" |
-		su postgres -c "psql -p $port -q -v ON_ERROR_STOP=1" >/dev/null
-	su postgres -c "psql -p $port -qtAc \"SELECT 1 FROM pg_replication_slots WHERE slot_name='standby1'\"" | grep -q 1 ||
-		su postgres -c "psql -p $port -qtAc \"SELECT pg_create_physical_replication_slot('standby1')\"" >/dev/null
+		pg_own "$port" "-q -v ON_ERROR_STOP=1" >/dev/null
+	pg_own "$port" "-qtAc \"SELECT 1 FROM pg_replication_slots WHERE slot_name='standby1'\"" | grep -q 1 ||
+		pg_own "$port" "-qtAc \"SELECT pg_create_physical_replication_slot('standby1')\"" >/dev/null
+}
+
+# pg_own <port> <psql arguments>: a statement of the installer's own. It does not wait for
+# the standby, which may not be there. The setting that makes a vault's commits wait stays
+# as it is: taken away, it would let a commit that waits at this moment report success.
+pg_own() { su postgres -c "PGOPTIONS='-c synchronous_commit=local' psql -p $1 $2"; }
+
+# A vault opens once: its service starts for the first time, and takes people or cards.
+# Everything that service needs is there before, and is on the disk: a power cut before
+# that moment loses nothing, as nobody has been answered, and the next install begins the
+# database again. /etc/xogta/opening-<vault> is there until then.
+
+# vault_opening <vault> <file>: at the start of a role. The mark is made on a host that never
+# had this vault: no database of it, nor that file, which holds its keys.
+vault_opening() {
+	[ ! -e "/etc/xogta/opening-$1" ] || return 0
+	vo_l=""; [ -z "$(command -v pg_lsclusters)" ] || vo_l=$(pg_lsclusters -h) || fail "$(list_fails). So whether this host has the database of $1 is not known; nothing was changed"
+	if ! printf '%s\n' "$vo_l" | awk '{ print $2 }' | grep -qx "$1"; then
+		[ -e "$2" ] || put_file "/etc/xogta/opening-$1" 0600 </dev/null
+	fi
+}
+# vault_opens <vault>: the last thing before its service starts.
+vault_opens() {
+	vo_t=$(date +%s)
+	sync
+	rm -f "/etc/xogta/opening-$1"
+	sync /etc/xogta
+	say "everything on this host is on its disk ($(($(date +%s) - vo_t)) s)"
+}
+# pg_stop_now <cluster>: stops it at once, without a shutdown checkpoint. Not through
+# pg_ctlcluster as root alone: under systemd that hands over to "systemctl stop" and drops
+# the mode, and the unit then stops the cluster cleanly. systemd is told afterwards, so that
+# it can be started again.
+pg_stop_now() {
+	pg_ctlcluster --skip-systemctl-redirect "$PG_VERSION" "$1" stop -m immediate >/dev/null 2>&1 || true
+	if [ -d /run/systemd/system ]; then
+		systemctl stop "postgresql@$PG_VERSION-$1" >/dev/null 2>&1 || true
+		systemctl reset-failed "postgresql@$PG_VERSION-$1" >/dev/null 2>&1 || true
+	fi
+}
+
+# pg_begin_again <vault> <port>: takes away what an install that never came to opening
+# this vault left of its database.
+pg_begin_again() {
+	[ -e "/etc/xogta/opening-$1" ] || return 0
+	[ -e "/etc/postgresql/$PG_VERSION/$1" ] || [ -e "/var/lib/postgresql/$PG_VERSION/$1" ] || [ -e "$(pg_place "$1")" ] || [ -e "$(pg_place "$1").moving" ] || return 0
+	ba_facts=$(pg_facts "$1") ba_said="it was not asked"
+	! printf '%s\n' "$ba_facts" | grep -qx kind=unread ||
+		fail "an earlier install stopped before $1 was opened, and what its database holds could not be read: $(printf '%s\n' "$ba_facts" | sed -n 's/^why=//p'). It was not touched. Run this again"
+	if printf '%s\n' "$ba_facts" | grep -qx kind=primary; then
+		case $1 in keyring ) set -- "$1" "$2" keyring subject retained_copy ;; * ) set -- "$1" "$2" tokenization vault pan_index ;; esac
+		ba_said=$(holds_rows "$@" 2>&1) && fail "$1 on this host has rows, and /etc/xogta/opening-$1 says that it was never opened. It was not touched. If it is a vault in use, remove that file, and run this again"
+	fi
+	say "an earlier install stopped before $1 was opened; its database is begun again"
+	pg_stop_now "$1"
+	# Removed only when it said that it has no rows. Any other does not start, and nobody was
+	# ever answered from it; its files stay beside the new one all the same.
+	[ -z "$ba_said" ] || pg_set_aside "$1"
+	pg_dropcluster "$PG_VERSION" "$1" >/dev/null 2>&1 || true
+	rm -rf "/var/lib/postgresql/${PG_VERSION:?}/$1" "/etc/postgresql/${PG_VERSION:?}/$1" "$(pg_place "$1")" "$(pg_place "$1").moving"
+}
+
+# given_up <how long>: sleeps, and ends this role when estate.sh says that the role it
+# waits for, the other half of OF_VAULT, has failed.
+given_up() {
+	sleep "$1"
+	[ -z "${OF_VAULT:-}" ] || [ ! -e "/run/xogta/failed-$OF_VAULT" ] || fail "$(cat "/run/xogta/failed-$OF_VAULT")"
+}
+
+# ------------------------------------------------------------ a vault's two sides --
+#
+# What estate.sh decides whose vault it is by (pair_state there, test/pair-states.txt):
+# what the files of each side say, up or down, and never a note of an earlier run.
+
+# pg_data_of <cluster>: its data directory, by the name the disk has it under.
+pg_data_of() { readlink -f "$(pg_lsclusters -h | awk -v v="$PG_VERSION" -v c="$1" '$1 == v && $2 == c { print $6 }')"; }
+pg_port_of() { pg_lsclusters -h | awk -v v="$PG_VERSION" -v c="$1" '$1 == v && $2 == c { print $3 }'; }
+# pg_place <cluster>: where its files are. A copy of the other side is made beside it, as
+# <place>.cloning, and gets its name when it is whole: a copy cut short is known by that.
+# list_fails: why there is no list of clusters.
+list_fails() { echo "pg_lsclusters fails: $(pg_lsclusters -h 2>&1 >/dev/null | tail -n 1 | cut -c1-200)"; }
+pg_place() { echo "${PG_DATA_ROOT:-/srv/pg}/postgresql/$PG_VERSION/$1"; }
+
+# lsn <position>: a WAL position, 0/3000148, as text that sorts as it counts.
+lsn() { printf '%08X%08X' "0x${1%/*}" "0x${1#*/}"; }
+# later <position> <position>: the further one.
+later() { if [ "$(printf '%s\n%s\n' "$(lsn "$1")" "$(lsn "$2")" | sort | tail -n 1)" = "$(lsn "$1")" ]; then echo "$1"; else echo "$2"; fi; }
+
+# With what it says beside it: that the file is damaged is a warning, on stderr from 17 on.
+pg_control() { su postgres -c "/usr/lib/postgresql/$PG_VERSION/bin/pg_controldata '$1'" 2>&1; }
+pg_seg_size() { pg_control "$1" | awk '/^Bytes per WAL segment:/ { print $NF; ok = 1 } END { exit !ok }'; }
+# pg_history <data directory>: "<timeline> <position>" for each timeline it left, and where.
+pg_history() {
+	hi_f=$(find "$1/pg_wal" -maxdepth 1 -name '*.history' 2>/dev/null | sort | tail -n 1)
+	[ -z "$hi_f" ] || awk '$1 ~ /^[0-9]+$/ { print $1, $2 }' "$hi_f"
+}
+
+# pg_facts <cluster>: what this host has of a vault, one NAME=value to a line.
+#   kind      none, primary, standby, away (listed, and its files are not there), damaged,
+#             unclear, or unread: something here failed that was to tell, which says nothing
+#   why       of a kind that is none of the first three
+#   opened    no: an install that never came to opening this vault
+#   up        yes or no
+#   sys tl end did   its database, timeline, the end of its WAL, and how far its rows are
+#   hist      the timelines it left, as 1@0/5000000,2@...
+#   log       ok, lost (it answers with rows whose log was written over), or unknown
+#   startable no, and startwhy
+#   last      the time of its last transaction, or of its last checkpoint
+#   follows   streaming, paused or no, of a standby that is up
+#   slot      how far a standby had confirmed, of a primary that is up
+# A cluster that runs is asked again before anything but "it is as it should be" is said of
+# it: Postgres removes, renames and makes log files at any moment, and it may be starting.
+pg_facts() {
+	pf_1=$(pg_facts_now "$1")
+	case "$(printf '%s\n' "$pf_1" | xargs) " in
+		*" log=lost "* | *" log=unknown "* | *"kind=damaged "* | *"kind=unread "* ) case $pf_1 in *up=yes* ) sleep 1; pf_1=$(pg_facts_now "$1") ;; esac ;;
+	esac
+	printf '%s\n' "$pf_1"
+}
+pg_facts_now() {
+	[ ! -e "/etc/xogta/opening-${1%_standby}" ] || echo opened=no
+	if ! command -v pg_lsclusters >/dev/null 2>&1; then echo kind=none; return; fi
+	ft_l=$(pg_lsclusters -h) || { printf 'kind=unread\nwhy=%s\n' "$(list_fails)"; return; }
+	ft_l=$(printf '%s\n' "$ft_l" | awk -v c="$1" '$2 == c { print $1, $3, $4, $6 }')
+	if [ -d "$(pg_place "$1").cloning" ]; then printf 'kind=none\nwhy=a copy that was cut short\n'; return; fi
+	if [ -z "$ft_l" ]; then echo kind=none; return; fi
+	if [ "$(printf '%s\n' "$ft_l" | wc -l)" -ne 1 ] || [ "${ft_l%% *}" != "$PG_VERSION" ]; then
+		printf 'kind=unclear\nwhy=it has a cluster of that name of another Postgres version than %s, or two\n' "$PG_VERSION"; return
+	fi
+	case $ft_l in *" online"* ) ft_up=yes ;; * ) ft_up=no ;; esac
+	echo "up=$ft_up"
+	ft_d=$(readlink -f "${ft_l##* }") || ft_d=""
+	ft_p=${ft_l#* }; [ "$ft_up" = yes ] || ft_p=""
+	pg_dir_facts "$ft_d" "${ft_p%% *}" "$1"
+	if [ ! -d "$ft_d" ] && ft_s=$(pg_copies | grep "/$1\.stale-" | tail -n 1) && [ -n "$ft_s" ]; then
+		printf 'why=its data directory is not there. %s is beside it: a copy that was cut short had set it aside. If no disk is missing, run pg_dropcluster %s %s on this host\n' "$ft_s" "$PG_VERSION" "$1"
+	fi
+}
+# pg_dir_facts <data directory> [<port, if it is up>] [<cluster>]
+pg_dir_facts() {
+	if [ ! -d "$1" ] || [ -z "$(ls -A "$1")" ]; then
+		printf 'kind=away\nwhy=its data directory is empty or not there, as when its disk is not mounted\n'; return
+	fi
+	df_unread() { printf 'kind=unread\nwhy=%s\n' "$1"; }
+	df_ok=yes df_bad="" df_maps=""
+	df_ctl=$(pg_control "$1") || df_ok=no
+	[ ! -d "$1/base" ] || df_maps=$(cd "$1" && find base -mindepth 2 -maxdepth 2 \( -name PG_VERSION -o -name pg_filenode.map \)) || { df_unread "its files could not be listed"; return; }
+	for df_f in PG_VERSION global/pg_control global/pg_filenode.map $df_maps; do
+		[ -s "$1/$df_f" ] || df_bad="$df_f is empty or gone"
+	done
+	case $df_ctl in *"checksum does not match"* ) df_bad=${df_bad:-"global/pg_control cannot be read"} ;; esac
+	# A file that is short is damaged. When it is whole and pg_controldata fails, that says nothing.
+	if [ -z "$df_bad" ] && [ "$df_ok" = no ]; then
+		[ "$(stat -c %s "$1/global/pg_control")" != 8192 ] || { df_unread "pg_controldata fails: $(printf '%s\n' "$df_ctl" | tail -n 1)"; return; }
+		df_bad="global/pg_control cannot be read"
+	fi
+	df_pos="" df_rc=0
+	[ -n "$df_bad" ] || df_pos=$(pg_position "$1" "${2:-}") || df_rc=$?
+	case $df_rc in 0 ) ;; 2 ) df_unread "its log could not be read: $df_pos"; return ;; * ) df_bad="how far it goes could not be read" ;; esac
+	if [ -n "$df_bad" ]; then printf 'kind=damaged\nwhy=its data directory is damaged: %s\n' "$df_bad"; return; fi
+	printf '%s\n' "$df_ctl" | sed -n -e 's/^Database system identifier: */sys=/p' -e 's/^Bytes per WAL segment: */seg=/p' -e 's/^Database cluster state: */state=/p'
+	echo "tl=${df_pos%% *}"
+	df_end=${df_pos#* }; df_did=${df_end#* }; df_end=$(later "${df_end% *}" "$df_did")
+	echo "end=$df_end"; echo "did=$df_did"
+	echo "hist=$(pg_history "$1" | tr ' ' @ | paste -sd, -)"
+	df_at=$(printf '%s\n' "$df_ctl" | sed -n "s/^Latest checkpoint's REDO location: *//p")
+	df_last=$({ pg_wal_dump "$1" "${df_pos%% *}" "$df_at" -r Transaction || [ $? = 2 ] || echo "$WAL_UNREAD"; } |
+		sed -n -e 's/.*desc: COMMIT \([-0-9]* [0-9:]*\).*/\1/p' -e "s/^$WAL_UNREAD\$/unknown/p" | tail -n 1)
+	[ -n "$df_last" ] || df_last=$(TZ=UTC date -d "$(printf '%s\n' "$df_ctl" | sed -n 's/^Time of latest checkpoint: *//p')" '+%Y-%m-%d %H:%M:%S' 2>/dev/null || true)
+	echo "last=${df_last:-unknown} UTC"
+	df_ask() { su postgres -c "psql -p $2 -Atqc \"$1\"" 2>/dev/null || true; }
+	if [ -e "$1/standby.signal" ]; then
+		echo kind=standby
+		df_rc=0; pg_promotable "$1" "${2:-}" || df_rc=$?
+		case $df_rc in 0 ) echo log=ok ;; 1 ) echo log=lost ;; * ) echo log=unknown ;; esac
+		if pg_startable "$1" "${3:-}"; then echo startable=yes; else printf 'startable=no\nstartwhy=%s\n' "$fo_why"; fi
+		if [ -n "${2:-}" ]; then
+			if [ "$(df_ask 'SELECT pg_is_wal_replay_paused()' "$2")" = t ]; then echo follows=paused
+			elif [ "$(df_ask 'SELECT status FROM pg_stat_wal_receiver' "$2")" = streaming ]; then echo follows=streaming
+			else echo follows=no; fi
+		fi
+	else
+		echo kind=primary
+		[ -z "${2:-}" ] || echo "slot=$(df_ask "SELECT restart_lsn FROM pg_replication_slots WHERE slot_name = 'standby1'" "$2")"
+	fi
+}
+
+# pg_position <data directory> [<port, if it is up>]: "<timeline> <received> <replayed>":
+# the end of the last WAL it holds, and how far its data is. They are two questions, as a
+# primary brought back from an older image writes its own WAL over what its standby has
+# replayed: the first can then be behind the second, or be of the other history. 1 when
+# its control file does not say, and 2, with why, when its log could not be read.
+pg_position() {
+	pp_ctl=$(pg_control "$1") || return 1
+	pp_of() { printf '%s\n' "$pp_ctl" | sed -n "s/^$1: *//p"; }
+	pp_tl=$(pp_of "Latest checkpoint's TimeLineID") pp_at=$(pp_of 'Latest checkpoint location') pp_did=0/0
+	[ -n "$pp_tl" ] && [ -n "$pp_at" ] || return 1
+	if [ "$(pp_of "Min recovery ending loc's timeline")" = "$pp_tl" ]; then pp_did=$(pp_of 'Minimum recovery ending location'); fi
+	pp_up=""
+	[ -z "${2:-}" ] || pp_up=$(su postgres -c "psql -p $2 -Atqc 'SELECT pg_last_wal_replay_lsn()'" 2>/dev/null) || pp_up=""
+	[ -z "$pp_up" ] || pp_did=$(later "$pp_did" "$pp_up")
+	# A primary that is up says how far it is. What is read from its files can be short: right
+	# after a copy was made of it, its last segment has ended and the next is not there yet.
+	pp_now=""
+	[ -z "${2:-}" ] || pp_now=$(su postgres -c "psql -p $2 -Atqc 'SELECT CASE WHEN NOT pg_is_in_recovery() THEN pg_current_wal_flush_lsn() END'" 2>/dev/null) || pp_now=""
+	# WAL of a newer timeline than the checkpoint's begins where its history says.
+	for pp_h in $(find "$1/pg_wal" -maxdepth 1 -name '*.history' 2>/dev/null | sort -r); do
+		pp_t=$(printf '%d' "0x$(basename "$pp_h" .history)")
+		[ "$pp_t" -gt "$pp_tl" ] || break
+		pp_end=$(pg_wal_records "$1" "$pp_t" "$(awk '$1 ~ /^[0-9]+$/ { at = $2 } END { print at }' "$pp_h")" | tail -n 1)
+		case $pp_end in "$WAL_UNREAD"* ) echo "${pp_end#"$WAL_UNREAD"}"; return 2 ;; esac
+		[ -z "$pp_end" ] || { echo "$pp_t $(later "$pp_end" "${pp_now:-0/0}") $pp_did"; return 0; }
+	done
+	pp_end=$(pg_wal_records "$1" "$pp_tl" "$pp_at" | tail -n 1)
+	case $pp_end in "$WAL_UNREAD"* ) echo "${pp_end#"$WAL_UNREAD"}"; return 2 ;; esac
+	echo "$pp_tl $(later "$(later "$pp_at" "${pp_end:-0/0}")" "${pp_now:-0/0}") $pp_did"
+}
+
+# pg_wal_dump <data directory> <timeline> <position> [<option>...]: its records from there.
+# 0 when pg_waldump read all that was asked for. 2 when the log ends before that, as it does
+# for one that is not told where to stop. 1 when it failed, which says nothing about the log.
+# wd_why is what it said.
+pg_wal_dump() {
+	wd_d=$1/pg_wal wd_t=$2 wd_s=$3 wd_links=""; shift 3
+	wd_rc=0; pg_wal_dump_in "$@" || wd_rc=$?
+	# It learns the segment size from any file there, the first that the disk lists. That can be
+	# one which Postgres made for later, and filled with zeros. Then only from the others.
+	case $wd_rc/$wd_why in 0/* ) return 0 ;; *"invalid WAL segment size"* | *"could not read file"*": read "* )
+		wd_links=$(mktemp -d) && perl -e 'my ($d, $to) = @ARGV; opendir(D, $d) or die "$d: $!\n";
+			for my $n (grep { /^[0-9A-F]{24}$/ } readdir(D)) {
+				open(my $f, "<:raw", "$d/$n") or next; my $got = read($f, my $b, 8192);
+				symlink("$d/$n", "$to/$n") or die "$to: $!\n" if defined $got && $got == 8192 && substr($b, 0, 2) ne "\0\0" }' "$wd_d" "$wd_links" ||
+			{ wd_why="a directory of links in ${TMPDIR:-/tmp} could not be made"; rm -rf "$wd_links"; return 1; }
+		chmod 0755 "$wd_links"; wd_d=$wd_links wd_rc=0; pg_wal_dump_in "$@" || wd_rc=$?
+		rm -rf "$wd_links" ;;
+	esac
+	[ "$wd_rc" != 0 ] || return 0
+	case $wd_why in *"error in WAL record at"* | *"could not find file"* | *"could not find a valid record after"* ) return 2 ;; esac
+	return 1
+}
+pg_wal_dump_in() {
+	{ wd_why=$(su postgres -c "LC_ALL=C TZ=UTC /usr/lib/postgresql/$PG_VERSION/bin/pg_waldump -p '$wd_d' -t $wd_t -s $wd_s $*" 2>&1 >&3 3>&-); } 3>&1
+}
+# In a pipe that status is lost. This line then stands for a 1.
+WAL_UNREAD="pg_waldump failed"
+# pg_wal_records <data directory> <timeline> <position>: where each record from there
+# on begins, and last where the last one ends, or WAL_UNREAD and why. That end is counted
+# from the record's own length: pg_waldump does not say it when it falls on the end of a page.
+pg_wal_records() {
+	wr_size=$(pg_seg_size "$1") || { echo "$WAL_UNREAD pg_controldata does not say the size of a segment"; return 0; }
+	{
+		pg_wal_dump "$1" "$2" "$3" || [ $? = 2 ] || echo "$WAL_UNREAD (exit $wd_rc) $(printf '%s\n' "$wd_why" | tail -n 1)"
+	} | awk -v no="$WAL_UNREAD" -v size="$wr_size" '
+		function hex(h, i, n) { n = 0; for (i = 1; i <= length(h); i++) n = n * 16 + index("0123456789ABCDEF", substr(h, i, 1)) - 1; return n }
+		index($0, no) == 1 { print; bad = 1; exit }
+		match($0, /, lsn: [0-9A-F]+\/[0-9A-F]+, prev /) {
+			at = substr($0, RSTART + 7, RLENGTH - 14); print at; last = $0
+		}
+		END {
+			if (bad || at == "") exit
+			len = last; sub(/^.*len \(rec\/tot\): *[0-9]+\/ */, "", len); len += 0; turn = last ~ /^rmgr: XLOG .*desc: SWITCH/
+			split(at, p, "/"); pos = hex(p[1]) * 4294967296 + hex(p[2])
+			while (len > 0) {
+				if (pos % 8192 == 0) pos += (pos % size == 0) ? 40 : 24
+				room = 8192 - pos % 8192; if (room > len) room = len
+				pos += room; len -= room
+			}
+			if (pos % 8) pos += 8 - pos % 8
+			if (turn && pos % size) pos += size - pos % size
+			printf "%X/%X\n", int(pos / 4294967296), pos % 4294967296
+		}'
+}
+
+# pg_wal_ends_at <data directory> <timeline> <position>: whether a record of the WAL here
+# ends at that position: 0 yes, 1 no, 2 it could not be read.
+pg_wal_ends_at() {
+	we_size=$(pg_seg_size "$1") || return 2
+	we_at=$((0x$(lsn "$3")))
+	[ $((we_at % we_size)) -ne 0 ] || return 0 # the end of a segment that was full
+	# At the start of a page a record begins after the page's header.
+	we_ends=$(for we_o in 0 24 40; do
+		printf '%016X\n' $((we_at + we_o))
+		[ $((we_at % 8192)) -eq 0 ] || break
+	done)
+	we_seen=$(pg_wal_records "$1" "$2" "$(printf '%X/%X' $((we_at / 4294967296)) $((we_at % 4294967296 / we_size * we_size)))" |
+		awk -F/ -v no="$WAL_UNREAD" 'index($0, no) == 1 { print no; exit } { a = sprintf("%8s%8s", $1, substr($2, length($2) > 8 ? length($2) - 7 : 1)); gsub(" ", "0", a); print a }' |
+		grep -xF -m 1 -e "$we_ends" -e "$WAL_UNREAD") || return 1
+	[ "$we_seen" != "$WAL_UNREAD" ] || return 2
+}
+
+# pg_seg_file <data directory> <timeline> <number>: a segment of its WAL, if it has it.
+# FORK_KEPT is what pg_keep_fork kept.
+pg_seg_file() {
+	sf_n=$(printf '%08X%08X%08X' "$2" $(($3 / (4294967296 / sf_size))) $(($3 % (4294967296 / sf_size))))
+	for sf_f in "$1/pg_wal/$sf_n" "$1/pg_wal/$sf_n.partial" "$1/$FORK_KEPT/$sf_n"; do
+		if [ -f "$sf_f" ]; then echo "$sf_f"; return 0; fi
+	done
+	return 1
+}
+FORK_KEPT=xogta-fork
+
+# pg_keep_fork <data directory>: keeps the end of the timeline that a promotion left. The
+# old primary may come back when Postgres has long removed it, and by it the two are seen
+# to be one history.
+pg_keep_fork() {
+	kf_h=$(pg_history "$1" | tail -n 1); [ -n "$kf_h" ] || return 0
+	sf_size=$(pg_seg_size "$1"); kf_n=$(((0x$(lsn "${kf_h#* }") - 1) / sf_size))
+	rm -rf "${1:?}/$FORK_KEPT"; install -d -o postgres -g postgres -m 0700 "$1/$FORK_KEPT"
+	for kf_s in $((kf_n - 1)) "$kf_n"; do
+		if kf_f=$(pg_seg_file "$1" "${kf_h% *}" "$kf_s"); then install -o postgres -g postgres -m 0600 "$kf_f" "$1/$FORK_KEPT/$(basename "$kf_f" .partial)"; fi
+	done
+	sync
+}
+
+# pg_wal_sums <data directory> <timeline> <position> <count>: the last segments of its WAL
+# before that position, as "<number> <sha256>", the last of them up to it; and "mark" when a
+# commit or a checkpoint is in them. A segment that has just begun can be the same in two
+# histories.
+pg_wal_sums() {
+	sf_size=$(pg_seg_size "$1") || return 1
+	ws_at=$((0x$(lsn "$3"))); ws_n=$(((ws_at - 1) / sf_size))
+	ws_i=$((ws_n - $4 + 1)) ws_from=""
+	ws_dir=$(mktemp -d) && mkdir "$ws_dir/pg_wal" || return 1
+	[ "$ws_i" -ge 1 ] || ws_i=1
+	while [ "$ws_i" -le "$ws_n" ]; do
+		ws_len=$sf_size; [ "$ws_i" -ne "$ws_n" ] || ws_len=$((ws_at - ws_n * sf_size))
+		if pg_seg_file "$1" "$2" "$ws_i" >/dev/null; then
+			# Right after a promotion Postgres renames and removes some of them at this moment.
+			ws_sum=$(pg_wal_pieces "$1" "$2" "$ws_i" 0 "$ws_len" "$ws_len") || { sleep 1; ws_sum=$(pg_wal_pieces "$1" "$2" "$ws_i" 0 "$ws_len" "$ws_len"); } ||
+				{ rm -rf "$ws_dir"; return 1; }
+			ws_f=$(pg_seg_file "$1" "$2" "$ws_i") || ws_f=$1
+			echo "$ws_i $ws_sum"
+			ln -s "$ws_f" "$ws_dir/pg_wal/$(printf '%08X%08X%08X' "$2" $((ws_i / (4294967296 / sf_size))) $((ws_i % (4294967296 / sf_size))))" || return 1
+			[ -n "$ws_from" ] || ws_from=$(printf '%X/%X' $((ws_i * sf_size / 4294967296)) $((ws_i * sf_size % 4294967296)))
+		else ws_from=""; fi
+		ws_i=$((ws_i + 1))
+	done
+	chmod -R a+rX "$ws_dir"
+	ws_mark=""
+	[ -z "$ws_from" ] || ws_mark=$({ pg_wal_dump "$ws_dir" "$2" "$ws_from" -e "$3" || [ $? = 2 ] || echo "$WAL_UNREAD"; } |
+		grep -E -m 1 "desc: (COMMIT|CHECKPOINT_|END_OF_RECOVERY)|^$WAL_UNREAD\$") || ws_mark=""
+	rm -rf "$ws_dir"
+	case $ws_mark in "" ) ;; "$WAL_UNREAD" ) echo "$WAL_UNREAD" >&2; return 1 ;; * ) echo mark ;; esac
+}
+# pg_wal_list <data directory> <timeline> <segment number>: where each of its records begins.
+pg_wal_list() {
+	sf_size=$(pg_seg_size "$1") || return 1
+	wl_at=$(($3 * sf_size))
+	{ pg_wal_dump "$1" "$2" "$(printf '%X/%X' $((wl_at / 4294967296)) $((wl_at % 4294967296)))" \
+		-e "$(printf '%X/%X' $(((wl_at + sf_size) / 4294967296)) $(((wl_at + sf_size) % 4294967296)))" || [ $? = 2 ] || echo "$WAL_UNREAD"; } |
+		awk -v no="$WAL_UNREAD" '$0 == no { bad = 1 } match($0, /, lsn: [0-9A-F]+\/[0-9A-F]+, prev /) { print substr($0, RSTART + 7, RLENGTH - 14) } END { exit bad }' ||
+		{ echo "$WAL_UNREAD" >&2; return 1; }
+}
+# pg_wal_pieces <data directory> <timeline> <segment number> <offset> <length> <size>: a
+# checksum of each piece of that size. The log itself does not leave the host.
+pg_wal_pieces() {
+	sf_size=$(pg_seg_size "$1") || return 1
+	perl -MDigest::SHA=sha256_hex -e 'my ($f, $at, $len, $size) = @ARGV; open(F, "<:raw", $f) && seek(F, $at, 0) or die "$f: $!\n";
+		while ($len > 0) { my $n = $size < $len ? $size : $len; my $got = read(F, my $b, $n) // die "$f: $!\n"; $got == $n or die "$f: it ends before $at + $len\n"; print substr(sha256_hex($b), 0, 20), "\n"; $len -= $n }' \
+		"$(pg_seg_file "$1" "$2" "$3")" "$4" "$5" "$6"
+}
+
+# pg_tail <data directory> <timeline> <position> <end> [<port, if it is up>]: what it
+# committed after that position and up to that end, on that timeline and the ones it went
+# on to: "commits=<number>", or unknown when its WAL no longer reaches back, or, with why=,
+# could not be read to that end; the times of the first and the last; and in wrote= how many rows of
+# which table, as <database>/<file>:<rows>.
+pg_tail() {
+	ta_t=$2 ta_at=$3 ta_end=$4
+	sf_size=$(pg_seg_size "$1") && ta_own=$(pg_position "$1" "${5:-}") || { echo commits=unknown; return; }
+	ta_own=${ta_own%% *}
+	{ ta_records "$1" && echo whole; } | awk '
+		$0 == "whole" { whole = 1; next }
+		/^why=/ { why = $0; next }
+		/desc: COMMIT/ { n++; at = $0; sub(/.*desc: COMMIT(_PREPARED)? [^0-9]*/, "", at); at = substr(at, 1, 19); if (n == 1) first = at; last = at }
+		/^rmgr: Heap/ && /desc: (HOT_)?(INSERT|UPDATE|DELETE|MULTI_INSERT|HOT_UPDATE)/ && match($0, /rel [0-9]+\/[0-9]+\/[0-9]+/) {
+			split(substr($0, RSTART + 4, RLENGTH - 4), r, "/"); if (r[2] < 16384 || r[3] < 16384) next
+			many = 1; if (match($0, /ntuples: [0-9]+/)) many = substr($0, RSTART + 9, RLENGTH - 9)
+			rows[r[2] "/" r[3]] += many
+		}
+		END {
+			if (!whole) { print "commits=unknown"; if (why) print why; exit }
+			print "commits=" n + 0; if (n) { print "first=" first; print "last=" last }
+			for (k in rows) out = out (out ? "," : "") k ":" rows[k]
+			if (out) print "wrote=" out
+		}'
+}
+# ta_records <data directory>: the records that pg_tail counts. Nothing is written to a
+# file on the way: on a full disk pg_waldump loses what it prints, and does not say so.
+ta_records() {
+	while :; do
+		ta_to=""; [ "$ta_t" = "$ta_own" ] || ta_to=$(pg_history "$1" | awk -v t="$ta_t" '$1 == t { print $2 }')
+		[ -n "$ta_to" ] || [ "$ta_t" = "$ta_own" ] || return 1
+		if [ "$(later "$ta_at" "${ta_to:-$ta_end}")" != "$ta_at" ]; then
+			ta_f=$(pg_seg_file "$1" "$ta_t" $((0x$(lsn "$ta_at") / sf_size))) || ta_f=""
+			case $ta_f in "$1/pg_wal/"* ) ;; * ) return 1 ;; esac
+			if ! pg_wal_dump "$1" "$ta_t" "$ta_at" -e "${ta_to:-$ta_end}"; then
+				ta_why="$(printf '%s\n' "$wd_why" | tail -n 1) (pg_waldump, exit $wd_rc)"
+				# A primary that is writing a long record can end in the middle of the first one.
+				case $ta_why in *"could not find a valid record after"* ) ! pg_wal_dump "$1" "$ta_t" "$ta_at" -n 1 >/dev/null || ta_why="" ;; esac
+				[ -z "$ta_why" ] || { echo "why=$ta_why"; return 1; }
+			fi
+		fi
+		[ "$ta_t" != "$ta_own" ] || return 0
+		ta_t=$(pg_history "$1" | awk -v t="$ta_t" 'seen { print $1; exit } $1 == t { seen = 1 }'); ta_t=${ta_t:-$ta_own} ta_at=$ta_to
+	done
+}
+
+# pg_promotable <data directory> [<port, if it is up>]: whether the standby here still has
+# the WAL that it replayed. To promote it, and to start it again, Postgres reads the last of
+# that once more. A primary brought back from an older image sends its own WAL, and the
+# standby writes it over what it had: it goes on answering with all its rows, and neither a
+# promotion nor a restart brings them back. 0 yes, 1 no, 2 it could not be told.
+pg_promotable() {
+	pr_at=$(pg_position "$1" "${2:-}") || return 2
+	pg_wal_ends_at "$1" "${pr_at%% *}" "${pr_at##* }" || return $?
+	# A record of the other history can end there by chance. Its transactions do not have
+	# the times of the ones replayed.
+	[ -n "${2:-}" ] || return 0
+	pr_time=$(su postgres -c "psql -p $2 -Atq" 2>/dev/null <<-'SQL'
+		SELECT to_char(pg_last_xact_replay_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS.US') || '|' || redo_lsn || '|' || (pg_last_xact_replay_timestamp() >= checkpoint_time + interval '2 seconds')
+		  FROM pg_control_checkpoint() WHERE pg_last_xact_replay_timestamp() >= checkpoint_time
+	SQL
+	) || {
+		# One that is starting or ending has only what its files say. Any other may hold more.
+		case $(su postgres -c "psql -p $2 -Atqc 'SELECT 1'" 2>&1) in
+			*"starting up"* | *"not yet accepting connections"* | *"not accepting connections"* | *"shutting down"* | *"connection to server"*"No such file or directory"* ) return 0 ;;
+		esac
+		return 2
+	}
+	[ -n "$pr_time" ] || return 0 # it replayed no transaction since
+	pr_redo=${pr_time#*|} pr_late=${pr_time##*|}; pr_redo=${pr_redo%|*} pr_time=${pr_time%%|*}
+	pg_wal_has "$1" "${pr_at%% *}" "$pr_redo" && return 0 || [ $? = 1 ] || return 2
+	# The time of a checkpoint is in whole seconds, and taken before its place in the log is. A
+	# commit of the same second can be before that place, on a vault that is idle since for as
+	# long as it is idle; and so can one of before the clock was set back. So all the log
+	# before it is looked at too: one that is whole is never called lost.
+	sf_size=$(pg_seg_size "$1") || return 2
+	pr_n=$((0x$(lsn "$pr_redo") / sf_size)) pr_k=0
+	while [ "$pr_k" -lt 256 ] && [ "$pr_n" -gt 1 ] && pg_seg_file "$1" "${pr_at%% *}" $((pr_n - 1)) >/dev/null; do pr_n=$((pr_n - 1)) pr_k=$((pr_k + 1)); done
+	pr_n=$((pr_n * sf_size))
+	pg_wal_has "$1" "${pr_at%% *}" "$(printf '%X/%X' $((pr_n / 4294967296)) $((pr_n % 4294967296)))" && return 0 || [ $? = 1 ] || return 2
+	# Nowhere: it is lost if it is later than that checkpoint for certain.
+	[ "$pr_late" = true ] || return 2
+	return 1
+}
+# pg_wal_has <data directory> <timeline> <position>: whether a transaction of pr_time is in the
+# log from there on: 0 yes, 1 no, 2 it could not be read.
+pg_wal_has() {
+	pr_seen=$({ pg_wal_dump "$1" "$2" "$3" -r Transaction || [ $? = 2 ] || echo "$WAL_UNREAD"; } |
+		grep -F -m 1 -e " $pr_time UTC" -e "$WAL_UNREAD") || return 1
+	[ "$pr_seen" != "$WAL_UNREAD" ] || return 2
+}
+
+# pg_startable <data directory> <cluster>: a standby that comes up as one. fo_why says why not.
+pg_startable() {
+	fo_why="it has no standby.signal, so it would start as a primary"
+	[ -e "$1/standby.signal" ] || return 1
+	fo_why="its settings have a recovery target, at which it would stop or become a primary"
+	! cat "$1"/postgresql.auto.conf "/etc/postgresql/$PG_VERSION/$2/postgresql.conf" "/etc/postgresql/$PG_VERSION/$2/conf.d"/*.conf 2>/dev/null |
+		grep -Eq "^[[:space:]]*recovery_target(_action|_lsn|_name|_time|_xid)?[[:space:]=]"
+}
+
+# pg_same_wal <data directory> <timeline> <position> <host> <port> <passfile>: whether
+# the segment of WAL here that ends at, or holds, that position is the one the primary
+# there has. Two histories of one database, as after an image was brought back, differ in
+# it, however far each went. sw_why says why not.
+pg_same_wal() {
+	sw_size=$(su postgres -c "/usr/lib/postgresql/$PG_VERSION/bin/pg_controldata '$1'" | sed -n 's/^Bytes per WAL segment: *//p')
+	sw_last=$((0x$(lsn "$3") - 1)) # the last byte of it
+	sw_name() { printf '%08X%08X%08X' "$1" "$(($2 / (4294967296 / sw_size)))" "$(($2 % (4294967296 / sw_size)))"; }
+	sw_file=$(sw_name "$2" $((sw_last / sw_size)))
+	sw_dir=$(mktemp -d) || { sw_why="its WAL could not be compared: no directory could be made in ${TMPDIR:-/tmp}"; return 1; }
+	# pg_receivewal goes on after the last segment it finds, and ends when it has more
+	# than it was asked for.
+	truncate -s "$sw_size" "$sw_dir/$(sw_name "$2" $((sw_last / sw_size - 1)))"
+	chown -R postgres "$sw_dir"
+	sw_tries=${PG_BASEBACKUP_TRIES:-60} sw_all=yes
+	until
+		su postgres -c "PGPASSFILE=$6 PGCONNECT_TIMEOUT=5 timeout 60 /usr/lib/postgresql/$PG_VERSION/bin/pg_receivewal -D $sw_dir -n --no-sync \
+			-E $(printf '%X/%X' $((sw_last / 4294967296)) $((sw_last % 4294967296))) \
+			-d 'host=$4 port=$5 user=replicator sslmode=verify-full sslrootcert=/etc/xogta/tls/ca.pem'" >"$sw_dir/err" 2>&1
+	do
+		# An install restarts the primary at this moment. WAL that is gone stays gone.
+		sw_tries=$((sw_tries - 1))
+		if [ "$sw_tries" -le 0 ] || grep -q 'already been removed' "$sw_dir/err"; then sw_all=no; break; fi
+		say "  waiting for $4:$5 to send WAL to compare ($(tail -n 1 "$sw_dir/err" | cut -c1-90))"
+		sleep 5
+	done
+	sw_got=$sw_dir/$sw_file
+	[ -e "$sw_got" ] || sw_got=$sw_got.partial
+	sw_ok=0 sw_rc=0
+	if grep -q 'already been removed' "$sw_dir/err"; then
+		sw_ok=1 sw_why="that primary no longer has the WAL that would show that this one follows it"
+	elif [ "$sw_all" = no ] || [ ! -e "$sw_got" ]; then
+		sw_ok=1 sw_why="its WAL could not be fetched to compare: $(tail -n 1 "$sw_dir/err" | cut -c1-200)"
+	else
+		sw_said=$(cmp -n $((sw_last % sw_size + 1)) "$sw_got" "$1/pg_wal/$sw_file" 2>&1) || sw_rc=$?
+		case $sw_rc in 0 ) ;; 1 ) sw_ok=1 sw_why="the two have gone separate ways" ;; * ) sw_ok=1 sw_why="the two logs could not be compared: $sw_said" ;; esac
+	fi
+	rm -rf "$sw_dir"
+	return "$sw_ok"
+}
+
+# pg_look <cluster> <host> <port> <password>: reads what this cluster is and how far it
+# goes, and the same of the primary there, into lk_*. lk_pass is a password file that the
+# caller removes. It ends the install when either does not say.
+pg_look() {
+	lk_data=$(pg_data_of "$1") lk_host=$2 lk_port=$3 lk_pass=""
+	lk_own=$(su postgres -c "/usr/lib/postgresql/$PG_VERSION/bin/pg_controldata '$lk_data'" | sed -n 's/^Database system identifier: *//p')
+	# Its position first and the primary's after it, or a primary that goes on writing
+	# would look as if it were behind.
+	lk_at=$(pg_position "$lk_data" "$(pg_port_of "$1")") || lk_at=""
+	[ -n "$lk_own" ] && [ -n "$lk_at" ] || fail "could not read which database $1 on this host is and how far it goes; it was not touched"
+	lk_tl=${lk_at%% *} lk_did=${lk_at##* } lk_end=${lk_at#* }
+	lk_end=$(later "${lk_end% *}" "$lk_did")
+	lk_pass=$(mktemp)
+	printf '%s:%s:replication:replicator:%s\n' "$2" "$3" "$4" >"$lk_pass"
+	chmod 0600 "$lk_pass"; chown postgres "$lk_pass"
+	lk_tries=${PG_BASEBACKUP_TRIES:-60}
+	lk_ask() { # retried while it does not answer, as an install restarts it
+		while :; do
+			lk_rc=0
+			su postgres -c "PGPASSFILE=$lk_pass PGCONNECT_TIMEOUT=5 psql -Atqc '$1' \"host=$lk_host port=$lk_port user=replicator dbname=replication replication=true sslmode=verify-full sslrootcert=/etc/xogta/tls/ca.pem\"" 2>"$lk_pass.err" || lk_rc=$?
+			lk_tries=$((lk_tries - 1))
+			[ "$lk_rc" = 2 ] && [ "$lk_tries" -gt 0 ] || return "$lk_rc"
+			say "  waiting for $lk_host:$lk_port to answer ($(tail -n 1 "$lk_pass.err" | cut -c1-90))" >&2
+			sleep 10
+		done
+	}
+	lk_is=$(lk_ask IDENTIFY_SYSTEM) || {
+		why=$(tail -n 1 "$lk_pass.err"); rm -f "$lk_pass" "$lk_pass.err"
+		fail "$1 holds the vault's data and the primary at $2:$3 does not answer ($why); it was not touched. Bring that primary up, and run this again"
+	}
+	lk_recovering=$(lk_ask 'SHOW in_hot_standby') || lk_recovering=""
+	lk_there=$(printf '%s' "$lk_is" | cut -d'|' -f1) lk_ptl=$(printf '%s' "$lk_is" | cut -d'|' -f2) lk_lsn=$(printf '%s' "$lk_is" | cut -d'|' -f3)
+	# Where the primary's history left the timeline this cluster is on.
+	lk_fork=""
+	if [ "$lk_ptl" != "$lk_tl" ]; then
+		lk_fork=$(lk_ask "TIMELINE_HISTORY $lk_ptl") || { rm -f "$lk_pass" "$lk_pass.err"; fail "the primary at $2:$3 did not say what its history is; $1 was not touched. Run this again"; }
+		lk_fork=$(printf '%s\n' "$lk_fork" | sed 's/^[^|]*|//' | awk -v t="$lk_tl" '$1 == t { print $2 }')
+	fi
+	rm -f "$lk_pass.err"
+}
+
+# pg_may_replace <cluster> <primary host> <primary port> <password>: the last look before
+# a cluster here goes for a copy of that primary. estate.sh has decided so by the files of
+# both sides; this asks the primary itself, which can have changed since, and serves a role
+# that is run by hand. It ends the install unless that primary answers, is out of recovery,
+# is the database this cluster is of, and has all that this one has. A cluster here that is
+# not a standby is replaced only for estate.sh (PG_REPLACE_PRIMARY=yes), which has fenced
+# it. mr_keep=yes: it is a standby that follows, and stays.
+pg_may_replace() {
+	mr_keep=no mr_facts=$(pg_facts "$1")
+	mr_is() { printf '%s\n' "$mr_facts" | grep -qx "$1"; }
+	mr_stop() { [ -z "${lk_pass:-}" ] || rm -f "$lk_pass"; fail "$1 It was not touched. \"estate.sh verify\" says whose vault it is and what to run"; }
+	if mr_is kind=none; then return 0; fi
+	if mr_is kind=away || mr_is kind=unclear || mr_is kind=unread; then mr_stop "$1 on this host: $(printf '%s\n' "$mr_facts" | sed -n 's/^why=//p')."; fi
+	if mr_is kind=primary && [ "${PG_REPLACE_PRIMARY:-no}" != yes ]; then
+		mr_stop "$1 on this host is a primary, not a standby: the vault failed over to it."
+	fi
+	if mr_is kind=damaged; then return 0; fi # it is kept beside the copy
+	! mr_is log=unknown || mr_stop "Whether $1 on this host still has the log of all its rows could not be read."
+	pg_look "$1" "$2" "$3" "$4"
+	[ "$lk_there" = "$lk_own" ] || mr_stop "$1 on this host is a copy of database $lk_own, and the primary at $2:$3 is another, $lk_there."
+	[ -n "$lk_recovering" ] || mr_stop "The database at $2:$3 did not say whether it is a primary."
+	[ "$lk_recovering" = off ] || mr_stop "The database at $2:$3 is not a primary (in recovery: $lk_recovering)."
+	# Up to where the shorter of the two ends their log is the same, and after that this one
+	# has committed nothing. On an older timeline, that is where the primary's left it.
+	mr_ends=$lk_fork
+	[ "$lk_ptl" != "$lk_tl" ] || mr_ends=$lk_lsn
+	[ -n "$mr_ends" ] || mr_stop "$1 on this host and the primary at $2:$3 were both promoted from one past: timeline $lk_tl here, $lk_ptl there."
+	mr_at=$lk_end; [ "$(later "$lk_end" "$mr_ends")" != "$lk_end" ] || mr_at=$mr_ends
+	if [ "$lk_ptl" = "$lk_tl" ] && ! pg_same_wal "$lk_data" "$lk_tl" "$mr_at" "$2" "$3" "$lk_pass"; then
+		mr_stop "$1 on this host is not of the history of the primary at $2:$3: $sw_why."
+	fi
+	mr_n=commits=0; [ "$mr_at" = "$lk_end" ] || mr_n=$(pg_tail "$lk_data" "$lk_tl" "$mr_at" "$lk_end" "$(pg_port_of "$1")")
+	case $mr_n in
+		commits=0* ) ;;
+		commits=unknown* ) mr_stop "Whether $1 on this host has commits that the primary at $2:$3 lacks could not be read." ;;
+		* ) mr_stop "$1 on this host is ahead of the primary at $2:$3: timeline and position $lk_tl $lk_end here, $lk_ptl $lk_lsn there." ;;
+	esac
+	rm -f "$lk_pass"
+	# One with more log than the primary, if no commit is in it, could confirm rows that it
+	# cannot take. It is copied again.
+	if [ "$lk_ptl" = "$lk_tl" ] && [ "$mr_at" = "$lk_end" ] && mr_is kind=standby && mr_is log=ok && mr_is startable=yes && ! mr_is follows=paused; then pg_keeps "$1" && mr_keep=yes; fi
+	return 0
+}
+
+# pg_keeps <cluster>: whether this standby, which has the primary's history and nothing of
+# its own, follows it, with the settings it is to have. It is given time: an install
+# restarts the primary at this moment, and a copy of the whole database would cost more.
+pg_keeps() {
+	pg_tune "$1" standby
+	pg_heal "$1"
+	pg_conninfo "$(pg_data_of "$1")"
+	pg_ctlcluster "$PG_VERSION" "$1" reload >/dev/null 2>&1 || pg_ctlcluster "$PG_VERSION" "$1" start >/dev/null 2>&1 || true
+	ke_port=$(pg_port_of "$1") ke_n=0
+	until [ "$(su postgres -c "psql -p $ke_port -Atqc 'SELECT status FROM pg_stat_wal_receiver'" 2>/dev/null)" = streaming ]; do
+		ke_n=$((ke_n + 1)); [ "$ke_n" -lt "${PG_KEEP_TRIES:-45}" ] || return 1
+		sleep 2
+	done
+}
+
+# pg_set_aside <cluster>: stops it and takes it out of the list. Its files stay beside where
+# they were, as <place>.stale-<time>.
+pg_set_aside() {
+	sa_data=$(pg_lsclusters -h) || fail "$(list_fails). So where the files of $1 are is not known; nothing was removed"
+	sa_data=$(printf '%s\n' "$sa_data" | awk -v v="$PG_VERSION" -v c="$1" '$1 == v && $2 == c { print $6 }')
+	# One that is not listed, having lost its settings, can still have its files.
+	sa_data=$(readlink -m "${sa_data:-/var/lib/postgresql/$PG_VERSION/$1}")
+	pg_ctlcluster "$PG_VERSION" "$1" stop >/dev/null 2>&1 || true
+	sa_has=""; [ ! -d "$sa_data" ] || sa_has=$(ls -A "$sa_data") || fail "$sa_data could not be read; nothing was removed"
+	if [ -n "$sa_has" ]; then
+		mv -T "$sa_data" "$sa_data.stale-$(date -u +%Y%m%dT%H%M%SZ)"
+		sync "$(dirname "$sa_data")"
+	fi
+	pg_dropcluster "$PG_VERSION" "$1" >/dev/null 2>&1 || true
+	rm -rf "/var/lib/postgresql/${PG_VERSION:?}/${1:?}" "/etc/postgresql/${PG_VERSION:?}/${1:?}"
+}
+
+# pg_copies: the data directories that were set aside on this host, one to a line. A name
+# with .removing- is one whose removal was cut short.
+pg_copies() {
+	cp_all=$(for cp_d in "$(dirname "$(pg_place x)")" "/var/lib/postgresql/$PG_VERSION"; do
+		[ ! -d "$cp_d" ] || find "$cp_d" -maxdepth 1 -type d \( -name '*.stale-*' -o -name '*.kept-*' -o -name '*.removing-*' \) || exit 1
+	done) || return 1
+	[ -z "$cp_all" ] || printf '%s\n' "$cp_all" | sort -u
+}
+# pg_remove_copy <directory>: for good. Only one that was set aside, that no cluster and
+# no process uses, and that has all its files in it.
+pg_remove_copy() {
+	rc_n=$(basename "$1")
+	case $rc_n in keyring.* | keyring_standby.* | custody.* | custody_standby.* ) ;; * ) fail "$1 is not a vault's" ;; esac
+	printf '%s\n' "$(pg_copies)" | grep -qxF "$1" && [ ! -L "$1" ] && [ "$(readlink -f "$1")" = "$1" ] || fail "$1 is not a directory that was set aside here"
+	rc_t=""; [ ! -d "$1/pg_tblspc" ] || rc_t=$(ls -A "$1/pg_tblspc") || fail "$1 could not be read"
+	if [ -L "$1/pg_wal" ] || [ -n "$rc_t" ]; then fail "$1 has files elsewhere"; fi
+	rc_all=$(pg_lsclusters -h) || fail "$(list_fails). So whether $1 is a cluster's is not known"
+	for rc_c in $(printf '%s\n' "$rc_all" | awk '{ print $6 }'); do [ "$(readlink -f "$rc_c")" != "$1" ] || fail "$1 is a cluster's"; done
+	for rc_p in /proc/[0-9]*; do
+		[ "$(readlink -f "$rc_p/cwd" 2>/dev/null)" != "$1" ] || fail "a process runs in $1"
+	done
+	rc_to=$1
+	case $rc_n in *.removing-* ) ;; * )
+		rc_to="${1%.*}.removing-${1##*-}"
+		mv -T "$1" "$rc_to"; sync "$(dirname "$1")" ;;
+	esac
+	rm -rf "$rc_to"
+	sync "$(dirname "$1")"
+}
+
+# holds_rows <cluster> <port> <database> <table>...: whether a table has a row, for
+# an install about to make a key: it makes none for data that has one. No cluster,
+# database or table is no data. A cluster that cannot be asked ends the install.
+holds_rows() {
+	hr_db=$3 hr_port=$2
+	command -v pg_lsclusters >/dev/null 2>&1 || return 1
+	hr_l=$(pg_lsclusters -h) || fail "$(list_fails). So whether this host has rows of $hr_db is not known, and no key was made. Run this again"
+	printf '%s\n' "$hr_l" | awk '{print $2}' | grep -qx "$1" || return 1
+	printf '%s\n' "$hr_l" | awk '{print $1, $2}' | grep -q "^$PG_VERSION $1$" ||
+		fail "$1 on this host is a cluster of another Postgres version than $PG_VERSION, so no key was made. Upgrade it, or set PG_VERSION"
+	pg_ctlcluster "$PG_VERSION" "$1" start >/dev/null 2>&1 || true # it may be up
+	hr_ask() {
+		printf '%s' "$2" | su postgres -c "psql -p $hr_port -d $1 -qtA -v ON_ERROR_STOP=1" 2>/dev/null ||
+			fail "the database $hr_db on port $hr_port could not be asked whether it holds data, so no key was made. Bring it up, and run this again"
+	}
+	hr_there=$(hr_ask postgres "SELECT count(*) FROM pg_database WHERE datname = '$hr_db'") || exit 1
+	[ "$hr_there" != 0 ] || return 1
+	shift 3
+	for t in "$@"; do
+		hr_there=$(hr_ask "$hr_db" "SELECT to_regclass('public.$t') IS NOT NULL") || exit 1
+		[ "$hr_there" != f ] || continue
+		hr_there=$(hr_ask "$hr_db" "SELECT EXISTS (SELECT 1 FROM $t)") || exit 1
+		[ "$hr_there" = f ] || return 0
+	done
+	return 1
 }
 
 # pg_create_standby <cluster> <port> <primary host> <primary port> <password>
@@ -920,17 +1651,29 @@ pg_create_primary() {
 pg_create_standby() {
 	cluster=$1 port=$2 primary_host=$3 primary_port=$4 replpass=$5
 	data="/var/lib/postgresql/$PG_VERSION/$cluster"
-	if pg_lsclusters -h | awk '{print $1, $2}' | grep -q "^$PG_VERSION $cluster$"; then
-		pg_ctlcluster "$PG_VERSION" "$cluster" stop >/dev/null 2>&1 || true
-		pg_dropcluster "$PG_VERSION" "$cluster"
+	place=$(pg_place "$cluster") clone=$(pg_place "$cluster").cloning
+	cs_l=$(pg_lsclusters -h) || fail "$(list_fails). So whether this host has $cluster is not known; it was not touched"
+	if [ -d "$clone" ]; then
+		say "an earlier copy into $cluster was cut short; it is made again"
+		pg_dropcluster --stop "$PG_VERSION" "$cluster" >/dev/null 2>&1 || true
+		rm -rf "$data" "/etc/postgresql/${PG_VERSION:?}/$cluster"
+	elif printf '%s\n' "$cs_l" | awk '{print $1, $2}' | grep -q "^$PG_VERSION $cluster$"; then
+		pg_may_replace "$cluster" "$primary_host" "$primary_port" "$replpass"
+		if [ "$mr_keep" = yes ]; then
+			say "$cluster follows $primary_host:$primary_port and stays"
+			return 0
+		fi
+		pg_set_aside "$cluster"
 	fi
+	# It is made on the fast disk, under a name of its own until it is whole.
+	install -d -o postgres -g postgres -m 0750 "$(dirname "$place")"
+	rm -rf "$clone"; install -d -o postgres -g postgres -m 0700 "$clone"
+	sync "$(dirname "$clone")"
 	pg_createcluster "$PG_VERSION" "$cluster" -p "$port" >/dev/null
-	rm -rf "${data:?}/"*
-
-	# The data directory moves to the fast disk while it is still empty, so the
-	# base backup writes tens of gigabytes to NVMe rather than to the boot disk
-	# and then having to be moved.
-	pg_move_datadir "$cluster" "${PG_DATA_ROOT:-/srv/pg}"
+	rm -rf "$data"
+	[ ! -e "$place" ] || mv -T "$place" "$place.stale-$(date -u +%Y%m%dT%H%M%SZ)"
+	ln -sfn "$place" "$data"
+	chown -h postgres:postgres "$data"
 
 	# The replication password goes to pg_basebackup in a passfile, written
 	# by the shell's own printf: in PGPASSWORD on the su command line it was
@@ -939,10 +1682,11 @@ pg_create_standby() {
 	printf '%s:%s:replication:replicator:%s\n' "$primary_host" "$primary_port" "$replpass" >"$passfile"
 	chmod 0600 "$passfile"
 	chown postgres "$passfile"
+	say "copying the database from $primary_host:$primary_port into $cluster; this takes as long as the database is large"
 	tries=${PG_BASEBACKUP_TRIES:-60}
 	while :; do
 		if su postgres -c "PGPASSFILE=$passfile PGSSLMODE=verify-full PGSSLROOTCERT=/etc/xogta/tls/ca.pem \
-			pg_basebackup -h $primary_host -p $primary_port -U replicator -D $data -R -S standby1 -X stream -c fast" \
+			pg_basebackup -h $primary_host -p $primary_port -U replicator -D $clone -R -S standby1 -X stream -c fast" \
 			>/tmp/basebackup.err 2>&1; then
 			break
 		fi
@@ -958,21 +1702,56 @@ pg_create_standby() {
 			59 | 50 | 40 | 30 | 20 | 10 )
 				say "  waiting for $primary_host:$primary_port ($(tail -1 /tmp/basebackup.err | cut -c1-90))" ;;
 		esac
-		rm -rf "${data:?}/"*
-		sleep 10
+		rm -rf "${clone:?}/"*
+		given_up 10
 	done
 	rm -f /tmp/basebackup.err "$passfile"
+	rm -rf "${clone:?}/$FORK_KEPT"
 
 	pg_tune "$cluster" standby
-	pg_tls_clear_stale "$cluster"
-	# Appended by this shell, not through su -c, for the same reason: the
-	# password must not be on a command line. -R wrote a primary_conninfo that
-	# names the passfile just deleted; this later line overrides it.
+	pg_conninfo "$clone"
+	# All of it is on the disk before it gets its name.
+	sync
+	mv -T "$clone" "$place"
+	sync "$(dirname "$place")"
+	pg_heal "$cluster"
+	pg_tls "$cluster" # as in pg_create_primary
+	pg_comes_up "$cluster"
+}
+
+# pg_comes_up <cluster>: starts it, or ends this with what Postgres itself said: systemd
+# only says that it failed.
+pg_comes_up() {
+	cu_said=$(pg_ctlcluster "$PG_VERSION" "$1" start 2>&1) || true
+	cu_n=0 cu_s=0
+	until cu_now=$(su postgres -c "psql -p $(pg_port_of "$1") -Atqc 'SELECT 1'" 2>&1) && [ "$cu_now" = 1 ]; do
+		# One that replays much log says that it is starting up, however long that takes.
+		case $cu_now in
+			*"starting up"* | *"not yet accepting connections"* | *"not accepting connections"* )
+				cu_s=$((cu_s + 1)); [ $((cu_s % 30)) -ne 0 ] || say "  $1 is starting up: it replays its log" ;;
+			* ) cu_n=$((cu_n + 1)) ;;
+		esac
+		if [ "$cu_n" -gt "${UP_TRIES:-60}" ]; then
+			printf '%s\n' "$cu_said" >&2
+			for cu_l in "/var/log/postgresql/postgresql-$PG_VERSION-$1.log" $(find "$(pg_data_of "$1")/log" -type f 2>/dev/null | sort | tail -n 1); do
+				[ ! -s "$cu_l" ] || { echo "-- $cu_l"; tail -n 12 "$cu_l"; } >&2
+			done
+			fail "$1 does not start (what it says is above)"
+		fi
+		sleep 1
+	done
+}
+
+# pg_conninfo <data directory>: whom pg_create_standby's cluster follows. Appended by this
+# shell, not through su -c: the password must not be on a command line. -R wrote one that
+# names a passfile that is gone; the last line counts.
+pg_conninfo() {
+	put_output "$1/postgresql.auto.conf" 0600 postgres:postgres pg_conninfo_lines "$1/postgresql.auto.conf"
+}
+pg_conninfo_lines() {
+	grep -v '^primary_conninfo = ' "$1" || true
 	printf "primary_conninfo = 'host=%s port=%s user=replicator password=%s application_name=standby1 sslmode=verify-full sslrootcert=/etc/xogta/tls/ca.pem'\n" \
-		"$primary_host" "$primary_port" "$replpass" >>"$data/postgresql.auto.conf"
-	chown postgres:postgres "$data/postgresql.auto.conf"
-	chmod 0600 "$data/postgresql.auto.conf"
-	pg_ctlcluster "$PG_VERSION" "$cluster" start >/dev/null
+		"$primary_host" "$primary_port" "$replpass"
 }
 
 # pg_tls <cluster>: serve TLS from the estate's certificate.
@@ -982,60 +1761,45 @@ pg_create_standby() {
 # card numbers. Without this the cluster keeps the distribution's self-signed
 # certificate, the standby refuses it with "unknown ca", and the pair never
 # forms — which is exactly what happened before this function existed.
-# Postgres refuses to start when ssl_cert_file names a file that is not there,
-# and the file it names lives in PGDATA while the configuration that names it
-# lives in /etc/postgresql. Dropping a cluster takes the first and leaves the
-# second, so the next run's fresh initdb meets a drop-in from the last run
-# demanding a certificate that no longer exists:
-#
-#   FATAL: could not load server certificate file ".../server.crt"
-#
-# which stops the cluster before anything else in the install can run. The
-# drop-in is only ever valid together with the certificates it points at, so
-# when they are gone it goes too; pg_tls writes both back moments later.
-pg_tls_clear_stale() {
-	cluster=$1
-	dir="/var/lib/postgresql/$PG_VERSION/$cluster"
-	confd="/etc/postgresql/$PG_VERSION/$cluster/conf.d"
-	changed=no
-
-	conf="$confd/20-xogta-tls.conf"
-	if [ -f "$conf" ] && [ ! -f "$dir/server.crt" ]; then
-		rm -f "$conf"
-		changed=yes
-		say "  removed a TLS drop-in left by an earlier run (its certificates are gone)"
+# pg_heal <cluster>: puts right what keeps a cluster from starting and is not its data: the
+# files pg_createcluster writes, which a power cut soon after can leave empty, and the
+# certificates its configuration names, which are in its data directory. A drop-in that
+# names some that are not there goes until pg_tls writes both back.
+pg_heal() {
+	he_etc="/etc/postgresql/$PG_VERSION/$1"
+	[ -s "$he_etc/start.conf" ] || echo auto | put_file "$he_etc/start.conf" 0644 postgres:postgres
+	for he_f in environment pg_ctl.conf pg_ident.conf; do
+		[ -s "$he_etc/$he_f" ] || echo '# nothing set' | put_file "$he_etc/$he_f" 0644 postgres:postgres
+	done
+	[ -f "$he_etc/conf.d/20-xogta-tls.conf" ] || return 0
+	if [ -f "/var/lib/postgresql/$PG_VERSION/$1/server.crt" ]; then
+		pg_tls_files "$1" # a copy that is empty or damaged keeps it from starting
+	else
+		rm -f "$he_etc/conf.d/20-xogta-tls.conf"
 	fi
+}
 
-	# The synchronous setting is the other piece of state that outlives its
-	# cluster, and it is the more dangerous one. Bringing a pair up goes:
-	# start asynchronous, give the primary its certificate, wait for the
-	# standby to attach, and only then require synchronous commit. A
-	# 30-xogta-sync.conf left by an earlier run names a standby that is not
-	# there yet, so the very first write — CREATE ROLE replicator — waits for a
-	# synchronous commit that can never happen, and the install hangs before it
-	# can create the role the standby needs in order to attach. pg_enable_sync
-	# writes this file back at the right moment.
-	sync="$confd/30-xogta-sync.conf"
-	if [ -f "$sync" ]; then
-		rm -f "$sync"
-		changed=yes
-		say "  removed a synchronous-replication drop-in left by an earlier run"
-	fi
+# pg_tls_files <cluster>: the estate's certificate and key where that cluster reads
+# them, put again when they are not what they should be.
+pg_tls_files() {
+	tf_dir="/var/lib/postgresql/$PG_VERSION/$1"
+	copy_file /etc/xogta/tls/host.key "$tf_dir/server.key" 0600 postgres:postgres
+	copy_file /etc/xogta/tls/host.crt "$tf_dir/server.crt" 0644 postgres:postgres
+	copy_file /etc/xogta/tls/ca.pem "$tf_dir/root.crt" 0644 postgres:postgres
+}
 
-	# A running cluster keeps the old values until it is told otherwise, so
-	# deleting the file is not enough when the cluster survived the last run.
-	if [ "$changed" = yes ] && pg_lsclusters -h 2>/dev/null |
-		awk -v v="$PG_VERSION" -v c="$cluster" '$1==v && $2==c {print $4}' | grep -q online; then
-		pg_ctlcluster "$PG_VERSION" "$cluster" reload >/dev/null 2>&1 || true
-	fi
+# tls_for <directory> <user:group>: the same for a service, if it is on this host.
+tls_for() {
+	[ -d "$1" ] || return 0
+	copy_file /etc/xogta/tls/host.key "$1/tls.key" 0640 "$2"
+	copy_file /etc/xogta/tls/host.crt "$1/tls.crt" 0644 "$2"
+	copy_file /etc/xogta/tls/ca.pem "$1/ca.pem" 0644 "$2"
 }
 
 pg_tls() {
 	cluster=$1
 	dir="/var/lib/postgresql/$PG_VERSION/$cluster"
-	install -o postgres -g postgres -m 0600 /etc/xogta/tls/host.key "$dir/server.key"
-	install -o postgres -g postgres -m 0644 /etc/xogta/tls/host.crt "$dir/server.crt"
-	install -o postgres -g postgres -m 0644 /etc/xogta/tls/ca.pem "$dir/root.crt"
+	pg_tls_files "$cluster"
 	conf="/etc/postgresql/$PG_VERSION/$cluster/conf.d/20-xogta-tls.conf"
 	mkdir -p "$(dirname "$conf")"
 	chmod 0755 "$(dirname "$conf")"
@@ -1045,8 +1809,7 @@ pg_tls() {
 		printf "ssl_key_file = '%s/server.key'\n" "$dir"
 		printf "ssl_ca_file = '%s/root.crt'\n" "$dir"
 		printf 'ssl_min_protocol_version = TLSv1.2\n'
-	} >"$conf"
-	chmod 0644 "$conf"
+	} | put_file "$conf" 0644
 	# Replication included: hostssl, so the standby's stream is encrypted and
 	# verified rather than merely encrypted.
 	hba="/etc/postgresql/$PG_VERSION/$cluster/pg_hba.conf"
@@ -1054,7 +1817,7 @@ pg_tls() {
 		{
 			printf '# xogta tls: encrypted only, from this host\n'
 			printf 'hostssl all all 127.0.0.1/32 scram-sha-256\n'
-		} >>"$hba"
+		} | add_to_file "$hba"
 	fi
 }
 
@@ -1066,22 +1829,22 @@ pg_app_role() {
 	# is visible in ps to every account on the box.
 	su postgres -c "psql -p $port -qtAc \"SELECT 1 FROM pg_roles WHERE rolname='$role'\"" | grep -q 1 ||
 		printf "CREATE ROLE %s LOGIN;\n" "$role" |
-			su postgres -c "psql -p $port -q -v ON_ERROR_STOP=1" >/dev/null
+			pg_own "$port" "-q -v ON_ERROR_STOP=1" >/dev/null
 	# Set every run, like the replication role's. A role that survives a
 	# re-install keeps the password from the previous one, and the services are
 	# configured with the new one: the database then refuses its own
 	# application with "password authentication failed", which looks like a
 	# configuration error and is really a stale role.
 	printf "ALTER ROLE %s LOGIN PASSWORD '%s';\n" "$role" "$pass" |
-		su postgres -c "psql -p $port -q -v ON_ERROR_STOP=1" >/dev/null
+		pg_own "$port" "-q -v ON_ERROR_STOP=1" >/dev/null
 	su postgres -c "psql -p $port -qtAc \"SELECT 1 FROM pg_database WHERE datname='$db'\"" | grep -q 1 ||
-		su postgres -c "createdb -p $port -O $role $db"
-	su postgres -c "psql -p $port -d $db -qc \"GRANT ALL ON SCHEMA public TO $role\"" >/dev/null
+		su postgres -c "PGOPTIONS='-c synchronous_commit=local' createdb -p $port -O $role $db"
+	pg_own "$port" "-d $db -qc \"GRANT ALL ON SCHEMA public TO $role\"" >/dev/null
 	# pg_stat_replication shows its columns as NULL to an unprivileged caller,
 	# and both vaults read it to decide whether they may mint at all: without
 	# this they see a standby with no sync_state and refuse to start. This is
 	# the read-only monitoring role, not superuser.
-	su postgres -c "psql -p $port -qc \"GRANT pg_read_all_stats TO $role\"" >/dev/null
+	pg_own "$port" "-qc \"GRANT pg_read_all_stats TO $role\"" >/dev/null
 }
 
 # pg_wait_attached <port> [tries]: wait for the standby to be streaming at all,
@@ -1100,7 +1863,7 @@ pg_app_role() {
 # unreadable, and the failure would come back at some later run.
 pg_grant_app() {
 	port=$1 db=$2 role=$3
-	su postgres -c "psql -p $port -d $db -q -v ON_ERROR_STOP=1" >/dev/null <<SQL
+	pg_own "$port" "-d $db -q -v ON_ERROR_STOP=1" >/dev/null <<SQL
 GRANT USAGE ON SCHEMA public TO $role;
 GRANT ALL ON ALL TABLES IN SCHEMA public TO $role;
 GRANT ALL ON ALL SEQUENCES IN SCHEMA public TO $role;
@@ -1114,8 +1877,9 @@ pg_wait_attached() {
 	while [ "$tries" -gt 0 ]; do
 		state=$(su postgres -c "psql -p $port -qtAc \"SELECT state FROM pg_stat_replication WHERE application_name='standby1'\"" 2>/dev/null || true)
 		[ "$state" = streaming ] && return 0
+		[ $((tries % 15)) -ne 5 ] || say "  still waiting for the standby to attach to port $port"
 		tries=$((tries - 1))
-		sleep 2
+		given_up 2
 	done
 	return 1
 }
@@ -1128,8 +1892,7 @@ pg_wait_attached() {
 pg_enable_sync() {
 	cluster=$1 port=$2
 	conf="/etc/postgresql/$PG_VERSION/$cluster/conf.d/30-xogta-sync.conf"
-	printf "synchronous_standby_names = 'standby1'\n" >"$conf"
-	chmod 0644 "$conf"
+	printf "synchronous_standby_names = 'standby1'\n" | put_file "$conf" 0644
 	su postgres -c "psql -p $port -qtAc 'SELECT pg_reload_conf()'" >/dev/null
 }
 
@@ -1140,6 +1903,7 @@ pg_wait_sync() {
 	while [ "$tries" -gt 0 ]; do
 		state=$(su postgres -c "psql -p $port -qtAc \"SELECT sync_state FROM pg_stat_replication WHERE application_name='standby1'\"" 2>/dev/null || true)
 		[ "$state" = sync ] && return 0
+		[ $((tries % 30)) -ne 10 ] || say "  still waiting for the standby to be synchronous (it is ${state:-not attached})"
 		tries=$((tries - 1))
 		sleep 1
 	done
@@ -1182,13 +1946,12 @@ metrics_node() {
 metrics_listen() {
 	_ml_d=/etc/systemd/system/$1.service.d
 	mkdir -p "$_ml_d" /etc/xogta
-	printf "ARGS='%s'\n" "$2" >"/etc/xogta/$1.args"
-	chmod 0644 "/etc/xogta/$1.args"
+	printf "ARGS='%s'\n" "$2" | put_file "/etc/xogta/$1.args" 0644
 	{
 		printf '[Unit]\nStartLimitIntervalSec=0\n[Service]\nRestartSec=5\n'
 		[ -z "${3:-}" ] || printf 'EnvironmentFile=%s\n' "$3"
 		printf 'EnvironmentFile=/etc/xogta/%s.args\n' "$1"
-	} >"$_ml_d/10-bind.conf"
+	} | put_file "$_ml_d/10-bind.conf" 0644
 	systemctl daemon-reload
 	systemctl enable "$1" >/dev/null 2>&1 || true
 	systemctl restart "$1"
@@ -1301,12 +2064,8 @@ EOF
 
 	# Grafana is optional: the numbers are in Prometheus either way, and a
 	# session that cannot install it should not fail for a dashboard.
-	if [ ! -f /usr/share/keyrings/grafana.gpg ]; then
-		curl -fsSL https://apt.grafana.com/gpg.key | gpg --dearmor -o /usr/share/keyrings/grafana.gpg 2>/dev/null || true
-		printf 'deb [signed-by=/usr/share/keyrings/grafana.gpg] https://apt.grafana.com stable main\n' \
-			>/etc/apt/sources.list.d/grafana.list
-		APT_UPDATED=
-	fi
+	apt_source grafana https://apt.grafana.com/gpg.key "deb [SIGNED] https://apt.grafana.com stable main" ||
+		warn "could not fetch Grafana's signing key"
 	if pkg_install grafana 2>/dev/null; then
 		mkdir -p /etc/grafana/provisioning/datasources
 		cat >/etc/grafana/provisioning/datasources/xogta.yaml <<EOF
@@ -1369,7 +2128,7 @@ fw_apply() {
 	# does not outlive it.
 	old_ours=no
 	grep -q 'xogta estate installer' /etc/nftables.conf 2>/dev/null && old_ours=yes
-	cat >/etc/nftables.conf <<EOF
+	put_file /etc/nftables.conf 0755 <<EOF
 #!/usr/sbin/nft -f
 # Written by the xogta estate installer. The mesh is trusted; the public
 # interface carries ssh and wireguard, and nothing else reaches a service.

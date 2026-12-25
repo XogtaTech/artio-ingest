@@ -23,6 +23,58 @@
   host (`DISKS=/dev/disk/by-id/...`), and refuses one with anything on it. Hosts that have
   their disk already are not asked. **If you install 1.0.0.103 or earlier**, see "Disks" in
   docs/ESTATE.md for what to do first.
+- Estate installer: `install`, `up` and an upgrade could replace a vault's database.
+  After a failover the standby's host was cloned again, which took the promoted
+  primary out of service. On a vault host replaced by an empty one the standby was
+  cloned from the new and empty database, and the install reported success.
+  - `install`, `promote`, `rejoin` and `verify` now read from both sides' files, up or
+    down, whose vault it is, and no longer from notes of an earlier run. No side with a
+    row that the other lacks is given up: the command says what each side has, and
+    changes nothing. A command that was cut short is finished by `rejoin`, or by
+    itself.
+  - After a power failure, `rejoin` on a returned vault host could stop the promoted
+    primary and leave both down. It makes the returned one the standby.
+  - A vault host brought back from an older image is recognised. If its standby has
+    everything, `promote` makes that one the primary. If both took rows, a person
+    decides, and is told what each has. **Stop its standby before it boots, or take it
+    off the network, and do not start the vault's services on it**: while they run on the
+    older database, a person erased since the image can be read again. `verify` and
+    `promote` say so first, with the command that stops them.
+  - `promote` and `rejoin` stop nothing while the two hosts do not reach each other on the
+    estate's network, and `verify` names that network.
+  - A question that a host did not answer, or a command that failed, is no answer: nothing
+    is decided by it.
+  - `promote` shows that the other side can take over before it stops anything, asks the
+    old primary again once it is stopped, and puts it back if the promotion fails, unless
+    the standby has rows that it lacks.
+  - **An `install` keeps a standby that follows.** It was copied again each time, and the
+    vault did not mint meanwhile.
+  - **Fail a vault back before you upgrade.** What an earlier release replaced is still on
+    its host, in a directory ending in `.stale-<time>`.
+- Estate installer: **an erasure did not reach the data directories that `promote`,
+  `rejoin` and `install` set aside**, beside the keys that open them. One goes now as soon
+  as it is shown to hold nothing the vault lacks. The others, and those of earlier
+  releases, are listed by `verify` and `status`; `estate.sh discard-copies` removes them.
+- Estate installer: a power cut during a first install, **or in the first minutes after it
+  had reported success**, could leave a vault that takes people or cards with files that
+  were never on the disk, its keys among them. **On 1.0.0.103 and earlier, run `sync` on
+  every vault host after a first install and copy the keys away before the first real
+  person or card.** Everything is written out once
+  before the vault opens, and an install that was cut goes on from any point. A package
+  that was being installed is finished first. No Postgres here starts on the
+  distribution's own certificate, which such a cut could leave empty for good.
+- Estate installer: `verify` and `status` say when the operator's machine has no unseal key
+  or installer credential of custody's Vault. An install that was cut could leave them with
+  nobody while the vault looked well.
+- Estate installer: an install made new keys beside rows that only the lost ones open:
+  the KEKs, or `k_index` and the DEK when HashiCorp Vault was empty or
+  `XOGTA_VAULT_RESET=yes` was given. It asks the database first, and makes none when
+  there are rows or it cannot be asked.
+- Estate installer: custody's units name the versions of `k_index` and the DEK that are in
+  use. Without them, a restart of the host during a rotation gave known cards a second
+  token, and cards under an older DEK did not open.
+- Estate installer: an install took the setting away that makes a vault's commits wait for
+  the standby, and a commit that waited at that moment reported success. It stays.
 - Estate installer: two programs it sets up called their makers, as they do by
   default, and no longer do.
   - SeaweedFS, on the target: a minute after each start and once a day, when it
@@ -68,6 +120,19 @@
   may now listen on the estate address before the interface has it. `push` puts
   this on a host that is already installed, without restarting anything. On
   1.0.0.103 and earlier, see docs/ESTATE.md, "After a host restarts".
+- Estate installer: a power cut soon after an install, a `promote` or a `rejoin` could
+  leave a vault host with empty files, and Postgres did not start with an empty
+  certificate. Every file such a host needs is now on the disk before the next step,
+  the KEKs, `k_index` and the DEK before anything is wrapped under them. A copy of the
+  certificate that is empty or damaged is put right by `install`, `promote` and `rejoin`.
+- Estate installer: a custody install that was cut before its end could leave the unseal
+  key and the installer's credential with nobody, and could not be run again. No key is
+  made and no card taken now before the operator has both on disk, and `install` goes on
+  from wherever it was cut.
+- Estate installer: the keyring's service no longer goes down with the Postgres on its
+  own host, which after a failover is not its database.
+- Estate installer: a step that waits says what for. `verify` names `rejoin` for a
+  standby that does not start.
 - `estate.sh status` and `verify` name a primary that has no synchronous standby
   or does not listen on the estate address, and `verify` fails.
 - Estate installer: `estate.sh job` on a job already registered put back the
@@ -80,6 +145,8 @@
   `orchestra` or `agent` role, and `docs/ESTATE.md` describes it.
 
 ### Documentation
+- `docs/ESTATE.md` said that a lost vault host is reinstalled against the promoted
+  database. No command does that yet; it says what to keep until one does.
 - `docs/ESTATE.md` says how to upgrade an estate, and to pause scheduled jobs
   while it is done.
 - `docs/ESTATE.md` says how a job that leaves no evidence ends since Orchestra

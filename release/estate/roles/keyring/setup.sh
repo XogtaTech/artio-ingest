@@ -63,6 +63,9 @@ KEYRING_POOL_MAX_CONNS=${KEYRING_POOL_MAX_CONNS:-256}
 # session ran with.
 XOGTA_GOGC=${XOGTA_GOGC:-800}
 
+# shellcheck disable=SC2034 # read by given_up in lib.sh
+OF_VAULT=keyring
+vault_opening keyring /etc/xogta/keyring/kek
 tls_prepare
 
 step "packages"
@@ -85,8 +88,8 @@ pg_install
 # host, because both ends must agree and only estate.sh talks to both.
 if [ -n "${KEYRING_REPL_PASS:-}" ]; then
 	PG_REPL_PASS=$KEYRING_REPL_PASS
-	[ -r /etc/xogta/keyring-pg.env ] || write_secret_env /etc/xogta/keyring-pg.env "PG_REPL_PASS=$PG_REPL_PASS"
-elif [ -r /etc/xogta/keyring-pg.env ]; then
+	[ -s /etc/xogta/keyring-pg.env ] || write_secret_env /etc/xogta/keyring-pg.env "PG_REPL_PASS=$PG_REPL_PASS"
+elif [ -s /etc/xogta/keyring-pg.env ]; then
 	# shellcheck disable=SC1091 # /etc/xogta/keyring-pg.env exists only on the host: this script or an earlier run wrote it (write_secret_env)
 	. /etc/xogta/keyring-pg.env
 else
@@ -131,7 +134,7 @@ fi
 say "postgres up: primary $PG_PORT, standby synchronous"
 
 step "database and credentials"
-if [ -r /etc/xogta/keyring-db.env ]; then
+if [ -s /etc/xogta/keyring-db.env ]; then
 	# shellcheck disable=SC1091 # /etc/xogta/keyring-db.env exists only on the host: this script wrote it on an earlier run (write_secret_env below)
 	. /etc/xogta/keyring-db.env
 else
@@ -156,6 +159,7 @@ install -d -o keyvault -g keyvault -m 0750 "$STATE"
 #
 SECRETS=/etc/xogta/keyring
 install -d -o keyvault -g keyvault -m 0700 "$SECRETS"
+sync /etc/xogta
 
 # file:VARIABLE for every secret artio-keyringd reads.
 KEYRING_SECRETS="dsn:ARTIO_KEYRING_DSN
@@ -175,27 +179,31 @@ envfile_get() {
 	sed -n "s/^$2=//p" "$1" | tail -n 1 | sed -e "s/^'\\(.*\\)'\$/\\1/" -e "s/'\\\\''/'/g"
 }
 
-# keyring_put NAME VALUE writes $SECRETS/NAME, 0400, owned by keyvault, through
-# a temporary file and a rename so a reader never sees half of it. printf is a
-# builtin: the value is never on a command line.
-keyring_put() {
-	(
-		umask 077
-		printf '%s\n' "$2" >"$SECRETS/.$1.new"
-	)
-	chown keyvault:keyvault "$SECRETS/.$1.new"
-	chmod 0400 "$SECRETS/.$1.new"
-	mv -f "$SECRETS/.$1.new" "$SECRETS/$1"
-}
+# keyring_put NAME VALUE writes $SECRETS/NAME, 0400, owned by keyvault. It is on the
+# disk when this returns: no row is wrapped under a KEK that a power cut could take.
+# printf is a builtin: the value is never on a command line.
+keyring_put() { printf '%s\n' "$2" | put_file "$SECRETS/$1" 0400 keyvault:keyvault; }
 
 # 1. What a new host does not have yet. The KEKs only on a host that has never
 # had any: an env file without them, or one KEK without the other, means
-# something was lost, and generating would hide it.
+# something was lost, and generating would hide it. So does a key in the database.
+for k in kek kek-restricted; do
+	# Empty and not missing: a host that lost power while it was being installed by
+	# v1.10.7 or earlier.
+	[ ! -e "$SECRETS/$k" ] || [ -s "$SECRETS/$k" ] || [ -e /etc/xogta/opening-keyring ] || fail "$SECRETS/$k is there and empty, as a power cut can leave a file. No KEK was made.
+  Put back your copy of $SECRETS, if there is one, and run this again.
+  If there is none, nobody can read what was written under that KEK, and no new one changes that. To give it up and begin with an
+  empty vault: pg_dropcluster --stop $PG_VERSION keyring here and pg_dropcluster --stop $PG_VERSION keyring_standby on the
+  standby's host, rm -r $SECRETS $ENVFILE here, and install both again."
+done
 if [ ! -s "$SECRETS/kek" ] || [ ! -s "$SECRETS/kek-restricted" ]; then
-	[ ! -e "$SECRETS/kek" ] && [ ! -e "$SECRETS/kek-restricted" ] && [ ! -e "$ENVFILE" ] ||
+	! holds_rows keyring "$PG_PORT" keyring subject retained_copy ||
+		fail "the database holds keys that the KEKs wrapped, and a KEK is missing from $SECRETS. No KEK was made: a new one would make them unreadable. Restore $SECRETS from your backup."
+	[ -e /etc/xogta/opening-keyring ] || { [ ! -e "$SECRETS/kek" ] && [ ! -e "$SECRETS/kek-restricted" ] && [ ! -e "$ENVFILE" ]; } ||
 		fail "a KEK is missing from $SECRETS (and $ENVFILE does not hold it). Restore it from backup; generating a new one would make every wrapped key in the database unreadable."
-	keyring_put kek "$(rand_hex 32)"
-	keyring_put kek-restricted "$(rand_hex 32)"
+	# An install that was cut before this vault was ever opened may have left one of them.
+	[ -s "$SECRETS/kek" ] || keyring_put kek "$(rand_hex 32)"
+	[ -s "$SECRETS/kek-restricted" ] || keyring_put kek-restricted "$(rand_hex 32)"
 	say "generated the two KEKs in $SECRETS (back the directory up)"
 fi
 if [ ! -s "$SECRETS/api-token" ]; then
@@ -205,7 +213,8 @@ fi
 # The pool size is configuration, not a secret, and a box installed with the
 # old default of 72 must not keep it: the DSN is carried, the pool re-applied.
 if [ -s "$SECRETS/dsn" ]; then
-	dsn=$(cat "$SECRETS/dsn")
+	# With the password as the database has it now: the file it was in may be new.
+	dsn=$(sed "s#^postgres://keyvault_app:[^@]*@#postgres://keyvault_app:$PG_APP_PASS@#" "$SECRETS/dsn")
 else
 	dsn="postgres://keyvault_app:$PG_APP_PASS@localhost:$PG_PORT/keyring?sslmode=verify-full&sslrootcert=$TLS/ca.pem"
 fi
@@ -214,7 +223,7 @@ case $dsn in
 	*'?'* ) newdsn="$dsn&pool_max_conns=$KEYRING_POOL_MAX_CONNS" ;;
 	* ) newdsn="$dsn?pool_max_conns=$KEYRING_POOL_MAX_CONNS" ;;
 esac
-[ -s "$SECRETS/dsn" ] && [ "$newdsn" = "$dsn" ] || keyring_put dsn "$newdsn"
+[ -s "$SECRETS/dsn" ] && [ "$newdsn" = "$(cat "$SECRETS/dsn")" ] || keyring_put dsn "$newdsn"
 unset dsn newdsn
 
 # 2. The env file: a *_FILE for each secret file there is, and every other
@@ -239,9 +248,7 @@ unset dsn newdsn
 )
 say "secrets in $SECRETS (0400, keyvault); $ENVFILE names them"
 # artio-keyringd reads the certificate and key as its own user.
-install -o keyvault -g keyvault -m 0640 "$TLS/host.key" "$STATE/tls.key"
-install -o keyvault -g keyvault -m 0644 "$TLS/host.crt" "$STATE/tls.crt"
-install -o keyvault -g keyvault -m 0644 "$TLS/ca.pem" "$STATE/ca.pem"
+tls_for "$STATE" keyvault:keyvault
 
 step "schema and index"
 # The same files and the same strict mode the service runs with. Any secret
@@ -268,8 +275,8 @@ step "reveal"
 # Public keys only: the issuer's signing key is never on a vault host.
 reveal_args=""
 if [ -s /etc/xogta/reveal/policy-keyring.json ]; then
-	install -o keyvault -g keyvault -m 0640 /etc/xogta/reveal/policy-keyring.json "$STATE/reveal-policy.json"
-	install -o keyvault -g keyvault -m 0644 /etc/xogta/reveal/jwks.json "$STATE/jwks.json"
+	copy_file /etc/xogta/reveal/policy-keyring.json "$STATE/reveal-policy.json" 0640 keyvault:keyvault
+	copy_file /etc/xogta/reveal/jwks.json "$STATE/jwks.json" 0644 keyvault:keyvault
 	reveal_args="-reveal-policy $STATE/reveal-policy.json -reveal-audience ${REVEAL_AUDIENCE:-artio-keyring}"
 	say "reveal policy installed: audience ${REVEAL_AUDIENCE:-artio-keyring}"
 else
@@ -283,7 +290,9 @@ install_unit xogta-artio-keyringd.service <<EOF
 Description=xogtatech keyring key vault
 After=network-online.target postgresql@$PG_VERSION-keyring.service
 Wants=network-online.target
-Requires=postgresql@$PG_VERSION-keyring.service
+# After this host's cluster and not dependent on it: once the vault has failed over its
+# database is on the other host, and a cluster here that is down, or is restarted, must
+# not take the vault with it.
 
 [Service]
 Type=simple
@@ -323,14 +332,17 @@ LockPersonality=true
 [Install]
 WantedBy=multi-user.target
 EOF
-systemctl restart xogta-artio-keyringd.service
-
+# Before the vault opens: nothing after that installs a package or moves what it needs.
 step "metrics"
 metrics_node
 metrics_postgres "postgresql://keyvault_app:$PG_APP_PASS@localhost:$PG_PORT/keyring?sslmode=verify-full&sslrootcert=$TLS/ca.pem"
 
 step "firewall"
 fw_apply "$TRANSPORT" "$PRIVATE_CIDR" "${SSH_PORT:-22}" "$MESH_PORT"
+
+step "open"
+vault_opens keyring
+systemctl restart xogta-artio-keyringd.service
 
 step "ready"
 # The admin listener is loopback-only, so readiness is asked for here rather
@@ -352,12 +364,12 @@ OPERATOR_ENV=/etc/xogta/keyring-operator.env
 	printf 'ARTIO_KEYRING_API_TOKEN_FILE=%s\n' "$SECRETS/api-token"
 	[ ! -s "$SECRETS/restricted-capability" ] ||
 		printf 'ARTIO_KEYRING_RESTRICTED_CAPABILITY_FILE=%s\n' "$SECRETS/restricted-capability"
-} >"$OPERATOR_ENV"
-chmod 0600 "$OPERATOR_ENV"
+} | put_file "$OPERATOR_ENV" 0600
 if [ -s "$SECRETS/restricted-capability" ]; then
 	say "operator: set -a; . $OPERATOR_ENV; set +a; artio-keyring status -subject <type:id>"
 else
 	say "erasure, links and rotation are off until $SECRETS/restricted-capability exists (docs/ESTATE.md, \"Erasing a person\")"
 fi
 pg_prewarm_all "$PG_PORT" keyring
+warn "the two KEKs are in $SECRETS on this host and nowhere else. If they are lost, nothing in this vault can be read again. Copy that directory to where you keep such keys (docs/ESTATE.md, \"What each host generates for itself\")"
 say "done: keyring"

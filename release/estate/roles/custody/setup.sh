@@ -61,6 +61,9 @@ STATE=/var/lib/tokenization
 RUN=/run/tokenization
 BIN=$XOGTA_INSTALL_DIR/current/bin
 
+# shellcheck disable=SC2034 # read by given_up in lib.sh
+OF_VAULT=custody
+vault_opening custody /var/lib/vault/core
 tls_prepare
 
 step "packages"
@@ -84,27 +87,20 @@ ensure_user tok
 # deployment that wants both gives each service its own account and a group for
 # the socket.
 install -d -o tok -g tok -m 0750 "$STATE" "$STATE/shards" "$CONF"
+sync /etc/xogta
 install -d -o tok -g tok -m 0750 "$RUN"
-printf 'd %s 0750 tok tok -\n' "$RUN" >/etc/tmpfiles.d/xogta-tokenization.conf
-install -o tok -g tok -m 0640 "$TLS/host.key" "$CONF/tls.key"
-install -o tok -g tok -m 0644 "$TLS/host.crt" "$CONF/tls.crt"
-install -o tok -g tok -m 0644 "$TLS/ca.pem" "$CONF/ca.pem"
+printf 'd %s 0750 tok tok -\n' "$RUN" | put_file /etc/tmpfiles.d/xogta-tokenization.conf 0644
+tls_for "$CONF" tok:tok
 
 step "hashicorp vault"
 if ! command -v vault >/dev/null 2>&1; then
-	if [ ! -f /usr/share/keyrings/hashicorp.gpg ]; then
-		curl -fsSL https://apt.releases.hashicorp.com/gpg | gpg --dearmor -o /usr/share/keyrings/hashicorp.gpg
-		printf 'deb [signed-by=/usr/share/keyrings/hashicorp.gpg] https://apt.releases.hashicorp.com %s main\n' \
-			"$OS_CODENAME" >/etc/apt/sources.list.d/hashicorp.list
-		# shellcheck disable=SC2034 # read by pkg_install in lib.sh: forces apt-get update for the new source
-		APT_UPDATED=
-	fi
+	apt_source hashicorp https://apt.releases.hashicorp.com/gpg \
+		"deb [SIGNED] https://apt.releases.hashicorp.com $OS_CODENAME main" || fail "could not fetch HashiCorp's signing key"
 	pkg_install vault
 fi
 install -d -o vault -g vault -m 0750 /var/lib/vault /etc/vault.d
-install -o vault -g vault -m 0640 "$TLS/host.key" /etc/vault.d/tls.key
-install -o vault -g vault -m 0644 "$TLS/host.crt" /etc/vault.d/tls.crt
-cat >/etc/vault.d/vault.hcl <<EOF
+tls_for "/etc/vault.d" vault:vault
+put_file /etc/vault.d/vault.hcl 0640 vault:vault <<EOF
 # Loopback only: nothing off this host talks to Vault, and the services that do
 # are on this host by design — the key material must not cross a wire at all.
 ui = false
@@ -118,8 +114,6 @@ listener "tcp" {
 }
 api_addr = "https://127.0.0.1:$VAULT_PORT"
 EOF
-chmod 0640 /etc/vault.d/vault.hcl
-chown vault:vault /etc/vault.d/vault.hcl
 systemctl enable --now vault >/dev/null 2>&1 || systemctl restart vault
 
 export VAULT_ADDR="https://127.0.0.1:$VAULT_PORT" VAULT_CACERT="$TLS/ca.pem"
@@ -191,7 +185,16 @@ unseal_key_here() {
 }
 [ -n "$VAULT_UNSEAL_KEY" ] || VAULT_UNSEAL_KEY=$(unseal_key_here || true)
 
+# cards_here: whether this host's database holds cards, which only the keys that
+# were there open. No key is made, and no Vault destroyed, beside them.
+cards_here() { holds_rows custody "$PG_PORT" tokenization vault pan_index; }
+
+# UNUSED is there from before this host's Vault is initialised until the operator has its
+# unseal key. No key is made in it before that, so a run that was cut in between has lost
+# a Vault with nothing in it, and the next one begins again.
+UNUSED=/etc/xogta/vault-unused
 vault_init() {
+	put_file "$UNUSED" 0600 </dev/null
 	out=$(vault operator init -key-shares=1 -key-threshold=1 -format=json)
 	VAULT_UNSEAL_KEY=$(printf '%s' "$out" | jq -r '.unseal_keys_b64[0]')
 	VAULT_ROOT_TOKEN=$(printf '%s' "$out" | jq -r '.root_token')
@@ -202,7 +205,72 @@ vault_init() {
 	rm -f "$UNSEAL_CRED" "$UNSEAL_PLAIN"
 }
 
-if vault status -format=json 2>/dev/null | jq -e '.initialized == false' >/dev/null; then
+vault_reset() {
+	systemctl stop vault >/dev/null 2>&1 || true
+	# Beside it, not removed: somebody may have put a backup back there.
+	aside=/var/lib/vault.set-aside-$(date -u +%Y%m%dT%H%M%SZ)
+	# What is in it, and not the directory, which can be a disk of its own.
+	install -d -o vault -g vault -m 0700 "$aside"
+	find /var/lib/vault -mindepth 1 -maxdepth 1 -exec mv -t "$aside" {} +
+	sync
+	warn "what was in /var/lib/vault is in $aside. If you need nothing of it, remove it"
+	systemctl start vault
+	vault_wait || fail "HashiCorp Vault did not come back after the reset"
+	vault_init
+}
+
+# vault_unseal opens this host's Vault with the key at hand.
+vault_unseal() {
+	printf '{"key":"%s"}' "$VAULT_UNSEAL_KEY" |
+		curl -fsS --cacert "$VAULT_CACERT" -X PUT --data-binary @- "$VAULT_ADDR/v1/sys/unseal" >/dev/null
+	vault status -format=json | jq -e '.sealed == false' >/dev/null
+}
+
+# root_again makes a root token with the unseal key, to issue the installer's credential
+# once more: one that was made and never reached the operator is of use to nobody. Vault
+# answers that request without a token only if its configuration says so. For these moments
+# it runs on another one, on this host's loopback as always. That is in /run, so a restart
+# of the host ends it, and a timer does after two minutes, whatever becomes of this
+# script. Each step is in the journal (journalctl -t xogta-custody).
+OPENED=/run/systemd/system/vault.service.d/xogta-generate-root.conf OPEN_HCL=/run/xogta-vault-open.hcl
+said() { logger -t xogta-custody "$1"; }
+root_close() {
+	[ -e "$OPENED" ] || return 0
+	rm -f "$OPENED" "$OPEN_HCL"
+	systemctl daemon-reload
+	systemctl restart vault
+	said "HashiCorp Vault answers generate-root only with a token again"
+}
+root_again() {
+	{ cat /etc/vault.d/vault.hcl; echo 'enable_unauthenticated_access = ["generate-root"]'; } >"$OPEN_HCL"
+	chown root:vault "$OPEN_HCL"; chmod 0640 "$OPEN_HCL"
+	systemd-run -q --on-active=120 --unit=xogta-generate-root-close sh -c "rm -f $OPENED $OPEN_HCL; systemctl daemon-reload; systemctl restart vault; systemctl restart xogta-vault-unseal; logger -t xogta-custody 'closed by its timer: HashiCorp Vault answers generate-root only with a token again'" || return 1
+	mkdir -p "$(dirname "$OPENED")"
+	printf '[Service]\nExecStart=\nExecStart=%s server -config=%s\n' "$(command -v vault)" "$OPEN_HCL" >"$OPENED"
+	systemctl daemon-reload
+	said "HashiCorp Vault answers generate-root without a token, for at most two minutes: the installer's credential was lost"
+	systemctl restart vault && vault_wait && vault_unseal &&
+		otp=$(vault operator generate-root -generate-otp) &&
+		nonce=$(vault operator generate-root -init -otp="$otp" -format=json | jq -r .nonce) &&
+		token=$(printf '%s' "$VAULT_UNSEAL_KEY" | vault operator generate-root -nonce="$nonce" -format=json - | jq -r '.encoded_root_token // .encoded_token') &&
+		VAULT_ROOT_TOKEN=$(printf '%s' "$token" | vault operator generate-root -decode=- -otp="$otp") || VAULT_ROOT_TOKEN=""
+	root_close
+	systemctl stop xogta-generate-root-close.timer >/dev/null 2>&1 || true
+	if ! vault_wait || ! vault_unseal || [ -z "$VAULT_ROOT_TOKEN" ]; then
+		# If it was made, it goes now, or with the next install, which revokes earlier ones.
+		[ -z "$VAULT_ROOT_TOKEN" ] || VAULT_TOKEN=$VAULT_ROOT_TOKEN vault token revoke -self >/dev/null 2>&1 || true
+		return 1
+	fi
+	said "a root token was made with the unseal key, to issue the installer's credential; its accessor is $(VAULT_TOKEN=$VAULT_ROOT_TOKEN vault token lookup -format=json | jq -r .data.accessor)"
+}
+root_close # what an install that was killed left open
+
+if [ -e "$UNUSED" ] && ! cards_here && vault status -format=json 2>/dev/null | jq -e '.initialized == true' >/dev/null; then
+	vault_reset
+	say "vault initialised again: an earlier install stopped before the operator had its unseal key, and nothing was in it"
+elif vault status -format=json 2>/dev/null | jq -e '.initialized == false' >/dev/null; then
+	! cards_here ||
+		fail "the database on this host holds cards, and HashiCorp Vault at /var/lib/vault is empty. Nothing was made: new keys would give every card a second token and open none. Restore /var/lib/vault from your backup."
 	vault_init
 	say "vault initialised"
 elif [ -z "$VAULT_UNSEAL_KEY" ] && [ "${XOGTA_VAULT_RESET:-no}" = yes ]; then
@@ -212,29 +280,45 @@ elif [ -z "$VAULT_UNSEAL_KEY" ] && [ "${XOGTA_VAULT_RESET:-no}" = yes ]; then
 	# anybody can read — but it is opt-in, and it says what it is doing,
 	# because the same command against a working vault would destroy every
 	# token and DEK this estate has issued.
-	warn "XOGTA_VAULT_RESET=yes: destroying the unopenable vault at /var/lib/vault and starting again"
-	systemctl stop vault >/dev/null 2>&1 || true
-	rm -rf /var/lib/vault/*
-	systemctl start vault
-	vault_wait || fail "HashiCorp Vault did not come back after the reset"
-	vault_init
+	! cards_here ||
+		fail "XOGTA_VAULT_RESET=yes would destroy the keys of the cards in this host's database. Nothing was destroyed. Restore estate-state/<host>/vault-operator.env, which has the unseal key, or /var/lib/vault, from your backup."
+	warn "XOGTA_VAULT_RESET=yes: setting the unopenable vault at /var/lib/vault aside and starting again"
+	vault_reset
 	say "vault re-initialised"
 elif [ -z "$VAULT_UNSEAL_KEY" ] && vault status -format=json 2>/dev/null | jq -e '.sealed == true' >/dev/null; then
-	fail "vault at /var/lib/vault is sealed and no unseal key is available to this install.
+	fail "vault at /var/lib/vault is sealed and no unseal key is available to this install. If there is none anywhere, nobody can read the keys in it, nor any card sealed with them.
   estate.sh supplies it from estate-state/<host>/vault-operator.env (VAULT_UNSEAL=manual), or this host
   keeps it in $UNSEAL_CRED (VAULT_UNSEAL=local). Restore that file, or unseal by hand and re-run.
   If this host has never held real keys — a failed first install, which is the usual cause — recover with:
       XOGTA_VAULT_RESET=yes sh /opt/xogta/custody/current/role/setup.sh"
 fi
 if vault status -format=json | jq -e '.sealed == true' >/dev/null; then
-	printf '{"key":"%s"}' "$VAULT_UNSEAL_KEY" |
-		curl -fsS --cacert "$VAULT_CACERT" -X PUT --data-binary @- "$VAULT_ADDR/v1/sys/unseal" >/dev/null
-	vault status -format=json | jq -e '.sealed == false' >/dev/null || fail "the unseal key did not open this vault"
+	vault_unseal || fail "the unseal key did not open this vault"
+fi
+
+# An install of v1.10.7 or earlier that was cut before it ended left keys in use, and the
+# installer's credential and perhaps the unseal key with nobody.
+if [ -z "$VAULT_ROOT_TOKEN" ] && [ -z "$VAULT_INSTALLER_SECRET_ID" ] && [ -n "$VAULT_UNSEAL_KEY" ]; then
+	root_again || fail "no credential for this Vault reached the operator, and it does not take its unseal key for a new one. The keys in it are untouched, and custody goes on as long as this host unseals itself. Keep a copy of /var/lib/vault and of $UNSEAL_CRED's key"
+	write_secret_env "$HANDOFF_ENV" "VAULT_UNSEAL_KEY=$VAULT_UNSEAL_KEY"
+	handoff=yes
+	say "this Vault's credential never reached the operator; making another with its unseal key"
 fi
 
 # ---- An administrative token for this install.
 if [ -n "$VAULT_ROOT_TOKEN" ]; then
 	export VAULT_TOKEN="$VAULT_ROOT_TOKEN"
+	# However this ends, the root token does not outlive it. One that an install which was
+	# killed left behind goes now: nobody has it, and it would never expire.
+	trap 'vault token revoke -self >/dev/null 2>&1 || true; rm -f "$OPERATOR_ENV"' EXIT
+	mine=$(vault token lookup -format=json | jq -r .data.accessor)
+	for a in $(vault list -format=json auth/token/accessors | jq -r '.[]'); do
+		[ "$a" != "$mine" ] || continue
+		if vault token lookup -format=json -accessor "$a" 2>/dev/null | jq -e '.data.policies | index("root")' >/dev/null; then
+			vault token revoke -accessor "$a" >/dev/null
+			logger -t xogta-custody "revoked an earlier root token, accessor $a"
+		fi
+	done
 	# Set up with the root token, once: the mounts, and the installer's own
 	# AppRole that every later install uses instead.
 	vault secrets list -format=json | jq -e '."secret/"' >/dev/null 2>&1 ||
@@ -265,9 +349,24 @@ POLICY
 	if VAULT_TOKEN="$VAULT_ROOT_TOKEN" vault token lookup >/dev/null 2>&1; then
 		fail "the root token still works after revoke-self"
 	fi
+	logger -t xogta-custody "the root token with accessor $mine is revoked"
 	say "root token revoked; later installs use the xogta-installer AppRole"
 	VAULT_ROOT_TOKEN=""
 fi
+# The unseal key and the installer's credential are in memory here until the operator has
+# them on disk. No key is made in this Vault, and so no card taken, before that: after a
+# power cut nobody could open them, or go on with the install. estate.sh takes them while
+# this runs, and removes them here.
+if [ "$handoff" = yes ]; then
+	say "waiting for the operator's machine to take this Vault's unseal key ($HANDOFF_ENV)"
+	n=0; while [ -e "$HANDOFF_ENV" ]; do
+		n=$((n + 1))
+		[ "$n" -le "${HANDOFF_TRIES:-120}" ] || fail "nobody has taken $HANDOFF_ENV, which has the only unseal key. Nothing was put in this Vault. Move that file to your secure store, put a copy at $OPERATOR_ENV and run this again"
+		sleep 5
+	done
+fi
+rm -f "$UNUSED"
+sync /etc/xogta
 [ -n "$VAULT_INSTALLER_ROLE_ID" ] && [ -n "$VAULT_INSTALLER_SECRET_ID" ] ||
 	fail "no credential for Vault: estate.sh supplies the installer AppRole from estate-state/<host>/vault-operator.env.
   Run this role through \"sh estate.sh install\", or put that file at $OPERATOR_ENV first."
@@ -287,11 +386,11 @@ if [ "$VAULT_UNSEAL" = local ]; then
 		if command -v systemd-creds >/dev/null 2>&1 &&
 			printf '%s' "$VAULT_UNSEAL_KEY" | (umask 077; systemd-creds encrypt --name=vault-unseal - "$UNSEAL_CRED") >/dev/null 2>&1 &&
 			[ "$(systemd-creds decrypt --name=vault-unseal "$UNSEAL_CRED" - 2>/dev/null)" = "$VAULT_UNSEAL_KEY" ]; then
+			sync "$UNSEAL_CRED"; sync "$(dirname "$UNSEAL_CRED")"
 			say "unseal key kept here encrypted to this host ($UNSEAL_CRED)"
 		else
 			rm -f "$UNSEAL_CRED"
-			(umask 077; printf '%s\n' "$VAULT_UNSEAL_KEY" >"$UNSEAL_PLAIN")
-			chmod 0400 "$UNSEAL_PLAIN"
+			printf '%s\n' "$VAULT_UNSEAL_KEY" | put_file "$UNSEAL_PLAIN" 0400
 			warn "systemd-creds cannot encrypt here; unseal key kept as a plain 0400 file, $UNSEAL_PLAIN"
 		fi
 	fi
@@ -311,7 +410,7 @@ fi
 # the vault opens. Through Vault's HTTP API on stdin, so the key is on no
 # command line.
 install -d -m 0755 /usr/local/lib/xogta
-cat >/usr/local/lib/xogta/vault-unseal.sh <<'UNSEAL'
+put_file /usr/local/lib/xogta/vault-unseal.sh 0755 <<'UNSEAL'
 #!/bin/sh
 # Written by the custody role. $1: local or manual.
 set -u
@@ -333,7 +432,6 @@ echo "vault is sealed (VAULT_UNSEAL=manual); waiting for an operator: sh estate.
 while sealed; do sleep 5; done
 echo "vault unsealed"
 UNSEAL
-chmod 0755 /usr/local/lib/xogta/vault-unseal.sh
 unseal_cred_line=""
 if [ "$VAULT_UNSEAL" = local ] && [ -s "$UNSEAL_CRED" ]; then
 	unseal_cred_line="LoadCredentialEncrypted=vault-unseal:$UNSEAL_CRED"
@@ -363,10 +461,16 @@ step "key material and policies"
 # version of each: a KV version is a key generation, and k2 exists only after a
 # rotation makes it. Asked of the metadata: the installer may create a key
 # but never read one.
-vault kv metadata get secret/tokenization/k_index >/dev/null 2>&1 ||
-	vault kv put secret/tokenization/k_index key="$(rand_hex 32)" >/dev/null
-vault kv metadata get secret/tokenization/dek >/dev/null 2>&1 ||
-	vault kv put secret/tokenization/dek key="$(rand_hex 32)" >/dev/null
+for key in k_index dek; do
+	said=$(vault kv metadata get "secret/tokenization/$key" 2>&1) && continue
+	case $said in *"No value found"* ) ;; * ) fail "Vault did not say whether it holds $key, so none was made: $said" ;; esac
+	! cards_here ||
+		fail "the database on this host holds cards, and Vault holds no $key. None was made: a new one would give every card a second token, or open none. Restore /var/lib/vault from your backup."
+	vault kv put "secret/tokenization/$key" key="$(rand_hex 32)" >/dev/null
+done
+# Vault's file storage does not sync what it writes. No card is tokenized under a key
+# that a power cut could take.
+sync
 
 # The capability split, as policy. This is the part the code cannot do for
 # itself: the two services must be unable to hold each other's key, and here
@@ -402,14 +506,14 @@ pg_install
 # skip the read entirely: PG_APP_PASS came back empty, a fresh one was
 # generated, and the services were handed a password that the existing tok_app
 # role did not have. Every re-install broke its own database login.
-if [ -r /etc/xogta/custody-pg.env ]; then
+if [ -s /etc/xogta/custody-pg.env ]; then
 	# shellcheck disable=SC1091 # /etc/xogta/custody-pg.env exists only on the host: this script wrote it on an earlier run (write_secret_env below)
 	. /etc/xogta/custody-pg.env
 fi
 if [ -n "${CUSTODY_REPL_PASS:-}" ]; then
 	PG_REPL_PASS=$CUSTODY_REPL_PASS
-	[ -r /etc/xogta/custody-pg.env ] || write_secret_env /etc/xogta/custody-pg.env "PG_REPL_PASS=$PG_REPL_PASS"
-elif [ -r /etc/xogta/custody-pg.env ]; then
+	[ -s /etc/xogta/custody-pg.env ] || write_secret_env /etc/xogta/custody-pg.env "PG_REPL_PASS=$PG_REPL_PASS"
+elif [ -s /etc/xogta/custody-pg.env ]; then
 	:
 else
 	PG_REPL_PASS=$(rand_hex 24)
@@ -515,8 +619,8 @@ REVEAL_UPSTREAM_CONCURRENCY=${REVEAL_UPSTREAM_CONCURRENCY:-4}
 	fail "REVEAL_UPSTREAM_BATCH ($REVEAL_UPSTREAM_BATCH) exceeds REVEAL_FETCH_MAX ($REVEAL_FETCH_MAX), the gateway's ceiling at vaultsvc"
 reveal_args=""
 if [ -s /etc/xogta/reveal/policy-custody.json ]; then
-	install -o tok -g tok -m 0640 /etc/xogta/reveal/policy-custody.json "$CONF/reveal-policy.json"
-	install -o tok -g tok -m 0644 /etc/xogta/reveal/jwks.json "$CONF/jwks.json"
+	copy_file /etc/xogta/reveal/policy-custody.json "$CONF/reveal-policy.json" 0640 tok:tok
+	copy_file /etc/xogta/reveal/jwks.json "$CONF/jwks.json" 0644 tok:tok
 	write_secret_env /etc/xogta/custody-reveal.env \
 		"REVEAL_UPSTREAM_BATCH=$REVEAL_UPSTREAM_BATCH" "REVEAL_UPSTREAM_CONCURRENCY=$REVEAL_UPSTREAM_CONCURRENCY"
 	reveal_args="-reveal-policy $CONF/reveal-policy.json -reveal-audience ${REVEAL_AUDIENCE:-artio-custody} \\
@@ -536,8 +640,8 @@ if [ -z "${TOKENIZE_STORE_CRED:-}" ] && [ -s "$CONF/tokenize-vault-credential" ]
 	TOKENIZE_STORE_CRED=$(cat "$CONF/tokenize-vault-credential")
 fi
 TOKENIZE_STORE_CRED=${TOKENIZE_STORE_CRED:-$(rand_hex 16)}
-custody_vault_principals "$TOKENIZE_STORE_CRED" "$GATEWAY_VAULT_CRED" "$REVEAL_FETCH_MAX" >"$CONF/vault-principals.json"
-cat >"$CONF/gw-principals.json" <<EOF
+custody_vault_principals "$TOKENIZE_STORE_CRED" "$GATEWAY_VAULT_CRED" "$REVEAL_FETCH_MAX" | put_file "$CONF/vault-principals.json" 0600 tok:tok
+put_file "$CONF/gw-principals.json" 0600 tok:tok <<EOF
 {
   "$CUSTODY_SOURCE_CREDENTIAL": {
     "name": "source-system", "capabilities": ["api:batch-tokenize", "api:tokenize", "api:lookup"],
@@ -547,7 +651,7 @@ cat >"$CONF/gw-principals.json" <<EOF
   }
 }
 EOF
-cat >"$CONF/gw-upstream.json" <<EOF
+put_file "$CONF/gw-upstream.json" 0600 tok:tok <<EOF
 { "tokenize": "unused", "vault": "$GATEWAY_VAULT_CRED" }
 EOF
 # Each credential lives in the one file the service that uses it reads: the
@@ -563,15 +667,7 @@ step "services"
 # read: a variable can be read back from /proc/<pid>/environ, and a command
 # line by anyone who can list processes. The runtime environment file names
 # the DSN files and holds nothing secret.
-custody_put() {
-	(
-		umask 077
-		printf '%s\n' "$2" >"$CONF/.$1.new"
-	)
-	chown tok:tok "$CONF/.$1.new"
-	chmod 0400 "$CONF/.$1.new"
-	mv -f "$CONF/.$1.new" "$CONF/$1"
-}
+custody_put() { printf '%s\n' "$2" | put_file "$CONF/$1" 0400 tok:tok; }
 custody_put hmac-secret-id "$HMAC_SID"
 custody_put vaultsvc-secret-id "$VAULT_SID"
 custody_put tokenize-vault-credential "$TOKENIZE_STORE_CRED"
@@ -581,6 +677,36 @@ write_secret_env /etc/xogta/custody-runtime.env \
 	"TOKENIZE_DSN_FILE=$CONF/tokenize-dsn" "VAULT_DSN_FILE=$CONF/vaultsvc-dsn" \
 	"VAULT_ADDR=https://127.0.0.1:$VAULT_PORT" "VAULT_CACERT=$TLS/ca.pem" \
 	"HMAC_RID=$HMAC_RID" "VAULT_RID=$VAULT_RID"
+
+# Which versions of its key a service uses is written in its unit, from the first install on.
+# Left out, hmacsvc serves the newest k_index in Vault. In a rotation that is one no card is
+# indexed under yet, and a restart would give known cards a second token.
+unit_flag() { sed -n "s/.* -$2 \([0-9a-z_,]*\).*/ -$2 \1/p" "/etc/systemd/system/xogta-tok-$1.service" 2>/dev/null | head -n 1; }
+versions_of() { vault kv metadata get -format=json "secret/tokenization/$1" | jq -r .data.current_version; }
+hmac_args=$(unit_flag hmacsvc key-version)
+if [ -n "${K_INDEX_VERSION:-}" ]; then
+	# For a unit that names none. One that does was set by the last step of a rotation, and an
+	# old line in the inventory would undo that.
+	[ -z "$hmac_args" ] || [ "$hmac_args" = " -key-version $K_INDEX_VERSION" ] ||
+		fail "xogta-tok-hmacsvc runs with$hmac_args, and the inventory has K_INDEX_VERSION=$K_INDEX_VERSION. Nothing was changed: the wrong one gives known cards a second token. If the unit is right, take that line out of the inventory. If the inventory is, change the unit"
+	hmac_args=" -key-version $K_INDEX_VERSION"
+fi
+if [ -z "$hmac_args" ]; then
+	in_use=$(versions_of k_index)
+	# With one, that is it. With more, it is what the service has said at each of its starts.
+	[ "$in_use" = 1 ] || in_use=$(journalctl -u xogta-tok-hmacsvc -o cat --no-pager 2>/dev/null | sed -n 's/.*primary_version[":= ]*\([0-9]*\).*/\1/p' | sort -u)
+	case $in_use in "" | *[!0-9]* ) fail "Vault has more than one version of k_index, and the log of xogta-tok-hmacsvc does not say which one the cards are indexed under. Nothing was changed.
+  It is the one that service used before a rotation, until \"rotate swap\", and the new one after that: primary_version in its log.
+  Say which with K_INDEX_VERSION=<number> on this host's line in the inventory, and install again. A wrong one gives known cards a second token" ;; esac
+	hmac_args=" -key-version $in_use"
+fi
+hmac_args="$hmac_args$(unit_flag hmacsvc dual-write-versions)"
+# vaultsvc opens each card under the DEK it was sealed with, so it is given all of them.
+vault_args=$(unit_flag vaultsvc dek-versions)
+if [ -z "$vault_args" ] && [ "$(versions_of dek)" != 1 ]; then vault_args=" -dek-versions $(seq "$(versions_of dek)" | paste -sd, -)"; fi
+vault_args="$vault_args$(unit_flag vaultsvc current-dek)"
+tokenize_args="$(unit_flag tokenize dual-write-table)$(unit_flag tokenize dual-write-key-version)"
+say "keys in use: hmacsvc$hmac_args; vaultsvc${vault_args:- -dek-versions 1}"
 
 install_unit xogta-tok-hmacsvc.service <<EOF
 [Unit]
@@ -595,7 +721,7 @@ Group=tok
 EnvironmentFile=/etc/xogta/custody-runtime.env
 RuntimeDirectory=tokenization
 RuntimeDirectoryMode=0750
-ExecStart=$BIN/tok-hmacsvc -socket $RUN/hmac.sock \\
+ExecStart=$BIN/tok-hmacsvc -socket $RUN/hmac.sock$hmac_args \\
   -vault-addr \${VAULT_ADDR} -vault-ca-cert \${VAULT_CACERT} \\
   -vault-role-id \${HMAC_RID} -vault-secret-id-file $CONF/hmac-secret-id -require-secret-files
 Restart=on-failure
@@ -631,7 +757,7 @@ Environment=GOGC=$XOGTA_GOGC
 # under a bulk reveal, so it is off for the services that audit.
 LogRateLimitIntervalSec=0
 ExecStart=$BIN/tok-vaultsvc -addr 127.0.0.1:$VAULTSVC_PORT -admin-addr $THIS_BIND_IP:9465 \\
-  -principals $CONF/vault-principals.json \\
+  -principals $CONF/vault-principals.json$vault_args \\
   -tls-cert $CONF/tls.crt -tls-key $CONF/tls.key -client-ca $CONF/ca.pem \\
   -vault-addr \${VAULT_ADDR} -vault-ca-cert \${VAULT_CACERT} \\
   -vault-role-id \${VAULT_RID} -vault-secret-id-file $CONF/vaultsvc-secret-id -require-secret-files
@@ -663,7 +789,7 @@ Group=tok
 EnvironmentFile=/etc/xogta/custody-runtime.env
 Environment=GOGC=$XOGTA_GOGC
 ExecStart=$BIN/tok-tokenize -addr 127.0.0.1:$TOKENIZE_PORT -admin-addr $THIS_BIND_IP:9466 \\
-  -hmac-socket $RUN/hmac.sock -shard-dir $STATE/shards -partitions $PARTITIONS \\
+  -hmac-socket $RUN/hmac.sock -shard-dir $STATE/shards -partitions $PARTITIONS$tokenize_args \\
   -tls-cert $CONF/tls.crt -tls-key $CONF/tls.key -client-ca $CONF/ca.pem \\
   -vault-endpoint https://127.0.0.1:$VAULTSVC_PORT \\
   -vault-ca $CONF/ca.pem -vault-client-cert $CONF/tls.crt -vault-client-key $CONF/tls.key \\
@@ -718,18 +844,21 @@ RestrictAddressFamilies=AF_INET AF_INET6
 WantedBy=multi-user.target
 EOF
 
-systemctl restart xogta-vault-unseal.service
-for s in hmacsvc vaultsvc tokenize gateway; do
-	systemctl restart "xogta-tok-$s.service"
-	sleep 2
-done
-
+# Before the vault opens: nothing after that installs a package or moves what it needs.
 step "metrics"
 metrics_node
 metrics_postgres "postgresql://tok_app:$PG_APP_PASS@localhost:$PG_PORT/tokenization?sslmode=verify-full&sslrootcert=$TLS/ca.pem"
 
 step "firewall"
 fw_apply "$TRANSPORT" "$PRIVATE_CIDR" "${SSH_PORT:-22}" "$MESH_PORT"
+
+step "open"
+vault_opens custody
+systemctl restart xogta-vault-unseal.service
+for s in hmacsvc vaultsvc tokenize gateway; do
+	systemctl restart "xogta-tok-$s.service"
+	sleep 2
+done
 
 step "ready"
 for probe in 9464:gateway 9465:vaultsvc 9466:tokenize; do
@@ -739,4 +868,5 @@ for probe in 9464:gateway 9465:vaultsvc 9466:tokenize; do
 	say "$name ready"
 done
 pg_prewarm_all "$PG_PORT" tokenization
+warn "k_index and the DEK are in this host's Vault, /var/lib/vault, and nowhere else. If they are lost, no token can be opened again. Copy that directory, and the unseal key estate.sh keeps, to where you keep such keys (docs/ESTATE.md, \"What each host generates for itself\")"
 say "done: custody. Gateway on https://$THIS_BIND_IP:$GATEWAY_PORT (client certificate required)"
