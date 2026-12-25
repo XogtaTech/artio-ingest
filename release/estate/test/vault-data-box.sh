@@ -183,6 +183,8 @@ if estate promote keyring && [ "$(rows 5432)/$(rows 5433)" = 100/100 ]; then ok 
 fresh; pg_ctlcluster $PG_VERSION keyring stop -m fast; mv /srv/pg/postgresql/$PG_VERSION/keyring /tmp/unmounted; rm -f /etc/xogta/keyring/kek* /etc/xogta/keyring.env
 if estate install; then bad "a vault host whose data is not mounted: it went through"; else [ -z "$(cat /tmp/installed)" ] && grep -q "kr does not say" /tmp/out && ok "a vault host whose data is not mounted is not an empty one" || bad "a vault host whose data is not mounted"; fi
 kek_part; ls /etc/xogta/keyring/kek* >/dev/null 2>&1 && bad "and a KEK was made for it" || ok "and no KEK is made for it"
+drop keyring_standby
+if estate install; then bad "nor with no standby on the other host: it went through"; else [ -z "$(cat /tmp/installed)" ] && ! ls /etc/xogta/keyring/kek* >/dev/null 2>&1 && ok "nor with no standby on the other host" || bad "nor with no standby on the other host"; fi
 mv /tmp/unmounted /srv/pg/postgresql/$PG_VERSION/keyring
 mkdir -p /etc/postgresql/15/keyring; cp /etc/postgresql/$PG_VERSION/keyring/postgresql.conf /etc/postgresql/15/keyring/; : >/etc/postgresql/15/keyring/pg_hba.conf
 if estate install; then bad "two clusters of one name: it went through"; else grep -q "kr does not say" /tmp/out && ok "two clusters of one name are no answer" || bad "two clusters of one name"; fi
