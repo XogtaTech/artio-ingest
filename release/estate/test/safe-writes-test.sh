@@ -78,6 +78,10 @@ lib.sh: sort { $a <=> $b } keys
 lib.sh: >"$_ks_dir/$_ks_i"
 custody: /etc/apt/sources.list.d/hashicorp.list
 custody: estate-state/<host>/vault-operator.env
+keyring-kms: mv -f "$KMS_STATE" "$KMS_STATE.undone"
+custody-kms: mv -f "$KMS_STATE" "$KMS_STATE.undone"
+custody-kms: >"$DSN"
+custody-kms: >"$READER"
 custody: >"$OPEN_HCL"
 custody: >"$OPENED"
 custody: -exec mv -t "$aside"
@@ -88,7 +92,8 @@ lib.sh: cat >"$2" <<EOF
 X
 # A daemon's own setting that is made again, a package list, a password file that lives
 # for one command, a kernel switch, a word in a message, a scrape configuration on the control host, the object store's settings on the target, and directories that are
-# moved whole, and synced before they get their name.
+# moved whole, and synced before they get their name or, for wrapped keys and a KMS
+# identity, before they are what the vault uses.
 scan() { # scan <name> <file>; /run is memory
 	sed -e 's/^[[:space:]]*#.*//' "$2" | grep -nE '(^|[^0-9&>])>>? *"?(\$|/)|(^|[;&|[:space:]])(cp|mv|tee|ln) |install -[om]|sed -i' |
 		grep -vE '> *"?/(dev/null|run/)|install -d' | while IFS= read -r l; do
@@ -101,6 +106,6 @@ scan() { # scan <name> <file>; /run is memory
 	done
 }
 sed -n "/^PROMOTE_SCRIPT='/,/^'/p" "$HERE/../estate.sh" >"$T/promote"
-found=$(scan lib.sh "$HERE/../lib.sh"; for r in keyring custody standby; do scan "$r" "$HERE/../roles/$r/setup.sh"; done; scan promote "$T/promote")
+found=$(scan lib.sh "$HERE/../lib.sh"; for r in keyring custody standby; do scan "$r" "$HERE/../roles/$r/setup.sh"; done; for r in keyring custody; do scan "$r-kms" "$HERE/../roles/$r/key-custody.sh"; done; scan promote "$T/promote")
 [ -z "$found" ] && ok "no other line writes a file on a vault's hosts" || { bad "written in another way than with put_file:"; echo "$found"; }
 [ "$fails" = 0 ]

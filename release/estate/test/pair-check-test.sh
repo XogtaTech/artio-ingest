@@ -39,6 +39,7 @@ case \$* in
 	*ACT=reach* ) if [ -e "$T/\$H.cut" ]; then echo "Connection timed out"; else echo reached; fi; exit ;;
 	*ACT=copies* ) [ ! -e "$T/\$H.nocopies" ] || exit 1; exit ;;
 	*ACT=* ) exit ;;
+	*key-custody.sh*asked* ) cat "$T/\$H.keys" 2>/dev/null || echo rc=0; exit ;;
 	*vault-unseal.cred* ) [ ! -e "$T/\$H.quiet" ] || exit 255; [ ! -e "$T/\$H.nokey" ]; exit ;;
 esac
 case \$s in *pg_stat_wal_receiver* ) [ ! -e "$T/\$H.away" ] || exit 255
@@ -67,6 +68,14 @@ says() { grep -c -- "$1" out || true; }
 
 well
 check "a pair as it should be passes" "$(verify) $(says 'database keyring: primary, standby1 10.0.0.12 sync$') $(says '<-')" "0 1 0"
+# What its host says of the keys in the KMS, asked with every verify.
+printf 'keyring: vault-a: opens operational.1\nvault-b, the previous one: WARNING, not retired and it does not open\nrc=0\n' >kr.keys
+check "a previous KMS that does not open is said out loud, and is no failure" "$(verify) $(says 'THE PREVIOUS KMS DOES NOT OPEN')" "0 1"
+printf 'the KMS in use, vault-a, does not open all\nrc=1\n' >kr.keys
+check "one in use that does not is a failure" "$(verify) $(says 'does not open the keys of: keyring')" "1 1"
+echo 'ssh: connect to host' >kr.keys
+check "and so is no answer" "$(verify)" 1
+rm kr.keys
 touch no-greeting
 check "  and with no greeting on either host" "$(verify) $(says 'kr/keyring is the vault.s primary, and kr-sb/keyring_standby follows it')" "0 1"
 rm no-greeting; touch kr.nomark

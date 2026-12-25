@@ -40,6 +40,7 @@ m_primary_damaged() { pair; stop keyring immediate; tear keyring; }
 m_primary_control_damaged() { pair; stop keyring; perl -e 'open(F, "+<:raw", $ARGV[0]); seek(F, 100, 0); read(F, $b, 1); seek(F, 100, 0); print F chr(ord($b) ^ 1)' $P/keyring/global/pg_control; }
 m_primary_unreachable() { pair; stop keyring; echo 127.0.0.2 >/tmp/unreachable; }
 m_primary_host_replaced() { pair; drop keyring; rm -f /etc/xogta/keyring/* /etc/xogta/keyring*.env; }
+m_primary_host_replaced_promoted() { m_primary_host_replaced; pg_ctlcluster $PG_VERSION keyring_standby promote; sleep 1; }
 m_primary_not_mounted() { pair; stop keyring; mv $P/keyring /tmp/away; }
 m_failed_over() { over; }
 m_failed_over_unpointed() { over; points localhost:5432; }
@@ -101,6 +102,8 @@ run() { # run <state> <what> <V> <rows> <command> <does>
 	case $6 in
 	settle | switch )
 		if [ $rc = 0 ] && ended "$v" "$4"; then case $6 in switch ) ok "$name: switches" ;; * ) ok "$name: settles" ;; esac; else bad "$name: want $6, with $4 rows and $v the primary; exit $rc, $(now)"; fi ;;
+	alone )
+		if [ $rc = 0 ] && [ "$(q 5433 'SELECT pg_is_in_recovery()')$(rows 5433)" = "f$4" ] && grep -q "estate.sh restore keyring" /tmp/out && [ ! -s /etc/xogta/keyring/kek ]; then ok "$name: B is the primary, and restore is next"; else bad "$name: exit $rc, $(now)"; fi ;;
 	refuse | hand )
 		if [ $rc = 0 ]; then bad "$name: it went through; $(now)"; return; fi
 		if [ "$(seen)" != "$was" ]; then bad "$name: refused, and what ran was '$was' and is '$(seen)'"; return; fi
@@ -133,7 +136,8 @@ h_primary_unreachable() {
 	[ "$(q 5433 'SELECT pg_is_in_recovery()')" = f ] && grep -q "powered-off" /work/estate-state/fence-audit.log || return 1
 	rm /tmp/unreachable; estate rejoin keyring && ended B 100
 }
-h_primary_host_replaced() { case $1 in *"Losing a vault host"* ) [ "$(rows 5433)" = 100 ] ;; * ) false ;; esac; }
+h_primary_host_replaced() { case $1 in *"estate.sh restore keyring"* ) [ "$(rows 5433)" = 100 ] ;; * ) false ;; esac; }
+h_primary_host_replaced_promoted() { h_primary_host_replaced "$1"; }
 h_two_databases() { case $1 in *"two different databases"* ) [ "$(rows 5432)" = 100 ] ;; * ) false ;; esac; }
 # by_hand <message> <words it has to say> <the other cluster> <its host> <V> <rows>
 by_hand() {

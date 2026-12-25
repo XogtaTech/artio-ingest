@@ -1,5 +1,42 @@
 # Changelog
 
+## v1.11.0 — unreleased
+
+### Added
+- Estate installer: a vault can keep its keys in a KMS: HashiCorp Vault Transit or Ranger
+  KMS, and AWS KMS, Google Cloud KMS and Azure Key Vault, which are tested against simulated
+  servers and not yet against the real services. `estate.sh key-custody keyring|custody`
+  moves an installed vault into one, checks the keys on the primary and the standby, and
+  destroys the old copies. It then moves a vault from one KMS to another with the signature
+  of the approver of the one it leaves, keeps that one as the way back until it is given up,
+  and makes, seals again under and removes keys (docs/ESTATE.md, "Keys in a KMS"). The default
+  is unchanged. Needs the artio-keyring and artio-custody releases with key sets.
+- `xogta-approver-<version>-<os>-<arch>.tar.gz`: what an approver signs with, for macOS and
+  Linux.
+
+### Changed
+- Estate installer: `promote` and `rejoin` no longer restart the two services
+  that hold a key, `artio-keyringd` and custody's `vaultsvc`. They are frozen while
+  the database changes hands and then follow it, so a failover needs neither a KMS
+  nor custody's Vault to be up. A vault installed by an earlier release is stopped
+  and started as before.
+- Estate installer: a vault service that cannot get its key is started again for
+  as long as it takes; systemd no longer gives up on it.
+- Estate installer: `promote` writes down which side it is making the primary and
+  finishes that when run again. It no longer reads an unfinished failover out of the
+  DSN files; a pair that disagrees with them is refused until `--to` says which side.
+- Custody's services may only read the two tables that say which vault the database is
+  and what `k_index` it was indexed with.
+- Custody's services cannot say that a version of a key was retired. That takes a login that
+  exists in the database only while `estate.sh key-custody custody remove` or `rotate` runs.
+
+- Estate installer: `estate.sh restore` gives a lost and replaced vault host back what
+  it had, and `install` then puts it on the promoted database. `estate-state` keeps
+  what that takes: a copy for each vault, never of a key in the clear, that is never
+  replaced by one of another vault, with the older ones beside it.
+- Estate installer: `install` and `up` work on a vault that failed over, which v1.10.8
+  refuses. The database stays where the failover put it.
+
 ## v1.10.8 — unreleased
 
 ### Added
