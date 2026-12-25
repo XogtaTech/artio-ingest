@@ -271,6 +271,17 @@ POLICY
 	say "root token revoked; later installs use the xogta-installer AppRole"
 	VAULT_ROOT_TOKEN=""
 fi
+# With VAULT_UNSEAL=manual the only unseal key is in memory here until the operator has
+# it. No key is made in this Vault, and so no card taken, before that: after a power cut
+# nobody could open them. estate.sh takes it while this runs, and removes it.
+if [ "$handoff" = yes ] && [ "$VAULT_UNSEAL" = manual ]; then
+	say "waiting for the operator's machine to take this Vault's unseal key ($HANDOFF_ENV)"
+	n=0; while [ -e "$HANDOFF_ENV" ]; do
+		n=$((n + 1))
+		[ "$n" -le "${HANDOFF_TRIES:-120}" ] || fail "nobody has taken $HANDOFF_ENV, which has the only unseal key. Nothing was put in this Vault. Move that file to your secure store, put a copy at $OPERATOR_ENV and run this again"
+		sleep 5
+	done
+fi
 [ -n "$VAULT_INSTALLER_ROLE_ID" ] && [ -n "$VAULT_INSTALLER_SECRET_ID" ] ||
 	fail "no credential for Vault: estate.sh supplies the installer AppRole from estate-state/<host>/vault-operator.env.
   Run this role through \"sh estate.sh install\", or put that file at $OPERATOR_ENV first."

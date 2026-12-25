@@ -215,7 +215,8 @@ ends.
 The **unseal key** and the **installer's secret_id** are handed to the
 operator: the role writes them to `/run/xogta/vault-handoff.env` (memory),
 and `estate.sh install` moves them to `estate-state/<host>/vault-operator.env`
-(0600) and deletes them from the host. Move a copy of that file to your secure
+(0600) and deletes them from the host. With `VAULT_UNSEAL=manual` no key is made in
+a new Vault, and no card taken, before it has. Move a copy of that file to your secure
 store: it is the only way to unseal the vault if the host loses its own copy,
 and `estate.sh` needs it for every later custody install, which gets it over
 ssh's stdin into `/run/xogta/vault-operator.env` for the length of the

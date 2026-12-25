@@ -286,4 +286,12 @@ no_keys "custody: nor when the database cannot be asked" "could not be asked" A=
 mv /tmp/custody.off /var/lib/postgresql/$PG_VERSION/custody; mv /srv/pg.off /srv/pg 2>/dev/null; pg_ctlcluster $PG_VERSION custody start
 su postgres -c "psql -p 5434 -d tokenization -qc 'TRUNCATE vault'"
 custody A=1 && ok "custody: a vault with no cards is made" || bad "custody: a vault with no cards"
+
+echo "-- a new Vault whose only unseal key is still in memory"
+sed -n '/^if \[ "$handoff" = yes \] && \[ "$VAULT_UNSEAL" = manual \]; then/,/^fi$/p' $E/roles/custody/setup.sh >/tmp/wait.sh
+[ "$(wc -l </tmp/wait.sh)" -gt 5 ] || bad "custody: the wait for the unseal key to be taken is gone"
+waits() { (. $E/lib.sh; sleep() { command sleep 1; }; export handoff=yes VAULT_UNSEAL=$1 HANDOFF_ENV=/tmp/handoff OPERATOR_ENV=/tmp/op HANDOFF_TRIES=4; . /tmp/wait.sh; echo went on) >/tmp/out 2>&1; }
+: >/tmp/handoff; waits manual; grep -q "went on" /tmp/out && bad "custody: keys would be made while the unseal key is only in memory" || { grep -q "only unseal key" /tmp/out && ok "custody: no key is made in a Vault nobody else can open" || bad "custody: the wait"; }
+(sleep 2; rm /tmp/handoff) & waits manual; grep -q "went on" /tmp/out && ok "custody: it goes on once the operator has the unseal key" || bad "custody: it does not go on"
+: >/tmp/handoff; waits local; grep -q "went on" /tmp/out && ok "custody: a host that keeps the key itself does not wait" || bad "custody: a local unseal key"
 exit $fails

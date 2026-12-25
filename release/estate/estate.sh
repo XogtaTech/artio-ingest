@@ -357,6 +357,20 @@ role_secret_names() {
 	done | sort -u
 }
 
+# on_disk <path>...: what this machine keeps for the estate, on its disk and not only on
+# its way there. On a Mac sync does not wait for the drive, and F_FULLFSYNC does.
+on_disk() {
+	if [ "$(uname)" = Darwin ] && command -v python3 >/dev/null 2>&1; then
+		python3 -c 'import fcntl, os, sys
+for p in sys.argv[1:]:
+    fd = os.open(p, os.O_RDONLY)
+    fcntl.fcntl(fd, fcntl.F_FULLFSYNC)
+    os.close(fd)' "$@"
+	else
+		sync "$@"
+	fi
+}
+
 # write_host_secrets: $STATE/<name>/secrets.env, the lines of the estate's
 # secrets.env that this host's roles use. Rewritten on every init, so a host
 # whose roles change gets the new set on its next push.
@@ -620,7 +634,8 @@ write_prometheus_config() {
 			printf '      - targets: ["%s:9327"]\n' "$tgt"
 		fi
 	} >"$STATE/prometheus.yml"
-	sync # the keys and certificates made here are the only ones
+	# The keys and certificates made here are the only ones.
+	on_disk "$STATE"/* "$STATE"/*/* "$STATE"
 }
 
 # ---------------------------------------------------------------------- push
@@ -702,10 +717,13 @@ install_one() {
 		# gone at reboot), and the remote command removes it however the
 		# install ends. Every other role gets nothing on stdin.
 		opfile=/dev/null
-		prelude=""
+		prelude="" collector=""
 		if [ "$role" = custody ]; then
 			[ -r "$STATE/$name/vault-operator.env" ] && opfile="$STATE/$name/vault-operator.env"
 			prelude="install -d -m 0700 /run/xogta && (umask 077; cat >/run/xogta/vault-operator.env) &&"
+			# A Vault made in this install waits for its key to be taken before it is used.
+			(while :; do sleep 5; collect_vault_handoff "$name" "$public" quiet; done) &
+			collector=$!
 		fi
 		# The exit status is written to a file because it would otherwise be
 		# lost to the pipe: sed's status is the pipeline's, so a role that
@@ -721,7 +739,11 @@ install_one() {
 		} | sed "s/^/[$name $role] /"
 		# Collected even when the install failed: a Vault initialised by a
 		# run that then stopped has its only unseal key in the handoff.
-		if [ "$role" = custody ]; then collect_vault_handoff "$name" "$public"; fi
+		if [ -n "$collector" ]; then
+			kill "$collector" 2>/dev/null || true
+			wait "$collector" 2>/dev/null || true
+			collect_vault_handoff "$name" "$public"
+		fi
 	done
 }
 
@@ -731,7 +753,8 @@ install_one() {
 # $STATE/<name>/vault-operator.env, and removed from the host.
 collect_vault_handoff() {
 	h=/run/xogta/vault-handoff.env
-	ssh "$SSH_USER@$public" "test -s $h" 2>/dev/null || return 0
+	# It is whole when it has the installer's credential, which comes last.
+	ssh "$SSH_USER@$public" "test -s $h && { [ -z '${3:-}' ] || grep -q VAULT_INSTALLER_SECRET_ID $h; }" 2>/dev/null || return 0
 	kept="$STATE/$1/vault-operator.env"
 	if ! (
 		umask 077
@@ -752,10 +775,10 @@ collect_vault_handoff() {
 		return 0
 	fi
 	# On this machine's disk before the host's copy goes: there is no other.
-	sync "$kept.new"
+	on_disk "$kept.new"
 	mv -f "$kept.new" "$kept"
 	rm -f "$kept.handoff"
-	sync "$STATE/$1"
+	on_disk "$STATE/$1"
 	ssh "$SSH_USER@$public" "rm -f $h" || true
 	say "[$1 custody] Vault's unseal key and installer credential are in $kept."
 	say "[$1 custody] Move a copy to your secure store: without the key nobody can unseal this vault."
@@ -2257,7 +2280,7 @@ side_state() { promote_on "$1" ACT=state CL="$2" PORT="$3" 2>/dev/null || echo u
 audit() {
 	printf '%s %s %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "${USER:-unknown}" "$*" >>"$STATE/fence-audit.log" ||
 		fail "could not write $STATE/fence-audit.log; nothing has been changed"
-	sync "$STATE/fence-audit.log"
+	on_disk "$STATE/fence-audit.log"
 }
 
 cmd_promote() {
