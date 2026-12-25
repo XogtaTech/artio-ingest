@@ -10,7 +10,7 @@
 set -euo pipefail
 [ "$(id -u)" = 0 ] || { echo "run it as root" >&2; exit 2; }
 HERE=$(cd "$(dirname "$0")" && pwd)
-T=$(mktemp -d /var/tmp/artio-disks.XXXXXX) M=$(mktemp -d /mnt/artio-disks.XXXXXX) ID=/dev/disk/by-id/artio-test-$$
+T=$(mktemp -d /var/tmp/artio-disks.XXXXXX) M=$(mktemp -d /srv/artio-disks.XXXXXX) ID=/dev/disk/by-id/artio-test-$$
 cp -p /etc/fstab "$T/fstab.was"; mkdir -p /etc/mdadm; touch /etc/mdadm/mdadm.conf; cp -p /etc/mdadm/mdadm.conf "$T/mdadm.was"
 arrays=""
 cleanup() {
@@ -128,7 +128,7 @@ umount "$M/one"; sed -i "s# $M/one xfs# $M/one/ xfs#" /etc/fstab; systemctl daem
 prepare "$M/one" single "$(names path2)" && [ "$(cat "$M/one/file")" = kept ] && good "also when fstab has it with a slash at its end" || bad "a slash at the end"
 umount "$M/one"; sed -i "\\# $M/one/ xfs#d" /etc/fstab; systemctl daemon-reload; refuses "a new file system of an install that was cut short" "may be its new file system" empty
 u=$(systemd-escape -p --suffix=mount "$M/one")
-# It needs no disk here: systemd does not follow loop devices everywhere.
+# It needs no disk here.
 printf '[Unit]\nDefaultDependencies=no\n[Mount]\nWhat=tmpfs\nWhere=%s\nType=tmpfs\n' "$M/one" >"/run/systemd/system/$u"; systemctl daemon-reload; was=$(sum path2)
 prepare "$M/one" single "$(names path2)" && mountpoint -q "$M/one" && [ "$(sum path2)" = "$was" ] && good "and with a mount unit in place of fstab" || bad "a mount unit"
 umount "$M/one" || true; rm "/run/systemd/system/$u"; systemctl daemon-reload
