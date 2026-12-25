@@ -51,6 +51,8 @@ fi
 FAKE_HOST=$h PATH=${PATH#/operator:}; export FAKE_HOST PATH
 # /tmp/cut: the two hosts answer the operator, and not each other.
 [ ! -e /tmp/cut ] || last=$(printf '%s\n' "$last" | sed '/ACT=reach/s/PEER=[^ ]*/PEER=240.0.0.1/')
+# On one of the two a login prints something before every answer, unless /tmp/no-greeting.
+[ -e /tmp/no-greeting ] || case $h/$last in 127.0.0.3/*ANSWER=* ) echo "Welcome. 3 updates can be applied." ;; esac
 case $last in *WANT=*) cat >/dev/null; echo ok; exit ;; esac # verify's look at the secrets, which both hosts share here
 exec sh -c "$last"
 X
@@ -97,7 +99,8 @@ part() { sed -n "/$2/,/$3/p" "$E/roles/$1/setup.sh" | sed -e '$d' -e 's/"$PG_POR
 } >/tmp/standby.sh
 cat >/opt/xogta/release/install.sh <<'X'
 echo "$2" >>/tmp/installed
-sh "/tmp/$2.sh"
+sh "/tmp/$2.sh" || exit
+[ "$2" != keyring ] || [ ! -e /tmp/after-install ] || mv /tmp/after-install /tmp/quiet
 X
 chmod +x $B/*
 q() { su postgres -c "psql -p $1 -d keyring -qtAc \"$2\"" 2>/dev/null; }
@@ -108,7 +111,7 @@ estate() { : >/tmp/installed; (cd /work && PATH="${BWK_AWK:+/operator:}$PATH" sh
 ok() { echo "ok   $1"; }
 bad() { echo "FAIL $1"; tail -n 8 /tmp/out | sed 's/^/     /'; fails=$((fails + 1)); }
 must() { "$@" || { bad "$*"; exit 1; }; }
-drop() { for c in "$@"; do pg_ctlcluster $PG_VERSION "$c" stop -m immediate >/dev/null 2>&1; pg_dropcluster --stop $PG_VERSION "$c" 2>/dev/null; rm -rf /srv/pg/postgresql/*/"$c" /srv/pg/postgresql/*/"$c".stale-* "/etc/postgresql/$PG_VERSION/$c"; done; }
+drop() { for c in "$@"; do pg_ctlcluster $PG_VERSION "$c" stop -m immediate >/dev/null 2>&1; pg_dropcluster --stop $PG_VERSION "$c" 2>/dev/null; rm -rf /srv/pg/postgresql/*/"$c" /srv/pg/postgresql/*/"$c".stale-* /var/lib/postgresql/*/"$c".stale-* "/etc/postgresql/$PG_VERSION/$c"; done; }
 # A pair with 100 rows, by the installer itself.
 fresh() {
 	drop keyring keyring_standby; rm -f /etc/xogta/keyring/* /etc/xogta/keyring*.env

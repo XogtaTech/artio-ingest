@@ -24,6 +24,10 @@ for a in "$@"; do last=$a; case $a in root@*) host=${a#root@} ;; esac; done
 act=$(printf '%s\n' "$last" | sed -n 's/^env .*ACT=\([a-z]*\).*/\1/p')
 did() { echo "$1" >>"$FAKE/log"; }
 rc() { cat "$FAKE/rc-$1" 2>/dev/null || echo 0; }
+case $last in *xogta-answer* )
+	[ ! -e "$FAKE/greets" ] || printf 'Welcome to this host.\n\n'
+	case $last in *"key-custody.sh copy >"* ) ;; * ) echo xogta-answer ;; esac ;;
+esac
 case $act in
 	facts ) # as pg_facts says it, of a pair in order
 		is=$(cat "$FAKE/state-$host"); up=yes; [ "$is" != down ] || { is=standby up=no; }
@@ -38,7 +42,7 @@ case $last in
 	*"key-custody.sh id" ) cat "$FAKE/vault-id" ;;
 	*"key-custody.sh kms "* ) [ ! -e "$FAKE/silent" ] || exit 255; cat "$FAKE/kms-${last##* }" 2>/dev/null; exit 0 ;;
 	*"key-custody.sh took" ) echo 7 ;;
-	*"key-custody.sh copy" ) did copy; [ -d "$FAKE/host" ] && tar -C "$FAKE/host" -cf - etc; exit ;;
+	*"key-custody.sh copy >"* ) did copy; [ -d "$FAKE/host" ] || exit 1; echo xogta-answer; tar -C "$FAKE/host" -cf - etc | openssl base64; exit ;;
 	*"key-custody.sh request "* ) did "${last##*key-custody.sh }"; echo '{"a request"}'; exit "$(rc request)" ;;
 	*key-custody.sh* )
 		c=${last##*key-custody.sh }; did "$c"
@@ -140,6 +144,13 @@ try "a request to retire" "request retire" "The approver of one signs it" reques
 try "retire" "retire takeback copy" "" retire "$T/approval"
 try "remove takes one key's name" "" "usage" remove "x;y"
 echo 1 >"$T/rc-add"; try "a key that was not made is not used" "lend:to/custodian:two lend:previous/custodian:one add dek takeback" "its keys are as they were" add dek; rm "$T/rc-add"
+
+# A host that greets at a login: the greeting is no part of an answer.
+touch "$T/greets"
+try "on a host that greets, a new key" "lend:to/custodian:two lend:previous/custodian:one add operational takeback copy use" "" add operational
+try "on a host that greets, a request" "request retire" "The approver of one signs it" request-retire
+[ "$(cat "$T/state/kr/request-keyring-retire")" = '{"a request"}' ] && good "which is the request alone" || bad "the request: $(cat "$T/state/kr/request-keyring-retire")"
+rm "$T/greets"
 
 # The copy may be the only one: it is of one vault, and no copy of it is lost.
 kept() { find "$T/state/kr" -maxdepth 1 -name 'copy-keyring*' | wc -l | tr -d ' '; }

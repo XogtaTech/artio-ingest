@@ -917,7 +917,7 @@ disks_apart() {
 			w=\$(lsblk -dnro WWN \$r); [ -n \"\$w\" ] || w=\$(cat /sys/class/block/\$n/wwid /sys/class/block/\$n/device/wwid 2>/dev/null | head -n 1)
 			echo \"$da_name|\$d|\$w|\$(lsblk -dnro SERIAL \$r)\"
 		done" </dev/null || echo "$da_name|unreachable||"
-	done)
+	done | grep '^[^| ]*|[^|]*|.*|') || da=""
 	[ -n "$da" ] || return 0
 	for da_name in $(printf '%s\n' "$da" | awk -F'|' '$2 == "unreachable" { print $1 }'); do
 		[ -n "${ONLY:-}" ] || fail "$da_name does not say which disks it has, and DISKS names some of them. Nothing has been installed"
@@ -1044,8 +1044,9 @@ cmd_install() {
 			[ -n "$(role_addr "$v")" ] || continue
 			promote_sides "$v"
 			[ -n "$(install_lines | awk -v a="$A_NAME" -v b="$B_NAME" '$1 == a || $1 == b')" ] || continue
-			pair_state "$v"
-			case $CAN in ok* ) N=$V; copies_after "$began" ;; * ) warn "$v: $SAY. $WAY" ;; esac
+			# Everything is installed; what is said of a vault does not keep the rest from it.
+			(pair_state "$v"; case $CAN in ok* ) N=$V; copies_after "$began" ;; * ) warn "$v: $SAY. $WAY" ;; esac) ||
+				warn "$v: it is installed, and whether its two sides are in order could not be read (above). Run estate.sh verify"
 		done
 	fi
 	if [ -z "$failed" ] && [ -n "$(install_lines | awk '$2 ~ /(^|,)(agent|orchestra)(,|$)/')" ]; then register_agents; fi
@@ -2326,6 +2327,7 @@ cmd_status() {
 # shellcheck disable=SC2016 # PROMOTE_SCRIPT runs on the remote host, so its $ expansions must happen there; the single quotes are the point
 PROMOTE_SCRIPT='
 HOLD=${HOLD:-}
+[ -z "${ANSWER:-}" ] || echo "$ANSWER"
 [ ! -r /etc/xogta/estate.conf ] || . /etc/xogta/estate.conf
 : "${PG_VERSION:=17}"
 q() { su postgres -c "psql -p $PORT -qtAc \"$1\"" 2>/dev/null; }
@@ -2333,7 +2335,7 @@ q() { su postgres -c "psql -p $PORT -qtAc \"$1\"" 2>/dev/null; }
 # is still there when it is not.
 pg_down() {
 	WHY=""
-	all=$(pg_lsclusters -h 2>/dev/null) || { WHY="pg_lsclusters fails, so whether $CL runs is not known"; return 1; }
+	all=$(pg_lsclusters -h 2>/dev/null) || { WHY="$(list_fails). So whether $CL runs is not known"; return 1; }
 	if printf "%s\n" "$all" | awk -v c="$CL" "\$2 == c && \$4 !~ /^down/" | grep -q .; then
 		WHY="pg_lsclusters reports $CL online"; return 1
 	fi
@@ -2679,7 +2681,20 @@ at() { echo "$(of "$1" NAME)/$(of "$1" CL)"; }
 other() { if [ "$1" = A ]; then echo B; else echo A; fi; }
 # side <A|B> <env assignments...>: PROMOTE_SCRIPT on that side, about its cluster.
 side() { s_=$1; shift; promote_on "$(of "$s_" PUB)" CL="$(of "$s_" CL)" PORT="$(of "$s_" PORT)" "$@"; }
-ask_side() { side "$@" QUICK=yes 2>"$STATE/.asked"; }
+ask_side() { answer side "$@"; }
+# answer <command>: what PROMOTE_SCRIPT says on a host, from the line on with which it begins.
+# What comes before that is not its own: a login there can print something. Without that line
+# there is no answer, whatever it ended with.
+answer() {
+	n_rc=0; n_out=$("$@" QUICK=yes ANSWER=xogta-answer 2>"$STATE/.asked") || n_rc=$?
+	case "
+$n_out
+" in *"
+xogta-answer
+"* ) ;; * ) [ "$n_rc" != 0 ] || n_rc=1; return "$n_rc" ;; esac
+	printf '%s\n' "$n_out" | tool awk 'seen { print } $0 == "xogta-answer" { seen = 1 }' || return 1
+	return "$n_rc"
+}
 # why_asked: the last thing that a question which failed said, in brackets, or nothing.
 why_asked() { w_=$(tail -n 1 "$STATE/.asked" 2>/dev/null | cut -c1-200 | tr -d '\r"'); [ -z "$w_" ] || echo " ($w_)"; }
 
@@ -3201,7 +3216,7 @@ not_asked() { echo "$(of "$1" NAME) did not say whether it has copies of this va
 # The vault's side is N, and its pair is in order.
 copy_holds() {
 	h_a=$A_FACTS h_b=$B_FACTS
-	ask_copy() { promote_on "$(of "$CO_ON" PUB)" DIR="$CO_DIR" QUICK=yes "$@" 2>"$STATE/.asked"; }
+	ask_copy() { answer promote_on "$(of "$CO_ON" PUB)" DIR="$CO_DIR" "$@"; }
 	ask_n() { ask_side "$CO_N" "$@"; }
 	CO_ON=$1 CO_DIR=$2 CO_N=$N
 	A_FACTS=$(ask_copy ACT=copy-facts) && A_FACTS=$(printf '%s\n' "$A_FACTS" | plain) || A_FACTS=""
@@ -3454,13 +3469,32 @@ in_order() {
 }
 # will_wait: said before anything restarts.
 will_wait() {
-	ww=$(on_vault took </dev/null 2>/dev/null) || ww=""
+	ww=$(vault_says took 2>/dev/null) || ww=""
 	if [ -n "$ww" ]; then ww="It took $ww s the last time"; else ww="How long that takes was not measured on $A_NAME yet"; fi
 	say "$vault: it restarts, and new $TAKES wait until it is up. $ww. If it does not come up it goes back by itself, and that takes some minutes more"
 }
 
 on_vault() { # on_vault <command>: the vault host's key-custody.sh
 	ssh "$SSH_USER@$A_PUB" "sh /opt/xogta/$vault/current/role/key-custody.sh $1"
+}
+
+# vault_says <command>: what it answers there, from our own line on: a login can print something
+# before it. Without that line it is no answer.
+vault_says() { said "echo xogta-answer; sh /opt/xogta/$vault/current/role/key-custody.sh $1"; }
+said() { # said <remote command, that begins with our line>
+	vs_rc=0; vs_out=$(ssh "$SSH_USER@$A_PUB" "$1" </dev/null) || vs_rc=$?
+	case "
+$vs_out
+" in *"
+xogta-answer
+"* ) ;; * ) return 1 ;; esac
+	printf '%s\n' "$vs_out" | awk 'seen { print } $0 == "xogta-answer" { seen = 1 }' || return 1
+	return "$vs_rc"
+}
+# vault_copy <file>: what key-custody.sh copies, a tar, which is sent as text for the same reason.
+vault_copy() {
+	said "t=/run/xogta/copy-$vault; umask 077; mkdir -p /run/xogta && sh /opt/xogta/$vault/current/role/key-custody.sh copy >\$t && echo xogta-answer && base64 <\$t; rc=\$?; rm -f \$t; exit \$rc" >"$1.text" &&
+		openssl base64 -d <"$1.text" >"$1" && [ -s "$1" ] && rm "$1.text"
 }
 
 # recorded <what> <on_vault command>: with a line in the operator's log before, and one of how it ended.
@@ -3486,12 +3520,12 @@ as_installer() { # the installer's AppRole of custody's Vault, as key-custody.sh
 # vault, and one that differs is kept beside the new one, by the time it was put aside.
 keep_copy() {
 	copy="$STATE/$A_NAME/copy-$vault"
-	id=$(on_vault id </dev/null) && [ -n "$id" ] || fail "$vault: $A_NAME does not say which vault it is; no copy was made, and the one in $copy stays"
+	id=$(vault_says id) && [ -n "$id" ] || fail "$vault: $A_NAME does not say which vault it is; no copy was made, and the one in $copy stays"
 	if [ -d "$copy" ] && [ "$(cat "$copy/vault-id" 2>/dev/null)" != "$id" ]; then
 		fail "$vault: $copy is of vault $(cat "$copy/vault-id" 2>/dev/null || echo "(it does not say)"), and $A_NAME holds vault $id. Nothing was replaced: it may be the only copy of that vault's keys. If you no longer need them, move the directory away"
 	fi
 	rm -rf "${copy:?}.new"
-	(umask 077; mkdir -p "$copy.new" && on_vault copy </dev/null >"$copy.new/tar" && tar -C "$copy.new" -xf "$copy.new/tar" && rm "$copy.new/tar" && printf '%s\n' "$id" >"$copy.new/vault-id") ||
+	(umask 077; mkdir -p "$copy.new" && vault_copy "$copy.new/tar" && tar -C "$copy.new" -xf "$copy.new/tar" && rm "$copy.new/tar" && printf '%s\n' "$id" >"$copy.new/vault-id") ||
 		fail "$vault: could not copy what a lost $A_NAME would need; the copy in $copy stays"
 	sync # it may be the only one, once the host is lost
 	if [ -d "$copy" ]; then
@@ -3551,7 +3585,7 @@ cmd_restore() {
 	[ -n "$(ls "$copy" 2>/dev/null)" ] || fail "$vault: there is no copy in $copy. Restore the files docs/ESTATE.md names from your own backup"
 	first=${DSN_FILES%% *}
 	ssh "$SSH_USER@$A_PUB" "test -d /etc/xogta/tls" </dev/null || fail "$A_NAME has nothing of the estate yet: run ONLY=$A_NAME sh estate.sh push first"
-	has=$(ssh "$SSH_USER@$A_PUB" "if ! test -e /etc/xogta/restoring-$vault && { test -s $first || ls -d /etc/postgresql/*/$A_CL >/dev/null 2>&1; }; then echo yes; else echo no; fi" </dev/null) || has=""
+	has=$(said "echo xogta-answer; if ! test -e /etc/xogta/restoring-$vault && { test -s $first || ls -d /etc/postgresql/*/$A_CL >/dev/null 2>&1; }; then echo yes; else echo no; fi") || has=""
 	case $has in
 		no ) ;;
 		yes ) fail "$A_NAME has a $vault already ($first or its cluster). Nothing has been changed; restore is for a host that has none" ;;
@@ -3660,7 +3694,7 @@ cmd_key_custody() {
 	pair_state "${1:-}"
 	# Read once: the KMS in use, which a KMS_DIR that lacks it does not hide.
 	now=""
-	[ "$what" = move ] || now=$(on_vault "kms current" </dev/null) || fail "$A_NAME does not say which KMS $vault is on. Nothing has been changed"
+	[ "$what" = move ] || now=$(vault_says "kms current") || fail "$A_NAME does not say which KMS $vault is on. Nothing has been changed"
 	case $what in
 	move )
 		kms_dir "$arg" >/dev/null
@@ -3697,9 +3731,9 @@ cmd_key_custody() {
 			asks=switch to=" to $arg"
 		else asks=retire to=""; fi
 		file="$STATE/$A_NAME/request-$vault-$asks"
-		on_vault "request $asks" </dev/null >"$file.new" || { rm -f "$file.new"; fail "$vault: no request was made"; }
+		vault_says "request $asks" >"$file.new" || { rm -f "$file.new"; fail "$vault: no request was made"; }
 		mv "$file.new" "$file"
-		if [ "$asks" = switch ]; then take_back; by=$now; else by=$(on_vault "kms previous" </dev/null); fi
+		if [ "$asks" = switch ]; then take_back; by=$now; else by=$(vault_says "kms previous") || by="the previous KMS"; fi
 		audit "key-custody $vault request $asks$to: for the approver of $by, $(approver_of "$by")"
 		say "$vault: the request is in $file, open for 24 hours. The approver of $by signs it on their own machine:"
 		say "  tok-keys set approve -kms ... -kms-key ... -identity ... -approver-key ... -request $(basename "$file") >approval" ;;
@@ -3722,7 +3756,7 @@ cmd_key_custody() {
 		recorded "back: from $now" back </dev/null || fail "$vault: could not go back"
 		keep_copy ;;
 	retire )
-		gone=$(on_vault "kms previous" </dev/null) && [ -n "$gone" ] || fail "$A_NAME names no previous KMS of $vault. Nothing has been changed"
+		gone=$(vault_says "kms previous") && [ -n "$gone" ] || fail "$A_NAME names no previous KMS of $vault. Nothing has been changed"
 		lending
 		give to/approval <"$approval"
 		recorded "retire: $gone, approver $(approver_of "$gone")" retire </dev/null || fail "$vault: $gone was not given up"
@@ -3731,7 +3765,7 @@ cmd_key_custody() {
 	identity )
 		case $arg in
 			"$now" ) side_="" ;;
-			"$(on_vault "kms previous" </dev/null)" ) side_=" previous" ;;
+			"$(vault_says "kms previous")" ) side_=" previous" ;;
 			* ) fail "$vault is not on $arg, nor was it before. To move there: estate.sh key-custody $vault request $arg" ;;
 		esac
 		lending
@@ -3740,7 +3774,7 @@ cmd_key_custody() {
 		take_back ;;
 	add | rewrap )
 		in_order
-		was=$(on_vault "kms previous" </dev/null) || fail "$A_NAME does not say whether $vault has a previous KMS. Nothing has been changed"
+		was=$(vault_says "kms previous") || fail "$A_NAME does not say whether $vault has a previous KMS. Nothing has been changed"
 		lending
 		lend "$now" custodian
 		[ -z "$was" ] || lend "$was" previous-custodian
