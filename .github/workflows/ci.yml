@@ -475,6 +475,8 @@ jobs:
       # The vault's journal says its KEKs are fine throughout; the files are not.
       - name: a hex KEK goes only when its wrapped twin is proved, now
         run: release/estate/test/key-custody-host-test.sh
+      - name: a move that fails costs no outage, leaves nothing and can be run again
+        run: release/estate/test/key-custody-failed-move-test.sh
       # An upgrade's old pod going away is not a failed upgrade.
       - name: the wait for pods outlives one that goes away
         run: release/estate/test/until-ready-test.sh

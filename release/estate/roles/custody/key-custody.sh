@@ -55,7 +55,7 @@ kv() { # kv <hmac|vaultsvc> <vault argument>...: with that service's own AppRole
 
 services_up() {
 	for u in hmacsvc vaultsvc tokenize gateway; do systemctl restart "xogta-tok-$u.service" || return 1; done
-	for port in 9465 9466 9464; do wait_http "http://$THIS_BIND_IP:$port/ready" 120 || return 1; done
+	for port in 9465 9466 9464; do comes_up "http://$THIS_BIND_IP:$port/ready" 120 xogta-tok-hmacsvc.service xogta-tok-vaultsvc.service || return 1; done
 }
 
 check() {
@@ -77,7 +77,7 @@ kv_versions() {
 	case $2 in live ) want='== ""' ;; * ) want='!= ""' ;; esac
 	printf '%s' "$meta" | jq -r ".data.versions | to_entries[] | select((.value.destroyed | not) and .value.deletion_time $want) | .key" | sort -n
 }
-wrapped_versions() { (cd "$KEYS" 2>/dev/null && ls "$1".[0-9]* 2>/dev/null) | sed 's/.*\.//' | sort -n; }
+wrapped_versions() { (cd "${2:-$KEYS}" 2>/dev/null && ls "$1".[0-9]* 2>/dev/null) | sed 's/.*\.//' | sort -n; }
 # no_soft_deleted: nothing here decides for the operator what those are.
 no_soft_deleted() {
 	for key in k_index dek; do
@@ -95,22 +95,23 @@ rows_covered() {
 	[ "$other" = 0 ] || { warn "a card is sealed under DEK v$other, and there are only v$list"; return 1; }
 }
 
-# match: tok-keys opens every wrapped key now, with the service's own identity, and
+# match [<directory> <suffix of the state files>]: tok-keys opens every wrapped key now, with the service's own identity, and
 # compares it with the KV's. The files say what is proved, not the services that
 # run: they read them when they started.
 match() {
+	in=${1:-$KEYS} suffix=${2:-}
 	no_soft_deleted
 	id=$(vault_db "$CONF/vaultsvc-dsn" "SELECT vault_id FROM custody_vault") || return 1
 	for key in k_index dek; do
-		as=$(service_of "$key") kmsas=custody-hmac state=$KMS_HMAC rid=HMAC_RID
-		[ "$key" = k_index ] || { kmsas=custody-vault state=$KMS_VAULT rid=VAULT_RID; }
+		as=$(service_of "$key") kmsas=custody-hmac state=$KMS_HMAC$suffix rid=HMAC_RID
+		[ "$key" = k_index ] || { kmsas=custody-vault state=$KMS_VAULT$suffix rid=VAULT_RID; }
 		live=$(kv_versions "$key" live) || return 1
 		[ -n "$live" ] || { warn "the KV holds no $key to compare with"; return 1; }
-		[ "$live" = "$(wrapped_versions "$key")" ] || {
-			warn "the KV holds $key v$(printf '%s' "$live" | tr '\n' ' ')and the wrapped ones are v$(wrapped_versions "$key" | tr '\n' ' ')"
+		[ "$live" = "$(wrapped_versions "$key" "$in")" ] || {
+			warn "the KV holds $key v$(printf '%s' "$live" | tr '\n' ' ')and the wrapped ones are v$(wrapped_versions "$key" "$in" | tr '\n' ' ')"
 			return 1
 		}
-		flags=$(sed -n "s/^[A-Z]*_CUSTODY_ARGS='\(.*\)'\$/\1/p" "$state" | sed 's/ -vault-id .*//')
+		flags=$(sed -n "s/^[A-Z]*_CUSTODY_ARGS='\(.*\)'\$/\1/p" "$state" | sed -e 's/ -vault-id .*//' -e "s#-wrapped-keys [^ ]*#-wrapped-keys $in#")
 		for v in $live; do
 			# shellcheck disable=SC2046,SC2086 # one VAR=value, and one flag, to a word
 			said=$(env $(kms_env "/etc/xogta/kms/$kmsas") "$BIN/tok-keys" match -key "$key" -version "$v" -vault-id "$id" $flags \
@@ -142,15 +143,31 @@ back() {
 	say "custody is back on the keys in its Vault"
 }
 
+# drop_wrapped: the wrapped keys and the KMS identities, off this host. Only for a
+# custody that runs on its KV, and only when the KV holds every version of them.
+drop_wrapped() {
+	for key in k_index dek; do
+		live=$(kv_versions "$key" live) || fail "could not read which versions of $key the KV holds; nothing has been removed"
+		for d in "$KEYS" "$CONF"/keys.*; do
+			for v in $(wrapped_versions "$key" "$d"); do
+				printf '%s\n' "$live" | grep -qx "$v" || fail "$key v$v is wrapped in $d and is not in the KV: this may be its only form. Nothing has been changed"
+			done
+		done
+	done
+	rm -rf /etc/xogta/custody/keys /etc/xogta/custody/keys.* "$KMS_HMAC.new" "$KMS_VAULT.new" "$KMS_HMAC.undone" "$KMS_VAULT" "$KMS_VAULT.undone" \
+		/etc/xogta/kms/custody-hmac /etc/xogta/kms/custody-vault /etc/xogta/kms/custody-*.env /etc/xogta/kms/custody-*.env.undone
+}
+
 case ${1:-} in
 move )
-	# Whatever happens to the operator's side of this.
-	trap 'rm -rf /run/xogta/kms-custodian /run/xogta/kms-rotate' EXIT
+	# Whatever happens to the operator's side of this. Until the last step what is
+	# made here is beside what the services use, and goes when this ends.
+	finished=no
+	trap 'rm -rf /run/xogta/kms-custodian /run/xogta/kms-rotate; [ "$finished" = yes ] || [ -e "$KMS_HMAC" ] || drop_wrapped' EXIT
 	trap 'exit 130' INT TERM HUP
 	: "${KEY_CUSTODY:?estate.conf names no KEY_CUSTODY}"
 	: "${KMS_KEY_CUSTODY_INDEX:?estate.conf names no KMS_KEY_CUSTODY_INDEX}" "${KMS_KEY_CUSTODY_DEK:?estate.conf names no KMS_KEY_CUSTODY_DEK}"
 	[ ! -e "$KMS_HMAC" ] || fail "custody's keys are in a KMS already"
-	[ ! -e "$KEYS" ] || fail "$KEYS is there from an earlier move. If nothing uses it (state says the KV), delete it and run this again"
 	grep -q HMAC_CUSTODY_ARGS "$UNITS/xogta-tok-hmacsvc.service" || fail "this host's custody was installed by an earlier release; install this one first"
 	id=$(vault_db "$CONF/vaultsvc-dsn" "SELECT vault_id FROM custody_vault")
 	[ -n "$id" ] || fail "could not read this vault's id"
@@ -159,8 +176,11 @@ move )
 	[ "$(vault_db "$CONF/vaultsvc-dsn" "SELECT count(*) FROM index_key_check WHERE generation = 'pan_index'::regclass::oid")" = 1 ] ||
 		fail "the tokenize service has not recorded k_index's check; start it once on the present keys"
 	no_soft_deleted
+	# What an earlier try left when its host went down under it.
+	drop_wrapped
 	step "wrap k_index and the DEK of vault $id"
-	new=$(mktemp -d "$CONF/keys.XXXXXX")
+	new=$CONF/keys.move
+	install -d -m 0700 "$new"
 	newest_index=0
 	for key in k_index dek; do
 		case $key in
@@ -174,22 +194,22 @@ move )
 				-key-custody "$KEY_CUSTODY" -wrapped-keys "$new" $kmskey \
 				-from-vault-addr "$(runtime VAULT_ADDR)" -from-vault-ca-cert "$(runtime VAULT_CACERT)" \
 				-from-vault-role-id "$(runtime $rid)" -from-vault-secret-id-file "$CONF/$as-secret-id" >/dev/null ||
-				fail "wrapping $key v$v; nothing has been changed ($new holds what was wrapped)"
+				fail "wrapping $key v$v; nothing has been changed"
 			say "wrapped $key v$v"
 			[ "$key" != k_index ] || newest_index=$v
 		done
 	done
 	chown -R tok:tok "$new"
-	mv -T "$new" "$KEYS"
 	kms_identity custody-hmac tok
 	kms_identity custody-vault tok
 	common="-key-custody $KEY_CUSTODY -wrapped-keys $KEYS"
-	write_secret_env "$KMS_HMAC" "HMAC_CUSTODY_ARGS=$common -kms-key-index $KMS_KEY_CUSTODY_INDEX -vault-id $id"
-	write_secret_env "$KMS_VAULT" "VAULT_CUSTODY_ARGS=$common -kms-key-dek $KMS_KEY_CUSTODY_DEK"
-	if ! (match); then # which may end its shell
-		for f in "$KMS_HMAC" "$KMS_VAULT" /etc/xogta/kms/custody-hmac.env /etc/xogta/kms/custody-vault.env; do mv -f "$f" "$f.undone"; done
-		fail "the wrapped keys are not the KV's, or not all a card needs; custody was not touched and stays on the KV ($KEYS holds what was wrapped)"
-	fi
+	write_secret_env "$KMS_HMAC.new" "HMAC_CUSTODY_ARGS=$common -kms-key-index $KMS_KEY_CUSTODY_INDEX -vault-id $id"
+	write_secret_env "$KMS_VAULT.new" "VAULT_CUSTODY_ARGS=$common -kms-key-dek $KMS_KEY_CUSTODY_DEK"
+	match "$new" .new || fail "the services cannot open every wrapped key, or one is not the KV's, or a card needs another; custody was not touched and stays on the KV"
+	mv -T "$new" "$KEYS"
+	# The one that says where custody's keys are is last.
+	mv -f "$KMS_VAULT.new" "$KMS_VAULT"
+	mv -f "$KMS_HMAC.new" "$KMS_HMAC"
 	step "restart on the wrapped keys"
 	# They no longer wait for this host's Vault to be unsealed.
 	for u in hmacsvc vaultsvc; do sed -i '/^Requires=xogta-vault-unseal.service$/d' "$UNITS/xogta-tok-$u.service"; done
@@ -200,6 +220,7 @@ move )
 		back
 		exit 1
 	fi
+	finished=yes
 	check || warn "keep the keys in the KV: one could not be checked against rows"
 	if [ -s "$ROTATE/kms.env" ]; then
 		# Both keys against stored cards, as after a rotation. rotate is the one
@@ -226,8 +247,8 @@ back )
 	# The services checked the KV's keys against rows, so what opens the wrapped
 	# ones goes.
 	check || { warn "a key was not proved by the rows: the wrapped keys and the KMS identities stay here"; exit 0; }
-	rm -rf /etc/xogta/kms/custody-hmac /etc/xogta/kms/custody-vault /etc/xogta/kms/custody-hmac.env.undone /etc/xogta/kms/custody-vault.env.undone \
-		/etc/xogta/kms.pushed/custody-hmac /etc/xogta/kms.pushed/custody-vault /etc/xogta/custody/keys "$KMS_HMAC.undone" "$KMS_VAULT.undone"
+	drop_wrapped
+	rm -rf /etc/xogta/kms.pushed/custody-hmac /etc/xogta/kms.pushed/custody-vault
 	say "removed from this host: the wrapped keys and the KMS identities. Revoke those identities in the KMS, and take KEY_CUSTODY out of the inventory or the next push brings them back" ;;
 check )
 	[ -e "$KMS_HMAC" ] || fail "custody's keys are in its Vault's KV"

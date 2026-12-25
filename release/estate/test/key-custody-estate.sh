@@ -57,7 +57,7 @@ say "four hosts, an operator and a KMS"
 down
 # Full, Docker's disk stops every other container on it as well.
 free=$(docker run --rm ubuntu:24.04 df -m / | awk 'NR == 2 { print $4 }')
-[ "$free" -ge 4000 ] || die "Docker has $free MB of disk left, and this needs 4000"
+[ "$free" -ge 10000 ] || die "Docker has $free MB of disk left; this uses up to 4000 and leaves the rest alone, so it asks for 10000"
 docker build -q -t "$N-box" - >/dev/null <<'BOX'
 FROM ubuntu:24.04
 RUN apt-get update -q && DEBIAN_FRONTEND=noninteractive apt-get install -yq --no-install-recommends \
@@ -193,7 +193,7 @@ must init; must push
 
 say "move"
 if estate key-custody keyring move; then die "moved with an identity that may not open the restricted KEK"; fi
-grep -q "the vault was not touched and stays on its files" "$W/out" || { tail -n 20 "$W/out"; die "the move did not stop before the vault"; }
+grep -q "it was not touched and stays on its files" "$W/out" || { tail -n 20 "$W/out"; die "the move did not stop before the vault"; }
 all_there "after a move that failed"
 echo 'path "transit/decrypt/kr-op" { capabilities = ["update"] }
 path "transit/decrypt/kr-res" { capabilities = ["update"] }' | vk policy write keyring - >/dev/null

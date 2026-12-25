@@ -178,6 +178,22 @@ kms_identity() {
 	write_secret_env "$own.env" $(kms_env "$own")
 }
 
+# comes_up <url> <seconds> <unit>...: waits for the url to answer 200, and stops
+# waiting once systemd has had to start one of the units again three times: what
+# ends it at once, each time, is nothing that waiting mends.
+comes_up() {
+	cu_url=$1 cu_left=$2; shift 2
+	while [ "$cu_left" -gt 0 ]; do
+		wait_http "$cu_url" 1 && return 0
+		for u in "$@"; do
+			n=$(systemctl show "$u" -p NRestarts --value 2>/dev/null || echo 0)
+			[ "${n:-0}" -lt 3 ] || { warn "$u was started ${n} times and ends each time"; return 1; }
+		done
+		cu_left=$((cu_left - 1))
+	done
+	return 1
+}
+
 # files_digest <root> <names>: one digest of every file under them, which two
 # copies share only if they hold the same files with the same contents.
 files_digest() (

@@ -64,13 +64,14 @@ check() {
 	! printf '%s\n' "$lines" | grep -q 'NOT CHECKED\|opens SOME'
 }
 
-# match: the daemon opens every wrapped KEK now, with the vault's own identity,
-# and compares each with its hex file and with rows. The files say what is
-# proved, not the vault that runs: it read them when it started.
+# match [<directory> <state file>]: the daemon opens every wrapped KEK now, with the
+# vault's own identity, and compares each with its hex file and with rows. The
+# files say what is proved, not the vault that runs: it read them when it started.
 match() {
+	in=${1:-$SECRETS/kms} state=${2:-$KMS_STATE}
 	[ -n "$(hex_here)" ] || { warn "there is no hex KEK here to compare with"; return 1; }
-	[ "$(versions "$SECRETS")" = "$(versions "$SECRETS/kms")" ] || {
-		warn "the hex files hold $(versions "$SECRETS" | tr '\n' ' '), the wrapped ones $(versions "$SECRETS/kms" | tr '\n' ' ')"
+	[ "$(versions "$SECRETS")" = "$(versions "$in")" ] || {
+		warn "the hex files hold $(versions "$SECRETS" | tr '\n' ' '), the wrapped ones $(versions "$in" | tr '\n' ' ')"
 		return 1
 	}
 	mlog=$(mktemp)
@@ -79,10 +80,10 @@ match() {
 		# shellcheck disable=SC1091 # written by setup.sh
 		. /etc/xogta/keyring.env
 		# shellcheck disable=SC1090 # written by move
-		. "$KMS_STATE"
+		. "$state"
 		# shellcheck disable=SC1091 # written by kms_identity
 		. /etc/xogta/kms/keyring.env
-		for k in $(hex_here); do eval "$(kek_var "$k")_HEX_FILE=\$SECRETS/\$k"; done
+		for k in $(hex_here); do eval "$(kek_var "$k")_FILE=\$in/\$k $(kek_var "$k")_HEX_FILE=\$SECRETS/\$k"; done
 		set +a
 		# shellcheck disable=SC2086 # KEYRING_CUSTODY_ARGS is flags, one to a word
 		exec "$BIN/artio-keyringd" -match-hex-keks -require-secret-files -kek-version "$(kek_version)" ${KEYRING_CUSTODY_ARGS:-} 2>"$mlog"
@@ -99,14 +100,26 @@ match() {
 back() {
 	for f in "$KMS_STATE" /etc/xogta/kms/keyring.env; do [ ! -e "$f" ] || mv -f "$f" "$f.undone"; done
 	systemctl restart "$UNIT" || true
-	wait_http "$READY" 120 || fail "the vault did not come back on its files either: journalctl -u $UNIT"
+	comes_up "$READY" 120 "$UNIT" || fail "the vault did not come back on its files either: journalctl -u $UNIT"
 	say "the vault is back on its hex files"
+}
+
+# drop_wrapped: the wrapped KEKs and the vault's KMS identity, off this host. Only
+# for a vault that runs on hex files which hold every one of them.
+drop_wrapped() {
+	for v in $(for d in "$SECRETS/kms" "$SECRETS/kms.move"; do [ ! -d "$d" ] || versions "$d"; done | sort -u); do
+		versions "$SECRETS" | grep -qx "$v" || fail "the KEK $v is wrapped in $SECRETS/kms and no hex file holds it: this may be its only form. Nothing has been changed"
+	done
+	rm -rf /etc/xogta/keyring/kms /etc/xogta/keyring/kms.move "$KMS_STATE.new" "$KMS_STATE.undone" \
+		/etc/xogta/kms/keyring /etc/xogta/kms/keyring.env /etc/xogta/kms/keyring.env.undone
 }
 
 case ${1:-} in
 move )
-	# Whatever happens to the operator's side of this.
-	trap 'rm -rf /run/xogta/kms-custodian' EXIT
+	# Whatever happens to the operator's side of this. Until the last step what is
+	# made here is beside what the vault uses, and goes when this ends.
+	finished=no
+	trap 'rm -rf /run/xogta/kms-custodian; [ "$finished" = yes ] || [ -e "$KMS_STATE" ] || drop_wrapped' EXIT
 	trap 'exit 130' INT TERM HUP
 	: "${KEY_CUSTODY:?estate.conf names no KEY_CUSTODY}"
 	: "${KMS_KEY_KEYRING:?estate.conf names no KMS_KEY_KEYRING}" "${KMS_KEY_KEYRING_RESTRICTED:?estate.conf names no KMS_KEY_KEYRING_RESTRICTED}"
@@ -121,8 +134,11 @@ move )
 		env $(kms_env "$CUSTODIAN") "$BIN/artio-keyringd" $args -wrap-kek "$1" -kek-version "$2" -vault-id "$id" ||
 			fail "wrapping the $1 KEK version $2"
 	}
+	# What an earlier try left when its host went down under it.
+	drop_wrapped
 	step "wrap the KEKs of vault $id"
-	install -d -o keyvault -g keyvault -m 0700 "$SECRETS/kms"
+	made_in=$SECRETS/kms.move
+	install -d -o keyvault -g keyvault -m 0700 "$made_in"
 	set --
 	for k in $KEKS; do
 		[ -s "$SECRETS/$k" ] || continue
@@ -137,29 +153,28 @@ move )
 					printf '%s:%s\n' "$(printf '%s' "$v" | tr -d ' ')" "$w"
 				done ;;
 			* ) wrap "$kind" "$version" <"$SECRETS/$k" ;;
-			esac >"$SECRETS/kms/$k.new"
+			esac >"$made_in/$k"
 		) || fail "nothing has been changed"
-		had=1 made=$(grep -c 'artio-wrapped-key-v1\.' "$SECRETS/kms/$k.new" || true)
+		had=1 made=$(grep -c 'artio-wrapped-key-v1\.' "$made_in/$k" || true)
 		case $k in *prior ) had=$(entries "$SECRETS/$k" | grep -c .) ;; esac
 		[ "$made" = "$had" ] || fail "$k holds $had KEK(s) and $made were wrapped; nothing has been changed"
-		chown keyvault:keyvault "$SECRETS/kms/$k.new"; chmod 0400 "$SECRETS/kms/$k.new"
-		mv -f "$SECRETS/kms/$k.new" "$SECRETS/kms/$k"
+		chown keyvault:keyvault "$made_in/$k"; chmod 0400 "$made_in/$k"
 		set -- "$@" "$(kek_var "$k")_FILE=$SECRETS/kms/$k"
 		say "wrapped $k ($made)"
 	done
 	kms_identity keyring keyvault
-	write_secret_env "$KMS_STATE" "KEYRING_CUSTODY_ARGS=$args" "$@"
-	if ! match; then
-		for f in "$KMS_STATE" /etc/xogta/kms/keyring.env; do mv -f "$f" "$f.undone"; done
-		fail "the wrapped KEKs are not the hex ones; the vault was not touched and stays on its files"
-	fi
+	write_secret_env "$KMS_STATE.new" "KEYRING_CUSTODY_ARGS=$args" "$@"
+	match "$made_in" "$KMS_STATE.new" || fail "the vault cannot open every wrapped KEK, or one is not its hex twin; it was not touched and stays on its files"
+	mv -T "$made_in" "$SECRETS/kms"
+	mv -f "$KMS_STATE.new" "$KMS_STATE"
 	step "restart on the wrapped KEKs"
-	if ! systemctl restart "$UNIT" || ! wait_http "$READY" 120; then
+	if ! systemctl restart "$UNIT" || ! comes_up "$READY" 120 "$UNIT"; then
 		unit_log "$UNIT" | tail -n 15 >&2
 		step "it did not come up: go back to the files"
 		back
 		exit 1
 	fi
+	finished=yes
 	check || warn "keep the hex files: a KEK could not be checked against rows"
 	say "the KEKs are opened by $KEY_CUSTODY; the hex files are still in $SECRETS" ;;
 back )
@@ -172,7 +187,8 @@ back )
 	back
 	# Its rows opened with the hex KEKs, so what opens the wrapped ones goes.
 	check || { warn "a KEK was not proved by its rows: the wrapped KEKs and the KMS identity stay here"; exit 0; }
-	rm -rf /etc/xogta/kms/keyring /etc/xogta/kms/keyring.env.undone /etc/xogta/kms.pushed/keyring /etc/xogta/keyring/kms "$KMS_STATE.undone"
+	drop_wrapped
+	rm -rf /etc/xogta/kms.pushed/keyring
 	say "removed from this host: the wrapped KEKs and the KMS identity. Revoke that identity in the KMS, and take KEY_CUSTODY out of the inventory or the next push brings it back" ;;
 check )
 	[ -e "$KMS_STATE" ] || fail "this vault's KEKs are hex files"
