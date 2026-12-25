@@ -2385,7 +2385,7 @@ fence )
 		[ -z "$held" ] || echo "held, with the keys they opened at start:$held"
 	fi
 	if [ -n "$CL" ]; then
-		pg_ctlcluster "$PG_VERSION" "$CL" stop -m fast >/dev/null 2>&1 ||
+		pg_ctlcluster "$PG_VERSION" "$CL" stop -m ${MODE:-fast} >/dev/null 2>&1 ||
 			pg_ctlcluster "$PG_VERSION" "$CL" stop -m immediate >/dev/null 2>&1 || true
 		n=0; until pg_down; do
 			n=$((n + 1)); [ $n -lt 15 ] || fail "$CL is not verifiably stopped: $WHY"; sleep 1
@@ -2394,9 +2394,11 @@ fence )
 	fi ;;
 clear )
 	# Of an install that never opened this vault: the copy of a database nobody was in.
-	! (holds_rows "$CL" "$PORT" "$DB" $TABLES) || fail "$CL on this host has rows; nothing was removed"
-	pg_dropcluster --stop "$PG_VERSION" "$CL" >/dev/null 2>&1 || true
-	rm -rf "/var/lib/postgresql/$PG_VERSION/$CL" "/etc/postgresql/$PG_VERSION/$CL" "$(pg_place "$CL")" "$(pg_place "$CL").cloning"
+	said=$(holds_rows "$CL" "$PORT" "$DB" $TABLES 2>&1) && fail "$CL on this host has rows; nothing was removed"
+	# It is set aside, not removed: one that could not be asked may not be empty.
+	[ -z "$said" ] || echo "$said"
+	pg_set_aside "$CL"
+	rm -rf "$(pg_place "$CL").cloning"
 	echo "cleared: $CL" ;;
 up )
 	if [ -z "$(q "SELECT 1")" ]; then
@@ -2411,7 +2413,7 @@ up )
 promote )
 	[ "$(q "SELECT pg_is_in_recovery()")" = f ] || pg_ctlcluster "$PG_VERSION" "$CL" promote >/dev/null || true
 	n=0; until [ "$(q "SELECT pg_is_in_recovery()")" = f ]; do
-		n=$((n + 1)); [ $n -lt 60 ] || fail "$CL did not leave recovery"; sleep 1
+		n=$((n + 1)); [ $n -lt ${PROMOTE_TRIES:-60} ] || fail "$CL did not leave recovery"; sleep 1
 	done
 	pg_keep_fork "$(pg_data_of "$CL")"
 	echo "promoted: $CL" ;;
@@ -2755,13 +2757,18 @@ pair_decides() {
 			standby/unreachable )
 				V=$d_o CAN=forced SAY="$(of $d_o NAME) does not answer. $(at $d_s) is its standby, and its last row is of $(of $d_s last)"
 				WAY="Bring $(of $d_o NAME) up. If it is lost, or stays down, fence it (power it off, or cut it from the network) and run estate.sh promote $vault --old-primary-is-down=powered-off (or =isolated)"; return ;;
+			primary/damaged )
+				if [ "$USED" = "$d_o" ]; then
+					LOOK=yes SAY="$(at $d_o) $(of $d_o why). $(at $d_s) is a primary, and the services use the damaged one, which may have rows that $(at $d_s) lacks. The last row of $(at $d_s) is of $(of $d_s last)"; by_hand; return
+				fi
+				V=$d_s CAN=settle SAY="$(at $d_s) is the vault's primary. $(at $d_o) $(of $d_o why)" WAY="Run estate.sh rejoin $vault, which makes it again"; return ;;
 			primary/* )
 				V=$d_s CAN=settle SAY="$(at $d_s) is the vault's primary. $(at $d_o) $([ "$d_ot" = none ] && echo "has no copy of it" || of $d_o why)" WAY="Run estate.sh rejoin $vault, which makes it again"
 				host_replaced; return ;;
 			standby/* )
 				# A vault takes rows only while its one standby confirms them.
 				V=$d_o CAN=switch SAY="$(at $d_o) $([ "$d_ot" = none ] && echo "has no database" || of $d_o why). $(at $d_s) holds the vault's data: it is the standby that confirmed every row. Its last is of $(of $d_s last)"
-				WAY="Run estate.sh promote $vault"; host_replaced; return ;;
+				WAY="Run estate.sh promote $vault"; host_replaced; only_if_able $d_s; return ;;
 			* )
 				LOOK=yes SAY="$(at $d_s) $(of $d_s why), and $(at $d_o) has no copy of it" WAY="Restore it from your backup. What is there was not touched"; return ;;
 		esac
@@ -2793,7 +2800,7 @@ pair_decides() {
 				V=$d_p; pair_in_order $d_p $d_s; return
 			elif [ "$(more $d_p)" = 0 ]; then
 				V=$d_s CAN=switch SAY="$(at $d_s), the standby, has rows that the primary lacks, as when $(of $d_p NAME) was brought back from an older image. $(holds $d_s). $(holds $d_p)"
-				WAY="Run estate.sh promote $vault"; [ "$(of $d_s up)" = yes ] || WAY="Do not start $(of $d_s CL) by hand. $WAY"; return
+				WAY="Run estate.sh promote $vault"; [ "$(of $d_s up)" = yes ] || WAY="Do not start $(of $d_s CL) by hand. $WAY"; only_if_able $d_s; return
 			fi
 			SAY="$(at $d_p), the primary, and $(at $d_s), its standby, have gone separate ways" ;;
 	esac
@@ -2821,7 +2828,27 @@ pair_in_order() {
 	else SAY="$SAY, and $(at "$2") follows it" CAN="ok switch"; fi
 	host_replaced
 }
+# only_if_able <A|B>: the side that has to take over, and what is in its way.
+only_if_able() {
+	can_take_over "$1" || { CAN="" LOOK=yes SAY="$SAY. It cannot take over yet: $(why_not "$1")" WAY=$(make_able "$1"); }
+}
 can_take_over() { [ "$(of "$1" startable)" = yes ] && [ "$(of "$1" follows)" != paused ]; }
+
+# is_up <A|B>: now, and not as it was when the facts were read.
+is_up() { if ask_side "$1" ACT=facts | grep -qx up=yes; then echo yes; else echo no; fi; }
+# dump_of <A|B>: the command that saves that side's rows, as root on its host.
+dump_of() { echo "umask 077; su postgres -c 'pg_dump -Fc -p $(of "$1" PORT) $DB' >/root/$vault-$(of "$1" CL).dump"; }
+# why_not <A|B>, and make_able: why a standby cannot take over, and what changes that.
+why_not() {
+	if [ "$(of "$1" log)" != ok ]; then echo "the log it would need to start again was written over"
+	elif [ "$(of "$1" follows)" = paused ]; then echo "its replay is paused"
+	else of "$1" startwhy; fi
+}
+make_able() {
+	if [ "$(of "$1" log)" != ok ]; then echo "Run estate.sh verify, which says what to do"
+	elif [ "$(of "$1" follows)" = paused ]; then echo "On $(of "$1" NAME), run: su postgres -c \"psql -p $(of "$1" PORT) -c 'SELECT pg_wal_replay_resume()'\"  and then estate.sh promote $vault"
+	else echo "On $(of "$1" NAME), take the recovery_target settings out of $(of "$1" CL)'s postgresql.auto.conf (in its data directory) and of its files in /etc/postgresql, and then run estate.sh promote $vault. Do not restart it before"; fi
+}
 
 # host_replaced: the services and their keys are on the vault host alone. One without the
 # file that names the database is a new one, which restore gives back what it needs. A
@@ -2839,7 +2866,7 @@ lost_log() {
 	l_p=$(at "$(other "$1")") l_cl=$(of "$1" CL) l_n=$(of "$1" NAME)
 	if [ "$(of "$1" up)" = yes ]; then
 		SAY="URGENT: $(at "$1"), a standby, has rows that $l_p lacks, and has lost the log it would need to start again: $l_p was brought back from an older image and wrote over it. It still answers. Its last row is of $(of "$1" last)"
-		WAY="Do not stop or restart $l_cl, nor $l_n: a restart loses those rows. Now, 1. on $A_NAME: systemctl stop $UNITS  2. on $l_n: umask 077; su postgres -c 'pg_dump -Fc -p $(of "$1" PORT) $DB' >/root/$vault-$l_cl.dump  Then keep that file off $l_n, and ask for help before anything else is run on this vault"
+		WAY="Do not stop or restart $l_cl, nor $l_n: a restart loses those rows. Now, 1. on $A_NAME: systemctl stop $UNITS  2. on $l_n: $(dump_of "$1")  Then keep that file off $l_n, and ask for help before anything else is run on this vault"
 	else
 		SAY="$(at "$1"), a standby, is stopped and has lost the log it needs to start with all its rows: $l_p wrote over it"
 		WAY="Do not start $l_cl: it would come up with fewer rows. No command mends it. Keep its data directory as it is, and ask for help"
@@ -2848,7 +2875,7 @@ lost_log() {
 
 # by_hand: what a person does when each side may have rows that the other lacks.
 by_hand() {
-	WAY="No command here may drop either. Decide which is the vault's. Then, on the OTHER host, as root, with its cluster (${A_CL} on $A_NAME, ${B_CL} on $B_NAME): pg_ctlcluster ${PG_VERSION:-17} CLUSTER stop; d=\$(readlink -f /var/lib/postgresql/${PG_VERSION:-17}/CLUSTER); mv \"\$d\" \"\$d.kept\"; pg_dropcluster ${PG_VERSION:-17} CLUSTER. After that estate.sh verify says how to go on. Keep that directory: it has the only copy of those rows"
+	WAY="No command here may drop either. Decide which is the vault's. Then, on the OTHER host, as root, with its cluster (${A_CL} on $A_NAME, ${B_CL} on $B_NAME): pg_ctlcluster ${PG_VERSION:-17} CLUSTER stop; d=\$(readlink -f /var/lib/postgresql/${PG_VERSION:-17}/CLUSTER); mv \"\$d\" \"\$d.kept-$(date -u +%Y%m%dT%H%M%SZ)\"; pg_dropcluster ${PG_VERSION:-17} CLUSTER. After that estate.sh verify says how to go on. Keep that directory: it has the only copy of those rows"
 }
 
 # A note in $STATE/fence-audit.log, made before the action it records, so a
@@ -2916,16 +2943,30 @@ repoint() {
 # switch_to <A|B>: that side, a standby that can take over, becomes the primary. The other
 # is stopped first and, stopped, is asked again whether it has anything more.
 switch_to() {
-	T=$1 O=$(other "$1")
+	T=$1 O=$(other "$1") t_had=$(more "$1")
+	# Before anything is stopped, whatever led here.
+	if [ "$(of "$T" log)" != ok ] || ! can_take_over "$T"; then
+		fail "$vault: $(at "$T") cannot take over: $(why_not "$T"). Nothing has been changed. $(make_able "$T")"
+	fi
 	say "$vault: $SAY"
 	step "$vault: hold or stop the vault services, and fence $(at "$O")"
 	promote_on "$A_PUB" ACT=fence CL="''" UNITS="'$UNITS'" || fail "$vault: the services on $A_NAME did not stop; nothing has been promoted. Run estate.sh rejoin $vault, which starts them"
-	if [ "$O_GONE" != yes ] && [ "$(of "$O" kind)" != none ] && ! side "$O" ACT=fence UNITS="''"; then
+	# A clean stop ends with a checkpoint, which goes to the standby. One that is ahead would
+	# write it over its own log, and could not be promoted after that. So this primary, which
+	# has nothing of its own, is stopped without.
+	s_mode=fast; [ "$t_had" = 0 ] || s_mode=immediate
+	if [ "$O_GONE" != yes ] && [ "$(of "$O" kind)" != none ] && ! side "$O" ACT=fence MODE="$s_mode" UNITS="''"; then
 		back_to "$O" "$(at "$O") could not be verified stopped"
 	fi
 	if [ "$O_GONE" != yes ]; then
 		t_was=$(of "$O" kind)
 		both_facts
+		# The old primary went on until it was stopped, and can have written over the log of a
+		# standby that was ahead of it.
+		if [ "$(of "$T" kind)" = standby ] && [ "$(of "$T" log)" != ok ]; then
+			lost_log "$T"
+			fail "$vault: $SAY. Nothing has been promoted. $(at "$O") and the services on $A_NAME are stopped, and stay so: started, that one would write over more. $WAY"
+		fi
 		if [ "$t_was" = primary ] || [ "$t_was" = standby ]; then
 			compare
 			[ "$(more "$O")" = 0 ] || back_to "$O" "$(at "$O") has something that $(at "$T") lacks. $(holds "$O")"
@@ -2940,8 +2981,15 @@ switch_to() {
 	elif [ "$T" = A ]; then A_FACTS=$(facts A); else B_FACTS=$(facts B); fi
 	settle "$T"
 }
-# back_to <A|B> <why>: nothing was promoted, and that side and the services run again.
+# back_to <A|B> <why>: nothing was promoted, and that side and the services run again. Not
+# when the other side has rows that this one lacks: started, it would write its own log over
+# the one that those rows need.
 back_to() {
+	if [ "$t_had" != 0 ]; then
+		b_t=$(other "$1") b_save=""
+		[ "$(is_up "$b_t")" != yes ] || b_save="save its rows to a file now, on $(of "$b_t" NAME): $(dump_of "$b_t"). Then "
+		fail "$vault: $2. Nothing has been promoted. $(at "$b_t") has rows that $(at "$1") lacks, so $(at "$1") and the services on $A_NAME stay stopped. Do not start $(of "$1" CL): it would write over the log of $(of "$b_t" CL). First ${b_save}see why it was not promoted (above, and in its log), and run estate.sh promote $vault again"
+	fi
 	if [ "$(of "$1" kind)" != primary ] || ! side "$1" ACT=up; then fail "$vault: $2. Nothing has been promoted, and the services on $A_NAME are held or stopped. Run estate.sh verify, which says how to go on"; fi
 	promote_on "$A_PUB" ACT=start UNITS="'$START_UNITS'" READY_PORTS="'$READY_PORTS'" || warn "the services on $A_NAME did not come back; start them: systemctl start $START_UNITS"
 	fail "$vault: $2. Nothing has been promoted: $(at "$1") is the primary as before, and the services run on it"
@@ -2991,6 +3039,7 @@ copies_after() {
 		ca_at=${ca_d##*.stale-}
 		case $ca_d in
 			*.removing-* ) ca_why=nothing ;; # it was shown, and its removal cut short
+			*.kept-* ) continue ;;
 			* ) [ "$(printf '%s\n%s\n' "$1" "$ca_at" | sort | head -n 1)" = "$1" ] || continue # of an earlier run
 				ca_why=$(copy_holds "$ca_s" "$ca_d") ;;
 		esac
@@ -3023,6 +3072,8 @@ cmd_discard_copies() {
 		[ -n "${dc_d:-}" ] || continue
 		dc_named=no; for dc_a in "$@"; do [ "$dc_a" != "$dc_d" ] || dc_named=yes; done
 		dc_why=$(copy_holds "$dc_s" "$dc_d")
+		# What a person set aside goes when a person names it.
+		case $dc_d in *.kept-* ) [ "$dc_named" = yes ] || dc_why="it was set aside by hand" ;; esac
 		if [ "$dc_why" = nothing ] || [ "$dc_named" = yes ]; then
 			audit "$vault: removing $dc_d on $(of "$dc_s" NAME) ($dc_size, $dc_date): $([ "$dc_why" = nothing ] && echo "the vault has all that is in it" || echo "named by the operator; $dc_why")"
 			promote_on "$(of "$dc_s" PUB)" ACT=remove DIR="$dc_d" || left=1

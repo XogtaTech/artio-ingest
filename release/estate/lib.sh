@@ -968,7 +968,8 @@ lsn() { printf '%08X%08X' "0x${1%/*}" "0x${1#*/}"; }
 # later <position> <position>: the further one.
 later() { if [ "$(printf '%s\n%s\n' "$(lsn "$1")" "$(lsn "$2")" | sort | tail -n 1)" = "$(lsn "$1")" ]; then echo "$1"; else echo "$2"; fi; }
 
-pg_control() { su postgres -c "/usr/lib/postgresql/$PG_VERSION/bin/pg_controldata '$1'" 2>/dev/null; }
+# With what it says beside it: that the file is damaged is a warning, on stderr from 17 on.
+pg_control() { su postgres -c "/usr/lib/postgresql/$PG_VERSION/bin/pg_controldata '$1'" 2>&1; }
 pg_seg_size() { pg_control "$1" | sed -n 's/^Bytes per WAL segment: *//p'; }
 # pg_history <data directory>: "<timeline> <position>" for each timeline it left, and where.
 pg_history() {
@@ -1002,6 +1003,9 @@ pg_facts() {
 	echo "up=$ft_up"
 	ft_d=$(readlink -f "${ft_l##* }") || ft_d=""
 	pg_dir_facts "$ft_d" "$([ "$ft_up" = no ] || pg_port_of "$1")" "$1"
+	if [ ! -d "$ft_d" ] && ft_s=$(pg_copies | grep "/$1\.stale-" | tail -n 1) && [ -n "$ft_s" ]; then
+		printf 'why=its data directory is not there. %s is beside it: a copy that was cut short had set it aside. If no disk is missing, run pg_dropcluster %s %s on this host\n' "$ft_s" "$PG_VERSION" "$1"
+	fi
 }
 # pg_dir_facts <data directory> [<port, if it is up>] [<cluster>]
 pg_dir_facts() {
@@ -1324,8 +1328,24 @@ pg_may_replace() {
 	if [ "$mr_at" != "$lk_end" ] && [ "$(pg_tail "$lk_data" "$lk_tl" "$mr_at" "$lk_end" "$(pg_port_of "$1")" | head -n 1)" != commits=0 ]; then
 		mr_stop "$1 on this host is ahead of the primary at $2:$3: timeline and position $lk_tl $lk_end here, $lk_ptl $lk_lsn there."
 	fi
-	if [ "$lk_ptl" = "$lk_tl" ] && mr_is kind=standby && mr_is log=ok && mr_is startable=yes && mr_is follows=streaming; then mr_keep=yes; fi
 	rm -f "$lk_pass"
+	if [ "$lk_ptl" = "$lk_tl" ] && mr_is kind=standby && mr_is log=ok && mr_is startable=yes && ! mr_is follows=paused; then pg_keeps "$1" && mr_keep=yes; fi
+	return 0
+}
+
+# pg_keeps <cluster>: whether this standby, which has the primary's history and nothing of
+# its own, follows it, with the settings it is to have. It is given time: an install
+# restarts the primary at this moment, and a copy of the whole database would cost more.
+pg_keeps() {
+	pg_tune "$1" standby
+	pg_heal "$1"
+	pg_conninfo "$(pg_data_of "$1")"
+	pg_ctlcluster "$PG_VERSION" "$1" reload >/dev/null 2>&1 || pg_ctlcluster "$PG_VERSION" "$1" start >/dev/null 2>&1 || true
+	ke_port=$(pg_port_of "$1") ke_n=0
+	until [ "$(su postgres -c "psql -p $ke_port -Atqc 'SELECT status FROM pg_stat_wal_receiver'" 2>/dev/null)" = streaming ]; do
+		ke_n=$((ke_n + 1)); [ "$ke_n" -lt "${PG_KEEP_TRIES:-45}" ] || return 1
+		sleep 2
+	done
 }
 
 # pg_set_aside <cluster>: stops it and takes it out of the list. Its files stay beside where
@@ -1344,9 +1364,9 @@ pg_set_aside() {
 # pg_copies: the data directories that were set aside on this host, one to a line. A name
 # with .removing- is one whose removal was cut short.
 pg_copies() {
-	find "$(dirname "$(pg_place x)")" "/var/lib/postgresql/$PG_VERSION" -maxdepth 1 -type d \( -name '*.stale-*' -o -name '*.removing-*' \) 2>/dev/null | sort -u
+	find "$(dirname "$(pg_place x)")" "/var/lib/postgresql/$PG_VERSION" -maxdepth 1 -type d \( -name '*.stale-*' -o -name '*.kept-*' -o -name '*.removing-*' \) 2>/dev/null | sort -u
 }
-# pg_remove_copy <directory>: for good. Only one that pg_set_aside made, that no cluster and
+# pg_remove_copy <directory>: for good. Only one that was set aside, that no cluster and
 # no process uses, and that has all its files in it.
 pg_remove_copy() {
 	rc_n=$(basename "$1")
@@ -1359,7 +1379,7 @@ pg_remove_copy() {
 	done
 	rc_to=$1
 	case $rc_n in *.removing-* ) ;; * )
-		rc_to="${1%.stale-*}.removing-${1##*.stale-}"
+		rc_to="${1%.*}.removing-${1##*-}"
 		mv -T "$1" "$rc_to"; sync "$(dirname "$1")" ;;
 	esac
 	rm -rf "$rc_to"
@@ -1411,9 +1431,6 @@ pg_create_standby() {
 		pg_may_replace "$cluster" "$primary_host" "$primary_port" "$replpass"
 		if [ "$mr_keep" = yes ]; then
 			say "$cluster follows $primary_host:$primary_port and stays"
-			pg_tune "$cluster" standby
-			pg_heal "$cluster"
-			pg_conninfo "$(pg_data_of "$cluster")"
 			return 0
 		fi
 		pg_set_aside "$cluster"
@@ -1475,12 +1492,18 @@ pg_create_standby() {
 # pg_comes_up <cluster>: starts it, or ends this with what Postgres itself said: systemd
 # only says that it failed.
 pg_comes_up() {
-	pg_ctlcluster "$PG_VERSION" "$1" start >/dev/null 2>&1 && return 0
-	[ -z "$(su postgres -c "psql -p $(pg_port_of "$1") -Atqc 'SELECT 1'" 2>/dev/null)" ] || return 0
-	for cu_l in "/var/log/postgresql/postgresql-$PG_VERSION-$1.log" $(find "$(pg_data_of "$1")/log" -type f 2>/dev/null | sort | tail -n 1); do
-		[ ! -s "$cu_l" ] || { echo "-- $cu_l"; tail -n 12 "$cu_l"; } >&2
+	cu_said=$(pg_ctlcluster "$PG_VERSION" "$1" start 2>&1) || true
+	cu_n=0; until [ -n "$(su postgres -c "psql -p $(pg_port_of "$1") -Atqc 'SELECT 1'" 2>/dev/null)" ]; do
+		cu_n=$((cu_n + 1))
+		if [ "$cu_n" -gt "${UP_TRIES:-60}" ]; then
+			printf '%s\n' "$cu_said" >&2
+			for cu_l in "/var/log/postgresql/postgresql-$PG_VERSION-$1.log" $(find "$(pg_data_of "$1")/log" -type f 2>/dev/null | sort | tail -n 1); do
+				[ ! -s "$cu_l" ] || { echo "-- $cu_l"; tail -n 12 "$cu_l"; } >&2
+			done
+			fail "$1 does not start (what it says is above)"
+		fi
+		sleep 1
 	done
-	fail "$1 does not start (its log is above)"
 }
 
 # pg_conninfo <data directory>: whom pg_create_standby's cluster follows. Appended by this

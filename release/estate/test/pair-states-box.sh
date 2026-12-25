@@ -34,6 +34,7 @@ m_primary_crashed() { pair; stop keyring immediate; }
 m_primary_crashed_ahead() { pair; off_line; here 5432 'INSERT INTO subject VALUES (101)'; stop keyring immediate; }
 m_both_stopped() { pair; stop keyring; stop keyring_standby; }
 m_primary_damaged() { pair; stop keyring immediate; tear keyring; }
+m_primary_control_damaged() { pair; stop keyring; perl -e 'open(F, "+<:raw", $ARGV[0]); seek(F, 100, 0); read(F, $b, 1); seek(F, 100, 0); print F chr(ord($b) ^ 1)' $P/keyring/global/pg_control; }
 m_primary_unreachable() { pair; stop keyring; echo 127.0.0.2 >/tmp/unreachable; }
 m_primary_host_replaced() { pair; drop keyring; rm -f /etc/xogta/keyring/* /etc/xogta/keyring*.env; }
 m_primary_host_replaced_promoted() { m_primary_host_replaced; pg_ctlcluster $PG_VERSION keyring_standby promote; sleep 1; }
@@ -53,9 +54,14 @@ older() { stop keyring; rm -rf $P/keyring; mv /tmp/older $P/keyring; start keyri
 used() { here 5432 'INSERT INTO subject SELECT generate_series(301, 320)'; here 5432 'CREATE TABLE more AS SELECT generate_series(1, 20000)' >/dev/null; }
 m_older_image_standby_stopped() { newer; stop keyring_standby; older; }
 m_older_image() { newer; older; sleep 1; }
+m_older_image_standby_paused() { m_older_image; q 5433 'SELECT pg_wal_replay_pause()' >/dev/null; sleep 1; }
+m_older_image_standby_target() { m_older_image; echo "recovery_target_action = 'promote'" >>$P/keyring_standby/postgresql.auto.conf; }
 m_older_image_used() { newer; stop keyring_standby; older; used; }
 m_older_image_log_lost() { newer; older; used; sleep 7; }
 m_older_image_log_lost_stopped() { m_older_image_log_lost; stop keyring_standby; }
+m_old_primary_back_vacuumed() { lost_power; start keyring; sleep 1; here 5432 'ANALYZE subject'; }
+m_damaged_and_used() { pair; stop keyring; pg_ctlcluster $PG_VERSION keyring_standby promote; sleep 1; tear keyring; }
+m_set_aside_cut() { pair; stop keyring_standby; mv $P/keyring_standby $P/keyring_standby.stale-20260101T000000Z; }
 m_both_used() { promoted; start keyring; sleep 1; here 5432 'INSERT INTO subject SELECT generate_series(301, 320)'; }
 m_promotion_cut() { pair; stop keyring; stop keyring_standby; rm $P/keyring_standby/standby.signal; start keyring; }
 m_two_standbys() { pair; stop keyring; touch $P/keyring/standby.signal; start keyring; }
@@ -83,7 +89,7 @@ now() { echo "rows $(rows 5432)/$(rows 5433), in recovery $(q 5432 'SELECT pg_is
 advice() { grep -a '^error:' /tmp/out | tail -n 1 | grep -o 'estate.sh [a-z-]* keyring[^,.;(]*\|estate.sh install' | head -n 1 | sed -e 's/^estate.sh //' -e 's/ or --to=.*//' -e 's/ to fail back.*//' -e 's/ *$//'; }
 run() { # run <state> <what> <V> <rows> <command> <does>
 	name="$1: $5"; "m_$1"; was=$(seen); cmd="$5 keyring"; [ "$5" != install ] || cmd=install
-	v=$3; if [ "$6" = switch ] && [ "$1" != primary_damaged ] && [ "${1#older}" = "$1" ]; then case $3 in A ) v=B ;; B ) v=A ;; esac; fi
+	v=$3; if [ "$6" = switch ] && [ "${1%_damaged}" = "$1" ] && [ "${1#older}" = "$1" ]; then case $3 in A ) v=B ;; B ) v=A ;; esac; fi
 	rc=0; estate $cmd || rc=$?
 	case $6 in
 	settle | switch )
@@ -125,12 +131,27 @@ by_hand() {
 	case $1 in *"$2"* ) ;; * ) echo "it does not say: $2" >>/tmp/out; return 1 ;; esac
 	how=$(printf '%s\n' "$1" | sed -n 's/.*: \(pg_ctlcluster [0-9]* CLUSTER stop.*pg_dropcluster [0-9]* CLUSTER\)\. .*/\1/p'); [ -n "$how" ] || return 1
 	sh -c "$(printf '%s' "$how" | sed "s/CLUSTER/$3/g")" >>/tmp/out 2>&1 || return 1
-	[ -d "$P/$3.kept" ] || return 1
-	estate verify; next=$(grep -ao 'estate.sh [a-z-]* keyring' /tmp/out | head -n 1 | cut -d' ' -f2-)
-	[ -n "$next" ] && estate $next && ended "$4" "$5" && [ -d "$P/$3.kept" ]
+	kept=$(ls -d "$P/$3".kept-*) || return 1
+	estate verify; grep -q "$kept.* An erasure is not complete" /tmp/out || { echo "verify does not list $kept"; return 1; }
+	 next=$(grep -ao 'estate.sh [a-z-]* keyring' /tmp/out | head -n 1 | cut -d' ' -f2-)
+	[ -n "$next" ] && estate $next && ended "$4" "$5" && [ -d "$kept" ]
 }
 h_old_primary_back_with_rows() { by_hand "$1" "1 rows in subject" keyring B 150; }
 h_older_image_used() { by_hand "$1" "20 rows in subject" keyring B 200; }
+h_old_primary_back_vacuumed() { by_hand "$1" "none of them wrote a row of the vault" keyring B 150; }
+h_damaged_and_used() { by_hand "$1" "the services use the damaged one" keyring B 100; }
+h_set_aside_cut() {
+	drop_it=$(printf '%s\n' "$1" | sed -n 's/.*If no disk is missing, run \(pg_dropcluster [0-9]* [a-z_]*\) on this host.*/\1/p'); [ -n "$drop_it" ] || return 1
+	$drop_it >>/tmp/out 2>&1; estate rejoin keyring && ended A 100
+}
+h_older_image_standby_paused() {
+	resume=$(printf '%s\n' "$1" | sed -n 's/.*On kr-sb, run: \(su postgres.*"\)  and then.*/\1/p'); [ -n "$resume" ] || return 1
+	sh -c "$resume" >>/tmp/out 2>&1; estate promote keyring && ended B 200
+}
+h_older_image_standby_target() {
+	case $1 in *"take the recovery_target settings out of keyring_standby"* ) ;; * ) return 1 ;; esac
+	sed -i '/^recovery_target/d' $P/keyring_standby/postgresql.auto.conf; estate promote keyring && ended B 200
+}
 h_both_used() { by_hand "$1" "20 rows in subject" keyring B 150; }
 h_older_image_log_lost() {
 	case $1 in *"Do not stop or restart keyring_standby"* ) ;; * ) return 1 ;; esac

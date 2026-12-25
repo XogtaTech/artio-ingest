@@ -44,6 +44,8 @@ estate verify; n=$(sed -n 's/^ *copy  *[^:]*:\([^,]*\),.* An erasure is not comp
 estate discard-copies keyring
 [ "$(copies)" = "$P/keyring.stale-20260101T000001Z $P/keyring.stale-20260101T000004Z $P/keyring_standby.stale-20260101T000003Z $P/keyring_standby.stale-20260101T000005Z" ] && ok "discard-copies takes the one that holds nothing, and no other" || bad "discard-copies left $(copies)"
 grep -q "not shut down cleanly" /tmp/out && grep -q "of another database" /tmp/out && ok "and says why each of the others stays" || bad "why the others stay"
+copy keyring_standby.kept-20260101T000006Z keyring_standby.stale-20260101T000003Z; estate discard-copies keyring; [ -d $P/keyring_standby.kept-20260101T000006Z ] && grep -q "set aside by hand" /tmp/out && ok "nor one that a person set aside" || bad "a directory set aside by hand went"
+estate discard-copies keyring $P/keyring_standby.kept-20260101T000006Z; [ ! -e $P/keyring_standby.kept-20260101T000006Z ] && ok "  which goes when it is named" || bad "a directory set aside by hand stays"
 estate discard-copies keyring $P/keyring.stale-20260101T000001Z; case $(copies) in *000001Z* ) bad "a copy that was named stays" ;; * ) ok "one that is named goes" ;; esac
 estate discard-copies keyring $P/keyring_standby.stale-20260101T000005Z; [ -d $P/keyring_standby.stale-20260101T000005Z ] && ok "but none with files elsewhere" || bad "a copy with a tablespace went"
 rm -f $P/keyring_standby.stale-20260101T000005Z/pg_tblspc/16999; pg_ctlcluster $PG_VERSION keyring_standby stop
@@ -126,6 +128,33 @@ steered() {
 }
 steered; (. $E/lib.sh; . /etc/xogta/estate.conf; pg_facts keyring_standby) >/tmp/out 2>&1
 grep -qx log=lost /tmp/out && ok "a log that was written over is known, also where a record of the other history begins at the same place" || bad "a log that was written over"
+
+echo "-- a promotion that fails, and a log lost at the wrong moment"
+until_state() { n=0; until [ "$(q $1 "$2")" = "$3" ] || [ $n -gt 60 ]; do n=$((n + 1)); sleep 0.5; done; }
+PROMOTE_TRIES=3; export PROMOTE_TRIES
+fresh; : >/tmp/no-promote
+if estate promote keyring; then bad "a promotion without effect"; else [ "$(rows 5432)/$(rows 5433)" = 100/100 ] && [ "$(q 5432 'SELECT pg_is_in_recovery()')" = f ] && grep -q "is the primary as before" /tmp/out && ok "of a pair in order: the old primary and the services are back" || bad "a promotion without effect: rows $(rows 5432)/$(rows 5433)"; fi
+rm /tmp/no-promote
+# image: A is from an older one, and only B has 100 of the 200 rows.
+image() {
+	fresh; rm -rf /tmp/older; pg_ctlcluster $PG_VERSION keyring stop -m fast; cp -a $P/keyring /tmp/older; pg_ctlcluster $PG_VERSION keyring start; until_state 5432 "SELECT 1 FROM pg_stat_replication WHERE sync_state = 'sync'" 1
+	q 5432 'INSERT INTO subject SELECT generate_series(101, 200)'; until_state 5433 'SELECT count(*) FROM subject' 200
+	[ "${1:-}" != stopped ] || pg_ctlcluster $PG_VERSION keyring_standby stop -m fast; older "image$(date +%s%N)"
+}
+for b in running stopped; do
+	image $b; : >/tmp/no-promote
+	if estate promote keyring; then bad "a promotion without effect, B $b"; else
+		pg_lsclusters -h | grep -q "keyring  *5432 down" && grep -q "Do not start keyring:" /tmp/out && ok "of a standby that is ahead ($b): the older primary stays stopped, and it says why" || bad "an older primary after a failed promotion, B $b: $(pg_lsclusters -h | awk '{ print $2, $4 }' | xargs)"
+	fi
+	rm /tmp/no-promote
+	estate promote keyring && [ "$(rows 5432)/$(rows 5433)" = 200/200 ] && ok "  and promote again, as it says, has every row" || bad "promote again, B $b: rows $(rows 5432)/$(rows 5433)"
+done
+image running
+printf "su postgres -c \"PGOPTIONS='-c synchronous_commit=local' psql -p 5432 -d keyring -qc 'CREATE TABLE more AS SELECT generate_series(1, 20000)'\"; sleep 8\n" >/tmp/at-fence
+if estate promote keyring; then bad "a log lost before the fence"; else
+	[ "$(rows 5433)" = 200 ] && pg_lsclusters -h | grep -q "keyring  *5432 down" && grep -q "URGENT" /tmp/out && ok "a log that is lost before the primary is stopped: its standby runs on, and how to save its rows is said" || bad "a log lost before the fence: B has $(rows 5433), $(pg_lsclusters -h | awk '{ print $2, $4 }' | xargs)"
+fi
+unset PROMOTE_TRIES
 
 echo "-- hosts of an earlier release"
 fresh; echo 'fail() { echo "error: $*" >&2; exit 1; }' >/opt/xogta/keyring/current/role/lib.sh

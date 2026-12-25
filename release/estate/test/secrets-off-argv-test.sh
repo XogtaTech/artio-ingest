@@ -20,6 +20,10 @@ ESTATE=$HERE/..
 
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
+# The token that generate-root gives back is decoded from stdin, and so is the unseal key.
+c=$(sed 's/^[[:space:]]*#.*//' "$ESTATE/roles/custody/setup.sh")
+if printf '%s\n' "$c" | grep -E 'generate-root .*-decode=("|\$|[^-])|operator unseal .*\$' ; then echo "FAIL a root token or the unseal key is an argument"; exit 1; fi
+printf '%s\n' "$c" | grep -q 'generate-root -decode=- ' || { echo "FAIL generate-root is not decoded from stdin"; exit 1; }
 mkdir -p "$tmp/bin"
 # k3s kubectl: each call's arguments go to $LOG/argv, one per line; for a
 # create, each --from-file=<key>=<path> is checked (mode 0600, directory 0700)

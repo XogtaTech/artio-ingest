@@ -243,7 +243,12 @@ vault_init() {
 
 vault_reset() {
 	systemctl stop vault >/dev/null 2>&1 || true
-	rm -rf /var/lib/vault/*
+	# Beside it, not removed: somebody may have put a backup back there.
+	aside=/var/lib/vault.set-aside-$(date -u +%Y%m%dT%H%M%SZ)
+	mv -T /var/lib/vault "$aside"
+	install -d -o vault -g vault -m 0750 /var/lib/vault
+	sync /var/lib
+	warn "what was in /var/lib/vault is in $aside. If you need nothing of it, remove it"
 	systemctl start vault
 	vault_wait || fail "HashiCorp Vault did not come back after the reset"
 	vault_init
@@ -283,10 +288,14 @@ root_again() {
 		otp=$(vault operator generate-root -generate-otp) &&
 		nonce=$(vault operator generate-root -init -otp="$otp" -format=json | jq -r .nonce) &&
 		token=$(printf '%s' "$VAULT_UNSEAL_KEY" | vault operator generate-root -nonce="$nonce" -format=json - | jq -r '.encoded_root_token // .encoded_token') &&
-		VAULT_ROOT_TOKEN=$(vault operator generate-root -decode="$token" -otp="$otp") || VAULT_ROOT_TOKEN=""
+		VAULT_ROOT_TOKEN=$(printf '%s' "$token" | vault operator generate-root -decode=- -otp="$otp") || VAULT_ROOT_TOKEN=""
 	root_close
 	systemctl stop xogta-generate-root-close.timer >/dev/null 2>&1 || true
-	vault_wait && vault_unseal && [ -n "$VAULT_ROOT_TOKEN" ] || return 1
+	if ! vault_wait || ! vault_unseal || [ -z "$VAULT_ROOT_TOKEN" ]; then
+		# If it was made, it goes now, or with the next install, which revokes earlier ones.
+		[ -z "$VAULT_ROOT_TOKEN" ] || VAULT_TOKEN=$VAULT_ROOT_TOKEN vault token revoke -self >/dev/null 2>&1 || true
+		return 1
+	fi
 	said "a root token was made with the unseal key, to issue the installer's credential; its accessor is $(VAULT_TOKEN=$VAULT_ROOT_TOKEN vault token lookup -format=json | jq -r .data.accessor)"
 }
 root_close # what an install that was killed left open
@@ -308,7 +317,7 @@ elif [ -z "$VAULT_UNSEAL_KEY" ] && [ "${XOGTA_VAULT_RESET:-no}" = yes ]; then
 	# token and DEK this estate has issued.
 	! cards_here ||
 		fail "XOGTA_VAULT_RESET=yes would destroy the keys of the cards in this host's database. Nothing was destroyed. Restore estate-state/<host>/vault-operator.env, which has the unseal key, or /var/lib/vault, from your backup.$KMS_NOTE"
-	warn "XOGTA_VAULT_RESET=yes: destroying the unopenable vault at /var/lib/vault and starting again"
+	warn "XOGTA_VAULT_RESET=yes: setting the unopenable vault at /var/lib/vault aside and starting again"
 	vault_reset
 	say "vault re-initialised"
 elif [ -z "$VAULT_UNSEAL_KEY" ] && vault status -format=json 2>/dev/null | jq -e '.sealed == true' >/dev/null; then
@@ -760,7 +769,13 @@ versions_of() { # the newest there is
 	else vault kv metadata get -format=json "secret/tokenization/$1" | jq -r .data.current_version; fi
 }
 hmac_args=$(unit_flag hmacsvc key-version)
-if [ -n "${K_INDEX_VERSION:-}" ]; then hmac_args=" -key-version $K_INDEX_VERSION"; fi
+if [ -n "${K_INDEX_VERSION:-}" ]; then
+	# For a unit that names none. One that does was set by the last step of a rotation, and an
+	# old line in the inventory would undo that.
+	[ -z "$hmac_args" ] || [ "$hmac_args" = " -key-version $K_INDEX_VERSION" ] ||
+		fail "xogta-tok-hmacsvc runs with$hmac_args, and the inventory has K_INDEX_VERSION=$K_INDEX_VERSION. Nothing was changed: the wrong one gives known cards a second token. If the unit is right, take that line out of the inventory. If the inventory is, change the unit"
+	hmac_args=" -key-version $K_INDEX_VERSION"
+fi
 if [ -z "$hmac_args" ]; then
 	in_use=$(versions_of k_index)
 	# With one, that is it. With more, it is what the service has said at each of its starts.
