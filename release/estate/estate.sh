@@ -904,7 +904,7 @@ cmd_install() {
 			promote_sides "$v"
 			# A host being installed from nothing takes a while to attach.
 			for _ in 1 2 3 4; do
-				promote_on "$B_PUB" ACT=sync CL="$B_CL" PORT="$B_PORT" >"$STATE/.install-sync.$v" 2>&1 && break
+				promote_on "$B_PUB" ACT=sync CL="$B_CL" PORT="$B_PORT" OF_VAULT="$v" >"$STATE/.install-sync.$v" 2>&1 && break
 			done
 		) &
 	done

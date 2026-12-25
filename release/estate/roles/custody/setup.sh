@@ -209,8 +209,11 @@ primary_at=$(db_elsewhere "$CONF/vaultsvc-dsn")
 KMS_NOTE=""
 cards_here() {
 	if [ -e "$KMS_STATE" ]; then
-		if opens_keys && deks_cover; then return 1; fi
-		KMS_NOTE=" This vault's keys are in a KMS, and the key set in $CONF/kms does not open now, or a card is sealed under another DEK, so this Vault may have the only copy."
+		# On a host that replaces a lost one this comes before Postgres, with its client.
+		command -v psql >/dev/null 2>&1 || pg_install >/dev/null
+		if ! opens_keys; then KMS_NOTE=" This vault's keys are in a KMS, and the key set in $CONF/kms does not open now, so this Vault may have the only copy."
+		elif ! deks_cover; then KMS_NOTE=" This vault's keys are in a KMS, and the database at ${primary_at:-this host} did not say that every card is sealed under a DEK of the key set, so this Vault may have the only copy."
+		else return 1; fi
 	fi
 	[ -z "$primary_at" ] || return 0
 	holds_rows custody "$PG_PORT" tokenization vault pan_index index_key_check

@@ -59,8 +59,16 @@ why() {
 		on $b 'for p in 5432 5433; do su postgres -c "psql -p $p -d postgres -Atc \"SELECT inet_server_port(), current_setting(\$\$port\$\$), pg_is_in_recovery(), current_setting(\$\$synchronous_standby_names\$\$), (SELECT string_agg(application_name || state || sync_state, \$\$ \$\$) FROM pg_stat_replication)\"" 2>/dev/null; done' | sed "s/^/-- $b: /" || true
 	done
 } 2>&1
-on() { docker exec -i "$N-$1" bash -c "$2"; }
-estate() { docker exec -i -e ONLY -w /work "$N-op" sh estate.sh "$@" >"$W/out" 2>&1; }
+# Nothing here waits for ever: what takes longer than it can is ended, and says what it was.
+limited() { # limited <seconds> <what> <docker exec's arguments up to the container> -- <command>...
+	local most=$1 what=$2 rc=0; shift 2
+	local where=(); while [ "$1" != -- ]; do where+=("$1"); shift; done; shift
+	docker exec -i "${where[@]}" timeout -k 10 "$most" "$@" || rc=$?
+	case $rc in 124 | 137 ) echo "FAIL after $most seconds, the limit: $what" | tee -a "$W/out" >&2 ;; esac
+	return $rc
+}
+on() { limited 600 "on $1: ${2:0:200}" "$N-$1" -- bash -c "$2"; }
+estate() { limited 1200 "estate.sh $*" -e ONLY -w /work "$N-op" -- sh estate.sh "$@" >"$W/out" 2>&1; }
 export ONLY
 must() { estate "$@" || { { grep -n "error\|waiting for\|warning" "$W/out"; tail -n 25 "$W/out"; } >&2; die "estate.sh $*"; }
 	case $1 in promote | rejoin | install ) tidy_copies ;; esac
@@ -139,7 +147,7 @@ curl -s --cacert $T/ca.pem --cert $T/host.crt --key $T/host.key -H content-type:
   -H "authorization: Bearer $(jq -r 'keys[0]' /etc/xogta/custody/gw-principals.json)" "https://$THIS_BIND_IP:8443/v1/$1" -d "$2"
 CU
 docker cp -q "$W/kr.sh" "$N-kr:/root/ask.sh"; docker cp -q "$W/cu.sh" "$N-cu:/root/ask.sh"
-ask() { docker exec -i "$N-$1" bash /root/ask.sh "$2" "$3" | tee "$W/asked"; }
+ask() { limited 60 "asking $1 for $2" "$N-$1" -- bash /root/ask.sh "$2" "$3" | tee "$W/asked"; }
 seal() { ask kr encrypt "{\"dataset\":\"d\",\"subjects\":[\"$1\"],\"values\":[\"$2\"]${3:-}}" | jq -r '.values[0] // empty'; }
 opens() { # opens <subject> <sealed> <value> <when>
 	local body="{\"subjects\":[\"$1\"],\"values\":[\"$2\"]}" got
@@ -223,7 +231,7 @@ login() { # login <kms> <name> <directory on op> <encrypt|decrypt>/<key>...
 as_written() {
 	local what; what=$(awk -v m="<!-- steps: $1 -->" '$0 == m { on = 1; next } on && /^    / { print substr($0, 5); n = 1; next } on && n && !/^    / { exit }' "$DOC" | sed -n "${3:-p}")
 	[ -n "$what" ] || die "docs/ESTATE.md has no steps marked $1"
-	docker exec -i -w "$2" "$N-op" bash -euc "$what" < <(yes yes 2>/dev/null) >"$W/out" 2>&1 || { tail -n 30 "$W/out" >&2; die "docs/ESTATE.md, the steps marked $1"; }
+	limited 1800 "docs/ESTATE.md, the steps marked $1" -w "$2" "$N-op" -- bash -euc "$what" < <(yes yes 2>/dev/null) >"$W/out" 2>&1 || { tail -n 30 "$W/out" >&2; die "docs/ESTATE.md, the steps marked $1"; }
 	tidy_copies
 }
 for k in a b; do
@@ -254,6 +262,34 @@ path "transit/decrypt/keyring-restricted" { capabilities = ["update"] }
 P
 }
 right b
+# waited <what> <command>...: how long somebody new had to wait while it ran: both vaults are
+# asked for a new person and a new card all the time, and the longest pause between two that
+# were served is said. That is what a caller sees, with the time that the vault says it took.
+cat >"$W/mint.sh" <<'M'
+rm -f /root/stop /root/served; n=0
+while [ ! -e /root/stop ]; do
+	n=$((n + 1))
+	case $1 in
+		kr ) ok=$(bash /root/ask.sh encrypt "{\"dataset\":\"d\",\"subjects\":[\"waiting:$2-$n\"],\"values\":[\"x\"]}" | jq -r '.values[0] // empty' 2>/dev/null) ;;
+		* ) ok=$(bash /root/ask.sh tokenize "{\"pans\":[\"$(sed -n "${n}p" /root/cards)\"]}" | jq -r '.tokens[0] // empty' 2>/dev/null) ;;
+	esac
+	[ -z "$ok" ] || date +%s.%N >>/root/served
+	sleep 0.1
+done
+M
+round=0
+waited() {
+	local what=$1 b; shift; round=$((round + 1))
+	python3 -c "
+for i in range(4000):
+    b='5%06d%08d' % ($round, i); s=sum((d*2-9 if d>4 else d*2) if i%2==0 else d for i,d in enumerate(map(int, reversed(b)))); print(b+str((10-s%10)%10))" | on cu 'cat >/root/cards'
+	for b in kr cu; do on $b 'cat >/root/mint.sh' <"$W/mint.sh"; docker exec -d "$N-$b" bash /root/mint.sh $b $round; done
+	sleep 3; "$@"; sleep 5
+	for b in kr cu; do on $b 'touch /root/stop'; done; sleep 2
+	for b in kr cu; do
+		echo "wait $what: $b $(on $b 'cat /root/served' | awk 'NR > 1 && $1 - last > most { most = $1 - last } { last = $1 } END { printf "%.1f s at most without somebody new, %d served", most, NR }'); its restart took $(on $b 'cat /etc/xogta/key-custody-*.took') s"
+	done
+}
 kms_of() { on "$1" "sh /opt/xogta/$2/current/role/key-custody.sh kms $3"; }
 
 say "move"
@@ -261,7 +297,9 @@ if estate key-custody keyring move vault-a; then die "moved with a login that ma
 grep -q "stays on its files" "$W/out" || { tail -n 20 "$W/out"; die "the move did not stop before the vault"; }
 all_there "after a move that failed"
 right a
-for v in keyring custody; do must key-custody "$v" move vault-a; must key-custody "$v" back; done
+both() { local v; for v in keyring custody; do must key-custody "$v" "$@"; done; }
+waited "move, from files" both move vault-a
+waited "back, to files" both back
 on kr '! ls -d /etc/xogta/keyring/kms /etc/xogta/keyring-kms.env 2>/dev/null' || die "back left the key set on kr"
 on cu '! ls -d /etc/xogta/custody/kms /etc/xogta/custody-kms.env 2>/dev/null' || die "back left the key set on cu"
 all_there "moved, and back"
@@ -318,7 +356,7 @@ switched() { # as in docs/ESTATE.md; the files are carried between the machines
 	docker exec "$N-op" sh -c 'cp /work/estate-state/kr/request-keyring-switch /work/estate-state/cu/request-custody-switch /approver/a/'
 	as_written approve-switch /approver/a
 	docker exec "$N-op" sh -c 'cp /approver/a/approval-* /work/'
-	as_written switch /work
+	waited "switch, with a check after each" as_written switch /work
 	[ "$(kms_of kr keyring current)$(kms_of cu custody current)$(kms_of kr keyring previous)" = vault-bvault-bvault-a ] || die "the vaults are not on the second KMS"
 }
 refuses "a move that nobody approved" "nothing was moved" key-custody keyring switch vault-b approval
@@ -329,7 +367,7 @@ all_there "on the second KMS"; new_ones 5 "on the second KMS"
 say "the new KMS held to ransom"
 docker pause "$N-kms-b" >/dev/null
 all_there "while it is down"
-as_written ransomware /work
+waited "back, with the new KMS down" as_written ransomware /work
 docker unpause "$N-kms-b" >/dev/null
 [ "$(kms_of kr keyring current)$(kms_of cu custody current)" = vault-avault-a ] || die "the vaults are not back on the first KMS"
 all_there "back on the first KMS"; new_ones 6 "back on the first KMS"

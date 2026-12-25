@@ -226,7 +226,7 @@ echo "HMAC_CUSTODY_ARGS='-key-set $S'" >/etc/xogta/custody-kms.env
 touch /tmp/kms-up
 no_keys "custody: nor with the keys in a KMS and the key set lost" "may have the only copy" XOGTA_VAULT_RESET=yes
 touch $S/k_index.1 $S/dek.1; rm /tmp/kms-up
-no_keys "custody: nor when the key set does not open" "may have the only copy" XOGTA_VAULT_RESET=yes
+no_keys "custody: nor when the key set does not open" "does not open now, so this Vault may have the only copy" XOGTA_VAULT_RESET=yes
 (. $E/lib.sh; touch /tmp/kms-up; export CONF=/etc/xogta/custody BIN=/tmp/bin VAULT_TOKEN=installer
 	sed -n '/^opens_keys() {/,/^}/p' $E/roles/custody/setup.sh >/tmp/opens.sh; . /tmp/opens.sh; opens_keys) &&
 	ok "custody: the installer's own Vault token is not used on the KMS" || bad "custody: the installer's Vault token went to the KMS"
