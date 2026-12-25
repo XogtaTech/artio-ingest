@@ -14,6 +14,18 @@
   upgrade, and turn the same ones on again.
 
 ### Fixed
+- Estate installer: `install`, `up` and an upgrade could replace a vault's database.
+  After a failover the standby's host was cloned again, which took the promoted
+  primary out of service. On a vault host replaced by an empty one the standby was
+  cloned from the new and empty database, and the install reported success. Both are
+  refused before any host is touched, and the clone itself is only made from a primary
+  that is the same database. **Fail a vault back before you upgrade.** What an earlier
+  release replaced is still on the standby host, in a directory ending in
+  `.stale-<time>`.
+- Estate installer: an install made new keys beside rows that only the lost ones open:
+  the KEKs, or `k_index` and the DEK when HashiCorp Vault was empty or
+  `XOGTA_VAULT_RESET=yes` was given. It asks the database first, and makes none when
+  there are rows or it cannot be asked.
 - Estate installer: `estate.sh job` on a job already registered put back the
   defaults of everything it does not set, among them the `recovery_policy` an
   operator had given it in Orchestra, its time limit, and whether it was
@@ -24,6 +36,8 @@
   `orchestra` or `agent` role, and `docs/ESTATE.md` describes it.
 
 ### Documentation
+- `docs/ESTATE.md` said that a lost vault host is reinstalled against the promoted
+  database. No command does that yet; it says what to keep until one does.
 - `docs/ESTATE.md` says how to upgrade an estate, and to pause scheduled jobs
   while it is done.
 - `docs/ESTATE.md` says how a job that leaves no evidence ends since Orchestra

@@ -157,6 +157,12 @@ Change `VERSION` in the inventory, then:
     sh estate.sh verify
     sh estate.sh resume
 
+A vault that failed over has to be failed back first (`sh estate.sh promote custody`,
+or `keyring`): an install makes the vault host's database the primary again and clones
+the standby from it. `install` and `up` ask both hosts of each vault what they hold
+before they touch any, and refuse when the pair is the other way round, or when one of
+them does not answer.
+
 `install` upgrades the Master before the Agents, which Orchestra needs; keep
 that order if you go host by host with `ONLY`. It restarts the vaults, the
 object store, the Master and each Agent in turn, and a load that is under way
@@ -254,9 +260,17 @@ Some secrets must not come from the operator's machine, and these do not:
 | Postgres replication and application passwords | each vault host | recoverable; reinstall regenerates them |
 | the FF1 key | the source host, once (`/etc/xogta/source-secrets/fpe-key`, 0400) | FPE columns cannot be reproduced |
 
-The `/etc/xogta/keyring/` directory (the KEKs, DSN and API token, one 0400 file
-each) and `estate-state/<custody host>/vault-operator.env` are the two things
-worth backing up the way an HSM partition would be.
+Back these up the way an HSM partition would be:
+
+- keyring host: `/etc/xogta/keyring/` (the KEKs, DSN and API token, one 0400 file
+  each), `/etc/xogta/keyring.env`, `keyring-db.env` and `keyring-pg.env`;
+- custody host: `/var/lib/vault`, which holds `k_index` and the DEK, and
+  `/etc/xogta/custody-pg.env`;
+- `estate-state/<custody host>/vault-operator.env`, which has the unseal key.
+
+An install makes a key only for a vault without rows. When there are rows and the key
+is missing, or the database cannot be asked, it makes none and says what to restore.
+`XOGTA_VAULT_RESET=yes` is refused beside cards for the same reason.
 
 ## Disks
 
@@ -570,11 +584,27 @@ override is only accepted for an old primary that cannot be reached; one that
 answers is fenced by stopping it.
 
 The vault services and custody's HashiCorp Vault live on the vault host, so
-this covers the loss of the vault's database, not of the vault host itself:
-a lost vault host is a reinstall of that host against the promoted database
-(the override promotes the standby and stops there).
+this covers the loss of the vault's database, not of the vault host itself
+("Losing a vault host", below).
 The rebuild copies the whole database, and the old primary's data directory
 is kept beside it as `<cluster>.stale-<time>`; budget the disk for both.
+
+### Losing a vault host
+
+When the vault host itself is gone, its standby has the database and your backup has
+the keys. **This release has no command that puts the two together on a new host.** An
+install would make a new and empty vault there, so `install` refuses on an empty vault
+host whose standby holds data, promoted or not. Until a release brings that command:
+
+- Leave the standby host as it is, and running. It holds the vault's only database. Do
+  not install it again, drop its cluster, or free its disk.
+- Keep the backup of the keys ("What each host generates for itself", above) and
+  `estate-state`. The database cannot be read without them.
+- The vault serves nothing meanwhile: no key, token or reveal.
+
+An install by v1.10.7 or earlier did replace such a database. What it replaced is still
+on that host, beside the new one, as
+`/srv/pg/postgresql/<version>/<vault>_standby.stale-<time>`. Do not delete it.
 
 ## Reading data back: reveal
 

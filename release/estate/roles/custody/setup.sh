@@ -191,6 +191,10 @@ unseal_key_here() {
 }
 [ -n "$VAULT_UNSEAL_KEY" ] || VAULT_UNSEAL_KEY=$(unseal_key_here || true)
 
+# cards_here: whether this host's database holds cards, which only the keys that
+# were there open. No key is made, and no Vault destroyed, beside them.
+cards_here() { holds_rows custody "$PG_PORT" tokenization vault pan_index; }
+
 vault_init() {
 	out=$(vault operator init -key-shares=1 -key-threshold=1 -format=json)
 	VAULT_UNSEAL_KEY=$(printf '%s' "$out" | jq -r '.unseal_keys_b64[0]')
@@ -203,6 +207,8 @@ vault_init() {
 }
 
 if vault status -format=json 2>/dev/null | jq -e '.initialized == false' >/dev/null; then
+	! cards_here ||
+		fail "the database on this host holds cards, and HashiCorp Vault at /var/lib/vault is empty. Nothing was made: new keys would give every card a second token and open none. Restore /var/lib/vault from your backup."
 	vault_init
 	say "vault initialised"
 elif [ -z "$VAULT_UNSEAL_KEY" ] && [ "${XOGTA_VAULT_RESET:-no}" = yes ]; then
@@ -212,6 +218,8 @@ elif [ -z "$VAULT_UNSEAL_KEY" ] && [ "${XOGTA_VAULT_RESET:-no}" = yes ]; then
 	# anybody can read — but it is opt-in, and it says what it is doing,
 	# because the same command against a working vault would destroy every
 	# token and DEK this estate has issued.
+	! cards_here ||
+		fail "XOGTA_VAULT_RESET=yes would destroy the keys of the cards in this host's database. Nothing was destroyed. Restore estate-state/<host>/vault-operator.env, which has the unseal key, or /var/lib/vault, from your backup."
 	warn "XOGTA_VAULT_RESET=yes: destroying the unopenable vault at /var/lib/vault and starting again"
 	systemctl stop vault >/dev/null 2>&1 || true
 	rm -rf /var/lib/vault/*
@@ -363,10 +371,13 @@ step "key material and policies"
 # version of each: a KV version is a key generation, and k2 exists only after a
 # rotation makes it. Asked of the metadata: the installer may create a key
 # but never read one.
-vault kv metadata get secret/tokenization/k_index >/dev/null 2>&1 ||
-	vault kv put secret/tokenization/k_index key="$(rand_hex 32)" >/dev/null
-vault kv metadata get secret/tokenization/dek >/dev/null 2>&1 ||
-	vault kv put secret/tokenization/dek key="$(rand_hex 32)" >/dev/null
+for key in k_index dek; do
+	said=$(vault kv metadata get "secret/tokenization/$key" 2>&1) && continue
+	case $said in *"No value found"* ) ;; * ) fail "Vault did not say whether it holds $key, so none was made: $said" ;; esac
+	! cards_here ||
+		fail "the database on this host holds cards, and Vault holds no $key. None was made: a new one would give every card a second token, or open none. Restore /var/lib/vault from your backup."
+	vault kv put "secret/tokenization/$key" key="$(rand_hex 32)" >/dev/null
+done
 
 # The capability split, as policy. This is the part the code cannot do for
 # itself: the two services must be unable to hold each other's key, and here

@@ -190,8 +190,10 @@ keyring_put() {
 
 # 1. What a new host does not have yet. The KEKs only on a host that has never
 # had any: an env file without them, or one KEK without the other, means
-# something was lost, and generating would hide it.
+# something was lost, and generating would hide it. So does a key in the database.
 if [ ! -s "$SECRETS/kek" ] || [ ! -s "$SECRETS/kek-restricted" ]; then
+	! holds_rows keyring "$PG_PORT" keyring subject retained_copy ||
+		fail "the database holds keys that the KEKs wrapped, and a KEK is missing from $SECRETS. No KEK was made: a new one would make them unreadable. Restore $SECRETS from your backup."
 	[ ! -e "$SECRETS/kek" ] && [ ! -e "$SECRETS/kek-restricted" ] && [ ! -e "$ENVFILE" ] ||
 		fail "a KEK is missing from $SECRETS (and $ENVFILE does not hold it). Restore it from backup; generating a new one would make every wrapped key in the database unreadable."
 	keyring_put kek "$(rand_hex 32)"

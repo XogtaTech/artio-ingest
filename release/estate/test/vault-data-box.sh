@@ -1,0 +1,190 @@
+#!/bin/sh
+# The inside of vault-data-test.sh.
+set -u
+export DEBIAN_FRONTEND=noninteractive HOME=/root PG_VERSION=16 PG_BASEBACKUP_TRIES=3
+E=/estate B=/usr/local/bin fails=0
+(apt-get update -q; apt-get install -yq --no-install-recommends postgresql-common; sed -i 's/^#*create_main_cluster.*/create_main_cluster = false/' /etc/postgresql-common/createcluster.conf
+	apt-get install -yq --no-install-recommends postgresql-16 openssl jq curl python3) >/tmp/apt.log 2>&1 || { tail -5 /tmp/apt.log; exit 1; }
+mkdir -p /etc/xogta/tls /etc/xogta/keyring /srv/pg /work /opt/xogta/release /opt/xogta/keyring/current/role
+cp $E/lib.sh /opt/xogta/keyring/current/role/
+(
+	cd /etc/xogta/tls || exit
+	openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj /CN=ca -keyout ca.key -out ca.pem
+	openssl req -newkey rsa:2048 -nodes -subj /CN=h -keyout host.key -out h.csr
+	printf 'subjectAltName=IP:127.0.0.1,IP:127.0.0.2,IP:127.0.0.3,DNS:localhost\n' >x
+	openssl x509 -req -in h.csr -CA ca.pem -CAkey ca.key -CAcreateserial -days 2 -extfile x -out host.crt
+) 2>/dev/null
+# Which of the two hosts this is, ssh says. Neither is 127.0.0.1, which to estate.sh
+# means a pair that shares a host.
+cat >/etc/xogta/estate.conf <<'X'
+THIS_BIND_IP=${FAKE_HOST:-127.0.0.2}
+KEYRING_STANDBY_IP=127.0.0.3
+STANDBY_OF=keyring STANDBY_PRIMARY_IP=127.0.0.2 STANDBY_PG_PORT=5433
+PG_VERSION=16
+X
+printf 'KEYRING_REPL_PASS=pw\nARTIO_KEYRING_API_TOKEN=t\n' >/etc/xogta/secrets.env
+cat >/work/estate.inventory <<'X'
+ESTATE_NAME=t
+VERSION=1
+ARCH=arm64
+SSH_USER=root
+TRANSPORT=vlan
+PRIVATE_CIDR=127.0.0.0/24
+HOSTS="
+kr    keyring 127.0.0.2 127.0.0.2
+kr-sb standby 127.0.0.3 127.0.0.3 STANDBY_OF=keyring STANDBY_PG_PORT=5433
+"
+X
+cat >$B/ssh <<'X'
+#!/bin/sh
+for a in "$@"; do last=$a; case $a in root@*) h=${a#root@} ;; esac; done
+[ "$h" != "$(cat /tmp/unreachable 2>/dev/null)" ] || exit 255
+FAKE_HOST=$h; export FAKE_HOST
+exec sh -c "$last"
+X
+printf '#!/bin/sh\necho 200\n' >$B/curl
+printf '#!/bin/sh\ncase $1 in is-active ) exit 3 ;; esac\nexit 0\n' >$B/systemctl
+printf '#!/bin/sh\nexit 0\n' >$B/ssh-keyscan
+# Starting a cluster that is up is no error where systemd does it.
+cat >$B/pg_ctlcluster <<'X'
+#!/bin/sh
+rc=0; /usr/bin/pg_ctlcluster "$@" || rc=$?
+[ "$rc" != 2 ] || [ "$3" != start ] || rc=0
+exit $rc
+X
+part() { sed -n "/$2/,/$3/p" "$E/roles/$1/setup.sh" | sed '$d'; }
+{
+	echo 'set -eu; . /estate/lib.sh; . /etc/xogta/estate.conf; . /etc/xogta/secrets.env'
+	echo 'TLS=/etc/xogta/tls PG_PORT=5432 PG_STANDBY_PORT=5433 PG_REPL_PASS=pw STATE=/var/lib/keyring ENVFILE=/etc/xogta/keyring.env KEYRING_POOL_MAX_CONNS=8'
+	echo 'pg_numa_interleave() { :; }; pg_tune() { :; }'
+	part keyring '^if \[ -n "${KEYRING_STANDBY_IP' '^# 2. The env file'
+	echo 'echo >"$ENVFILE"'
+} >/tmp/keyring.sh
+{
+	echo 'set -eu; . /estate/lib.sh; . /etc/xogta/estate.conf; REPL_PASS=pw PRIMARY_PORT=5432 PORT=5433; pg_numa_interleave() { :; }; pg_tune() { :; }'
+	part standby '^step "base backup"' '^step "metrics"'
+} >/tmp/standby.sh
+cat >/opt/xogta/release/install.sh <<'X'
+echo "$2" >>/tmp/installed
+sh "/tmp/$2.sh"
+X
+chmod +x $B/*
+q() { su postgres -c "psql -p $1 -d keyring -qtAc \"$2\"" 2>/dev/null; }
+rows() { q "$1" 'SELECT count(*) FROM subject' || true; }
+estate() { : >/tmp/installed; (cd /work && sh $E/estate.sh "$@") >/tmp/out 2>&1; }
+ok() { echo "ok   $1"; }
+bad() { echo "FAIL $1"; tail -n 8 /tmp/out | sed 's/^/     /'; fails=$((fails + 1)); }
+must() { "$@" || { bad "$*"; exit 1; }; }
+drop() { for c in "$@"; do pg_dropcluster --stop $PG_VERSION "$c" 2>/dev/null; rm -rf /srv/pg/postgresql/*/"$c" /srv/pg/postgresql/*/"$c".stale-*; done; }
+# A pair with 100 rows, by the installer itself.
+fresh() {
+	drop keyring keyring_standby; rm -f /etc/xogta/keyring/* /etc/xogta/keyring*.env
+	mkdir -p /work/estate-state; must estate install
+	q 5432 'CREATE TABLE subject (id int); INSERT INTO subject SELECT generate_series(1, 100); GRANT ALL ON subject TO keyvault_app'
+	kek=$(cat /etc/xogta/keyring/kek)
+}
+# refused <what> <words> <command>...: with both databases as they were and nothing
+# run on a host.
+refused() {
+	what=$1 words=$2 was="$(rows 5432)/$(rows 5433)"; shift 2
+	if estate "$@"; then bad "$what: it went through, with rows $was before and $(rows 5432)/$(rows 5433) after"; return; fi
+	[ "$(rows 5432)/$(rows 5433)" = "$was" ] || { bad "$what: rows were $was and are $(rows 5432)/$(rows 5433)"; return; }
+	[ ! -s /tmp/installed ] || { bad "$what: roles were run: $(xargs </tmp/installed)"; return; }
+	grep -q -- "$words" /tmp/out && ok "$what" || bad "$what: refused without saying '$words'"
+}
+again() { if estate install && [ "$(rows 5432)/$(rows 5433)" = "$1" ]; then ok "$2"; else bad "$2: rows $(rows 5432)/$(rows 5433)"; fi; }
+
+fresh; ok "a first install, with no cluster on either host"
+again 100/100 "an install over a healthy pair"
+
+echo "-- failed over"
+must estate promote keyring; q 5433 'INSERT INTO subject SELECT generate_series(101, 150)'; sleep 1
+for c in "install" "up"; do refused "$c on a failed-over pair" "Run estate.sh promote keyring to fail back" "$c"; done
+ONLY=kr-sb; export ONLY; refused "ONLY the promoted host" "to fail back" install; unset ONLY
+echo 127.0.0.3 >/tmp/unreachable; refused "a standby host that cannot be asked" "kr-sb does not say" install; rm /tmp/unreachable
+pg_ctlcluster $PG_VERSION keyring_standby stop -m fast
+estate install && bad "a promoted primary that is down: it went through" || { grep -q "to fail back" /tmp/out && ok "a promoted primary that is down still counts" || bad "a promoted primary that is down"; }
+pg_ctlcluster $PG_VERSION keyring_standby start
+if must estate promote keyring && [ "$(rows 5432)/$(rows 5433)" = 150/150 ]; then ok "failed back"; else bad "failed back"; fi
+again 150/150 "and installed"
+
+echo "-- the vault host replaced by an empty one"
+drop keyring; rm -f /etc/xogta/keyring/* /etc/xogta/keyring*.env
+refused "its standby was not promoted" "holds no database and kr-sb holds the vault's (standby)" install
+pg_ctlcluster $PG_VERSION keyring_standby promote; sleep 2
+refused "its standby was promoted" "holds no database and kr-sb holds the vault's (primary)" install
+if [ -s /etc/xogta/keyring/kek ] && [ "$(cat /etc/xogta/keyring/kek)" != "$kek" ]; then bad "a new KEK was made for the lost vault"; else ok "no new KEK was made"; fi
+
+echo "-- below estate.sh: the clone itself, and rejoin"
+fresh
+clone() { (. $E/lib.sh; . /etc/xogta/estate.conf; pg_tune() { :; }; sleep() { :; }; pg_create_standby keyring_standby 5433 127.0.0.1 "$1" pw) >/tmp/out 2>&1; }
+drop keyring
+clone 5432 && bad "cloned from nothing" || { [ "$(rows 5433)" = 100 ] && grep -q "does not answer" /tmp/out && ok "a standby is kept while its primary does not answer" || bad "a standby whose primary does not answer"; }
+(. $E/lib.sh; . /etc/xogta/estate.conf; pg_tune() { :; }; pg_create_primary keyring 5432 pw; pg_tls keyring; pg_ctlcluster $PG_VERSION keyring restart) >/dev/null 2>&1
+clone 5432; [ "$(rows 5433)" = 100 ] && grep -q "is another" /tmp/out && ok "a standby is kept beside another database" || bad "a standby beside another, empty database"
+fresh
+must estate promote keyring
+sed -i 's/127.0.0.3:5433/localhost:5432/' /etc/xogta/keyring/dsn # an unfinished one: promote ends it, and rebuilds
+if estate promote keyring && [ "$(rows 5432)/$(rows 5433)" = 100/100 ] && [ "$(q 5433 'SELECT pg_is_in_recovery()')" = f ]; then ok "promote still rebuilds the side it fenced"; else bad "promote no longer rebuilds"; fi
+
+echo "-- the KEKs lost, and the rows not"
+fresh
+kek_part() { (echo 'set -eu; . /estate/lib.sh; . /etc/xogta/secrets.env; PG_PORT=5432 ENVFILE=/etc/xogta/keyring.env'; part keyring '^SECRETS=\/etc' '^if \[ ! -s "\$SECRETS\/api-token"') >/tmp/kek.sh; sh /tmp/kek.sh >/tmp/out 2>&1; }
+no_kek() { # no_kek <what> <words>
+	rm -f /etc/xogta/keyring/kek* /etc/xogta/keyring.env
+	if kek_part; then bad "$1: a KEK was made"; elif ls /etc/xogta/keyring/kek* >/dev/null 2>&1; then bad "$1: refused, and a KEK was made"; else grep -q "$2" /tmp/out && ok "$1" || bad "$1"; fi
+}
+no_kek "keyring: no KEK is made beside rows" "holds keys that the KEKs wrapped"
+mv /etc/postgresql/$PG_VERSION/keyring/pg_hba.conf /tmp/; echo 'local all all reject' >/etc/postgresql/$PG_VERSION/keyring/pg_hba.conf
+chown postgres /etc/postgresql/$PG_VERSION/keyring/pg_hba.conf; pg_ctlcluster $PG_VERSION keyring reload
+no_kek "keyring: nor when the database cannot be asked" "could not be asked"
+mv /tmp/pg_hba.conf /etc/postgresql/$PG_VERSION/keyring/; pg_ctlcluster $PG_VERSION keyring reload
+q 5432 'TRUNCATE subject'; rm -f /etc/xogta/keyring/kek* /etc/xogta/keyring.env
+kek_part && [ -s /etc/xogta/keyring/kek ] && ok "keyring: a vault with no rows gets its KEKs" || bad "keyring: a vault with no rows"
+
+echo "-- custody's Vault lost, and the cards not"
+useradd -r vault 2>/dev/null
+export VAULT_ADDR=http://127.0.0.1:8200
+mkdir -p /var/lib/vault /run/xogta
+printf 'disable_mlock = true\nstorage "file" { path = "/var/lib/vault" }\nlistener "tcp" {\n address = "127.0.0.1:8200"\n tls_disable = true\n}\n' >/etc/vault.hcl
+vault_up() { [ ! -s /tmp/vault.pid ] || kill "$(cat /tmp/vault.pid)" 2>/dev/null; sleep 1; vault server -config=/etc/vault.hcl >/tmp/vault.log 2>&1 & echo $! >/tmp/vault.pid; n=0; until vault status >/dev/null 2>&1 || [ $? = 2 ] || [ $n -gt 20 ]; do n=$((n + 1)); sleep 0.5; done; }
+{
+	echo 'set -eu; . /estate/lib.sh; PG_PORT=5434 VAULT_UNSEAL=local VAULT_CACERT=/dev/null'
+	echo 'vault_wait() { sleep 1; }; unseal_key_here() { :; }'
+	echo 'systemctl() { case "$*" in "stop vault" ) kill "$(cat /tmp/vault.pid)"; sleep 1 ;; "start vault" ) vault server -config=/etc/vault.hcl >/tmp/vault.log 2>&1 & echo $! >/tmp/vault.pid; sleep 2 ;; esac; }'
+	echo 'curl() { cat >/dev/null; vault operator unseal "$VAULT_UNSEAL_KEY" >/dev/null; }'
+	part custody '^UNSEAL_CRED=' '^install -d -m 0700 \/run\/xogta'
+	echo 'HANDOFF_ENV=/run/xogta/handoff VAULT_UNSEAL_KEY=${KEY:-} VAULT_ROOT_TOKEN=${ROOT:-}'
+	part custody '^# cards_here' '^vault_init() {'
+	part custody '^vault_init() {' '^# ---- An administrative token'
+	echo 'export VAULT_TOKEN=$VAULT_ROOT_TOKEN; vault secrets enable -path=secret -version=2 kv >/dev/null 2>&1 || true'
+	part custody '^step "key material' '^# The capability split'
+	echo 'echo "KEY=$VAULT_UNSEAL_KEY ROOT=$VAULT_ROOT_TOKEN" >/tmp/keys'
+} >/tmp/custody.sh
+custody() { env "$@" sh /tmp/custody.sh >/tmp/out 2>&1; }
+index() { env "ROOT=$ROOT" sh -c 'VAULT_TOKEN=$ROOT vault kv get -field=key secret/tokenization/k_index' 2>/dev/null; }
+vault_up
+if custody A=1; then . /tmp/keys; first=$(index); [ -n "$first" ] && ok "custody: a first install, before there is a cluster" || bad "custody: a first install"; else bad "custody: a first install"; fi
+(. $E/lib.sh; pg_tune() { :; }; pg_create_primary custody 5434 pw; pg_app_role 5434 tokenization tok_app pw) >/dev/null 2>&1
+su postgres -c "psql -p 5434 -d tokenization -qc 'CREATE TABLE vault (x int); CREATE TABLE pan_index (x int); INSERT INTO vault VALUES (1)'"
+custody "KEY=$KEY" "ROOT=$ROOT" && [ "$(index)" = "$first" ] && ok "custody: an install over it keeps its keys" || bad "custody: an install over it"
+no_keys() { # no_keys <what> <words> <env>...
+	what=$1 words=$2; shift 2
+	if custody "$@"; then bad "$what: it went through"; else grep -q "$words" /tmp/out && ok "$what" || bad "$what"; fi
+}
+VAULT_TOKEN=$ROOT vault kv metadata delete secret/tokenization/dek >/dev/null
+no_keys "custody: no DEK is made beside cards" "holds no dek" "KEY=$KEY" "ROOT=$ROOT"
+no_keys "custody: nor when Vault does not say what it has" "did not say" "KEY=$KEY" ROOT=wrong
+sum() { find /var/lib/vault -type f -exec md5sum {} + | sort | md5sum; }
+vault_up # sealed, and its key gone
+before=$(sum)
+no_keys "custody: XOGTA_VAULT_RESET does not destroy the keys of cards" "Nothing was destroyed" XOGTA_VAULT_RESET=yes
+[ "$(sum)" = "$before" ] && ok "custody: and /var/lib/vault is as it was" || bad "custody: /var/lib/vault was changed"
+kill "$(cat /tmp/vault.pid)"; sleep 1; mv /var/lib/vault /var/lib/vault.lost; mkdir /var/lib/vault; vault_up
+no_keys "custody: an empty Vault beside cards is not initialised" "Restore /var/lib/vault" A=1
+pg_ctlcluster $PG_VERSION custody stop -m fast; mv /srv/pg /srv/pg.off 2>/dev/null; mv /var/lib/postgresql/$PG_VERSION/custody /tmp/custody.off
+no_keys "custody: nor when the database cannot be asked" "could not be asked" A=1
+mv /tmp/custody.off /var/lib/postgresql/$PG_VERSION/custody; mv /srv/pg.off /srv/pg 2>/dev/null; pg_ctlcluster $PG_VERSION custody start
+su postgres -c "psql -p 5434 -d tokenization -qc 'TRUNCATE vault'"
+custody A=1 && ok "custody: a vault with no cards is made" || bad "custody: a vault with no cards"
+exit $fails
