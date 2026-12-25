@@ -90,7 +90,8 @@ ln -s "/dev/$root" "$ID-root"
 sh -euc '. "$1"; disk_has "$2"' sh "$HERE/../lib.sh" "$ID-root" >"$T/out" 2>&1; grep -q "^/ of this host is on it" "$T/out" && good "the disk that / is on" || bad "the disk that / is on"
 ln -s "$(dev parts)p1" "$ID-part"; was=$(sum parts); prepare "$M/p" single "DISKS=$ID-part" && bad "a partition was taken" || { [ "$(sum parts)" = "$was" ] && grep -q "no whole disk" "$T/out" && good "a partition by itself" || bad "a partition"; }
 was=$(sum empty)
-for d in "$(dev empty)" "$ID-absent" "$ID-empty,$ID-empty" "$ID-empty,$ID-raw"; do
+ln -s "$(dev empty)" "$ID-again"
+for d in "$(dev empty)" "$ID-absent" "$ID-empty,$ID-empty" "$ID-empty,$ID-again" "$ID-empty,$ID-raw" "$ID-empt*" "/dev/disk/by-id/../../$(basename "$(dev empty)")" ","; do
 	m=stripe; prepare "$M/w" $m "DISKS=$d" && bad "taken: $d" || { [ "$(sum empty)" = "$was" ] && good "refused: DISKS=${d//$ID/ID}" || bad "refused, and the empty disk was written to: $d"; }
 done
 prepare "$M/w" single "$(names empty raw)" && bad "two disks for one" || good "two disks where one goes"
@@ -98,11 +99,37 @@ mkdir "$M/full"; echo x >"$M/full/file"; prepare "$M/full" single "$(names empty
 mkdir "$T/bin"; printf '#!/bin/sh\necho docker\n' >"$T/bin/systemd-detect-virt"; chmod +x "$T/bin/systemd-detect-virt"
 prepare "$M/c" single "$(names empty)" "PATH=$T/bin:$PATH" && bad "from a container" || { [ "$(sum empty)" = "$was" ] && grep -q "this is a container" "$T/out" && good "nothing from inside a container" || bad "from a container"; }
 
-# What is free is used, and stays.
-prepare "$M/one" single "$(names empty)" && mountpoint -q "$M/one" && grep -q " $M/one xfs " /etc/fstab && good "an empty disk that is named is used" || bad "an empty disk"
+# One disk by two paths: another device with the same number.
+disk path2
+stand_in() { # stand_in <command> <what it does first, or instead with exit>
+	printf '#!/bin/sh\n%s\nexec %s "$@"\n' "$2" "$(command -v "$1")" >"$T/bin/$1"; chmod +x "$T/bin/$1"
+}
+rm "$T/bin/systemd-detect-virt"
+stand_in lsblk "case \"\$*\" in *'-dnro WWN'* ) case \$3 in $(dev empty) | $(dev path2) ) echo 0x5000c500a1 ;; esac; exit ;; esac"
+prepare "$M/w" single "$(names empty)" "PATH=$T/bin:$PATH" && bad "one of two paths to a disk" || { [ "$(sum empty)" = "$was" ] && grep -q "one disk with two paths" "$T/out" && good "one of two paths to a disk" || bad "two paths"; }
+# A name that leads elsewhere once it was checked: moved when the disks are printed.
+disk moved
+stand_in lsblk "case \"\$*\" in *'-dno SIZE,MODEL'* ) ln -sfn $(dev raw) $ID-moved ;; esac"
+was=$(sum moved) was2=$(sum raw)
+prepare "$M/w" single "$(names moved)" "PATH=$T/bin:$PATH" && bad "a name that was moved" || { [ "$(sum moved)$(sum raw)" = "$was$was2" ] && grep -q "and is not now" "$T/out" && good "a name that leads to another disk after the check" || bad "a name that was moved"; }
+rm "$T/bin/lsblk"; was=$(sum empty)
+
+# What is free is used, and stays. The last line of fstab may lack its end.
+printf 'tmpfs %s/other tmpfs noauto 0 0' "$M" >>/etc/fstab
+prepare "$M/one" single "$(names empty)" && mountpoint -q "$M/one" && grep -q "^UUID=[^ ]* $M/one xfs " /etc/fstab && good "an empty disk that is named is used" || bad "an empty disk"
+grep -qx "tmpfs $M/other tmpfs noauto 0 0" /etc/fstab && good "and the line that was last in fstab is whole" || bad "fstab: $(tail -n 2 /etc/fstab)"
+grep -q "$ID-empty: 1.2G" "$T/out" && good "it says before which disk that is, and its size" || bad "it does not say which disk"
 echo kept >"$M/one/file"; prepare "$M/one" single "$(names raw)" && grep -q "already a mount" "$T/out" && [ "$(cat "$M/one/file")" = kept ] && good "the next install leaves it, whatever DISKS says" || bad "the next install"
 umount "$M/one"; prepare "$M/one" single && [ "$(cat "$M/one/file")" = kept ] && good "one that was not mounted is mounted again" || bad "mounting it again"
-umount "$M/one"; losetup -d "$(dev empty)"; disk other; was=$(sum other)
+umount "$M/one"; sed -i "s# $M/one xfs# $M/one/ xfs#" /etc/fstab; systemctl daemon-reload
+prepare "$M/one" single "$(names path2)" && [ "$(cat "$M/one/file")" = kept ] && good "also when fstab has it with a slash at its end" || bad "a slash at the end"
+umount "$M/one"; sed -i "\\# $M/one/ xfs#d" /etc/fstab; systemctl daemon-reload; refuses "a new file system of an install that was cut short" "may be its new file system" empty
+u=$(systemd-escape -p --suffix=mount "$M/one")
+printf '[Mount]\nWhat=/dev/disk/by-uuid/%s\nWhere=%s\nType=xfs\n' "$(blkid -s UUID -o value "$(dev empty)")" "$M/one" >"/run/systemd/system/$u"; systemctl daemon-reload; udevadm settle
+prepare "$M/one" single "$(names path2)" && [ "$(cat "$M/one/file")" = kept ] && good "and with a mount unit in place of fstab" || bad "a mount unit"
+umount "$M/one"; rm "/run/systemd/system/$u"; systemctl daemon-reload
+printf 'UUID=%s %s xfs noatime 0 2\n' "$(blkid -s UUID -o value "$(dev empty)")" "$M/one" >>/etc/fstab; systemctl daemon-reload
+losetup -d "$(dev empty)"; disk other; was=$(sum other)
 prepare "$M/one" single "$(names other)" && bad "another disk was taken for the one that is missing" || { [ "$(sum other)" = "$was" ] && grep -q "no other disk was taken" "$T/out" && good "one that is missing: the install stops, and takes no other" || bad "a missing disk"; }
 disk s1; disk s2
 prepare "$M/two" stripe "$(names s1 s2)" && [ "$(lsblk -nro TYPE "$(findmnt -nro SOURCE "$M/two")" | head -n 1)" = raid0 ] && good "two are striped" || bad "a stripe"
@@ -127,4 +154,5 @@ old "$M/srv/pg" single; [ -s "$T/formatted" ] && good "1.0.0.103 formats a disk 
 bash -euc "$steps"
 for d in pg xogta target; do old "$M/srv/$d" stripe; [ ! -s "$T/formatted" ] && good "after the steps in docs/ESTATE.md it formats nothing for /srv/$d" || bad "1.0.0.103 formats in spite of the steps: $(cat "$T/formatted")"; done
 mv "$HERE/storage-1.0.0.103.sh.was" "$HERE/storage-1.0.0.103.sh"
+"$HERE/disks-inventory-test.sh" || fails=1
 exit $fails

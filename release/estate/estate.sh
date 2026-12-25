@@ -123,7 +123,9 @@ check_inventory() {
 				m = split(substr($j, 7), d, ",")
 				for (i = 1; i <= m; i++) if (d[i] !~ /^\/dev\/disk\/by-id\/[A-Za-z0-9._:+@-]+$/ || d[i] ~ /-part[0-9]+$/) {
 					printf "host %s: DISKS takes whole disks as /dev/disk/by-id/<name>, separated by commas, and not %s\n", $1, d[i]; bad = 1
-				}
+				} else if (d[i] in disk_of) {
+					printf "%s is in DISKS of %s and of %s: a disk is one host\047s alone, and each would format it\n", d[i], disk_of[d[i]], $1; bad = 1
+				} else disk_of[d[i]] = $1
 				where = ((("," $2 ",") ~ /,(keyring|custody|standby),/) ? 1 : 0) + ((("," $2 ",") ~ /,source,/) ? 1 : 0) + ((("," $2 ",") ~ /,target,/) ? 1 : 0)
 				if (where != 1) { printf "host %s: DISKS is for a host with one data directory, and the roles %s have %d. Mount the disks where you want them yourself, and leave DISKS out\n", $1, $2, where; bad = 1 }
 			}
@@ -787,9 +789,30 @@ install_lines() {
 	hosts_lines | awk -v only=" $ONLY " 'index(only, " " $1 " ")'
 }
 
+# disks_apart: that no disk an install may format is on two hosts, whatever its name there.
+# What is one disk has one WWN, or one serial number (disk_id in lib.sh).
+disks_apart() {
+	da=$(hosts_lines | awk '{ for (j = 5; j <= NF; j++) if ($j ~ /^DISKS=/) print $1, $3, substr($j, 7) }' | while read -r da_name da_pub da_disks; do
+		ssh -o StrictHostKeyChecking=accept-new "$SSH_USER@$da_pub" "for d in $(printf '%s' "$da_disks" | tr ',' ' '); do
+			r=\$(readlink -f \$d); [ -b \"\$r\" ] || continue; n=\${r##*/}
+			i=\$(lsblk -dnro WWN \$r); [ -n \"\$i\" ] || i=\$(cat /sys/class/block/\$n/wwid /sys/class/block/\$n/device/wwid 2>/dev/null | head -n 1)
+			[ -n \"\$i\" ] || i=\$(lsblk -dnro SERIAL \$r)
+			echo \"$da_name \$d \$i\"
+		done" </dev/null || echo "$da_name ? unreachable"
+	done)
+	[ -n "$da" ] || return 0
+	case $da in *"? unreachable"* ) fail "a host with DISKS could not be asked which they are ($(printf '%s\n' "$da" | awk '$2 == "?" { print $1 }' | paste -sd' ' -)). Nothing has been installed" ;; esac
+	printf '%s\n' "$da" | awk 'NF < 3 { printf "warning: %s on %s has no serial number, so it was not compared with those of the other hosts\n", $2, $1 }' >&2
+	da=$(printf '%s\n' "$da" | awk 'NF >= 3 { id = $3; for (i = 4; i <= NF; i++) id = id " " $i
+		if ((id in host) && host[id] != $1) print "  " name[id] " on " host[id] " and " $2 " on " $1 ", " id; host[id] = $1; name[id] = $2 }')
+	[ -z "$da" ] || fail "one disk is on two hosts, and each would format it. Nothing has been installed:
+$da"
+}
+
 cmd_install() {
 	load_inventory
 	known_hosts_prime
+	disks_apart
 	rm -f "$STATE"/.install-rc.*
 
 	# A vault primary waits for its standby to attach, and the standby waits

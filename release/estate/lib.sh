@@ -378,9 +378,22 @@ disk_has() {
 	[ "$dh_x" = 2 ] || echo "blkid finds something on it, or cannot read it"
 	dh_x=$(wipefs -n --noheadings -o TYPE "$dh" 2>&1) || dh_x="something wipefs cannot read: $dh_x"
 	[ -z "$dh_x" ] || echo "it has the signature of $(printf '%s\n' "$dh_x" | sort -u | paste -sd, -)"
+	[ "$(blkid -p -s LABEL -o value "$dh" 2>/dev/null)" != artio-data ] || echo "its label is the one that an install gives. If one was cut short here, this may be its new file system: mount it and look, and if it is, put it into /etc/fstab yourself"
 	dh_x=$(lsblk -bdnro SIZE "$dh" 2>/dev/null) || dh_x=0
 	if [ "${dh_x:-0}" -lt 1073741824 ]; then echo "it is smaller than 1 GiB"
 	else dh_x=$(looks_zero "$dh") || echo "${dh_x:-it could not be looked at}"; fi
+}
+
+# disk_id <device>: what is the same for one disk under two names or on two hosts: its WWN, or
+# its serial number. Nothing when it has neither. Namespaces of one NVMe controller share the
+# serial number and are different disks, so that counts only where there is no WWN.
+disk_id() {
+	di_n=${1##*/}
+	di=$(lsblk -dnro WWN "$1" 2>/dev/null) || di=""
+	[ -n "$di" ] || di=$(cat "/sys/class/block/$di_n/wwid" "/sys/class/block/$di_n/device/wwid" 2>/dev/null | head -n 1)
+	[ -z "$di" ] || { printf 'wwn %s\n' "$di" | sed 's/  */ /g; s/ $//'; return; }
+	di=$(lsblk -dnro SERIAL "$1" 2>/dev/null) || di=""
+	[ -z "$di" ] || printf 'serial number %s\n' "$di"
 }
 
 # disks_that_look_empty: by the names DISKS takes, with their size.
@@ -408,9 +421,11 @@ storage_prepare() {
 	fi
 	# A disk that was there and is not now: another one in its place would be empty, and so
 	# would the directory below it.
-	if awk '$1 !~ /^#/ { print $2 }' /etc/fstab 2>/dev/null | grep -qxF "$mountpoint"; then
+	sp_unit=$(systemd-escape -p --suffix=mount "$mountpoint")
+	if awk '$1 !~ /^#/ { p = $2; if (p != "/") sub(/\/+$/, "", p); print p }' /etc/fstab 2>/dev/null | grep -qxF "$mountpoint" || systemctl cat "$sp_unit" >/dev/null 2>&1; then
 		mkdir -p "$mountpoint"
-		mount "$mountpoint" || fail "$mountpoint is in /etc/fstab, and its disk is not there or cannot be mounted. Nothing was installed, and no other disk was taken. Bring that disk back, and run this again"
+		mount "$mountpoint" 2>/dev/null || systemctl start "$sp_unit" || true
+		mountpoint -q "$mountpoint" || fail "$mountpoint is in /etc/fstab or is a mount unit ($sp_unit), and its disk is not there or cannot be mounted. Nothing was installed, and no other disk was taken. Bring that disk back, and run this again"
 		chmod 0755 "$mountpoint"
 		say "$mountpoint was not mounted, and is again"
 		return 0
@@ -437,49 +452,84 @@ No disk is formatted unless you name it. To use one for $mountpoint, put DISKS=<
 	[ -z "$(ls -A "$mountpoint" 2>/dev/null)" ] ||
 		fail "DISKS is set, and $mountpoint has files already, which a disk mounted there would hide. Nothing was formatted. Move them away first, or take DISKS out"
 	pkg_install util-linux xfsprogs mdadm
+	# The same names that estate.sh takes. This file can have been changed by hand.
+	case $DISKS in *[!A-Za-z0-9._:+@/,-]* ) fail "DISKS has a character that no disk's name has. Nothing was formatted" ;; esac
+	set -f
 	# shellcheck disable=SC2046 # one name to a word
 	set -- $(printf '%s' "$DISKS" | tr ',' ' ')
+	set +f
+	[ $# -gt 0 ] || fail "DISKS names no disk. Nothing was formatted"
 	[ "$mode" = stripe ] || [ $# = 1 ] || fail "DISKS names $# disks, and $mountpoint takes one. Nothing was formatted"
-	sp_bad="" sp_seen=" "
+	# Each name is followed once. What is checked is what is formatted.
+	udevadm settle || warn "udev is still at work; a disk may not have its name yet"
+	sp_bad="" sp_devs="" sp_pairs=""
 	for sp_d in "$@"; do
-		sp_r=$(readlink -f "$sp_d") || sp_r=$sp_d
-		case $sp_d in /dev/disk/by-id/* ) sp_has=$(disk_has "$sp_d") ;; * ) sp_has="it is not named as /dev/disk/by-id/..., and another name can be another disk after a restart" ;; esac
-		case "$sp_seen" in *" $sp_r "* ) sp_has="it is named twice" ;; esac
-		sp_seen="$sp_seen$sp_r "
-		[ -z "$sp_has" ] || sp_bad="$sp_bad
-  $sp_d: $(printf '%s\n' "$sp_has" | paste -sd';' - | sed 's/;/; /g')"
+		sp_r=""
+		case $sp_d in
+			/dev/disk/by-id/*/* | *-part[0-9] | *-part[0-9][0-9] | *-part[0-9][0-9][0-9] ) sp_has="it is not the name of a whole disk" ;;
+			/dev/disk/by-id/?* )
+				sp_r=$(readlink -f "$sp_d") || sp_r=""
+				if [ -z "$sp_r" ] || [ ! -b "$sp_r" ]; then sp_has="there is no such disk"
+				else sp_has=$(disk_has "$sp_r"; disk_twice "$sp_r"); fi
+				case " $sp_devs " in *" $sp_r "* ) sp_has="it is named twice" ;; esac ;;
+			* ) sp_has="it is not named as /dev/disk/by-id/..., and another name can be another disk after a restart" ;;
+		esac
+		if [ -z "$sp_has" ]; then sp_devs="$sp_devs $sp_r" sp_pairs="$sp_pairs $sp_d=$sp_r"
+		else sp_bad="$sp_bad
+  $sp_d: $(printf '%s\n' "$sp_has" | paste -sd';' - | sed 's/;/; /g')"; fi
 	done
 	[ -z "$sp_bad" ] || fail "DISKS names a disk that is not free. Nothing was formatted.$sp_bad
 If nothing on it is needed any more, wipe it yourself and run this again. Look at its size and serial number first (lsblk -o NAME,SIZE,MODEL,SERIAL): what is wiped does not come back"
+	say "to be formatted for $mountpoint, with nothing found on them:"
+	for sp_p in $sp_pairs; do say "  ${sp_p%%=*}: $(lsblk -dno SIZE,MODEL,SERIAL "${sp_p#*=}" | xargs)"; done
 
+	# shellcheck disable=SC2086 # one device to a word
+	set -- $sp_devs
 	sp_md=""
+	names_hold
 	if [ $# -gt 1 ]; then
 		sp_n=0; while [ -e "/sys/block/md$sp_n" ]; do sp_n=$((sp_n + 1)); done
 		target=/dev/md$sp_n sp_md=$target
-		say "striping $* into $target"
+		say "striping them into $target"
 		# It asks when it sees something on a disk, and no answer is no.
 		mdadm --create "$target" --level=0 --metadata=1.2 --raid-devices=$# "$@" </dev/null || fail "$target was not made (above); no file system was"
-		udevadm settle 2>/dev/null || true
+		udevadm settle || true
 		# Its first block is not that of any disk.
 		if ! sp_x=$(looks_zero "$target"); then
 			undo_stripe "$@"
 			fail "these disks are not empty where they would be the stripe ($sp_x). Nothing was formatted. Wipe them yourself if nobody needs what is there"
 		fi
 	else
-		target=$(readlink -f "$1")
+		target=$1
 	fi
 	# Without force: it looks for itself, once more, and leaves a disk alone that has
-	# something on it.
-	mkfs.xfs -q "$target" >/dev/null || { [ -z "$sp_md" ] || undo_stripe "$@"; fail "no file system was made on $target (above)"; }
+	# something on it. -K: it does not tell the whole disk to forget what it has.
+	mkfs.xfs -q -K -L artio-data "$target" >/dev/null || { [ -z "$sp_md" ] || undo_stripe "$@"; fail "no file system was made on $target (above)"; }
 	uuid=$(blkid -s UUID -o value "$target")
 	[ -n "$uuid" ] || fail "the new file system on $target has no id"
 	[ -z "$sp_md" ] || mdadm --detail --brief "$target" >>/etc/mdadm/mdadm.conf
 	mkdir -p "$mountpoint"
-	{ cat /etc/fstab; printf 'UUID=%s %s xfs noatime,nodiratime 0 2\n' "$uuid" "$mountpoint"; } >/etc/fstab.new
-	chmod 0644 /etc/fstab.new; sync /etc/fstab.new; mv -f /etc/fstab.new /etc/fstab
+	# awk, as the last line may lack its end, and the new one would be a part of it.
+	{ awk 1 /etc/fstab; printf 'UUID=%s %s xfs noatime,nodiratime 0 2\n' "$uuid" "$mountpoint"; } >/etc/fstab.new
+	chmod 0644 /etc/fstab.new; sync /etc/fstab.new; mv -f /etc/fstab.new /etc/fstab; sync /etc
+	systemctl daemon-reload || true
 	mount "$mountpoint"
 	chmod 0755 "$mountpoint"
-	say "$mountpoint: $(df -h "$mountpoint" | awk 'NR==2 {print $2}') on $target, from $*"
+	say "$mountpoint: $(df -h "$mountpoint" | awk 'NR==2 {print $2}') on $target, from $DISKS"
+}
+# names_hold: just before the first write: every name still leads to the disk that was checked.
+names_hold() {
+	for nh in $sp_pairs; do
+		[ "$(readlink -f "${nh%%=*}")" = "${nh#*=}" ] || fail "${nh%%=*} was ${nh#*=} when it was checked, and is not now. Nothing was formatted. Run this again"
+	done
+}
+# disk_twice <device>: whether another disk of this host is the same one, by a second path.
+disk_twice() {
+	dt_id=$(disk_id "$1")
+	[ -n "$dt_id" ] || return 0
+	for dt in $(lsblk -dnpro NAME,TYPE | awk '$2 == "disk" || $2 == "loop" { print $1 }'); do
+		[ "$dt" = "$1" ] || [ "$(disk_id "$dt")" != "$dt_id" ] || echo "it has the $dt_id, as $dt has: that is one disk with two paths and no multipath device"
+	done
 }
 # undo_stripe <disk>...: takes away the array that was just made, and what it wrote.
 undo_stripe() {

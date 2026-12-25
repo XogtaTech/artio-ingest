@@ -286,6 +286,10 @@ between those places are not found, and whether the disk is free is for you to k
 one that had data, wipe it yourself. Nothing is formatted over files that are in the
 directory already, nor from inside a container.
 
+A disk belongs to one host alone. `estate.sh` refuses the same name on two hosts, and `install`
+asks each host for the WWN or the serial number of its disks and refuses one that two of them
+see. A shared disk that has neither is not recognised.
+
 Once a disk is in use it is in `/etc/fstab`, and no later install looks for one. If it is
 missing after a restart, the install stops: it takes no other in its place, and does not
 begin again on the boot disk.
