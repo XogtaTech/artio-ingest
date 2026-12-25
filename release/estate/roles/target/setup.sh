@@ -123,20 +123,55 @@ if [ ! -x /usr/local/bin/weed ]; then
 fi
 
 # The credentials the sources present. One identity, allowed to read and write
-# the landing bucket and nothing else.
+# the landing bucket and nothing else: it makes no bucket and no identity, and
+# sees no other bucket.
 cat >"$DATA/conf/s3.json" <<EOF
 {
   "identities": [
     {
       "name": "estate",
       "credentials": [ { "accessKey": "$S3_ACCESS_KEY", "secretKey": "$S3_SECRET_KEY" } ],
-      "actions": [ "Read", "Write", "List", "Tagging", "Admin" ]
+      "actions": [ "Read:$BUCKET", "Write:$BUCKET", "List:$BUCKET", "Tagging:$BUCKET" ]
     }
   ]
 }
 EOF
 chown seaweed:seaweed "$DATA/conf/s3.json"
 chmod 0600 "$DATA/conf/s3.json"
+store_internal_tls "$DATA/conf/internal" seaweed
+
+# Closed is: installed by a release that keeps everybody but root and the store
+# itself from its parts, and not opened since. The mark says so, and an earlier
+# release's unit in place (somebody went back to one) says otherwise.
+unit=/etc/systemd/system/xogta-seaweedfs.service closed=/etc/xogta/object-store.closed
+fence=/usr/local/lib/xogta/store-fence.sh
+pkg_install nftables
+# With the rules as they were, before this writes them anew.
+if [ -x "$fence" ] && [ -r /etc/xogta/store.nft ]; then "$fence" || true; fi
+if [ -e "$closed" ] && grep -q "$fence" "$unit" 2>/dev/null; then closed_before=yes; else closed_before=no; fi
+systemctl stop xogta-seaweedfs-health.timer xogta-seaweedfs-health.service xogta-seaweedfs.service >/dev/null 2>&1 || true
+if [ "$closed_before" = no ]; then
+	# Masked until this is through: the unit of an earlier release would open
+	# the ports again with the next restart of the host.
+	rm -f "$closed" "$unit"
+	ln -s /dev/null "$unit"
+	systemctl daemon-reload
+fi
+install -d -m 0755 /usr/local/lib/xogta
+install -m 0755 "$here/store-fence.sh" "$fence"
+# Prometheus of an estate whose target is its orchestra host too.
+prometheus=""
+case ",${THIS_ROLE:-}," in *,orchestra,* ) ensure_user prometheus; prometheus=prometheus ;; esac
+store_fence seaweed /etc/xogta/store.nft "${ARTIO_ORCHESTRA_BIND_IP:-}" $prometheus
+chmod -R go-rwx "$DATA/data"
+if [ "$closed_before" = no ]; then
+	if [ -n "$(ls -A "$DATA/data")" ]; then
+		step "what was put into the store while it was open"
+		DATA=$DATA MASTER_PORT=$MASTER_PORT VOLUME_PORT=$VOLUME_PORT S3_PORT=$S3_PORT sh "$here/store-close.sh" close ||
+			fail "the object store is stopped, and stays so after a restart of the host, until this is settled (above) and the target installed again"
+	fi
+	rm -f "$unit"
+fi
 
 install_unit xogta-seaweedfs.service <<EOF
 [Unit]
@@ -153,21 +188,35 @@ StartLimitBurst=5
 Type=simple
 User=seaweed
 Group=seaweed
+# Only S3, which has TLS and credentials, and the metrics are on the estate
+# address. The master, the volume server and the filer take reads, writes and
+# deletes from whoever reaches them, so they stay on this host; so do their
+# gRPC ports. S3's own gRPC port follows S3 to the estate address, whatever
+# the flags say, so store_internal_tls guards it. The Iceberg, Lance and IAM
+# services are not used here and are off. So are its reports to its makers: 61
+# seconds after every start and once a day, from 10 GiB stored on, it posts its
+# version, the system, how much it holds in how many volumes and an id of the
+# cluster to telemetry.seaweedfs.com unless told not to.
+# Who may reach its parts on this host. "+": as root. If it fails, the store
+# does not start.
+ExecStartPre=+$fence
 ExecStart=/usr/local/bin/weed -logdir=$DATA/logs server \
   -dir=$DATA/data \
-  -ip=$THIS_BIND_IP \
-  -master.port=$MASTER_PORT \
+  -ip=127.0.0.1 -ip.bind=127.0.0.1 \
+  -master.port=$MASTER_PORT -master.telemetry=false \
   -volume.max=0 \
   -volume.port=$VOLUME_PORT \
-  -s3 -s3.port=$S3_PORT \
+  -s3 -s3.ip.bind=$THIS_BIND_IP -s3.port=$S3_PORT \
+  -s3.port.iceberg=0 -s3.port.lance=0 -s3.iam=false \
   -s3.config=$DATA/conf/s3.json \
   -s3.cert.file=$DATA/conf/tls.crt \
   -s3.key.file=$DATA/conf/tls.key \
-  -metricsPort=$METRICS_PORT
+  -metricsIp=$THIS_BIND_IP -metricsPort=$METRICS_PORT
 Restart=on-failure
 RestartSec=5s
 LimitNOFILE=131072
 NoNewPrivileges=true
+UMask=0077
 ProtectSystem=strict
 ProtectHome=true
 ReadWritePaths=$DATA
@@ -182,6 +231,8 @@ PrivateTmp=true
 WantedBy=multi-user.target
 EOF
 systemctl restart xogta-seaweedfs.service
+: >"$closed"
+rm -f "${closed%.closed}.opened"
 
 # A process that is alive but not serving is worse than one that died: systemd
 # would keep reporting success. This asks the S3 port the only question that
@@ -193,6 +244,8 @@ After=xogta-seaweedfs.service
 
 [Service]
 Type=oneshot
+# Whoever flushes the host's firewall takes the store's away with it.
+ExecStart=/bin/sh -c '$fence || systemctl stop xogta-seaweedfs.service'
 ExecStart=/bin/sh -c 'test "$(systemctl show -p SubState --value xogta-seaweedfs.service)" = running || exit 0; curl -sk --max-time 5 -o /dev/null https://$THIS_BIND_IP:$S3_PORT || systemctl restart xogta-seaweedfs.service'
 EOF
 install_unit xogta-seaweedfs-health.timer <<'EOF'
@@ -223,8 +276,15 @@ if [ "$ready" != yes ]; then
 	fail "the object store never opened its S3 port on $THIS_BIND_IP:$S3_PORT"
 fi
 # Every load goes there, so a target without it is not one.
-bucket_ready "$THIS_BIND_IP:$MASTER_PORT" "$BUCKET" ||
+bucket_ready "127.0.0.1:$MASTER_PORT" "$BUCKET" ||
 	fail "the object store has no bucket $BUCKET and did not create it (its answer is above)"
+# It answers a few seconds after a start and takes writes about twenty later,
+# when its volumes have reported to the master.
+for n in $(seq 1 60); do
+	curl -s --max-time 5 "http://127.0.0.1:$MASTER_PORT/dir/assign?collection=$BUCKET" | grep -q '"fid"' && break
+	[ "$n" -lt 60 ] || fail "the object store takes no writes: http://127.0.0.1:$MASTER_PORT/dir/assign?collection=$BUCKET says why"
+	sleep 2
+done
 say "object store on https://$THIS_BIND_IP:$S3_PORT, bucket $BUCKET"
 
 step "catalog"
@@ -275,7 +335,7 @@ step "firewall"
 fw_apply "$TRANSPORT" "$PRIVATE_CIDR" "${SSH_PORT:-22}" "${MESH_PORT:-51820}"
 
 step "ready"
-if buckets=$(printf 's3.bucket.list\n' | timeout 60 weed shell -master "$THIS_BIND_IP:$MASTER_PORT" 2>/dev/null); then
+if buckets=$(printf 's3.bucket.list\n' | timeout 60 weed shell -master "127.0.0.1:$MASTER_PORT" 2>/dev/null); then
 	say "target ready: https://$THIS_BIND_IP:$S3_PORT holds: $(printf '%s' "$buckets" | tr '\n' ' ')"
 else
 	journalctl -u xogta-seaweedfs.service -n 20 --no-pager || true

@@ -384,6 +384,10 @@ checks that no role pipes a download into a shell and that `fetch_pinned`
 refuses a mismatch; with `--online` it also fetches every pinned file and
 compares it with the committed sha256.
 
+What these programs send home by themselves is off: SeaweedFS's cluster
+statistics, and Grafana's usage reports, update checks and plugin downloads.
+Updates come with a release of this installer or your distribution's.
+
 ## Kafka on a source host
 
 A source host with `SOURCE_KIND=kafka` runs a broker from Apache's tarball
@@ -521,6 +525,86 @@ artio-keyringd and Vault need. On a machine that also runs Docker, Docker's
 `FORWARD` policy drops the bridge's traffic to the internet; the rehearsal
 detects that and points the containers at `rehearse-proxy.py`, a forward proxy
 on the bridge address that needs no root. `purge` stops it.
+
+## The object store, and who reaches it
+
+On the target's estate address S3 answers, on port 9000, with TLS and the
+estate's credentials; they read and write the landing bucket and nothing else.
+Its metrics, on 9327, answer the orchestra host. SeaweedFS's own parts (master,
+volume server, filer) ask nobody who he is, so they are on the target's loopback,
+and there only root and the store's own user reach them: the store's unit loads
+that firewall rule before it starts, and does not start without it. It is loaded
+again every minute. If something had taken it away while the store ran (`nft
+flush ruleset`, say), `estate.sh status` says so and when, and the next
+install of the target looks through the store as below. S3's gRPC
+port, 19000, cannot be kept on loopback and answers only a certificate that the
+store itself holds.
+
+**On 1.0.0.103 and earlier** those parts were open to every host of the estate and
+to every user of the target. Whoever used them could read, change and delete what
+is in the store without a credential, and make an S3 administrator who outlives
+the upgrade. Hosts outside the estate could not reach them.
+
+To upgrade, pause the loads and run, with this release:
+
+    sh estate.sh init && ONLY=<target host> sh estate.sh push
+    ONLY=<target host> sh estate.sh install
+
+Before S3 answers again, the install empties the store's own settings (`/etc` in
+its filer), whatever is in them: identities, policies, groups, roles, mounts. Only
+the key that encrypts objects at rest, `/etc/s3/sse_kek`, stays, if there is one.
+Policies, lifecycles, ownership controls and CORS rules on buckets go too, every
+bucket is set to ignore public ACLs, on itself and on its objects, and the store
+gets a new signing key. What the installer did not write is kept, printed by name
+and logged in `/var/log/xogta/object-store.log` on the target. Then the store has to
+answer that nothing else is left. If it does not, the install fails and the store
+stays stopped, after a restart of the host too, until an install goes through.
+S3 is away for one to two minutes, once. What is stored stays.
+
+If something was set aside that you put there, put it back as root on the target,
+under the path the log gives:
+
+    printf 'fs.mv /set-aside-<time>/iam/identities/<name>.json /etc/iam/identities/<name>.json\n' |
+      weed shell -master 127.0.0.1:9333
+
+A bucket's policy is a file under `/srv/target/conf/set-aside/<time>`, for the S3
+API. Later installs leave what is there alone.
+
+**If your estate ran with these ports open,** treat what is in the store as
+possibly read and possibly changed: load again what you can, from the sources.
+If something was set aside that nobody can explain, somebody had access. Either
+way renew the S3 credentials, which every source host uses. It is a step of its
+own, because a source that misses it is refused until it has had its install:
+
+    sh estate.sh pause
+    sh estate.sh renew-store-credentials     # prints the next line, with your hosts
+    ONLY="<target> <sources>" sh estate.sh push && ONLY="<target> <sources>" sh estate.sh install
+    sh estate.sh resume
+
+**Today, without an upgrade,** on the target as root, close the ports:
+
+    cat >>/etc/nftables.conf <<'EOF'
+    table inet artio_store {
+      chain estate {
+        type filter hook input priority -10;
+        iif != lo tcp dport { 8080, 8181, 8888, 9101, 9333, 18080, 18888, 19000, 19333 } drop
+      }
+      chain local {
+        type filter hook output priority 0;
+        oif lo tcp dport { 8080, 8181, 8888, 9101, 9333, 18080, 18888, 19000, 19333 } meta skuid != { root, seaweed } reject
+      }
+    }
+    EOF
+    nft -f /etc/nftables.conf
+
+Nothing restarts, and loads go on. Then look for what is not the installer's:
+
+    a=$(sed -n 's/^THIS_BIND_IP=//p' /etc/xogta/estate.conf)
+    printf 'fs.tree /etc\n' | weed shell -master "$a:9333"
+    printf 'fs.meta.cat /buckets/landing\n' | weed shell -master "$a:9333" | grep s3-bucket
+
+The first should show `iam` with `sts_signing_key` in it and nothing else; the
+second nothing at all. The upgrade takes away whatever else there is.
 
 ## After a host restarts
 
