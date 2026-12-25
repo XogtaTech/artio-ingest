@@ -120,11 +120,11 @@ hba=/etc/postgresql/$PG_VERSION/keyring_standby/pg_hba.conf; cp -p $hba /tmp/hba
 q 5432 'SELECT pg_terminate_backend(pid) FROM pg_stat_replication' >/dev/null; within 90 synced && ok "a standby that takes no connection is let in by its files, after $took ms" || bad "a standby that takes no connection: $(state)"
 cat /tmp/hba >$hba; pg_ctlcluster $PG_VERSION keyring_standby reload; within 30 synced || bad "it takes connections again: $(state)"
 # No room for the primary's log.
-mkdir -p /etc/systemd/system/$UNIT.d /small; mount -t tmpfs -o size=4m none /small 2>/dev/null
-printf '[Service]\nEnvironment=TMPDIR=/small\n' >/etc/systemd/system/$UNIT.d/t.conf; real daemon-reload; real restart $UNIT; sleep 2
+mkdir -p /etc/systemd/system/$UNIT.service.d /small; mount -t tmpfs -o size=4m none /small 2>/dev/null
+printf '[Service]\nEnvironment=TMPDIR=/small\n' >/etc/systemd/system/$UNIT.service.d/t.conf; real daemon-reload; real restart $UNIT; sleep 2
 q 5432 'SELECT pg_terminate_backend(pid) FROM pg_stat_replication' >/dev/null
 within 20 says "/small on this host is full" && ok "no room for the primary's log: it says so" || bad "no room for the primary's log: $(state)"
-rm /etc/systemd/system/$UNIT.d/t.conf; real daemon-reload; real restart $UNIT; within 20 synced || bad "after there is room: $(state)"
+rm /etc/systemd/system/$UNIT.service.d/t.conf; real daemon-reload; real restart $UNIT; within 20 synced || bad "after there is room: $(state)"
 # A password that Postgres takes from its environment goes around the gate.
 env=/etc/postgresql/$PG_VERSION/keyring_standby/environment; cp -p $env /tmp/env; echo "PGPASSWORD = 'pw'" >>$env
 q 5432 'SELECT pg_terminate_backend(pid) FROM pg_stat_replication' >/dev/null
@@ -139,7 +139,7 @@ estate promote keyring && [ "$(rows 5432)/$(rows 5433)" = 100/100 ] && within 20
 echo "-- an estate without it is installed again, one host at a time, while it takes people"
 fresh; within 20 synced; real disable --now $UNIT xogta-standby-gate@keyring 2>/dev/null; rm -f /etc/xogta/gate-*
 sed -i "s#passfile=$RUN/keyring_standby/pass#password=pw#" $auto; pg_ctlcluster $PG_VERSION keyring_standby reload; sleep 7; within 20 synced || bad "the pair without a gate"
-estate verify && grep -q "keyring_standby: standby, streaming, WITHOUT A GATE" /tmp/out && ok "verify names a standby without a gate" || bad "verify of a standby without a gate"
+estate verify; grep -q "keyring_standby: standby, streaming, WITHOUT A GATE" /tmp/out && ok "verify names a standby without a gate" || bad "verify of a standby without a gate"
 : >/tmp/gaps; (gap=0; while [ ! -e /tmp/enough ]; do if synced; then [ $gap = 0 ] || echo $gap >>/tmp/gaps; gap=0; else gap=$((gap + 1)); fi; sleep 0.1; done) &
 for h in kr-sb kr; do
 	if ONLY=$h estate install; then ok "$h alone"; else bad "$h alone"; fi

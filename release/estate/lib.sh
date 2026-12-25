@@ -1250,7 +1250,10 @@ pg_same_wal() {
 	if grep -q 'already been removed' "$sw_dir/err"; then
 		sw_ok=1 sw_why="that primary no longer has the WAL that would show that this one follows it"
 	elif [ "$sw_all" = no ] || [ ! -e "$sw_got" ]; then
-		sw_ok=1 sw_why="its WAL could not be fetched to compare: $(tail -n 1 "$sw_dir/err" | cut -c1-200)"
+		# On a full disk there is no room for what it said either.
+		sw_ok=1 sw_why=$(tail -n 1 "$sw_dir/err" | cut -c1-200)
+		[ "$(df -Pk "$sw_dir" | awk 'NR == 2 { print $4 }')" -ge $((sw_size / 1024)) ] || sw_why="No space left in ${TMPDIR:-/tmp}"
+		sw_why="its WAL could not be fetched to compare: ${sw_why:-it said nothing}"
 	else
 		sw_said=$(cmp -n $((sw_last % sw_size + 1)) "$sw_got" "$1/pg_wal/$sw_file" 2>&1) || sw_rc=$?
 		# The one before it, where both have it on this timeline.
