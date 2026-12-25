@@ -81,6 +81,14 @@ PG_ONE_CLUSTER_PER_HOST=yes
 export PG_ONE_CLUSTER_PER_HOST
 
 step "base backup"
+# After a failover this cluster is the vault's primary, and the one on the vault's
+# host follows it. An install leaves it so.
+cl="${STANDBY_OF}_standby"
+if pg_lsclusters -h | awk '{print $1, $2}' | grep -q "^$PG_VERSION $cl$" &&
+	[ "$(su postgres -c "psql -p $PORT -qtAc 'SELECT pg_is_in_recovery()'" 2>/dev/null || true)" = f ]; then
+	say "done: $cl was promoted and is the primary of $STANDBY_OF; it stays as it is"
+	exit 0
+fi
 # The primary is installing at the same time; pg_create_standby retries until
 # it is listening with the estate's certificate rather than the distribution's.
 say "attaching to $STANDBY_PRIMARY_IP:$PRIMARY_PORT (retries while the primary finishes installing)"

@@ -4,19 +4,25 @@
 #
 #   XOGTA_VERSION=0.0.1 XOGTA_ROLES="keyring custody standby" \
 #     XOGTA_TARGETS=linux/$(go env GOARCH) sh release/estate/package-estate.sh /tmp/dist
-#   release/estate/test/key-custody-estate.sh /tmp/dist 0.0.1
+#   release/estate/test/key-custody-estate.sh /tmp/dist 0.0.1     # KEEP=1 keeps the containers
 #
-# It takes about 15 minutes, 5 GB of memory and 3 GB of disk, and removes what it
+# It takes about 30 minutes, 5 GB of memory and 4 GB of disk, and removes what it
 # made. Not run in CI, which has no release to install; rehearse-lxd.sh
 # rehearses the rest of the estate. What it checks:
 #
-#   a vault on files fails over
-#   move, check and forget, and that a move with an identity that may not open
-#     the keys leaves the vault on the ones it had
+#   a vault on files fails over, and an install over a failed-over one leaves the
+#     promoted database as it is
+#   an install makes no key where there were some: a KEK, a KV entry or the file
+#     that names the KMS is missing
+#   move, check, back and forget; that a move with an identity that may not open
+#     the keys leaves the vault on the ones it had, and that nothing is destroyed
+#     while a wrapped key is missing, changed or not all there is
 #   an install over it keeps the keys where they are
 #   with the KMS down: a failover, a lost primary host, rejoin and a failback, all
 #     with the process that held the keys before; new keys and tokens after them;
 #     and a restart of both vault hosts, which come up when the KMS does
+#   each vault host lost and replaced: restored from what the operator keeps, on
+#     the database that was promoted, and failed back to
 # shellcheck disable=SC2016 # what is sent to a host expands there
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -27,13 +33,20 @@ down() {
 	docker rm -f -v "$N-kr" "$N-kr-sb" "$N-cu" "$N-cu-sb" "$N-op" "$N-kms" >/dev/null 2>&1 || true
 	docker network rm "$N" >/dev/null 2>&1 || true
 }
-trap 'down; rm -r "${W:?}"' EXIT
+# KEEP=1 leaves the containers, to look at a failure.
+trap '[ -n "${KEEP:-}" ] || down; rm -r "${W:?}"' EXIT
 say() { printf '\n== %s\n' "$*"; }
 ok() { echo "ok   $*"; }
 die() { echo "FAIL $*" >&2; exit 1; }
 on() { docker exec -i "$N-$1" bash -c "$2"; }
-estate() { docker exec -i -w /work "$N-op" sh estate.sh "$@" >"$W/out" 2>&1; }
-must() { estate "$@" || { tail -n 25 "$W/out" >&2; die "estate.sh $*"; }; }
+estate() { docker exec -i -e ONLY -w /work "$N-op" sh estate.sh "$@" >"$W/out" 2>&1; }
+export ONLY
+must() { estate "$@" || { { grep -n "error\|waiting for\|warning" "$W/out"; tail -n 25 "$W/out"; } >&2; die "estate.sh $*"; }
+	# Every rebuilt cluster leaves the one it replaced beside it.
+	case $1 in promote | rejoin | install )
+		for b in kr kr-sb cu cu-sb; do on "$b" 'rm -rf /srv/pg/postgresql/*/*.stale-*' 2>/dev/null || true; done ;;
+	esac
+}
 
 box() { # box <name> <last octet>
 	docker run -d --name "$N-$1" --hostname "$1" --privileged --cgroupns=private --ulimit memlock=-1 --shm-size=256m \
@@ -42,6 +55,9 @@ box() { # box <name> <last octet>
 
 say "four hosts, an operator and a KMS"
 down
+# Full, Docker's disk stops every other container on it as well.
+free=$(docker run --rm ubuntu:24.04 df -m / | awk 'NR == 2 { print $4 }')
+[ "$free" -ge 4000 ] || die "Docker has $free MB of disk left, and this needs 4000"
 docker build -q -t "$N-box" - >/dev/null <<'BOX'
 FROM ubuntu:24.04
 RUN apt-get update -q && DEBIAN_FRONTEND=noninteractive apt-get install -yq --no-install-recommends \
@@ -122,8 +138,30 @@ all_there "installed on files"
 P=$(pids); must promote keyring; must promote custody
 [ "$P" = "$(pids)" ] || die "a failover restarted a process that holds a key"
 new_ones 2 "after a failover on files"
+ONLY="kr kr-sb cu cu-sb" must install # one after a failover, all four hosts
+all_there "after an install over a failed-over estate"
 must promote keyring; must promote custody
 all_there "after failing back"
+
+say "no key is made where there were some"
+refuses() { # refuses <what> <words> <estate.sh argument>...
+	local what=$1 words=$2; shift 2
+	if estate "$@"; then die "$what: it went through"; fi
+	grep -q -- "$words" "$W/out" || { tail -n 25 "$W/out" >&2; die "$what: refused without saying '$words'"; }
+	ok "refused: $what"
+}
+on kr 'mkdir /root/k; mv /etc/xogta/keyring/kek /etc/xogta/keyring/kek-restricted /root/k; mv /etc/xogta/keyring.env /root/k'
+ONLY=kr refuses "an install with its KEKs gone and rows in the database" "no KEK is in" install
+on kr 'ls /etc/xogta/keyring/kek* 2>/dev/null' && die "a KEK was made"
+on kr 'mv /root/k/kek* /etc/xogta/keyring/; mv /root/k/keyring.env /etc/xogta/; systemctl restart xogta-artio-keyringd'
+# A Vault without the keys, as a host whose /var/lib/vault was lost has.
+on cu 'systemctl stop vault; mkdir /root/v; cp -a /var/lib/vault /root/v/; rm -rf /var/lib/vault/*; systemctl start vault'
+docker exec "$N-op" cp /work/estate-state/cu/vault-operator.env /root/vault-operator.env
+ONLY=cu refuses "an install with an empty Vault and cards in the database" "No key was made" install
+on cu 'systemctl stop vault; rm -rf /var/lib/vault; mv /root/v/vault /var/lib/vault; systemctl start vault'
+docker exec "$N-op" cp /root/vault-operator.env /work/estate-state/cu/vault-operator.env
+ONLY="kr cu" must install
+all_there "with what was lost put back"
 
 say "the KMS, and who may do what in it"
 vk() { docker exec -i -e VAULT_ADDR=https://127.0.0.1:8200 -e VAULT_CACERT=/tmp/vault-ca.pem -e VAULT_TOKEN=root-of-this-test "$N-kms" vault "$@"; }
@@ -155,12 +193,30 @@ must init; must push
 
 say "move"
 if estate key-custody keyring move; then die "moved with an identity that may not open the restricted KEK"; fi
-grep -q "back on its hex files" "$W/out" || { tail -n 20 "$W/out"; die "the vault did not go back"; }
+grep -q "the vault was not touched and stays on its files" "$W/out" || { tail -n 20 "$W/out"; die "the move did not stop before the vault"; }
 all_there "after a move that failed"
 echo 'path "transit/decrypt/kr-op" { capabilities = ["update"] }
 path "transit/decrypt/kr-res" { capabilities = ["update"] }' | vk policy write keyring - >/dev/null
 for v in keyring custody; do
-	must key-custody "$v" move; must key-custody "$v" check; must key-custody "$v" forget
+	must key-custody "$v" move; must key-custody "$v" back
+done
+on kr '! ls -d /etc/xogta/kms/keyring /etc/xogta/kms.pushed/keyring /etc/xogta/keyring/kms 2>/dev/null' || die "back left the identity or the wrapped KEKs on kr"
+on cu '! ls -d /etc/xogta/kms/custody-* /etc/xogta/kms.pushed/custody-* /etc/xogta/custody/keys 2>/dev/null' || die "back left an identity or the wrapped keys on cu"
+all_there "moved, and back"
+must push
+for v in keyring custody; do must key-custody "$v" move; must key-custody "$v" check; done
+on kr 'mv /etc/xogta/keyring/kms/kek /root/kek.wrapped'
+refuses "forget, with a wrapped KEK gone" "the wrapped ones" key-custody keyring forget
+on kr 'cp -p /etc/xogta/keyring/kms/kek-restricted /etc/xogta/keyring/kms/kek'
+refuses "forget, with another KEK in its place" "wrapped for something else" key-custody keyring forget
+on kr 'mv -f /root/kek.wrapped /etc/xogta/keyring/kms/kek; test -s /etc/xogta/keyring/kek' || die "a hex KEK is gone"
+on cu 'cp -p /etc/xogta/custody/keys/dek.1 /root/dek.1; cp -p /etc/xogta/custody/keys/k_index.1 /root/x; sed -i "s/k_index/dek/" /root/x; cat /root/x >/etc/xogta/custody/keys/dek.1'
+refuses "forget, with another DEK in its place" "opening dek v1" key-custody custody forget
+on cu 'cat /root/dek.1 >/etc/xogta/custody/keys/dek.1; mv /etc/xogta/custody/keys/k_index.1 /root/k_index.1'
+refuses "forget, with a wrapped k_index gone" "the wrapped ones are" key-custody custody forget
+on cu 'mv /root/k_index.1 /etc/xogta/custody/keys/'
+for v in keyring custody; do
+	must key-custody "$v" forget
 	on op 'cat /work/estate-state/fence-audit.log' | grep -q "key-custody $v forget" || die "the operator's log has no $v forget"
 done
 on kr '! ls /etc/xogta/keyring/kek* 2>/dev/null && ! ls /run/xogta/kms-* 2>/dev/null' || die "a hex KEK or a lent identity is left on kr"
@@ -168,9 +224,16 @@ on cu '! ls /run/xogta/kms-* 2>/dev/null' || die "a lent identity is left on cu"
 if estate key-custody custody back; then die "went back to keys that were deleted"; fi
 must verify
 all_there "after move and forget"; new_ones 3 "after move and forget"
+[ "$(on cu "su postgres -c \"psql -d tokenization -qtAc \\\"SELECT bool_or(has_table_privilege('tok_app', t, 'INSERT, UPDATE, DELETE')) FROM unnest(ARRAY['custody_vault','index_key_check']) t\\\"\"")" = f ] ||
+	die "the services' role may write which vault this is"
+on kr 'mv /etc/xogta/keyring-kms.env /root/'; on cu 'mv /etc/xogta/custody-kms-hmac.env /root/'
+ONLY=kr refuses "an install without the file that names the KMS, for the keyring" "No KEK was made" install
+ONLY=cu refuses "the same for custody" "is missing. Restore it" install
+on kr 'ls /etc/xogta/keyring/kek* 2>/dev/null' && die "a KEK was made"
+on kr 'mv /root/keyring-kms.env /etc/xogta/'; on cu 'mv /root/custody-kms-hmac.env /etc/xogta/'
 must push # and no install: what runs must still start
 on kr 'systemctl restart xogta-artio-keyringd'; on cu 'systemctl restart xogta-tok-hmacsvc xogta-tok-vaultsvc xogta-tok-tokenize xogta-tok-gateway'; sleep 5
-ONLY="kr cu" must install
+must install # all four hosts
 all_there "after an install over it"
 
 say "the KMS down"
@@ -196,4 +259,26 @@ ok "both hosts restarted: the services wait for the KMS, and serve nothing"
 docker unpause "$N-kms" >/dev/null
 for i in $(seq 1 120); do (opens customer:1 "$A" first x; known x) 2>/dev/null && break; sleep 1; done
 all_there "both hosts restarted in the outage, ${i}s after it ended, without anyone"
+
+say "each vault host lost, and replaced by an empty one"
+lose() { # lose <host> <address> <vault>
+	docker rm -f -v "$N-$1" >/dev/null
+	must promote "$3" --old-primary-is-down=powered-off
+	box "$1" "$2"
+	for _ in $(seq 1 60); do on "$1" 'systemctl is-system-running --wait' >/dev/null 2>&1 && break; sleep 1; done
+	on "$1" "echo '$key' >/root/.ssh/authorized_keys; chmod 600 /root/.ssh/authorized_keys; systemctl enable --now ssh >/dev/null 2>&1"
+	docker exec "$N-op" sh -c "ssh-keygen -R $NET.$2 >/dev/null 2>&1; ssh -o StrictHostKeyChecking=accept-new root@$NET.$2 true"
+	ONLY=$1 must push
+	ONLY=$1 refuses "installing the replaced $1 as if it were new" "estate.sh restore $3" install
+	must restore "$3"
+	ONLY=$1 must install
+	refuses "restoring over it" "has a $3 already" restore "$3"
+}
+lose kr 11 keyring; docker cp -q "$W/kr.sh" "$N-kr:/root/ask.sh"
+on kr 'f=/etc/xogta/keyring/restricted-capability; test -s $f' || die "the capability was not restored"
+all_there "the keyring host replaced"
+lose cu 13 custody; docker cp -q "$W/cu.sh" "$N-cu:/root/ask.sh"
+all_there "the custody host replaced"; new_ones 6 "both hosts replaced"
+must promote keyring; must promote custody
+all_there "and failed back to them"; new_ones 7 "and failed back to them"
 say "passed"

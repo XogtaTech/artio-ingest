@@ -254,9 +254,26 @@ Some secrets must not come from the operator's machine, and these do not:
 | Postgres replication and application passwords | each vault host | recoverable; reinstall regenerates them |
 | the FF1 key | the source host, once (`/etc/xogta/source-secrets/fpe-key`, 0400) | FPE columns cannot be reproduced |
 
-The `/etc/xogta/keyring/` directory (the KEKs, DSN and API token, one 0400 file
-each) and `estate-state/<custody host>/vault-operator.env` are the two things
-worth backing up the way an HSM partition would be.
+An install makes a key only for a vault that never had one. It asks the database,
+wherever that is, and makes none when it holds rows, when a wrapped key is on the
+host, or when the database cannot be asked.
+
+### What to back up
+
+A vault is its database and what opens it. Keep both, and not in one place.
+
+| | Keys in files, the default | Keys in a KMS |
+|---|---|---|
+| keyring | `/etc/xogta/keyring/`: the KEKs, in the clear | `/etc/xogta/keyring/kms/` **and** `/etc/xogta/keyring-kms.env`, which says what opens them |
+| custody | `/var/lib/vault`, and `estate-state/<custody host>/vault-operator.env` with its unseal key | `/etc/xogta/custody/keys/` **and** `/etc/xogta/custody-kms-hmac.env`, `custody-kms-vault.env` |
+| to reach the database again | `/etc/xogta/keyring-db.env` and `keyring-pg.env`; `/etc/xogta/custody-pg.env` | the same |
+| elsewhere | | the KMS and its keys, and `KMS_DIR` |
+
+`estate.sh` keeps a copy of all of this but the keys in the clear, in
+`estate-state/<vault host>/copy-<vault>/`. It takes one after every install, `move` and
+`check`. So with keys in a KMS a backup of `estate-state` has what a lost vault host
+needs, and with keys in files the first two cells are yours to back up, the way
+an HSM partition would be. After a key rotation, run `check`, which takes a new one.
 
 ## Disks
 
@@ -540,9 +557,18 @@ primary and waits for them to be ready. The two held services read their DSN fil
 again and go on with the keys they opened at start: a failover asks nothing for a
 key, so it works while the KMS that keeps them, or custody's own Vault, is down. Both vaults refuse to mint without a
 synchronous standby, so minting resumes once the rebuild is synchronous.
-Running the same command again fails back. If a promote stops part-way (the
-network goes, or the rebuild fails), the vault stays stopped and the command
-says so; run it again and it finishes that failover before anything else.
+Running the same command again fails back. Just before the standby is promoted,
+the vault host is told which side is becoming the primary
+(`/etc/xogta/promote-<vault>`), and the note is removed when the services have said
+that they moved and are ready. If a promote stops in between (the network goes, or
+the rebuild fails), the vault's services stay held or stopped and the command says
+so. Run it again and it finishes that failover before anything else; it never
+reverses it. A pair that does not match the vault's DSN files with no such note is
+not guessed at: `promote` refuses until told which side is to be the primary, with
+`--to=<cluster>`.
+
+Only a service that has started is held. One that is still starting has no key yet;
+it is stopped, and started on the new primary.
 
 A vault installed by v1.10.7 or earlier cannot follow its database. There
 `promote` stops and starts every service, as it did; an install of this release
@@ -578,11 +604,33 @@ override is only accepted for an old primary that cannot be reached; one that
 answers is fenced by stopping it.
 
 The vault services and custody's HashiCorp Vault live on the vault host, so
-this covers the loss of the vault's database, not of the vault host itself:
-a lost vault host is a reinstall of that host against the promoted database
-(the override promotes the standby and stops there).
+this covers the loss of the vault's database, not of the vault host itself, which
+is the next section.
 The rebuild copies the whole database, and the old primary's data directory
 is kept beside it as `<cluster>.stale-<time>`; budget the disk for both.
+
+An install over a failed-over estate leaves the database where it is. The
+promoted cluster stays the primary, and is never dropped for a base backup.
+
+### Losing a vault host
+
+The database went on at the standby. The host needs its keys, and the word where
+that database is; a plain install would make a new and empty vault, so `install`
+refuses on a host that has neither while the standby is the primary.
+
+    sh estate.sh promote keyring --old-primary-is-down=powered-off
+    # a new host, at the old one's address
+    ONLY=kr sh estate.sh push
+    sh estate.sh restore keyring        # from estate-state/kr/copy-keyring
+    ONLY=kr sh estate.sh install        # on the promoted database, as its standby
+    sh estate.sh promote keyring        # when convenient, back to this host
+
+The same with `custody` and its host. `restore` refuses a host that has a vault
+already, and one whose standby was not promoted. With keys in files it says which
+to put back from your own backup before the install: the KEKs into
+`/etc/xogta/keyring/`, or custody's `/var/lib/vault`. Custody's shard files are not
+restored; the tokenize service reads the index again from the database at its first
+start.
 
 ## Keys in a KMS
 
@@ -625,6 +673,10 @@ variables its own clients use, and the files those name, written `@file`:
 
 A secret id must not be single-use: a service logs in at every start.
 
+In Ranger KMS, to open is `Decrypt EEK`, and to create takes `Generate EEK` **and**
+`Decrypt EEK`, because generating returns only the encrypted key. So there the
+custodian can open what they wrap as well; in Vault Transit they cannot.
+
 **2. In the inventory:**
 
     KEY_CUSTODY=vault-transit
@@ -642,17 +694,27 @@ A secret id must not be single-use: a service logs in at every start.
     sh estate.sh key-custody keyring forget
     # and the same three for custody
 
-- `move` wraps the keys on the vault host and restarts it on them. If the vault
-  does not come up it goes back to the keys it had, and says so. The vault does
-  not serve while it restarts.
+- `move` wraps the keys on the vault host, opens every one again to compare it with
+  the one it came from, and restarts the vault on them. If the vault does not come
+  up it goes back to the keys it had, and says so. The vault does not serve while it
+  restarts. A version of custody's keys that is soft-deleted in its Vault is still a
+  key: `move` stops until you undelete or destroy it. The custodian's identity is
+  taken off the host however the move ends.
 - `check` is clean when the running vault has opened stored rows with every key
   it holds rows for, and the standby has the same vault id and the same wrapped
   rows. Until it is, keep the old copies.
-- `forget` runs `check` again, on both sides, and only then destroys the hex
-  files, or deletes both keys with every version from custody's Vault. It cannot
-  reach backups, snapshots and images of the host: those still hold the keys.
-  Destroy them, or rotate.
-- `back` returns to the old copies while there are any.
+- `forget` destroys the hex files, or deletes both keys with every version from
+  custody's Vault, and a clean `check` is not enough for it. At that moment the vault
+  host opens every wrapped key through the KMS, with the service's own identity, and
+  compares each with the copy it is about to destroy. One that is missing, extra or
+  different stops it. So does a card under a DEK that is not among them, which takes
+  reading every row: minutes on a large vault. And so does a copy in `estate-state`
+  that is not of the same files. It cannot reach backups, snapshots and images of the
+  host: those still hold the keys. Destroy them, or rotate.
+- `back` returns to the old copies, if they have every version there is a row or a
+  wrapped key for. Then it removes the wrapped keys and the KMS identities from the
+  host. Revoke those identities in the KMS as well, and take `KEY_CUSTODY` out of the
+  inventory, or the next `push` brings them back.
 
 `status` says what keeps each vault's keys. `install` over a moved vault leaves
 its keys where they are. `verify` fails a host where a lent identity was left.
@@ -660,11 +722,9 @@ its keys where they are. `verify` fails a host where a lent identity was left.
 **When the KMS is down** nothing that runs is affected, `promote` and `rejoin`
 included. A vault host that restarts then waits, and comes up by itself when the
 KMS is back. **When its key is lost, so is the vault**: protect it from deletion,
-and back the KMS up as you would the vault. Back up `/etc/xogta/keyring/kms` and
-`/etc/xogta/custody/keys` as well; without the KMS they are worth nothing.
-
-A lost vault host is reinstalled, as before. It needs those wrapped files from
-backup, and the KMS.
+and back the KMS up as you would the vault. The wrapped keys and the files that say
+what opens them are needed too ("What to back up", above); without the KMS they are
+worth nothing.
 
 ## Reading data back: reveal
 

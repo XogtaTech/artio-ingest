@@ -18,6 +18,22 @@
   and started as before.
 - Estate installer: a vault service that cannot get its key is started again for
   as long as it takes; systemd no longer gives up on it.
+- Estate installer: `promote` writes down which side it is making the primary and
+  finishes that when run again. It no longer reads an unfinished failover out of the
+  DSN files; a pair that disagrees with them is refused until `--to` says which side.
+- Custody's services may only read the two tables that say which vault the database is
+  and what `k_index` it was indexed with.
+
+### Fixed
+- Estate installer: an install made new keys on a vault host that had lost its own,
+  though the database held rows that only the old ones open. It asks the database
+  first, and refuses.
+- Estate installer: `install` after a failover dropped the promoted database on the
+  standby host to clone it again. It is left as it is, and the vault host is installed
+  as its standby.
+- Estate installer: a lost vault host could not be installed on its promoted database,
+  though the documentation said so: the install made a new, empty vault. `estate.sh
+  restore` gives the host back what it had.
 
 ## v1.10.8 — unreleased
 

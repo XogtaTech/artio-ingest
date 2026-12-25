@@ -472,6 +472,9 @@ jobs:
       # identity lent for a move is taken back however it ends.
       - name: key custody refuses what it must, and gives back what it borrows
         run: release/estate/test/key-custody-test.sh
+      # The vault's journal says its KEKs are fine throughout; the files are not.
+      - name: a hex KEK goes only when its wrapped twin is proved, now
+        run: release/estate/test/key-custody-host-test.sh
       # An upgrade's old pod going away is not a failed upgrade.
       - name: the wait for pods outlives one that goes away
         run: release/estate/test/until-ready-test.sh

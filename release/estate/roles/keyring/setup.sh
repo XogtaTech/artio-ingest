@@ -98,7 +98,14 @@ fi
 # own. Its own host is the deployment worth testing — the commit waits for a
 # network hop, which is what a failover plan actually costs — and it is what
 # KEYRING_STANDBY_IP selects.
-if [ -n "${KEYRING_STANDBY_IP:-}" ]; then
+primary_at=$(db_elsewhere /etc/xogta/keyring/dsn)
+if [ -n "$primary_at" ]; then
+	# Failed over, or a lost host brought back (estate.sh restore): the database is
+	# where the DSN file says, and nothing is made here in its place.
+	PG_ONE_CLUSTER_PER_HOST=yes
+	export PG_ONE_CLUSTER_PER_HOST
+	pg_follow keyring "$PG_PORT" "$primary_at" "$PG_REPL_PASS"
+elif [ -n "${KEYRING_STANDBY_IP:-}" ]; then
 	PG_ONE_CLUSTER_PER_HOST=yes
 	export PG_ONE_CLUSTER_PER_HOST
 	pg_create_primary keyring "$PG_PORT" "$PG_REPL_PASS" "$KEYRING_STANDBY_IP/32"
@@ -128,17 +135,19 @@ else
 	pg_enable_sync keyring "$PG_PORT"
 	pg_wait_sync "$PG_PORT" || fail "the standby did not reach sync; artio-keyringd would refuse to mint"
 fi
-say "postgres up: primary $PG_PORT, standby synchronous"
+[ -n "$primary_at" ] || say "postgres up: primary $PG_PORT, standby synchronous"
 
 step "database and credentials"
 if [ -r /etc/xogta/keyring-db.env ]; then
 	# shellcheck disable=SC1091 # /etc/xogta/keyring-db.env exists only on the host: this script wrote it on an earlier run (write_secret_env below)
 	. /etc/xogta/keyring-db.env
+elif [ -n "$primary_at" ]; then
+	fail "the database is on $primary_at and /etc/xogta/keyring-db.env, with its password, is missing. Restore it (estate.sh restore keyring)"
 else
 	PG_APP_PASS=$(rand_hex 24)
 	write_secret_env /etc/xogta/keyring-db.env "PG_APP_PASS=$PG_APP_PASS"
 fi
-pg_app_role "$PG_PORT" keyring keyvault_app "$PG_APP_PASS"
+[ -n "$primary_at" ] || pg_app_role "$PG_PORT" keyring keyvault_app "$PG_APP_PASS"
 
 ensure_user keyvault
 install -d -o keyvault -g keyvault -m 0750 "$STATE"
@@ -156,6 +165,7 @@ install -d -o keyvault -g keyvault -m 0750 "$STATE"
 #
 SECRETS=/etc/xogta/keyring
 install -d -o keyvault -g keyvault -m 0700 "$SECRETS"
+chown -R keyvault:keyvault "$SECRETS" # a restored one has another host's numbers
 
 # file:VARIABLE for every secret artio-keyringd reads.
 KEYRING_SECRETS="dsn:ARTIO_KEYRING_DSN
@@ -188,20 +198,29 @@ keyring_put() {
 	mv -f "$SECRETS/.$1.new" "$SECRETS/$1"
 }
 
-# 1. What a new host does not have yet. The KEKs only on a host that has never
-# had any: an env file without them, or one KEK without the other, means
-# something was lost, and generating would hide it.
+# 1. What a new host does not have yet. The KEKs only for a vault that has never
+# had any. An env file without them, one KEK without the other, a wrapped KEK, or
+# a row in the database each say that there were some, and that something was
+# lost: generating would hide it, and make those rows scrap.
 #
 # A vault whose KEKs are in a KMS (key-custody.sh) has them wrapped in
 # $SECRETS/kms and may have no hex left; none is made.
+kek_db() {
+	if [ -n "$primary_at" ]; then vault_db "$SECRETS/dsn" "$1"; else local_db "$PG_PORT" keyring "$1"; fi
+}
 KMS_STATE=/etc/xogta/keyring-kms.env
 if [ -e "$KMS_STATE" ]; then
-	[ -s "$SECRETS/kms/kek" ] && [ -s "$SECRETS/kms/kek-restricted" ] ||
-		fail "$KMS_STATE says the KEKs are in a KMS, and a wrapped one is missing from $SECRETS/kms. Restore it from backup."
+	for f in $(sed -n "s/^ARTIO_KEYRING_KEK[A-Z_]*_FILE='\\(.*\\)'\$/\\1/p" "$KMS_STATE") "$SECRETS/kms/kek" "$SECRETS/kms/kek-restricted"; do
+		[ -s "$f" ] || fail "$KMS_STATE says the KEKs are in a KMS, and the wrapped one $f is missing. Restore it (estate.sh restore keyring, or your backup)."
+	done
 	# The identity as this push brought it.
 	kms_identity keyring keyvault
 	say "the KEKs are kept in a KMS; the wrapped ones stay as they are"
 elif [ ! -s "$SECRETS/kek" ] || [ ! -s "$SECRETS/kek-restricted" ]; then
+	[ -z "$(ls "$SECRETS/kms" 2>/dev/null)" ] ||
+		fail "$SECRETS/kms holds wrapped KEKs, and $KMS_STATE, which says what opens them, is missing. Restore it (estate.sh restore keyring, or your backup). No KEK was made."
+	! holds_rows kek_db subject retained_copy ||
+		fail "the database holds keys that a KEK wrapped, and no KEK is in $SECRETS. Restore them from your backup; new ones would make every row unreadable. No KEK was made."
 	[ ! -e "$SECRETS/kek" ] && [ ! -e "$SECRETS/kek-restricted" ] && [ ! -e "$ENVFILE" ] ||
 		fail "a KEK is missing from $SECRETS (and $ENVFILE does not hold it). Restore it from backup; generating a new one would make every wrapped key in the database unreadable."
 	keyring_put kek "$(rand_hex 32)"
@@ -325,6 +344,8 @@ ExecStart=$XOGTA_INSTALL_DIR/current/bin/artio-keyringd \\
 ExecReload=/bin/kill -HUP \$MAINPID
 Restart=on-failure
 RestartSec=5s
+# systemd takes an end by SIGHUP for a clean one and would leave it down.
+RestartForceExitStatus=SIGHUP
 # artio-keyringd locks its heap so keys cannot reach swap or a core dump. Without
 # these two it refuses to start, which is the behaviour we want: it is the
 # difference between a vault and a database with opinions.
@@ -382,5 +403,5 @@ if [ -s "$SECRETS/restricted-capability" ]; then
 else
 	say "erasure, links and rotation are off until $SECRETS/restricted-capability exists (docs/ESTATE.md, \"Erasing a person\")"
 fi
-pg_prewarm_all "$PG_PORT" keyring
+[ -n "$primary_at" ] || pg_prewarm_all "$PG_PORT" keyring
 say "done: keyring"

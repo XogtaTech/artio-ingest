@@ -178,6 +178,56 @@ kms_identity() {
 	write_secret_env "$own.env" $(kms_env "$own")
 }
 
+# files_digest <root> <names>: one digest of every file under them, which two
+# copies share only if they hold the same files with the same contents.
+files_digest() (
+	cd "$1" || exit 1
+	# shellcheck disable=SC2086 # one name to a word
+	for f in $(find $2 -type f 2>/dev/null | LC_ALL=C sort); do
+		printf '%s %s\n' "$f" "$(openssl dgst -sha256 -r <"$f" | cut -d' ' -f1)"
+	done | openssl dgst -sha256 -r | cut -d' ' -f1
+)
+
+# holds_rows <function> <table>...: whether any of the tables has a row, asked with
+# the function, which answers one query. Asked before a key is made: a key is
+# never made for data that has one. A database that cannot be asked ends the
+# install; it is not an empty one.
+holds_rows() {
+	hr_ask=$1; shift
+	for t in "$@"; do
+		there=$("$hr_ask" "SELECT to_regclass('public.$t') IS NOT NULL") || fail "could not ask the database whether it holds data; no key is made on a guess"
+		[ "$there" != f ] || continue
+		some=$("$hr_ask" "SELECT EXISTS (SELECT 1 FROM $t)") || fail "could not ask the database whether $t is empty; no key is made on a guess"
+		[ "$some" = f ] || return 0
+	done
+	return 1
+}
+local_db() { # local_db <port> <database> <query>, as postgres on this host
+	printf '%s' "$3" | su postgres -c "psql -p $1 -d $2 -qtA -v ON_ERROR_STOP=1"
+}
+
+# db_elsewhere <dsn file>: host:port of the vault's database when it is on another
+# host, which a failover leaves it on. Nothing when it is here or not yet anywhere.
+db_elsewhere() {
+	[ -s "$1" ] || return 0
+	de_at=$(sed -n 's#.*@\([^/@]*\)/.*#\1#p' "$1" | head -1)
+	case $de_at in localhost:* | 127.0.0.1:* | "" ) ;; * ) echo "$de_at" ;; esac
+}
+
+# pg_follow <cluster> <port> <host:port> <password>: this host's side of a pair
+# whose primary is elsewhere. A cluster that is here is left as it is: rejoin is
+# what rebuilds a stale one.
+pg_follow() {
+	if pg_lsclusters -h | awk '{print $1, $2}' | grep -q "^$PG_VERSION $1$"; then
+		say "the vault's database is on $3; $1 here stays as it is (estate.sh rejoin rebuilds it)"
+		return 0
+	fi
+	say "the vault's database is on $3; $1 here becomes its standby"
+	pg_create_standby "$1" "$2" "${3%:*}" "${3##*:}" "$4"
+	pg_tls "$1"
+	pg_ctlcluster "$PG_VERSION" "$1" restart >/dev/null 2>&1 || true
+}
+
 # unit_log <unit>: its journal since it last started.
 unit_log() {
 	journalctl -u "$1" --since "$(systemctl show "$1" -p ExecMainStartTimestamp --value)" -o cat --no-pager
@@ -757,6 +807,13 @@ pg_create_standby() {
 	cluster=$1 port=$2 primary_host=$3 primary_port=$4 replpass=$5
 	data="/var/lib/postgresql/$PG_VERSION/$cluster"
 	if pg_lsclusters -h | awk '{print $1, $2}' | grep -q "^$PG_VERSION $cluster$"; then
+		# What follows drops it. A standby's data is its primary's; a cluster
+		# without standby.signal was a primary, and after a failover this is the
+		# vault's only one. Only promote and rejoin, which fenced it, say so.
+		old=$(readlink -f "$(pg_lsclusters -h | awk -v c="$cluster" '$2 == c { print $6 }')")
+		if [ "${PG_REPLACE_PRIMARY:-no}" != yes ] && [ -e "$old/PG_VERSION" ] && [ ! -e "$old/standby.signal" ]; then
+			fail "$cluster here is not a standby: after a failover it is the vault's primary, and this would drop it. Nothing has been changed (estate.sh promote fails back)"
+		fi
 		pg_ctlcluster "$PG_VERSION" "$cluster" stop >/dev/null 2>&1 || true
 		pg_dropcluster "$PG_VERSION" "$cluster"
 	fi

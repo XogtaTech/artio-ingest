@@ -364,20 +364,33 @@ step "key material and policies"
 # rotation makes it. Asked of the metadata: the installer may create a key
 # but never read one.
 # Not when they are in a KMS (key-custody.sh), where the KV may hold none.
-if [ -e /etc/xogta/custody-kms-hmac.env ]; then
+#
+# What is missing from the KV is made below, once the database can say that it
+# holds nothing a key was made for.
+make_keys=""
+if [ -e /etc/xogta/custody-kms-hmac.env ] || [ -e /etc/xogta/custody-kms-vault.env ]; then
+	[ -s /etc/xogta/custody-kms-hmac.env ] && [ -s /etc/xogta/custody-kms-vault.env ] ||
+		fail "custody's keys are in a KMS, and one of /etc/xogta/custody-kms-hmac.env and custody-kms-vault.env is missing. Restore it (estate.sh restore custody, or your backup)."
 	for k in k_index dek; do
 		ls "$CONF/keys/$k".[0-9]* >/dev/null 2>&1 ||
-			fail "custody's keys are in a KMS, and no wrapped $k is in $CONF/keys. Restore it from backup."
+			fail "custody's keys are in a KMS, and no wrapped $k is in $CONF/keys. Restore it (estate.sh restore custody, or your backup)."
 	done
+	chown -R tok:tok "$CONF/keys" # restored ones have another host's numbers
 	for i in hmac vault; do kms_identity "custody-$i" tok; done
 	# The services do not read this host's Vault, and do not wait for it.
 	unseal_requires=""
 	say "k_index and the DEK are kept in a KMS; the wrapped ones stay as they are"
 else
-	vault kv metadata get secret/tokenization/k_index >/dev/null 2>&1 ||
-		vault kv put secret/tokenization/k_index key="$(rand_hex 32)" >/dev/null
-	vault kv metadata get secret/tokenization/dek >/dev/null 2>&1 ||
-		vault kv put secret/tokenization/dek key="$(rand_hex 32)" >/dev/null
+	for k in k_index dek; do
+		if ! said=$(vault kv metadata get "secret/tokenization/$k" 2>&1); then
+			case $said in
+				*"No value found"* ) make_keys="$make_keys $k" ;;
+				* ) fail "Vault did not say whether it holds $k: $said" ;;
+			esac
+		fi
+	done
+	[ -z "$make_keys" ] || [ -z "$(ls "$CONF/keys" 2>/dev/null)" ] ||
+		fail "the KV holds no$make_keys, $CONF/keys holds wrapped keys, and /etc/xogta/custody-kms-hmac.env, which says what opens them, is missing. Restore it (estate.sh restore custody, or your backup). No key was made."
 	unseal_requires="Requires=xogta-vault-unseal.service"
 fi
 
@@ -433,7 +446,14 @@ if [ -z "${PG_APP_PASS:-}" ]; then
 	PG_APP_PASS=$(rand_hex 24)
 	write_secret_env /etc/xogta/custody-pg.env "PG_REPL_PASS=$PG_REPL_PASS" "PG_APP_PASS=$PG_APP_PASS"
 fi
-if [ -n "${CUSTODY_STANDBY_IP:-}" ]; then
+primary_at=$(db_elsewhere "$CONF/vaultsvc-dsn")
+if [ -n "$primary_at" ]; then
+	# Failed over, or a lost host brought back (estate.sh restore): the database is
+	# where the DSN file says, and nothing is made here in its place.
+	PG_ONE_CLUSTER_PER_HOST=yes
+	export PG_ONE_CLUSTER_PER_HOST
+	pg_follow custody "$PG_PORT" "$primary_at" "$PG_REPL_PASS"
+elif [ -n "${CUSTODY_STANDBY_IP:-}" ]; then
 	PG_ONE_CLUSTER_PER_HOST=yes
 	export PG_ONE_CLUSTER_PER_HOST
 	pg_create_primary custody "$PG_PORT" "$PG_REPL_PASS" "$CUSTODY_STANDBY_IP/32"
@@ -463,7 +483,7 @@ else
 	pg_enable_sync custody "$PG_PORT"
 	pg_wait_sync "$PG_PORT" || fail "the standby did not reach sync; the tokenize service would refuse to assign"
 fi
-pg_app_role "$PG_PORT" tokenization tok_app "$PG_APP_PASS"
+[ -n "$primary_at" ] || pg_app_role "$PG_PORT" tokenization tok_app "$PG_APP_PASS"
 # Each of vaultsvc and tokenize opens its own pool from this DSN. Unset, pgx
 # takes max(4, NumCPU). The rule is keyring's (its README, "Sizing the
 # connection pool"): the pool must exceed the concurrent callers. Artio Custody runs
@@ -475,7 +495,7 @@ pg_app_role "$PG_PORT" tokenization tok_app "$PG_APP_PASS"
 # inside lib.sh's max_connections of 1000. On 25 Sep two pools of 600 against
 # max_connections=1200 refused even the operator, so the sum is what to watch.
 CUSTODY_POOL_MAX_CONNS=${CUSTODY_POOL_MAX_CONNS:-256}
-DSN="postgres://tok_app:$PG_APP_PASS@localhost:$PG_PORT/tokenization?sslmode=verify-full&sslrootcert=$TLS/ca.pem&pool_max_conns=$CUSTODY_POOL_MAX_CONNS"
+DSN="postgres://tok_app:$PG_APP_PASS@${primary_at:-localhost:$PG_PORT}/tokenization?sslmode=verify-full&sslrootcert=$TLS/ca.pem&pool_max_conns=$CUSTODY_POOL_MAX_CONNS"
 # vaultsvc spent two thirds of its CPU in the garbage collector during a mint
 # with no GOGC set (25 Sep, "vaultsvc was spending two thirds of its CPU
 # collecting garbage"): GOGC=800 gave +56% mint rate for 5.4x less CPU.
@@ -489,24 +509,53 @@ step "schema and shards"
 # applying it to a database that already has the tables stops the install with
 # "relation \"pan_index\" already exists" — and everything after it, including
 # the grants, never runs.
-if su postgres -c "psql -p $PG_PORT -d tokenization -qtAc \"SELECT 1 FROM pg_tables WHERE schemaname='public' AND tablename='pan_index'\"" | grep -q 1; then
+if [ -n "$primary_at" ]; then
+	say "the schema is the one of the database on $primary_at"
+elif su postgres -c "psql -p $PG_PORT -d tokenization -qtAc \"SELECT 1 FROM pg_tables WHERE schemaname='public' AND tablename='pan_index'\"" | grep -q 1; then
 	say "schema already present; leaving it alone"
 else
 	"$BIN/tok-schemagen" -partitions "$PARTITIONS" |
 		su postgres -c "psql -p $PG_PORT -d tokenization -q -v ON_ERROR_STOP=1" >/dev/null
 fi
 # The two tables a database from an earlier release lacks; safe to apply again.
-"$BIN/tok-schemagen" -key-custody | 
+[ -n "$primary_at" ] || "$BIN/tok-schemagen" -key-custody |
 	su postgres -c "psql -p $PG_PORT -d tokenization -q -v ON_ERROR_STOP=1" >/dev/null 2>&1 ||
 	fail "could not add the key custody tables to the database"
+custody_put() {
+	(
+		umask 077
+		printf '%s\n' "$2" >"$CONF/.$1.new"
+	)
+	chown tok:tok "$CONF/.$1.new"
+	chmod 0400 "$CONF/.$1.new"
+	mv -f "$CONF/.$1.new" "$CONF/$1"
+}
+cus_db() {
+	if [ -n "$primary_at" ]; then
+		custody_put restore-dsn "$DSN"
+		rc=0; vault_db "$CONF/restore-dsn" "$1" || rc=$?
+		rm -f "$CONF/restore-dsn"
+		return $rc
+	fi
+	local_db "$PG_PORT" tokenization "$1"
+}
+if [ -n "$make_keys" ]; then
+	! holds_rows cus_db vault pan_index index_key_check ||
+		fail "the database holds cards, or the check of the key they were indexed with, and Vault's KV on this host holds no$make_keys. Restore /var/lib/vault from your backup; new keys would make every card unreadable. No key was made."
+	for k in $make_keys; do vault kv put "secret/tokenization/$k" key="$(rand_hex 32)" >/dev/null; done
+	say "generated$make_keys in this host's Vault"
+fi
 if [ ! -f "$STATE/shards/.initialised" ]; then
 	"$BIN/tok-shardinit" -dir "$STATE/shards" -partitions "$PARTITIONS" >/dev/null
+	# New shards hold nothing, so the tokenize service has to read every row again
+	# and not only those after what the old shards held.
+	cus_db "UPDATE delta_watermark SET token_id = 0 WHERE token_id > 0" >/dev/null
 	touch "$STATE/shards/.initialised"
 fi
 chown -R tok:tok "$STATE/shards"
 # After the tables exist, not before: pg_app_role runs while the database is
 # empty, so it can only grant on the schema.
-pg_grant_app "$PG_PORT" tokenization tok_app
+[ -n "$primary_at" ] || pg_grant_app "$PG_PORT" tokenization tok_app
 say "schema for $PARTITIONS partitions, shard files laid out"
 
 step "reveal"
@@ -580,15 +629,6 @@ step "services"
 # read: a variable can be read back from /proc/<pid>/environ, and a command
 # line by anyone who can list processes. The runtime environment file names
 # the DSN files and holds nothing secret.
-custody_put() {
-	(
-		umask 077
-		printf '%s\n' "$2" >"$CONF/.$1.new"
-	)
-	chown tok:tok "$CONF/.$1.new"
-	chmod 0400 "$CONF/.$1.new"
-	mv -f "$CONF/.$1.new" "$CONF/$1"
-}
 custody_put hmac-secret-id "$HMAC_SID"
 custody_put vaultsvc-secret-id "$VAULT_SID"
 custody_put tokenize-vault-credential "$TOKENIZE_STORE_CRED"
@@ -666,6 +706,8 @@ ExecStart=$BIN/tok-vaultsvc -addr 127.0.0.1:$VAULTSVC_PORT -admin-addr $THIS_BIN
 ExecReload=/bin/kill -HUP \$MAINPID
 Restart=on-failure
 RestartSec=5s
+# systemd takes an end by SIGHUP for a clean one and would leave it down.
+RestartForceExitStatus=SIGHUP
 AmbientCapabilities=CAP_IPC_LOCK
 CapabilityBoundingSet=CAP_IPC_LOCK
 LimitMEMLOCK=infinity
@@ -684,6 +726,8 @@ install_unit xogta-tok-tokenize.service <<EOF
 Description=xogtatech custody tokenize service
 After=xogta-tok-vaultsvc.service xogta-tok-hmacsvc.service
 Requires=xogta-tok-vaultsvc.service xogta-tok-hmacsvc.service
+# It starts and stops with what it requires, which may be waiting for its key.
+StartLimitIntervalSec=0
 
 [Service]
 Type=simple
@@ -719,6 +763,8 @@ install_unit xogta-tok-gateway.service <<EOF
 Description=xogtatech custody gateway (the only door off this host)
 After=xogta-tok-tokenize.service
 Requires=xogta-tok-tokenize.service
+# It starts and stops with what it requires, which may be waiting for its key.
+StartLimitIntervalSec=0
 
 [Service]
 Type=simple
@@ -767,5 +813,10 @@ for probe in 9464:gateway 9465:vaultsvc 9466:tokenize; do
 		{ journalctl -u "xogta-tok-$name.service" -n 20 --no-pager || true; fail "$name did not become ready"; }
 	say "$name ready"
 done
-pg_prewarm_all "$PG_PORT" tokenization
+if [ -z "$primary_at" ]; then
+	# Which vault this is and what k_index was: written by now, and from here on
+	# for the services to read. rotate, which writes the second, runs as the owner.
+	local_db "$PG_PORT" tokenization "REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON custody_vault, index_key_check FROM tok_app" >/dev/null
+	pg_prewarm_all "$PG_PORT" tokenization
+fi
 say "done: custody. Gateway on https://$THIS_BIND_IP:$GATEWAY_PORT (client certificate required)"
