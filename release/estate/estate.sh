@@ -3346,8 +3346,12 @@ cmd_restore() {
 	[ -n "$(ls "$copy" 2>/dev/null)" ] || fail "$vault: there is no copy in $copy. Restore the files docs/ESTATE.md names from your own backup"
 	first=${DSN_FILES%% *}
 	ssh "$SSH_USER@$A_PUB" "test -d /etc/xogta/tls" </dev/null || fail "$A_NAME has nothing of the estate yet: run ONLY=$A_NAME sh estate.sh push first"
-	! ssh "$SSH_USER@$A_PUB" "! test -e /etc/xogta/restoring-$vault && { test -s $first || ls -d /etc/postgresql/*/$A_CL >/dev/null 2>&1; }" </dev/null ||
-		fail "$A_NAME has a $vault already ($first or its cluster). Nothing has been changed; restore is for a host that has none"
+	has=$(ssh "$SSH_USER@$A_PUB" "if ! test -e /etc/xogta/restoring-$vault && { test -s $first || ls -d /etc/postgresql/*/$A_CL >/dev/null 2>&1; }; then echo yes; else echo no; fi" </dev/null) || has=""
+	case $has in
+		no ) ;;
+		yes ) fail "$A_NAME has a $vault already ($first or its cluster). Nothing has been changed; restore is for a host that has none" ;;
+		* ) fail "$A_NAME does not say whether it has a $vault. Nothing has been changed" ;;
+	esac
 	pair_state "$vault"
 	[ "$(is_now B)" = primary ] || fail "$vault: $B_NAME/$B_CL is $(is_now B), and restore needs it as the primary. $WAY"
 	set="$copy/etc/xogta/$vault/kms/active" in_kms=no
@@ -3451,7 +3455,7 @@ cmd_key_custody() {
 	pair_state "${1:-}"
 	# Read once: the KMS in use, which a KMS_DIR that lacks it does not hide.
 	now=""
-	[ "$what" = move ] || now=$(on_vault "kms current" </dev/null) || now=""
+	[ "$what" = move ] || now=$(on_vault "kms current" </dev/null) || fail "$A_NAME does not say which KMS $vault is on. Nothing has been changed"
 	case $what in
 	move )
 		kms_dir "$arg" >/dev/null
@@ -3513,7 +3517,7 @@ cmd_key_custody() {
 		recorded "back: from $now" back </dev/null || fail "$vault: could not go back"
 		keep_copy ;;
 	retire )
-		gone=$(on_vault "kms previous" </dev/null)
+		gone=$(on_vault "kms previous" </dev/null) && [ -n "$gone" ] || fail "$A_NAME names no previous KMS of $vault. Nothing has been changed"
 		lending
 		give to/approval <"$approval"
 		recorded "retire: $gone, approver $(approver_of "$gone")" retire </dev/null || fail "$vault: $gone was not given up"
@@ -3531,7 +3535,7 @@ cmd_key_custody() {
 		take_back ;;
 	add | rewrap )
 		in_order
-		was=$(on_vault "kms previous" </dev/null)
+		was=$(on_vault "kms previous" </dev/null) || fail "$A_NAME does not say whether $vault has a previous KMS. Nothing has been changed"
 		lending
 		lend "$now" custodian
 		[ -z "$was" ] || lend "$was" previous-custodian

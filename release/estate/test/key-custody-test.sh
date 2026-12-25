@@ -36,7 +36,7 @@ case $act in
 esac
 case $last in
 	*"key-custody.sh id" ) cat "$FAKE/vault-id" ;;
-	*"key-custody.sh kms "* ) cat "$FAKE/kms-${last##* }" 2>/dev/null; exit 0 ;;
+	*"key-custody.sh kms "* ) [ ! -e "$FAKE/silent" ] || exit 255; cat "$FAKE/kms-${last##* }" 2>/dev/null; exit 0 ;;
 	*"key-custody.sh took" ) echo 7 ;;
 	*"key-custody.sh copy" ) did copy; [ -d "$FAKE/host" ] && tar -C "$FAKE/host" -cf - etc; exit ;;
 	*"key-custody.sh request "* ) did "${last##*key-custody.sh }"; echo '{"a request"}'; exit "$(rc request)" ;;
@@ -50,7 +50,7 @@ case $last in
 		exit "$(rc lend)" ;;
 	*"rm -rf /run/xogta/key-custody"* ) did takeback ;;
 	# A restore: that the host has no vault, the copy, the logins, the check, and into place.
-	*"&& { test -s "* ) exit 1 ;;
+	*"&& { test -s "* ) cat "$FAKE/has-a-vault" ;;
 	*"mkdir /etc/xogta/restore-keyring.new"* ) did "copy:$(tar -tf "$in" | grep -c 'identity/kms.env\|identity/secret')" ;;
 	*"mkdir -p '/etc/xogta/restore-keyring.new"* )
 		did "login:$(printf '%s' "$last" | sed -n "s#.*mkdir -p '.*/active/\([a-z]*\)/identity/\.'.*#\1#p"):$(tar -xOf "$in" ./kms.env | sed 's/.*of-//')" ;;
@@ -134,6 +134,7 @@ try "the login of the previous KMS, renewed" "lend:to/identity/.:one identity pr
 try "and of the one in use" "lend:to/identity/.:two identity takeback" "" identity two
 mkdir -p "$T/kms/three"; cp -R "$T/kms/one/." "$T/kms/three/"
 try "a KMS the vault is not on is no renewal" "" "To move there" identity three
+touch "$T/silent"; try "a host that does not say which KMS it is on" "" "Nothing has been changed" add operational; rm "$T/silent"
 try "back" "back copy" "" back
 try "a request to retire" "request retire" "The approver of one signs it" request-retire
 try "retire" "retire takeback copy" "" retire "$T/approval"
@@ -170,6 +171,7 @@ restores() { # restores <what> <expected actions> <text> [<argument>]
 	if [ "$got" = "$r_want" ] && printf '%s\n' "$out" | grep -qF -- "$r_text"; then good "$r_what"; return; fi
 	bad "$r_what: did '$got', want '$r_want' and '$r_text'"; printf '%s\n' "$out" | sed 's/^/     /'
 }
+echo no >"$T/has-a-vault"
 sent="copy:0 login:current:two login:previous:one"
 restores "a restore opens the keys there before it puts anything in place" "$sent check:current place" "Next: ONLY=kr sh estate.sh install"
 restores "and through the previous KMS" "$sent check:previous place" "Next: ONLY=kr" --through=previous
@@ -179,6 +181,8 @@ rm "$T/rc-opens"; mv "$T/kms/two" "$T/kms/2"
 restores "the logins of the KMS in use are missing: refused before anything is sent" "" "Nothing has been changed"
 restores "the previous KMS does not need them" "copy:0 login:previous:one check:previous place" "Next: ONLY=kr" --through=previous
 mv "$T/kms/2" "$T/kms/two"
+echo yes >"$T/has-a-vault"; restores "a host that has a vault" "" "has a keyring already"
+: >"$T/has-a-vault"; restores "one that does not say whether it has" "" "does not say whether it has a keyring"
 
 # Ctrl-C while the vault host works.
 : >"$T/slow"; echo same >"$T/rows-sbhost"; echo primary >"$T/state-vaulthost"; echo standby >"$T/state-sbhost"; : >"$T/log"

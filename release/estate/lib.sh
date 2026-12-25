@@ -301,7 +301,8 @@ the_request() {
 # that is in any of them: else one could be its only form.
 clear_sets() {
 	[ -d "$KEYS" ] || return 0
-	for cl_f in $(cd "$KEYS" && find . -type f -path '*/current/*.[0-9]*' ! -path '*/identity/*' | sed 's#.*/##' | sort -u); do
+	cl_all=$(cd "$KEYS" && find . -type f -path '*/current/*.[0-9]*' ! -path '*/identity/*') || fail "what is in $KEYS could not be read, so nothing there was removed"
+	for cl_f in $(printf '%s\n' "$cl_all" | sed 's#.*/##' | sort -u); do
 		plain_has "${cl_f%.*}" "${cl_f##*.}" ||
 			fail "$cl_f is in $KEYS and nowhere else on this host: that may be its only form. Nothing has been changed"
 	done
@@ -328,13 +329,15 @@ check_set() {
 	if [ "${1:-}" = recently ] && [ $((ck_now - ${ck_was:-0})) -lt 3600 ]; then
 		sed -n 's/^said=//p' "$ck_file"
 		say "  (asked $(((ck_now - ck_was) / 60)) minutes ago; estate.sh key-custody $VAULT check asks again)"
-		return "$(sed -n 's/^rc=//p' "$ck_file")"
+		ck_rc=$(sed -n 's/^rc=//p' "$ck_file")
+		return "${ck_rc:-1}"
 	fi
 	ck_rc=0 ck_prev=yes ck_said="" ck_log=$(mktemp)
 	ck_kinds=all; [ "${CHECK_APART:-}" != yes ] || ck_kinds=$KINDS
 	for ck_kind in $ck_kinds; do
 		if [ "$ck_kind" = all ]; then set --; else set -- -kind "$ck_kind"; fi
 		if ! ck_out=$(key_set check "$@" 2>"$ck_log"); then ck_rc=1 ck_out="the KMS in use, $(kms_name_of current), does not open $ck_kind:$(why "$ck_log" 2>&1)"; fi
+		case $ck_out in *"current: "* | *"does not open"* ) ;; * ) ck_rc=1 ck_out="the check of $ck_kind gave no answer. $ck_out" ;; esac
 		case $ck_out in *"previous: opens the same keys"* ) ;; * ) ck_prev=no ;; esac
 		ck_said="$ck_said$ck_out
 "
@@ -359,16 +362,23 @@ set_state() {
 	say "keys: in the KMS $st_as, last proved $(proved current | grep . || echo never)"
 	[ -z "$(kms_name_of previous)" ] || say "keys: in the previous KMS $(kms_name_of previous) as well, last proved $(proved previous | grep . || echo never)"
 	[ -z "${1:-}" ] || [ "$1" = "$st_as" ] || say "keys: <- the inventory has KMS=$1. The vault is not there: estate.sh key-custody $VAULT request $1, or correct the inventory"
-	key_set status 2>/dev/null | grep WARNING | sed 's/^/keys: /' || true
+	if st_all=$(key_set status 2>/dev/null) && [ -n "$st_all" ]; then printf '%s\n' "$st_all" | grep WARNING | sed 's/^/keys: /' || true
+	else say "keys: WARNING, the key set in $KEYS cannot be read"; fi
 }
 
 # set_files: the files a copy of the key sets must have, below /, and without what logs in
 # to the KMS: whoever had both could open the keys.
-set_files() {
-	(cd / && for sf in "${KEYS#/}/forgotten" "${KMS_STATE#/}"; do [ ! -e "$sf" ] || echo "$sf"; done
-		echo "${KEYS#/}/active"
-		find "${KEYS#/}/$(readlink "/${KEYS#/}/active")" -type f \( ! -path '*/identity/*' -o -path '*/identity/name' \)) | LC_ALL=C sort
-}
+set_files() (
+	cd /
+	sf_set=$(readlink "/${KEYS#/}/active") && [ -n "$sf_set" ] || fail "$KEYS has no key set in use"
+	sf_all=$(find "${KEYS#/}/$sf_set" -type f \( ! -path '*/identity/*' -o -path '*/identity/name' \)) || fail "the key set in use could not be read"
+	{
+		for sf in "${KEYS#/}/forgotten" "${KMS_STATE#/}"; do [ ! -e "$sf" ] || echo "$sf"; done
+		printf '%s\n' "${KEYS#/}/active" "$sf_all"
+	} | LC_ALL=C sort
+)
+# set_digest: of those files, or nothing when they cannot be read.
+set_digest() { sg=$(set_files) && files_digest / "$sg"; }
 
 # files_digest <root> <names>: one digest of files, which two copies share only if they
 # hold the same ones with the same contents. A link counts by where it leads.

@@ -779,7 +779,9 @@ fi
 hmac_args="$hmac_args$(unit_flag hmacsvc dual-write-versions)"
 # vaultsvc opens each card under the DEK it was sealed with, so it is given all of them.
 vault_args=$(unit_flag vaultsvc dek-versions)
-if [ -z "$vault_args" ] && [ "$(versions_of dek)" != 1 ]; then vault_args=" -dek-versions $(seq "$(versions_of dek)" | paste -sd, -)"; fi
+newest=$(versions_of dek)
+case $newest in "" | *[!0-9]* ) fail "it cannot be told which versions of the DEK there are ('$newest'). Nothing was changed" ;; esac
+if [ -z "$vault_args" ] && [ "$newest" != 1 ]; then vault_args=" -dek-versions $(seq "$newest" | paste -sd, -)"; fi
 vault_args="$vault_args$(unit_flag vaultsvc current-dek)"
 # On a key set it has every DEK there is, and custody-kms.env says which one new cards get.
 [ ! -e "$KMS_STATE" ] || vault_args=""
@@ -950,7 +952,9 @@ systemctl restart xogta-tok-hmacsvc.service
 # the key hmacsvc serves with cards, before anything can take one: with the right key this
 # goes through by itself, and with another the install ends here. It opens the DEK, as
 # vaultsvc does, and has no k_index.
-if [ "$(vault_db "$CONF/vaultsvc-dsn" "SELECT EXISTS (SELECT 1 FROM pan_index) AND NOT EXISTS (SELECT 1 FROM index_key_check WHERE generation = 'pan_index'::regclass::oid)")" = t ]; then
+unproved=$(vault_db "$CONF/vaultsvc-dsn" "SELECT EXISTS (SELECT 1 FROM pan_index) AND NOT EXISTS (SELECT 1 FROM index_key_check WHERE generation = 'pan_index'::regclass::oid)") || unproved=""
+case $unproved in t | f ) ;; * ) fail "the database did not say whether k_index is proved for the cards that are here. Custody stays down; run this again" ;; esac
+if [ "$unproved" = t ]; then
 	n=0; until [ -S "$RUN/hmac.sock" ]; do n=$((n + 1)); [ "$n" -lt 60 ] || { journalctl -u xogta-tok-hmacsvc -n 20 --no-pager || true; fail "hmacsvc did not start"; }; sleep 1; done
 	prove_as=/etc/xogta/custody-runtime.env; [ ! -e "$KMS_STATE" ] || prove_as=$KMS_STATE
 	say "comparing k_index with the cards that are here"

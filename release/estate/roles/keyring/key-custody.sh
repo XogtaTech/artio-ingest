@@ -167,6 +167,7 @@ back )
 	on_kms
 	if [ -d "$KEYS/active/previous" ]; then set_back; exit 0; fi
 	[ ! -e "$KEYS/forgotten" ] && [ -n "$(hex_here)" ] || fail "the hex files were destroyed (forget); there is nothing to go back to"
+	all_in_set || fail "what the key set holds could not be read, so it cannot be told whether the hex files have it all"
 	for kind in operational restricted; do
 		for v in $(set_versions "$kind"); do
 			plain_has "$kind" "$v" || fail "there is no hex file for the $kind KEK v$v, which is in the key set: going back would leave its rows unreadable"
@@ -189,7 +190,7 @@ forget )
 	[ -e "$KMS_STATE" ] || fail "this vault's KEKs are hex files: destroying them would destroy the vault"
 	hex=$(hex_here)
 	if [ -n "$hex" ]; then
-		[ "${2:-}" = "$(files_digest / "$(set_files)")" ] || fail "the copy kept elsewhere is not of the key set as it is here; the hex files stay"
+		mine=$(set_digest) && [ -n "$mine" ] && [ "${2:-}" = "$mine" ] || fail "the copy kept elsewhere is not of the key set as it is here; the hex files stay"
 		wait_http "$READY" 5 || fail "the vault is not ready"
 		started && check_set || fail "a KEK was not checked; the hex files stay"
 		match || fail "the KEKs in the set are not proved to be the hex ones; the hex files stay"
@@ -211,7 +212,7 @@ identity )
 	say "taken; the vault uses it at its next start" ;;
 kms ) kms_name_of "${2:-current}" ;;
 took ) cat "/etc/xogta/key-custody-$VAULT.took" 2>/dev/null || true ;;
-digest ) files_digest / "$(set_files)" ;;
+digest ) set_digest ;;
 id ) vault_db "$SECRETS/dsn" "SELECT vault_id FROM vault_state" ;;
 copy )
 	# By name, so that nothing else that is ever left there goes along, and each only
@@ -224,8 +225,9 @@ copy )
 				! grep -Evq '^artio-wrapped-key-v[0-9]*\.|^$' "$KEYS/active/current/$kind.$v" || fail "$KEYS/active/current/$kind.$v is not a wrapped key; nothing was copied"
 			done
 		done
-		# shellcheck disable=SC2046 # one name to a word
-		set -- "$@" $(set_files)
+		all_in_set && files=$(set_files) || fail "the key set in use is not whole; nothing was copied"
+		# shellcheck disable=SC2086 # one name to a word
+		set -- "$@" $files
 	fi
 	! grep -Eq '^ARTIO_KEYRING_KEK(_RESTRICTED)?(_PRIOR)?=' /etc/xogta/keyring.env || fail "/etc/xogta/keyring.env holds a KEK itself; nothing was copied"
 	cd /

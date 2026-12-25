@@ -105,7 +105,8 @@ kv() {
 kv_versions() {
 	meta=$(kv kv metadata get -format=json "secret/tokenization/$1") || return 1
 	case $2 in live ) want='== ""' ;; * ) want='!= ""' ;; esac
-	printf '%s' "$meta" | jq -r ".data.versions | to_entries[] | select((.value.destroyed | not) and .value.deletion_time $want) | .key" | sort -n
+	found=$(printf '%s' "$meta" | jq -r ".data.versions | to_entries[] | select((.value.destroyed | not) and .value.deletion_time $want) | .key") || return 1
+	[ -z "$found" ] || printf '%s\n' "$found" | sort -n
 }
 plain_has() {
 	case $1 in k_index | dek ) kv_versions "$1" live 2>/dev/null | grep -qx "$2" ;; * ) return 1 ;; esac
@@ -237,7 +238,7 @@ move )
 	match || fail "the services cannot open every key in the set, or one is not the KV's, or a card needs another (above); custody was not touched and stays on the KV"
 	# The DEK that new cards are sealed under stays the one it is.
 	in_use=$(vault_db "$CONF/vaultsvc-dsn" "SELECT coalesce((SELECT max(version) FROM key_version WHERE kind = 'dek' AND used AND NOT retired), 0)")
-	[ "${in_use:-0}" != 0 ] || in_use=$(set_versions dek | tail -n 1)
+	case $in_use in 0 ) in_use=$(set_versions dek | tail -n 1) ;; "" | *[!0-9]* ) fail "the database did not say which DEK is in use ('$in_use'); custody was not touched and stays on the KV" ;; esac
 	sync
 	pin_dek "$in_use"
 	step "restart on it"
@@ -291,6 +292,7 @@ use )
 	started || fail "a key was not proved by the rows" ;;
 remove )
 	on_kms
+	[ -n "$(pinned_dek)" ] || fail "$KMS_STATE does not say which DEK new cards get. Nothing was removed"
 	[ "${2:-}" != "dek.$(pinned_dek)" ] || fail "new cards are sealed under $2. Add another DEK first, which takes its place (estate.sh key-custody custody add dek)"
 	database_login
 	change_set remove -key "${2:-}" || fail "$VAULT is as it was (above)"
@@ -299,6 +301,7 @@ remove )
 	tidy_sets ;;
 reseal )
 	on_kms
+	[ -n "$(pinned_dek)" ] || fail "$KMS_STATE does not say which DEK new cards get"
 	step "seal every card under dek.$(pinned_dek)"
 	"$BIN/tok-vaultsvc" -key-set "$KEYS/active/current" -current-dek "$(pinned_dek)" -require-secret-files -dsn-file "$CONF/vaultsvc-dsn" \
 		-rotate-dek -rotate-operator "${2:?who}" || fail "cards remain under an older DEK (above). Run this again: it goes on from there" ;;
@@ -312,6 +315,7 @@ back )
 	on_kms
 	if [ -d "$KEYS/active/previous" ]; then set_back; exit 0; fi
 	[ ! -e "$KEYS/forgotten" ] || fail "both keys were deleted from the KV (forget); there is nothing to go back to"
+	all_in_set || fail "what the key set holds could not be read, so it cannot be told whether the KV has it all"
 	for key in k_index dek; do
 		live=$(kv_versions "$key" live 2>/dev/null) && [ -n "$live" ] || fail "the KV no longer holds $key; there is nothing to go back to"
 		# A key made since the move is only here.
@@ -335,7 +339,7 @@ check | asked )
 forget )
 	[ -e "$KMS_STATE" ] || fail "custody's keys are in its Vault's KV: deleting them would destroy the vault"
 	[ ! -e "$KEYS/forgotten" ] || { say "both keys were deleted from the KV before, on $(cat "$KEYS/forgotten")"; exit 0; }
-	[ "${2:-}" = "$(files_digest / "$(set_files)")" ] || fail "the copy kept elsewhere is not of the key set as it is here; the KV keeps both"
+	mine=$(set_digest) && [ -n "$mine" ] && [ "${2:-}" = "$mine" ] || fail "the copy kept elsewhere is not of the key set as it is here; the KV keeps both"
 	wait_http "http://$THIS_BIND_IP:9464/ready" 5 || fail "custody is not ready"
 	started && check_set || fail "a key was not checked; the KV keeps both"
 	INSTALLER=""
@@ -374,7 +378,7 @@ identity )
 	say "taken; the services use them at their next start" ;;
 kms ) kms_name_of "${2:-current}" ;;
 took ) cat "/etc/xogta/key-custody-$VAULT.took" 2>/dev/null || true ;;
-digest ) files_digest / "$(set_files)" ;;
+digest ) set_digest ;;
 id ) vault_db "$CONF/vaultsvc-dsn" "SELECT vault_id FROM custody_vault" ;;
 copy )
 	# By name, so that nothing else that is ever left there goes along, and each only
@@ -386,8 +390,9 @@ copy )
 				! grep -Evq '^artio-wrapped-key-v[0-9]*\.|^$' "$KEYS/active/current/$key.$v" || fail "$KEYS/active/current/$key.$v is not a wrapped key; nothing was copied"
 			done
 		done
-		# shellcheck disable=SC2046 # one name to a word
-		set -- "$@" $(set_files)
+		all_in_set && files=$(set_files) || fail "the key set in use is not whole; nothing was copied"
+		# shellcheck disable=SC2086 # one name to a word
+		set -- "$@" $files
 	fi
 	cd /
 	for f in "$@"; do shift; [ ! -e "$f" ] || set -- "$@" "$f"; done
