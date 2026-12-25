@@ -31,8 +31,8 @@ concurrency:
 
 env:
   # The products the vault roles are built from. Moved with the release that needs them.
-  KEYRING_REF: f2d67485d62a9b2c685e517386ad1b7ba81d3c75
-  CUSTODY_REF: 55c1e2f70dbe6940f7717896ca1d1687b0f26c72
+  KEYRING_REF: a4353b6161755042367689253dd553c17b194d8e
+  CUSTODY_REF: ea12c6a019b94987b85120b43cb6b3d44ae235e0
 
 jobs:
   estate-kms:
