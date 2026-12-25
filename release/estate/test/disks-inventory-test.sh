@@ -24,7 +24,7 @@ try() {
 	{ printf 'ESTATE_NAME=t\nVERSION=1\nTRANSPORT=vlan\nSSH_USER=root\n%s\nHOSTS="\n' "${TOP:-}"; printf '%s\n' "$@"; echo '"'; } >"$T/inventory"
 	out=$(PATH="$T/bin:$PATH" INVENTORY="$T/inventory" ESTATE_STATE="$T/st" sh "$HERE/../estate.sh" "$t_cmd" 2>&1) || true
 	if [ -n "$t_want" ]; then case $out in *"$t_want"* ) echo "ok   $t_what"; return ;; esac
-	else case $out in *DISKS* | *"one disk is on"* ) ;; * ) echo "ok   $t_what"; return ;; esac; fi
+	else case $out in *DISKS* | *"one disk is on"* | *"warning: /dev"* ) ;; * ) echo "ok   $t_what"; return ;; esac; fi
 	echo "FAIL $t_what: want '$t_want'"; printf '%s\n' "$out" | head -5 | sed 's/^/     /'; fails=1
 }
 I=/dev/disk/by-id
@@ -39,10 +39,16 @@ try "a host with none" "one data directory" init "a orchestra h1 10.0.0.1 DISKS=
 TOP="DISKS=$I/a"; try "for every host at once" "stands by itself" init "$S"; TOP=""
 K="kr keyring h1 10.0.0.1 DISKS=$I/a" B="kr-sb standby h2 10.0.0.2 STANDBY_OF=keyring"
 try "one name on a vault and its standby" "of kr and of kr-sb" init "$K" "$B DISKS=$I/a"
-echo "kr $I/a 0x5000c500a1" >"$T/ids-h1"; echo "kr-sb $I/b 0x5000c500a1" >"$T/ids-h2"
-try "one disk under two names on two hosts" "one disk is on two hosts" install "$K" "$B DISKS=$I/b"
+V="$B DISKS=$I/b"
+echo "kr|$I/a|0x5000C500A1|S1" >"$T/ids-h1"; echo "kr-sb|$I/b|naa.5000c500a1|" >"$T/ids-h2"
+try "one disk under two names on two hosts" "one disk is on two hosts" install "$K" "$V"
 [ ! -e "$T/asked" ] && echo "ok   and nothing was done on either" || { echo "FAIL something was run: $(cat "$T/asked")"; fails=1; }
-echo "kr-sb $I/b 0x5000c500a2" >"$T/ids-h2"; try "two disks" "" install "$K" "$B DISKS=$I/b"
-echo "kr-sb $I/b " >"$T/ids-h2"; try "one without a number is said" "has no serial number" install "$K" "$B DISKS=$I/b"
-touch "$T/away-h2"; try "a host that does not answer" "could not be asked which" install "$K" "$B DISKS=$I/b"
+echo "kr-sb|$I/b||S1" >"$T/ids-h2"; try "one that a host knows by its serial number alone" "one disk is on two hosts" install "$K" "$V"
+echo "kr-sb|$I/b|naa.5000c500a2|S1" >"$T/ids-h2"; try "two disks with one serial number and a WWN each" "" install "$K" "$V"
+echo "kr-sb|$I/b||" >"$T/ids-h2"; try "one without either number is said" "neither a WWN nor a serial number" install "$K" "$V"
+echo "kr-sb|$I/b|missing|" >"$T/ids-h2"; try "and one that is not there" "$I/b is not on kr-sb" install "$K" "$V"
+touch "$T/away-h2"; try "a host that does not answer" "Nothing has been installed" install "$K" "$V"
+export ONLY=kr; try "it does not stop the install of another" "were not compared with those of kr" install "$K" "$V"
+grep -q "" "$T/asked" && echo "ok   which goes on" || { echo "FAIL it did not go on"; fails=1; }
+ONLY="kr kr-sb"; try "but of its own it does" "Nothing has been installed" install "$K" "$V"; unset ONLY
 [ "$fails" = 0 ] || exit 1

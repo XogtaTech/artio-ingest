@@ -384,16 +384,19 @@ disk_has() {
 	else dh_x=$(looks_zero "$dh") || echo "${dh_x:-it could not be looked at}"; fi
 }
 
-# disk_id <device>: what is the same for one disk under two names or on two hosts: its WWN, or
-# its serial number. Nothing when it has neither. Namespaces of one NVMe controller share the
-# serial number and are different disks, so that counts only where there is no WWN.
+# disk_id <device>: its WWN and its serial number, as "wwn|serial", each empty if it has none.
+# A WWN is written in several ways, with what kind it is before it.
 disk_id() {
-	di_n=${1##*/}
-	di=$(lsblk -dnro WWN "$1" 2>/dev/null) || di=""
-	[ -n "$di" ] || di=$(cat "/sys/class/block/$di_n/wwid" "/sys/class/block/$di_n/device/wwid" 2>/dev/null | head -n 1)
-	[ -z "$di" ] || { printf 'wwn %s\n' "$di" | sed 's/  */ /g; s/ $//'; return; }
-	di=$(lsblk -dnro SERIAL "$1" 2>/dev/null) || di=""
-	[ -z "$di" ] || printf 'serial number %s\n' "$di"
+	di_w=$(lsblk -dnro WWN "$1" 2>/dev/null) || di_w=""
+	[ -n "$di_w" ] || di_w=$(cat "/sys/class/block/${1##*/}/wwid" "/sys/class/block/${1##*/}/device/wwid" 2>/dev/null | head -n 1)
+	di_s=$(lsblk -dnro SERIAL "$1" 2>/dev/null) || di_s=""
+	printf '%s|%s\n' "$(printf '%s' "$di_w" | tr 'A-F' 'a-f' | sed 's/^0x//; s/^[a-z0-9]*\.//' | xargs)" "$(printf '%s' "$di_s" | xargs)"
+}
+# same_disk <id> <id>: by the WWN where both have one, or else by the serial number, which
+# the namespaces of one NVMe controller share.
+same_disk() {
+	sd_1=${1%%|*} sd_2=${2%%|*}
+	if [ -n "$sd_1" ] && [ -n "$sd_2" ]; then [ "$sd_1" = "$sd_2" ]; else [ -n "${1#*|}" ] && [ "${1#*|}" = "${2#*|}" ]; fi
 }
 
 # disks_that_look_empty: by the names DISKS takes, with their size.
@@ -421,13 +424,8 @@ storage_prepare() {
 	fi
 	# A disk that was there and is not now: another one in its place would be empty, and so
 	# would the directory below it.
-	sp_unit=$(systemd-escape -p --suffix=mount "$mountpoint")
-	if awk '$1 !~ /^#/ { p = $2; if (p != "/") sub(/\/+$/, "", p); print p }' /etc/fstab 2>/dev/null | grep -qxF "$mountpoint" || systemctl cat "$sp_unit" >/dev/null 2>&1; then
-		mkdir -p "$mountpoint"
-		mount "$mountpoint" 2>/dev/null || systemctl start "$sp_unit" || true
-		mountpoint -q "$mountpoint" || fail "$mountpoint is in /etc/fstab or is a mount unit ($sp_unit), and its disk is not there or cannot be mounted. Nothing was installed, and no other disk was taken. Bring that disk back, and run this again"
-		chmod 0755 "$mountpoint"
-		say "$mountpoint was not mounted, and is again"
+	if awk '$1 !~ /^#/ { p = $2; if (p != "/") sub(/\/+$/, "", p); print p }' /etc/fstab 2>/dev/null | grep -qxF "$mountpoint"; then
+		mounted_again "/etc/fstab" mount "$mountpoint"
 		return 0
 	fi
 	# What a container sees are the disks of the machine it runs on.
@@ -436,6 +434,11 @@ storage_prepare() {
 		[ -z "${DISKS:-}" ] || fail "DISKS is set, and this is a container ($sp_in): the disks it sees are those of the machine it runs on. Nothing was formatted. Mount what it is to have at $mountpoint, and take DISKS out"
 		mkdir -p "$mountpoint"; chmod 0755 "$mountpoint"
 		say "$mountpoint stays on this container's own storage"
+		return 0
+	fi
+	sp_unit=$(systemd-escape -p --suffix=mount "$mountpoint") || fail "systemd-escape does not work here, so it cannot be told whether $mountpoint has a mount unit. Nothing was formatted"
+	if systemctl cat "$sp_unit" >/dev/null 2>&1; then
+		mounted_again "the mount unit $sp_unit" systemctl start "$sp_unit"
 		return 0
 	fi
 	if [ -z "${DISKS:-}" ]; then
@@ -517,6 +520,16 @@ If nothing on it is needed any more, wipe it yourself and run this again. Look a
 	chmod 0755 "$mountpoint"
 	say "$mountpoint: $(df -h "$mountpoint" | awk 'NR==2 {print $2}') on $target, from $DISKS"
 }
+# mounted_again <where it is named> <command>...: what storage_prepare does for a directory
+# that is to have a file system and has it not.
+mounted_again() {
+	ma=$1; shift
+	mkdir -p "$mountpoint"
+	"$@" || true
+	mountpoint -q "$mountpoint" || fail "$mountpoint is in $ma, and its disk is not there or cannot be mounted. Nothing was installed, and no other disk was taken. Bring that disk back, and run this again"
+	chmod 0755 "$mountpoint"
+	say "$mountpoint was not mounted, and is again"
+}
 # names_hold: just before the first write: every name still leads to the disk that was checked.
 names_hold() {
 	for nh in $sp_pairs; do
@@ -526,9 +539,9 @@ names_hold() {
 # disk_twice <device>: whether another disk of this host is the same one, by a second path.
 disk_twice() {
 	dt_id=$(disk_id "$1")
-	[ -n "$dt_id" ] || return 0
 	for dt in $(lsblk -dnpro NAME,TYPE | awk '$2 == "disk" || $2 == "loop" { print $1 }'); do
-		[ "$dt" = "$1" ] || [ "$(disk_id "$dt")" != "$dt_id" ] || echo "it has the $dt_id, as $dt has: that is one disk with two paths and no multipath device"
+		[ "$dt" != "$1" ] && same_disk "$dt_id" "$(disk_id "$dt")" || continue
+		echo "it has the same WWN or serial number ($dt_id) as $dt: that is one disk with two paths and no multipath device"
 	done
 }
 # undo_stripe <disk>...: takes away the array that was just made, and what it wrote.

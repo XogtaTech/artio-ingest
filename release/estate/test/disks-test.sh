@@ -107,6 +107,9 @@ stand_in() { # stand_in <command> <what it does first, or instead with exit>
 rm "$T/bin/systemd-detect-virt"
 stand_in lsblk "case \"\$*\" in *'-dnro WWN'* ) case \$3 in $(dev empty) | $(dev path2) ) echo 0x5000c500a1 ;; esac; exit ;; esac"
 prepare "$M/w" single "$(names empty)" "PATH=$T/bin:$PATH" && bad "one of two paths to a disk" || { [ "$(sum empty)" = "$was" ] && grep -q "one disk with two paths" "$T/out" && good "one of two paths to a disk" || bad "two paths"; }
+stand_in systemd-escape "exit 127"
+prepare "$M/w" single "$(names empty)" "PATH=$T/bin:$PATH" && bad "without systemd-escape" || { [ "$(sum empty)" = "$was" ] && grep -q "it cannot be told whether" "$T/out" && good "a system without systemd-escape is told so" || bad "without systemd-escape"; }
+rm "$T/bin/systemd-escape"
 # A name that leads elsewhere once it was checked: moved when the disks are printed.
 disk moved
 stand_in lsblk "case \"\$*\" in *'-dno SIZE,MODEL'* ) ln -sfn $(dev raw) $ID-moved ;; esac"

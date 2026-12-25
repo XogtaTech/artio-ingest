@@ -789,23 +789,40 @@ install_lines() {
 	hosts_lines | awk -v only=" $ONLY " 'index(only, " " $1 " ")'
 }
 
-# disks_apart: that no disk an install may format is on two hosts, whatever its name there.
-# What is one disk has one WWN, or one serial number (disk_id in lib.sh).
+# disks_apart: that no disk an install may format is on two hosts, whatever its name there:
+# by the WWN where both hosts know it, or else by the serial number (same_disk in lib.sh). A
+# host that this run does not install, and that does not answer, does not stop it.
 disks_apart() {
 	da=$(hosts_lines | awk '{ for (j = 5; j <= NF; j++) if ($j ~ /^DISKS=/) print $1, $3, substr($j, 7) }' | while read -r da_name da_pub da_disks; do
-		ssh -o StrictHostKeyChecking=accept-new "$SSH_USER@$da_pub" "for d in $(printf '%s' "$da_disks" | tr ',' ' '); do
-			r=\$(readlink -f \$d); [ -b \"\$r\" ] || continue; n=\${r##*/}
-			i=\$(lsblk -dnro WWN \$r); [ -n \"\$i\" ] || i=\$(cat /sys/class/block/\$n/wwid /sys/class/block/\$n/device/wwid 2>/dev/null | head -n 1)
-			[ -n \"\$i\" ] || i=\$(lsblk -dnro SERIAL \$r)
-			echo \"$da_name \$d \$i\"
-		done" </dev/null || echo "$da_name ? unreachable"
+		ssh -o StrictHostKeyChecking=accept-new -o ConnectTimeout=10 "$SSH_USER@$da_pub" "for d in $(printf '%s' "$da_disks" | tr ',' ' '); do
+			r=\$(readlink -f \$d); [ -b \"\$r\" ] || { echo \"$da_name|\$d|missing|\"; continue; }; n=\${r##*/}
+			w=\$(lsblk -dnro WWN \$r); [ -n \"\$w\" ] || w=\$(cat /sys/class/block/\$n/wwid /sys/class/block/\$n/device/wwid 2>/dev/null | head -n 1)
+			echo \"$da_name|\$d|\$w|\$(lsblk -dnro SERIAL \$r)\"
+		done" </dev/null || echo "$da_name|unreachable||"
 	done)
 	[ -n "$da" ] || return 0
-	case $da in *"? unreachable"* ) fail "a host with DISKS could not be asked which they are ($(printf '%s\n' "$da" | awk '$2 == "?" { print $1 }' | paste -sd' ' -)). Nothing has been installed" ;; esac
-	printf '%s\n' "$da" | awk 'NF < 3 { printf "warning: %s on %s has no serial number, so it was not compared with those of the other hosts\n", $2, $1 }' >&2
-	da=$(printf '%s\n' "$da" | awk 'NF >= 3 { id = $3; for (i = 4; i <= NF; i++) id = id " " $i
-		if ((id in host) && host[id] != $1) print "  " name[id] " on " host[id] " and " $2 " on " $1 ", " id; host[id] = $1; name[id] = $2 }')
-	[ -z "$da" ] || fail "one disk is on two hosts, and each would format it. Nothing has been installed:
+	for da_name in $(printf '%s\n' "$da" | awk -F'|' '$2 == "unreachable" { print $1 }'); do
+		[ -n "${ONLY:-}" ] || fail "$da_name does not say which disks it has, and DISKS names some of them. Nothing has been installed"
+		case " $ONLY " in *" $da_name "* ) fail "$da_name does not say which disks it has, and DISKS names some of them. Nothing has been installed" ;; esac
+		warn "$da_name does not answer, so its disks were not compared with those of $ONLY. If they share storage, make sure that no disk is named for both"
+	done
+	da=$(printf '%s\n' "$da" | awk -F'|' '
+		function trim(v) { gsub(/^[ \t]+|[ \t]+$/, "", v); return v }
+		$2 == "unreachable" { next }
+		$3 == "missing" { print "warning: " $2 " is not on " $1; next }
+		{
+			w = trim(tolower($3)); sub(/^0x/, "", w); sub(/^[a-z0-9]*\./, "", w); s = trim($4)
+			if (w == "" && s == "") print "warning: " $2 " on " $1 " has neither a WWN nor a serial number, so it was not compared with the disks of other hosts"
+			for (i = 1; i <= n; i++) {
+				if (host[i] == $1) continue
+				same = (w != "" && wwn[i] != "") ? (w == wwn[i]) : (s != "" && s == serial[i])
+				if (same) print "  " name[i] " on " host[i] " and " $2 " on " $1
+			}
+			n++; host[n] = $1; name[n] = $2; wwn[n] = w; serial[n] = s
+		}')
+	printf '%s\n' "$da" | grep '^warning' >&2 || true
+	da=$(printf '%s\n' "$da" | grep '^  ') || return 0
+	fail "one disk is on two hosts, and each would format it. Nothing has been installed:
 $da"
 }
 
