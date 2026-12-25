@@ -1070,6 +1070,7 @@ pg_history() {
 #   hist      the timelines it left, as 1@0/5000000,2@...
 #   log       ok, lost (it answers with rows whose log was written over), or unknown
 #   startable no, and startwhy
+#   read      whether that is from all of its log since its checkpoint, or from the end of it
 #   last      the time of its last transaction, or of its last checkpoint
 #   follows   streaming, paused or no, of a standby that is up
 #   slot      how far a standby had confirmed, of a primary that is up
@@ -1124,7 +1125,7 @@ pg_dir_facts() {
 	case $df_rc in 0 ) ;; 2 ) df_unread "its log could not be read: $lg_why"; return ;; * ) df_bad="how far it goes could not be read" ;; esac
 	if [ -n "$df_bad" ]; then printf 'kind=damaged\nwhy=its data directory is damaged: %s\n' "$df_bad"; return; fi
 	printf '%s\n' "$df_ctl" | sed -n -e 's/^Database system identifier: */sys=/p' -e 's/^Bytes per WAL segment: */seg=/p' -e 's/^Database cluster state: */state=/p'
-	echo "tl=$lg_tl"; echo "end=$(later "$lg_end" "$lg_did")"; echo "did=$lg_did"
+	echo "read=$lg_read"; echo "tl=$lg_tl"; echo "end=$(later "$lg_end" "$lg_did")"; echo "did=$lg_did"
 	echo "hist=$(pg_history "$1" | tr ' ' @ | paste -sd, -)"
 	df_last=$lg_last
 	[ -n "$df_last" ] || df_last=$(TZ=UTC date -d "$(printf '%s\n' "$df_ctl" | sed -n 's/^Time of latest checkpoint: *//p')" '+%Y-%m-%d %H:%M:%S' 2>/dev/null || true)
@@ -1177,12 +1178,17 @@ pg_timeline() {
 #   lg_time lg_late     the time of the last transaction that a standby which is up replayed, and
 #                       "after" when that is later than its checkpoint for certain; lg_asked is no
 #                       when it did not say. lg_has: whether the log has it
+#   lg_read             end, when only the end of it was read, and else all
+# With LOST_PRIMARY=yes, of a standby that runs and whose primary is lost, only the end is read, if
+# that proves enough. A promotion needs no more: it has replayed the rest. The records have to
+# lead from the segment before to where it is, and to all that it received, with its last
+# transaction among them. Else, and for whatever is restarted, it is all of it.
 # 1 when its control file does not say, and 2, with lg_why, when its log could not be read.
 pg_log() {
 	lg_ctl=$(pg_control "$1") || return 1
 	lg_of() { printf '%s\n' "$lg_ctl" | sed -n "s/^$1: *//p"; }
 	lg_was=$(lg_of "Latest checkpoint's TimeLineID") lg_cp=$(lg_of 'Latest checkpoint location') lg_redo=$(lg_of "Latest checkpoint's REDO location")
-	lg_did=0/0 lg_now="" lg_time="" lg_late="" lg_asked=yes
+	lg_did=0/0 lg_now="" lg_time="" lg_late="" lg_asked=yes lg_read=all
 	[ -n "$lg_was" ] && [ -n "$lg_cp" ] && [ -n "$lg_redo" ] || return 1
 	if [ "$(lg_of "Min recovery ending loc's timeline")" = "$lg_was" ]; then lg_did=$(lg_of 'Minimum recovery ending location'); fi
 	# Before the log is read, so that it has all that is said here.
@@ -1203,6 +1209,12 @@ pg_log() {
 	lg_rc=0; lg_tl=$(pg_timeline "$1" "$lg_ctl") || lg_rc=$?
 	[ "$lg_rc" = 0 ] || { lg_why=$lg_tl; return "$lg_rc"; }
 	lg_from=${lg_tl#* } lg_tl=${lg_tl%% *}
+	if [ "${LOST_PRIMARY:-}" = yes ] && [ -n "$lg_time" ] && sf_size=$(pg_seg_size "$1") &&
+		lg_got=$(su postgres -c "psql -p $2 -Atqc 'SELECT pg_last_wal_receive_lsn() WHERE pg_is_in_recovery()'" 2>/dev/null) && [ -n "$lg_got" ]; then
+		lg_n=$((0x$(lsn "$lg_did") / sf_size - 1)); [ "$lg_n" -ge 1 ] || lg_n=1; lg_n=$((lg_n * sf_size))
+		if pg_wal_read "$1" "$lg_tl" "$(later "$lg_from" "$(printf '%X/%X' $((lg_n / 4294967296)) $((lg_n % 4294967296)))")" &&
+			[ "$lg_leads/$lg_has" = yes/yes ] && [ "$(lsn "$(later "$lg_end" "$lg_got")")" = "$(lsn "$lg_end")" ]; then lg_read=end; return 0; fi
+	fi
 	pg_wal_read "$1" "$lg_tl" "$lg_from" || return 2
 	lg_end=$(later "$(later "$lg_cp" "$lg_end")" "${lg_now:-0/0}")
 }
@@ -1417,6 +1429,7 @@ ta_records() {
 # standby writes it over what it had: it goes on answering with all its rows, and neither a
 # promotion nor a restart brings them back. 0 yes, 1 no, 2 it could not be told.
 pg_promotable() {
+	[ "$lg_read" != end ] || return 0 # and pg_log has proved the end of it
 	sf_size=$(pg_seg_size "$1") || return 2
 	pr_past() { [ "$(later "$lg_did" "$1")" != "$1" ]; } # it has replayed more than up to there
 	if [ "$lg_was" = "$lg_tl" ]; then
@@ -1440,6 +1453,8 @@ pg_promotable() {
 		return 2
 	fi
 	[ -n "$lg_time" ] && [ "$lg_has" != yes ] || return 0 # or it replayed no transaction
+	# One that crossed since can have it on the old timeline, between that checkpoint and the new one.
+	if [ "$lg_was" != "$lg_tl" ]; then pg_wal_has "$1" "$lg_was" "$lg_cp" "$lg_from" && return 0 || [ $? = 1 ] || return 2; fi
 	# Or it is before that checkpoint, which was found here, and then nothing is missing. Its time
 	# alone is not believed: a checkpoint has whole seconds, and clocks are set. The log before that
 	# place is looked at, near it first and then all that there is, on the checkpoint's timeline.
@@ -1775,6 +1790,16 @@ pg_create_standby() {
 	pg_heal "$cluster"
 	pg_tls "$cluster" # as in pg_create_primary
 	pg_comes_up "$cluster"
+}
+
+# pg_past_fork <cluster>: a checkpoint on the timeline that it was promoted to. Until there is one,
+# a crash or a restart reads the log from before the promotion again. If a part of that is gone,
+# Postgres opens the database without it, says nothing, and rows are missing. PostgreSQL makes that
+# checkpoint by itself too, and takes minutes.
+pg_past_fork() {
+	pf_is() { [ "$(su postgres -c "psql -p $(pg_port_of "$1") -Atqc \"SELECT timeline_id = ('x' || substr(pg_walfile_name(pg_current_wal_lsn()), 1, 8))::bit(32)::int FROM pg_control_checkpoint()\"" 2>/dev/null)" = t ]; }
+	pf_is "$1" || { su postgres -c "psql -p $(pg_port_of "$1") -Atqc CHECKPOINT" >/dev/null 2>&1 && pf_is "$1"; } ||
+		fail "$1 was promoted, and has made no checkpoint since. DO NOT RESTART THIS DATABASE, nor its host: it could come up without rows that it has now. See why in /var/log/postgresql/postgresql-$PG_VERSION-$1.log (a full disk?), then run CHECKPOINT in it, and estate.sh verify, which says how to go on"
 }
 
 # pg_in_force <cluster>: Postgres itself says that it runs with our settings: that some come

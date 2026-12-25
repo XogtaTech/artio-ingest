@@ -8,8 +8,10 @@ real() { /usr/bin/systemctl "$@"; }
 must() { "$@" || { bad "$*"; journalctl -u 'xogta-standby-gate@*' -n 25 -o cat --no-pager; tail -n 15 /var/log/postgresql/*standby.log; exit 1; }; }
 here() { su postgres -c "PGOPTIONS='-c synchronous_commit=local' psql -p ${2:-5432} -d keyring -qtAc \"$1\"" 2>/dev/null; }
 state() { cat "$RUN/keyring_standby.state" 2>/dev/null; }
-follows() { [ "$(q 5433 'SELECT status FROM pg_stat_wal_receiver')" = streaming ]; }
-synced() { [ "$(q 5432 "SELECT 1 FROM pg_stat_replication WHERE sync_state = 'sync'")" = 1 ]; }
+# shellcheck disable=SC2120 # within passes the port on
+follows() { [ "$(q "${1:-5433}" 'SELECT status FROM pg_stat_wal_receiver')" = streaming ]; }
+# shellcheck disable=SC2120 # the same
+synced() { [ "$(q "${1:-5432}" "SELECT 1 FROM pg_stat_replication WHERE sync_state = 'sync'")" = 1 ]; }
 # within <seconds> <command>...: until it is so; took is how long that was.
 within() {
 	w_most=$1 w_from=$(date +%s%N); shift
