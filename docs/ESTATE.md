@@ -1068,8 +1068,9 @@ come up goes back to the KMS it was on.
 **How long new people or cards wait** is the time that the restart takes, and nothing else: the
 keys are wrapped and opened through the new KMS before it, while the vault serves. The restart
 opens the keys again, so a slow KMS makes it longer, and so does a large vault, which reads its
-index. `move`, `switch` and `back` say before they begin how long the last restart took on that
-host. A caller that is refused meanwhile tries again. If the vault has to go back, that is a
+index: on a vault of many millions of rows, measure it on a copy first, and `forget` and
+`reseal` too, which read every row. `move`, `switch` and `back` say before they begin how long
+the last restart took on that host. A caller that is refused meanwhile tries again. If the vault has to go back, that is a
 second restart, after a wait for the first.
 
 The vault now has both key sets. **Keep the previous KMS running and the vault's logins to

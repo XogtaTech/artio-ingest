@@ -66,5 +66,10 @@ jobs:
           mkdir artio-etl mainframego
           XOGTA_VERSION=0.0.1 XOGTA_ROLES="keyring custody standby" XOGTA_APPROVER_TARGETS=linux/amd64 \
             sh artio-ingest/release/estate/package-estate.sh "$RUNNER_TEMP/dist"
+      - name: a cloud's KMS, simulated
+        working-directory: artio-keyring/kms
+        run: CGO_ENABLED=0 go test -c -o "$RUNNER_TEMP/cloudfake" ./kmstest/cloudfake
       - name: install, move, switch, lose hosts and KMSs
+        env:
+          CLOUDFAKE: ${{ runner.temp }}/cloudfake
         run: artio-ingest/release/estate/test/key-custody-estate.sh "$RUNNER_TEMP/dist" 0.0.1

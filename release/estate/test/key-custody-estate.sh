@@ -27,6 +27,9 @@
 #   each vault host lost and replaced: restored from what the operator keeps, one through
 #     the KMS in use and one through the previous one while the other is down
 #   the first KMS retired, and gone
+#   the keyring moved into a cloud's KMS, restarted on it, and back. The cloud is simulated:
+#     CLOUDFAKE is the server, from artio-keyring:
+#     (cd kms && CGO_ENABLED=0 GOOS=linux go test -c -o <file> ./kmstest/cloudfake)
 # shellcheck disable=SC2016 # what is sent to a host expands there
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -445,4 +448,42 @@ if estate key-custody keyring back; then die "went back to a KMS that was retire
 on kr 'systemctl restart xogta-artio-keyringd'; on cu 'systemctl restart xogta-tok-hmacsvc xogta-tok-vaultsvc xogta-tok-tokenize xogta-tok-gateway'; settled
 must verify
 all_there "without the first KMS"; new_ones 10 "without the first KMS"
+
+say "a cloud's KMS, simulated"
+if [ -z "${CLOUDFAKE:-}" ]; then echo "NOT TESTED: CLOUDFAKE names no server (see the head of this script)"; else
+	# On the vault host itself: a cloud's address is taken only as the vendor's own, or here.
+	on kr 'mkdir -m 0700 /fake'; docker cp -q "$CLOUDFAKE" "$N-kr:/fake/server"
+	on kr 'cat >/fake/grants' <<'G'
+keyring keyring-operational open
+keyring keyring-restricted open
+custodian keyring-operational create
+custodian keyring-restricted create
+approver approver create
+approver approver open
+G
+	docker exec -d -e CLOUDFAKE_DIR=/fake -e CLOUDFAKE_KMS=google "$N-kr" sh -c "exec /fake/server -test.run '^TestServe\$' -test.timeout 0 >/fake/log 2>&1"
+	on kr 'for i in $(seq 100); do [ ! -e /fake/ready ] || exit 0; sleep 0.1; done; cat /fake/log; exit 1' || die "the simulated cloud is not up"
+	# Its logins as docs/ESTATE.md has them: the files beside kms.env, by their names.
+	on kr 'for who in keyring custodian approver; do mkdir -m 0700 "/fake/$who"; while IFS="=" read -r k v; do
+		case $v in /* ) cp "$v" "/fake/$who/$(basename "$v")"; v=@$(basename "$v") ;; esac; echo "$k=$v"; done <"/fake/$who.env" >"/fake/$who/kms.env"; done
+		find /fake/keyring /fake/custodian /fake/approver -type f -exec chmod 0400 {} +'
+	on op 'cat /usr/local/bin/tok-keys' | on kr 'cat >/fake/tok-keys; chmod +x /fake/tok-keys'
+	on kr 'cd /fake; ./tok-keys set approver-new -kms gcp-kms -kms-key approver -identity ./approver -approver-key ./approver.key >approver.pub'
+	on op 'mkdir -m 0700 /work/estate-kms/cloud'; on kr 'tar -C /fake -cf - keyring custodian approver.pub' | on op 'tar -C /work/estate-kms/cloud -xf -'
+	docker exec -i "$N-op" sh -c 'cat >/work/estate-kms/cloud/kms.conf' <kms-examples/gcp-kms/kms.conf
+	must key-custody keyring request cloud
+	on op 'cp /work/estate-state/kr/request-keyring-switch /approver/b/'
+	limited 60 "the approver of vault-b" -w /approver/b "$N-op" -- bash -euc 'tok-keys set approve -kms vault-transit -kms-key transit/approver -identity ./login \
+		-approver-key ./approver.key -request request-keyring-switch >/work/approval-cloud' < <(yes yes 2>/dev/null) 2>"$W/out" || die "the approver of vault-b did not sign"
+	must key-custody keyring switch cloud approval-cloud; must key-custody keyring check
+	[ "$(kms_of kr keyring current)" = cloud ] || die "the keyring is not on the cloud's KMS"
+	on kr 'systemctl restart xogta-artio-keyringd'; settled
+	on kr 'journalctl -u xogta-artio-keyringd -n 30 -o cat --no-pager | grep "\"kms\":\"gcp-kms\"" | grep -q "\"outcome\":\"ok\""' || die "the keyring did not open its keys through the cloud's KMS"
+	must verify
+	all_there "on a simulated cloud's KMS, and restarted"; new_ones 11 "on a simulated cloud's KMS"
+	must key-custody keyring back
+	[ "$(kms_of kr keyring current)" = vault-b ] || die "the keyring is not back"
+	all_there "back from it"
+	on kr ': >/fake/stop; for i in $(seq 100); do pgrep -f /fake/server >/dev/null || break; sleep 0.1; done; tail -n 1 /fake/log | grep -q PASS' || die "the simulated cloud was asked something that the vendor's documentation does not have: $(on kr 'tail -n 20 /fake/log')"
+fi
 say "passed"
