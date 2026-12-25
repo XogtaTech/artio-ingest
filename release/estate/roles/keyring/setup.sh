@@ -332,7 +332,8 @@ Type=simple
 User=keyvault
 Group=keyvault
 EnvironmentFile=$ENVFILE
-# KEYRING_CUSTODY_ARGS, the key set, when the KEKs are in a KMS.
+# KEYRING_CUSTODY_ARGS, the key set, when the KEKs are in a KMS; nothing on hex files.
+Environment=KEYRING_CUSTODY_ARGS=
 EnvironmentFile=-$KMS_STATE
 Environment=GOGC=$XOGTA_GOGC
 # Its reveal audit lines, one per request, are the record of who opened what;

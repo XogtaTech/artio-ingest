@@ -222,14 +222,22 @@ say "the upgrade of a custody with cards, cut while its k_index is proved"
 # As a database of 1.0.0.103 is: without the three tables, and with cards.
 on cu 'systemctl stop xogta-tok-gateway xogta-tok-tokenize xogta-tok-vaultsvc xogta-tok-hmacsvc'
 sql "DROP TABLE key_version, index_key_check, custody_vault"
-# The proof opens cards. A lock on them keeps it waiting until the install is killed.
-docker exec -d "$N-cu" su postgres -c "psql -d tokenization -c 'BEGIN; LOCK TABLE vault IN ACCESS EXCLUSIVE MODE; SELECT pg_sleep(900)'"
+# Which vault it is comes new with them, so what was copied of the other one is put away.
+on op 'mv /work/estate-state/cu/copy-custody /root/'
+# The proof opens cards. A lock on them keeps it waiting until the install is killed. The
+# install restarts Postgres before that, so the lock is taken again whenever it is lost.
+on cu 'cat >/root/hold.sh' <<'H'
+while [ ! -e /root/let-go ]; do su postgres -c "psql -d tokenization -c 'BEGIN; LOCK TABLE vault IN ACCESS EXCLUSIVE MODE; SELECT pg_sleep(900)'" >/dev/null 2>&1; sleep 0.2; done
+H
+docker exec -d "$N-cu" bash /root/hold.sh
 (ONLY=cu estate install) & cut=$!
-on cu 'for i in $(seq 600); do ! pgrep -f "tok-rotate prove" >/dev/null || exit 0; sleep 0.5; done; exit 1' || die "the install did not come to the proof"
+on cu 'for i in $(seq 900); do ! pgrep -f "[t]ok-rotate prove" >/dev/null || exit 0; sleep 0.3; done; exit 1' || die "the install did not come to the proof"
+sleep 2; on cu 'pgrep -f "[t]ok-rotate prove" >/dev/null' || die "the proof did not wait for the cards: this shows nothing"
 if [ -n "$(ask cu lookup "$CARDS" | jq -c '.tokens // empty' 2>/dev/null)" ]; then die "custody serves before its k_index is proved"; fi
-on cu 'pkill -9 -f "install[.]sh|role/setup[.]sh|tok-rotate prove"' || true
-wait "$cut" && die "an install that was killed says that it went through"
-on cu "su postgres -c \"psql -qtAc \\\"SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE query LIKE '%pg_sleep%' AND pid <> pg_backend_pid()\\\"\"" >/dev/null
+on cu 'pkill -9 -f "[i]nstall.sh --role"; pkill -9 -f "[r]ole/setup.sh"; pkill -9 -f "[t]ok-rotate prove"; touch /root/let-go; pkill -f "[p]g_sleep"; true'
+if wait "$cut"; then die "an install that was killed says that it went through"; fi
+sql "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE query LIKE '%pg_sleep%' AND pid <> pg_backend_pid()" >/dev/null
+[ "$(sql "SELECT count(*) FROM index_key_check")" = 0 ] || die "a proof that was cut is recorded"
 ONLY=cu must install
 all_there "an upgrade that was cut, and run again"
 
