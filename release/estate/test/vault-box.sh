@@ -4,7 +4,7 @@ set -u
 export DEBIAN_FRONTEND=noninteractive HOME=/root PG_VERSION=16 PG_BASEBACKUP_TRIES=3
 E=/estate B=/usr/local/bin fails=0
 (apt-get update -q; apt-get install -yq --no-install-recommends postgresql-common; sed -i 's/^#*create_main_cluster.*/create_main_cluster = false/' /etc/postgresql-common/createcluster.conf
-	apt-get install -yq --no-install-recommends postgresql-16 openssl jq curl python3) >/tmp/apt.log 2>&1 || { tail -5 /tmp/apt.log; exit 1; }
+	apt-get install -yq --no-install-recommends postgresql-16 openssl jq curl python3 gnupg) >/tmp/apt.log 2>&1 || { tail -5 /tmp/apt.log; exit 1; }
 useradd -r keyvault 2>/dev/null; mkdir -p /var/lib/keyring /etc/xogta/tls /etc/xogta/keyring /srv/pg /work /opt/xogta/release /opt/xogta/keyring/current/role
 cp $E/lib.sh /opt/xogta/keyring/current/role/
 (

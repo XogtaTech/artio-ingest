@@ -41,7 +41,11 @@
 - Estate installer: a power cut during a first install could leave a vault that takes
   people or cards with files that were never on the disk. Everything is written out once
   before the vault opens, and an install that was cut goes on from any point. A package
-  that was being installed is finished first.
+  that was being installed is finished first. No Postgres here starts on the
+  distribution's own certificate, which such a cut could leave empty for good.
+- Estate installer: `verify` and `status` say when the operator's machine has no unseal key
+  or installer credential of custody's Vault. An install that was cut could leave them with
+  nobody while the vault looked well.
 - Estate installer: an install made new keys beside rows that only the lost ones open:
   the KEKs, or `k_index` and the DEK when HashiCorp Vault was empty or
   `XOGTA_VAULT_RESET=yes` was given. It asks the database first, and makes none when

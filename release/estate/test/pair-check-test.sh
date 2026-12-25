@@ -34,6 +34,7 @@ case \$* in
 	*ACT=sums* ) printf '2 aa\n3 bb\nmark\n'; exit ;;
 	*ACT=tail* ) echo commits=0; exit ;;
 	*ACT=* ) exit ;;
+	*vault-unseal.cred* ) [ ! -e "$T/\$H.nokey" ]; exit ;;
 esac
 case \$s in *pg_stat_wal_receiver* ) [ ! -e "$T/\$H.away" ] || exit 255
 	printf '%s' "\$s" | sed "s|/etc/xogta/estate.conf|$T/etc/\$H|" | sh ;;
@@ -87,4 +88,23 @@ rm kr-sb.away
 # A pair on one host has no address to listen on.
 well; echo "f|localhost|standby1 local sync|1|" >kr.answer; echo "LISTEN 0 200 127.0.0.1:5432 0.0.0.0:*" >kr.ss
 check "a pair on one host is not asked for the estate address" "$(verify)" 0
+# Custody serves, and nobody has what opens its Vault.
+cat >estate.inventory <<'INV'
+ESTATE_NAME=lab
+VERSION=1.0.0
+TRANSPORT=wireguard
+HOSTS="
+cu     custody  203.0.113.11  10.0.0.11
+cu-sb  standby  203.0.113.12  10.0.0.12  STANDBY_OF=custody
+"
+INV
+well; echo "17 custody 5432 online postgres /d /l" >kr.clusters; echo "17 custody_standby 5432 online,recovery postgres /d /l" >kr-sb.clusters
+sed 's/dsn=.*/dsn=localhost:5432/' kr.facts >f && mv f kr.facts
+check "an operator without custody's unseal key is told so" "$(verify) $(says 'holds no unseal key and no installer credential of the Vault on cu')$(says 'Run ONLY=cu\|run ONLY=cu estate.sh install')" "1 11"
+sh "$HERE/../estate.sh" status >out 2>&1
+check "  by status too" "$(says 'holds no unseal key')" 1
+touch kr.nokey
+check "  and not to restart a host that does not keep it either" "$(verify) $(says 'do not restart it')" "1 1"
+mkdir -p estate-state/cu; printf "VAULT_UNSEAL_KEY='k'\nVAULT_INSTALLER_ROLE_ID='r'\nVAULT_INSTALLER_SECRET_ID='s'\n" >estate-state/cu/vault-operator.env
+check "one who has it is not" "$(verify) $(says 'holds no')" "0 0"
 [ "$fails" = 0 ] || exit 1
