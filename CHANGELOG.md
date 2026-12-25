@@ -14,6 +14,12 @@
   upgrade, and turn the same ones on again.
 
 ### Fixed
+- Estate installer: after a full disk on the orchestra host, an `install` failed
+  for good. k3s ends its pods, starts others when there is room again, and keeps
+  the old ones listed; the installer waited for those too. It clears them, and
+  `estate.sh status` counts them instead of calling each one not healthy.
+- Estate installer: a `push` to a host with a full disk could leave the setting
+  that keeps a vault's standby after a restart empty. The old file now stays.
 - Estate installer: the metrics exporters (ports 9100 and 9187) listened on
   every interface of a host and not on the estate address they were given. The
   host's firewall kept others out. An `install` moves them; nothing else
