@@ -998,9 +998,15 @@ An approval is good for a day, for that vault with the keys it has, and for one 
     sh estate.sh key-custody custody check
 
 `switch` restarts the vault, once every key has been opened through the new KMS and
-compared. It says before that how long the last restart took: new people, or new cards,
-wait for that time. It refuses while the vault's database pair is not in order. A vault that
-does not come up goes back to the KMS it was on.
+compared. It refuses while the vault's database pair is not in order. A vault that does not
+come up goes back to the KMS it was on.
+
+**How long new people or cards wait** is the time that the restart takes, and nothing else: the
+keys are wrapped and opened through the new KMS before it, while the vault serves. The restart
+opens the keys again, so a slow KMS makes it longer, and so does a large vault, which reads its
+index. `move`, `switch` and `back` say before they begin how long the last restart took on that
+host. A caller that is refused meanwhile tries again. If the vault has to go back, that is a
+second restart, after a wait for the first.
 
 The vault now has both key sets. **Keep the previous KMS running and the vault's logins to
 it valid** until you are sure of the new one: it is the way back, and without it no key can be
