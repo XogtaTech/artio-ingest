@@ -194,6 +194,8 @@ if estate promote keyring && [ "$(rows 5432)/$(rows 5433)" = 100/100 ]; then ok 
 fresh; pg_ctlcluster $PG_VERSION keyring stop -m fast; mv /srv/pg/postgresql/$PG_VERSION/keyring /tmp/unmounted; rm -f /etc/xogta/keyring/kek* /etc/xogta/keyring.env
 if estate install; then bad "a vault host whose data is not mounted: it went through"; else [ -z "$(cat /tmp/installed)" ] && grep -q "kr does not say" /tmp/out && ok "a vault host whose data is not mounted is not an empty one" || bad "a vault host whose data is not mounted"; fi
 kek_part; ls /etc/xogta/keyring/kek* >/dev/null 2>&1 && bad "and a KEK was made for it" || ok "and no KEK is made for it"
+drop keyring_standby
+if estate install; then bad "nor with no standby on the other host: it went through"; else [ -z "$(cat /tmp/installed)" ] && ! ls /etc/xogta/keyring/kek* >/dev/null 2>&1 && ok "nor with no standby on the other host" || bad "nor with no standby on the other host"; fi
 mv /tmp/unmounted /srv/pg/postgresql/$PG_VERSION/keyring
 mkdir -p /etc/postgresql/15/keyring; cp /etc/postgresql/$PG_VERSION/keyring/postgresql.conf /etc/postgresql/15/keyring/; : >/etc/postgresql/15/keyring/pg_hba.conf
 if estate install; then bad "two clusters of one name: it went through"; else grep -q "kr does not say" /tmp/out && ok "two clusters of one name are no answer" || bad "two clusters of one name"; fi
@@ -253,12 +255,16 @@ no_keys "custody: XOGTA_VAULT_RESET does not destroy the keys of cards" "Nothing
 [ "$(sum)" = "$before" ] && ok "custody: and /var/lib/vault is as it was" || bad "custody: /var/lib/vault was changed"
 # With the keys in a KMS this Vault has none that are needed, if the wrapped ones open.
 mkdir -p /tmp/bin /etc/xogta/custody/keys /etc/xogta/kms/custody-hmac /etc/xogta/kms/custody-vault
-printf '#!/bin/sh\n[ -e /tmp/kms-up ]\n' >/tmp/bin/tok-keys; chmod +x /tmp/bin/tok-keys
+printf '#!/bin/sh\n[ -z "$VAULT_TOKEN" ] && [ -e /tmp/kms-up ]\n' >/tmp/bin/tok-keys; chmod +x /tmp/bin/tok-keys
 for i in hmac vault; do echo "HMAC_CUSTODY_ARGS='-kms=x -vault-id 1'" >/etc/xogta/custody-kms-$i.env; echo A=b >/etc/xogta/kms/custody-$i/kms.env; done
 touch /tmp/kms-up
 no_keys "custody: nor with the keys in a KMS and the wrapped ones lost" "may have the only copy" XOGTA_VAULT_RESET=yes
 touch /etc/xogta/custody/keys/k_index.1 /etc/xogta/custody/keys/dek.1; rm /tmp/kms-up
 no_keys "custody: nor when the wrapped ones do not open" "may have the only copy" XOGTA_VAULT_RESET=yes
+(. $E/lib.sh; touch /tmp/kms-up; export CONF=/etc/xogta/custody BIN=/tmp/bin VAULT_TOKEN=installer
+	sed -n '/^opens_keys() {/,/^}/p' $E/roles/custody/setup.sh >/tmp/opens.sh; . /tmp/opens.sh; opens_keys /etc/xogta/kms/custody-vault) &&
+	ok "custody: the installer's own Vault token is not used on the KMS" || bad "custody: the installer's Vault token went to the KMS"
+rm -f /tmp/kms-up
 [ "$(sum)" = "$before" ] && ok "custody: and /var/lib/vault is still as it was" || bad "custody: /var/lib/vault was changed"
 rm -r /etc/xogta/custody/keys /etc/xogta/custody-kms-*.env
 kill "$(cat /tmp/vault.pid)"; sleep 1; mv /var/lib/vault /var/lib/vault.lost; mkdir /var/lib/vault; vault_up

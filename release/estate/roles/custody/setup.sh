@@ -200,8 +200,9 @@ opens_keys() {
 	versions=$(cd "$CONF/keys" 2>/dev/null && ls "$k".[0-9]* 2>/dev/null | sed 's/.*\.//')
 	[ -n "$versions" ] || return 1
 	for v in $versions; do
+		# Not with this install's own token for the Vault on this host.
 		# shellcheck disable=SC2046,SC2086 # one VAR=value, and one flag, to a word
-		env $(kms_env "$1") "$BIN/tok-keys" open -key "$k" -version "$v" -vault-id "$id" $flags >/dev/null 2>&1 || return 1
+		env -u VAULT_TOKEN $(kms_env "$1") "$BIN/tok-keys" open -key "$k" -version "$v" -vault-id "$id" $flags >/dev/null 2>&1 || return 1
 	done
 }
 
