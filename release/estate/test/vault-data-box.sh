@@ -405,7 +405,13 @@ for k in kek kek-restricted; do openssl rand -hex 32 >/etc/xogta/keyring/$k; don
 [ -e /etc/xogta/keyring-pg.env ] || echo 'PG_REPL_PASS=pw' >/etc/xogta/keyring-pg.env
 mkdir -p /work/backup; { echo 'KR=127.0.0.2 KR_DB=127.0.0.2 B=/work/backup'; steps backup | sed -n '/^echo "select .people/,/keyring.sql"$/p'; steps backup | grep 'ssh root@$KR.*keyring'; } >/tmp/take.sh
 (cd /work && sh /tmp/take.sh) >/tmp/out 2>&1; [ "$(grep -c '^ok ' /tmp/out)" = 2 ] && grep -q "people under KEK 1|150" /work/backup/keyring.counts && ok "the backup is taken" || bad "the backup"
+# The backup's estate-state has a copy of what the old host had, and the empty vault gets one too.
+drop keyring keyring_standby; mkdir -p /work/estate-state/kr/copy-keyring; refuses "  the backup's copy of the old host is in the way of an empty vault" "is of one it had" install
+aside_as() { (cd /work && sh -c "$(steps "$1" | grep "name 'copy-")") && [ -d /work/estate-state/kr/$2-copy-keyring ] && [ ! -e /work/estate-state/kr/copy-keyring ]; }
+aside_as restore-software old || bad "the old copy is not set aside"
 fresh; for k in kek kek-restricted; do openssl rand -hex 32 >/etc/xogta/keyring/$k; done; : >/var/lib/keyring/resolve.idx
+mkdir /work/estate-state/kr/copy-keyring; aside_as restore-install empty && [ -d /work/estate-state/kr/old-copy-keyring ] && ok "  and the guide sets both aside" || bad "the empty vault's copy is not set aside"
+rm -r /work/estate-state/kr/*-copy-keyring
 { echo 'KR=127.0.0.2 KR_SB=127.0.0.3 CU_SB=127.0.0.3 B=/work/backup'; steps restore-keyring; } >/tmp/back.sh; (cd /work && sh /tmp/back.sh) >/tmp/out 2>&1
 [ "$(rows 5432)/$(rows 5433)" = 100/100 ] && [ ! -e $P/keyring.empty ] && grep -q "^STOP: keyring here is not the empty vault.*rows: 100" /tmp/out && ok "  a vault with rows is not set aside for it" || bad "the restore over a vault with rows"
 q 5432 'TRUNCATE subject'
