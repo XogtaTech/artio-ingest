@@ -110,8 +110,15 @@ step "ready"
 # Whether the stream is up is visible here, in pg_stat_wal_receiver. Whether it
 # is *synchronous* is a fact about the primary, and the primary's own install
 # already blocks until it is, so nothing is lost by not asking twice.
-recovery=$(su postgres -c "psql -p $PORT -qtAc 'SELECT pg_is_in_recovery()'" 2>/dev/null || true)
-wal=$(su postgres -c "psql -p $PORT -qtAc \"SELECT status FROM pg_stat_wal_receiver\"" 2>/dev/null || true)
+#
+# It is given time: the primary restarts in the same install, and a standby that lost it
+# tries again every five seconds.
+n=0; while :; do
+	recovery=$(su postgres -c "psql -p $PORT -qtAc 'SELECT pg_is_in_recovery()'" 2>/dev/null || true)
+	wal=$(su postgres -c "psql -p $PORT -qtAc \"SELECT status FROM pg_stat_wal_receiver\"" 2>/dev/null || true)
+	[ "$recovery/$wal" != t/streaming ] && [ "$recovery" != f ] && [ "$n" -lt "${PG_KEEP_TRIES:-45}" ] || break
+	n=$((n + 1)); given_up 2
+done
 case "$recovery/$wal" in
 	"t/streaming" ) say "standby for $STANDBY_OF: in recovery, wal receiver streaming" ;;
 	"t/" ) fail "this standby is in recovery but has no wal receiver; it is not replicating from $STANDBY_PRIMARY_IP" ;;
