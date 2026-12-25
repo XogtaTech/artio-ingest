@@ -16,6 +16,7 @@
 #   key-custody.sh digest   the digest of what a copy must hold
 #   key-custody.sh copy     what a lost host needs back, as a tar on stdout:
 #                           never a key in the clear
+#   key-custody.sh id       which vault this is
 #   key-custody.sh state    one line for estate.sh status
 #
 # Wrapping needs an identity the services do not have: the custodian's, which
@@ -258,10 +259,21 @@ match )
 	[ -e "$KMS_HMAC" ] || fail "custody's keys are in its Vault's KV"
 	match || fail "the wrapped keys are not proved to be the KV's" ;;
 digest ) files_digest / "$WRAPPED" ;;
+id ) vault_db "$CONF/vaultsvc-dsn" "SELECT vault_id FROM custody_vault" ;;
 copy )
-	# shellcheck disable=SC2046 # one name to a word
-	tar -C / -cf - $(cd / && ls -d etc/xogta/custody/keys etc/xogta/custody/tokenize-dsn etc/xogta/custody/vaultsvc-dsn \
-		etc/xogta/custody/tokenize-vault-credential etc/xogta/custody-pg.env etc/xogta/custody-kms-hmac.env etc/xogta/custody-kms-vault.env 2>/dev/null) ;;
+	# By name, so that nothing else that is ever left there goes along, and each only
+	# as what it should be.
+	set -- etc/xogta/custody/tokenize-dsn etc/xogta/custody/vaultsvc-dsn etc/xogta/custody/tokenize-vault-credential \
+		etc/xogta/custody-pg.env etc/xogta/custody-kms-hmac.env etc/xogta/custody-kms-vault.env
+	for key in k_index dek; do
+		for v in $(wrapped_versions "$key"); do
+			! grep -Evq '^artio-wrapped-key-v1\.|^$' "$KEYS/$key.$v" || fail "$KEYS/$key.$v is not a wrapped key; nothing was copied"
+			set -- "$@" "etc/xogta/custody/keys/$key.$v"
+		done
+	done
+	cd /
+	for f in "$@"; do shift; [ ! -e "$f" ] || set -- "$@" "$f"; done
+	tar -cf - "$@" ;;
 forget )
 	[ -e "$KMS_HMAC" ] || fail "custody's keys are in its Vault's KV: deleting them would destroy the vault"
 	[ "${2:-}" = "$(files_digest / "$WRAPPED")" ] || fail "the copy kept elsewhere is not of the wrapped keys as they are here; the KV keeps both"
@@ -305,5 +317,5 @@ state )
 	else
 		say "keys: this host's Vault, KV"
 	fi ;;
-* ) sed -n '2,26p' "$0"; exit 2 ;;
+* ) sed -n '2,27p' "$0"; exit 2 ;;
 esac

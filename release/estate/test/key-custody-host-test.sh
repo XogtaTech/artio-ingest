@@ -88,5 +88,28 @@ printf '1:111111aa' >kek-prior
 if sh $R/key-custody.sh back >/tmp/back 2>&1; then echo "FAIL went back without a KEK that is wrapped"; fails=1; else echo "ok   back needs every version it would return to"; fi
 fresh
 if sh $R/key-custody.sh forget "$digest" >/tmp/forget 2>&1 && [ -z "$(ls | grep '^kek')" ] && [ -s kms/kek ]; then echo "ok   forget, when all of it is proved"; else cat /tmp/forget; echo "FAIL forget"; fails=1; fi
+
+# What goes to the operator's machine.
+fresh
+echo 555555aa >.kek.new; echo 666666aa >kek.bak; mkdir -p kms.move; echo 777777aa >kms.move/kek; echo x >kms/kek.bak
+sh $R/key-custody.sh copy >/tmp/c.tar 2>/tmp/out || cat /tmp/out
+if tar -tf /tmp/c.tar | grep -q 'keyring/kms/kek$' && tar -xOf /tmp/c.tar | grep -q '^artio-wrapped' && ! tar -xOf /tmp/c.tar | grep -q '[34567]\{6\}aa$\|^x$' || [ -z "$(tar -xOf /tmp/c.tar | grep -v artio-wrapped | grep '[34567]\{6\}aa')" ]; then
+	if tar -tf /tmp/c.tar | grep -q 'new$\|bak$\|move'; then echo "FAIL the copy took: $(tar -tf /tmp/c.tar | xargs)"; fails=1; else echo "ok   the copy takes what it names, and no key left lying there"; fi
+else echo "FAIL the copy holds a KEK in the clear"; fails=1; fi
+chmod 600 kms/kek; echo 333333aa >kms/kek
+if sh $R/key-custody.sh copy >/tmp/c.tar 2>/tmp/out; then echo "FAIL copied a KEK in the clear, under a wrapped one's name"; fails=1; else echo "ok   a file that is not wrapped is not copied"; fi
+
+# A push brings another identity for a vault that runs.
+if grep -q 'kms_identity <name> <user> \[' $R/lib.sh; then
+	(
+		. $R/lib.sh
+		opens() { grep -q good "$1/kms.env"; }
+		id() { cat /etc/xogta/kms/keyring/kms.env; }
+		push() { rm -rf /etc/xogta/kms.pushed/keyring; mkdir -p /etc/xogta/kms.pushed/keyring; echo "$1" >/etc/xogta/kms.pushed/keyring/kms.env; kms_identity keyring keyvault opens >/tmp/out 2>&1; }
+		rm -rf /etc/xogta/kms; push VAULT_ADDR=good-1; [ "$(id)" = VAULT_ADDR=good-1 ] || exit 1
+		push VAULT_ADDR=another-kms; [ "$(id)" = VAULT_ADDR=good-1 ] && grep -q "VAULT_ADDR='good-1'" /etc/xogta/kms/keyring.env && grep -q "does not open its keys" /tmp/out || exit 1
+		push VAULT_ADDR=good-2; [ "$(id)" = VAULT_ADDR=good-2 ] && [ ! -e /etc/xogta/kms/keyring.new ]
+	) && echo "ok   a pushed identity that does not open the keys is not taken" || { echo "FAIL a pushed identity that opens nothing was taken"; fails=1; }
+else echo "FAIL a pushed identity is taken without a look"; fails=1; fi
 exit $fails
 BOX

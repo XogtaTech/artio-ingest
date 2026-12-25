@@ -205,22 +205,32 @@ keyring_put() {
 #
 # A vault whose KEKs are in a KMS (key-custody.sh) has them wrapped in
 # $SECRETS/kms and may have no hex left; none is made.
-kek_db() {
-	if [ -n "$primary_at" ]; then vault_db "$SECRETS/dsn" "$1"; else local_db "$PG_PORT" keyring "$1"; fi
-}
 KMS_STATE=/etc/xogta/keyring-kms.env
 if [ -e "$KMS_STATE" ]; then
 	for f in $(sed -n "s/^ARTIO_KEYRING_KEK[A-Z_]*_FILE='\\(.*\\)'\$/\\1/p" "$KMS_STATE") "$SECRETS/kms/kek" "$SECRETS/kms/kek-restricted"; do
 		[ -s "$f" ] || fail "$KMS_STATE says the KEKs are in a KMS, and the wrapped one $f is missing. Restore it (estate.sh restore keyring, or your backup)."
 	done
 	# The identity as this push brought it.
-	kms_identity keyring keyvault
+	opens_keks() { # opens_keks <identity>: whether a start with it would have the KEKs
+		(
+			set -a
+			# shellcheck disable=SC1090 # /etc/xogta/keyring.env, of the install before or restored
+			. "$ENVFILE"
+			# shellcheck disable=SC1090 # written by key-custody.sh
+			. "$KMS_STATE"
+			set +a
+			# shellcheck disable=SC2046,SC2086 # one VAR=value, and one flag, to a word
+			exec env $(kms_env "$1") "$XOGTA_INSTALL_DIR/current/bin/artio-keyringd" -check-keks -require-secret-files $KEYRING_CUSTODY_ARGS
+		) >/dev/null 2>&1
+	}
+	kms_identity keyring keyvault opens_keks
 	say "the KEKs are kept in a KMS; the wrapped ones stay as they are"
 elif [ ! -s "$SECRETS/kek" ] || [ ! -s "$SECRETS/kek-restricted" ]; then
 	[ -z "$(ls "$SECRETS/kms" 2>/dev/null)" ] ||
 		fail "$SECRETS/kms holds wrapped KEKs, and $KMS_STATE, which says what opens them, is missing. Restore it (estate.sh restore keyring, or your backup). No KEK was made."
-	! holds_rows kek_db subject retained_copy ||
-		fail "the database holds keys that a KEK wrapped, and no KEK is in $SECRETS. Restore them from your backup; new ones would make every row unreadable. No KEK was made."
+	# A database on another host is of a vault that was: failed over, or restored.
+	{ [ -z "$primary_at" ] && ! holds_rows keyring "$PG_PORT" keyring subject retained_copy; } ||
+		fail "the database holds keys that the KEKs wrapped, and a KEK is missing from $SECRETS. No KEK was made: a new one would make them unreadable. Restore $SECRETS from your backup."
 	[ ! -e "$SECRETS/kek" ] && [ ! -e "$SECRETS/kek-restricted" ] && [ ! -e "$ENVFILE" ] ||
 		fail "a KEK is missing from $SECRETS (and $ENVFILE does not hold it). Restore it from backup; generating a new one would make every wrapped key in the database unreadable."
 	keyring_put kek "$(rand_hex 32)"

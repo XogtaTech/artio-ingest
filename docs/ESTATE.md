@@ -157,6 +157,12 @@ Change `VERSION` in the inventory, then:
     sh estate.sh verify
     sh estate.sh resume
 
+`install` and `up` ask both hosts of each vault what they hold before they touch any.
+A vault that failed over is installed as it is, with its database where the failover
+put it (a pair that shares one host has to be failed back first). They refuse when a
+host does not answer, when a promote did not finish, and on a vault host that holds
+nothing while its standby, or `estate-state`, has a vault: see "Losing a vault host".
+
 `install` upgrades the Master before the Agents, which Orchestra needs; keep
 that order if you go host by host with `ONLY`. It restarts the vaults, the
 object store, the Master and each Agent in turn, and a load that is under way
@@ -254,9 +260,10 @@ Some secrets must not come from the operator's machine, and these do not:
 | Postgres replication and application passwords | each vault host | recoverable; reinstall regenerates them |
 | the FF1 key | the source host, once (`/etc/xogta/source-secrets/fpe-key`, 0400) | FPE columns cannot be reproduced |
 
-An install makes a key only for a vault that never had one. It asks the database,
-wherever that is, and makes none when it holds rows, when a wrapped key is on the
-host, or when the database cannot be asked.
+An install makes a key only for a vault that never had one. It asks the database, and
+makes none when it holds rows, when a wrapped key is on the host, or when the database
+cannot be asked, and says what to restore. `XOGTA_VAULT_RESET=yes` is refused beside
+cards for the same reason.
 
 ### What to back up
 
@@ -274,6 +281,8 @@ A vault is its database and what opens it. Keep both, and not in one place.
 `check`. So with keys in a KMS a backup of `estate-state` has what a lost vault host
 needs, and with keys in files the first two cells are yours to back up, the way
 an HSM partition would be. After a key rotation, run `check`, which takes a new one.
+A copy that differs from the last is kept beside it, by the time it was replaced, and
+a copy is never replaced by one of another vault.
 
 ## Disks
 
@@ -615,8 +624,10 @@ promoted cluster stays the primary, and is never dropped for a base backup.
 ### Losing a vault host
 
 The database went on at the standby. The host needs its keys, and the word where
-that database is; a plain install would make a new and empty vault, so `install`
-refuses on a host that has neither while the standby is the primary.
+that database is; a plain install would make a new and empty vault and clone the
+standby from it. So `install` refuses on a vault host that holds nothing while its
+standby has a database, promoted or not, or while `estate-state` has a copy of its
+vault. Until the host is back, leave the standby host as it is.
 
     sh estate.sh promote keyring --old-primary-is-down=powered-off
     # a new host, at the old one's address
@@ -631,6 +642,10 @@ to put back from your own backup before the install: the KEKs into
 `/etc/xogta/keyring/`, or custody's `/var/lib/vault`. Custody's shard files are not
 restored; the tokenize service reads the index again from the database at its first
 start.
+
+An install by v1.10.7 or earlier did replace such a database. What it replaced is still
+on the standby host, beside the new one, as
+`/srv/pg/postgresql/<version>/<vault>_standby.stale-<time>`. Do not delete it.
 
 ## Keys in a KMS
 
@@ -672,6 +687,11 @@ variables its own clients use, and the files those name, written `@file`:
     KRB5_CONFIG=@krb5.conf
 
 A secret id must not be single-use: a service logs in at every start.
+
+An identity that was renewed goes to its host with `push` and is taken by the next
+`install`, once it has opened the vault's keys there. One that does not open them, which
+an inventory that names another KMS brings too, is not taken: the install says so, and
+the service keeps the identity it has.
 
 In Ranger KMS, to open is `Decrypt EEK`, and to create takes `Generate EEK` **and**
 `Decrypt EEK`, because generating returns only the encrypted key. So there the

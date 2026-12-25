@@ -12,6 +12,7 @@
 #   key-custody.sh digest   the digest of what a copy must hold
 #   key-custody.sh copy     what a lost host needs back, as a tar on stdout:
 #                           never a KEK in the clear
+#   key-custody.sh id       which vault this is
 #   key-custody.sh state    one line for estate.sh status
 #
 # Wrapping needs an identity the vault does not have: the custodian's, which
@@ -198,11 +199,21 @@ match )
 	[ -e "$KMS_STATE" ] || fail "this vault's KEKs are hex files"
 	match || fail "the wrapped KEKs are not proved to be the hex ones" ;;
 digest ) files_digest / "$WRAPPED" ;;
+id ) vault_db "$SECRETS/dsn" "SELECT vault_id FROM vault_state" ;;
 copy )
-	# shellcheck disable=SC2046 # one name to a word
-	tar -C / --exclude=etc/xogta/keyring/kek --exclude=etc/xogta/keyring/kek-restricted \
-		--exclude=etc/xogta/keyring/kek-prior --exclude=etc/xogta/keyring/kek-restricted-prior \
-		-cf - $(cd / && ls -d etc/xogta/keyring etc/xogta/keyring.env etc/xogta/keyring-db.env etc/xogta/keyring-pg.env etc/xogta/keyring-kms.env 2>/dev/null) ;;
+	# By name, so that nothing else that is ever left there goes along, and each only
+	# as what it should be.
+	set -- etc/xogta/keyring/dsn etc/xogta/keyring/api-token etc/xogta/keyring/restricted-capability \
+		etc/xogta/keyring.env etc/xogta/keyring-db.env etc/xogta/keyring-pg.env etc/xogta/keyring-kms.env
+	for k in $KEKS; do
+		[ -e "$SECRETS/kms/$k" ] || continue
+		! grep -Evq '^([0-9]+:)?artio-wrapped-key-v1\.|^$' "$SECRETS/kms/$k" || fail "$SECRETS/kms/$k is not a wrapped KEK; nothing was copied"
+		set -- "$@" "etc/xogta/keyring/kms/$k"
+	done
+	! grep -Eq '^ARTIO_KEYRING_KEK(_RESTRICTED)?(_PRIOR)?=' /etc/xogta/keyring.env || fail "/etc/xogta/keyring.env holds a KEK itself; nothing was copied"
+	cd /
+	for f in "$@"; do shift; [ ! -e "$f" ] || set -- "$@" "$f"; done
+	tar -cf - "$@" ;;
 forget )
 	[ -e "$KMS_STATE" ] || fail "this vault's KEKs are hex files: destroying them would destroy the vault"
 	hex=$(hex_here)
@@ -221,5 +232,5 @@ state )
 	else
 		say "keys: hex files"
 	fi ;;
-* ) sed -n '2,20p' "$0"; exit 2 ;;
+* ) sed -n '2,21p' "$0"; exit 2 ;;
 esac

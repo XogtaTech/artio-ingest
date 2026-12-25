@@ -162,16 +162,29 @@ kms_env() {
 	sed -e '/^#/d' -e '/^$/d' -e "s#=@#=$1/#" "$1/kms.env"
 }
 
-# kms_identity <name> <user>: what push brought for a service's KMS identity
-# becomes that service's alone, in /etc/xogta/kms/<name>, with <name>.env beside it
-# for its unit. push leaves it aside and does not replace what a running service
-# reads: it would belong to root, and the service's next start would fail.
+# kms_identity <name> <user> [<function>]: what push brought for a service's KMS
+# identity becomes that service's alone, in /etc/xogta/kms/<name>, with <name>.env
+# beside it for its unit. push leaves it aside and does not replace what a running
+# service reads: it would belong to root, and the service's next start would fail.
+#
+# One that differs from what the service has is taken only when it opens the keys,
+# which the function shows, given the directory. An inventory that names another KMS
+# is not a move to it: the keys here would not open again.
 kms_identity() {
 	pushed=/etc/xogta/kms.pushed/$1 own=/etc/xogta/kms/$1
 	install -d -m 0755 /etc/xogta/kms
-	if [ -s "$pushed/kms.env" ]; then
-		install -d -m 0500 -o "$2" -g "$2" "$own"
-		for f in "$pushed"/*; do install -m 0400 -o "$2" -g "$2" "$f" "$own/${f##*/}"; done
+	if [ -s "$pushed/kms.env" ] && [ "$(files_digest "$pushed" .)" != "$(files_digest "$own" . 2>/dev/null)" ]; then
+		ki_new=/etc/xogta/kms/$1.new
+		rm -rf "/etc/xogta/kms/$1.new"
+		install -d -m 0500 -o "$2" -g "$2" "$ki_new"
+		for f in "$pushed"/*; do install -m 0400 -o "$2" -g "$2" "$f" "$ki_new/${f##*/}"; done
+		if [ ! -s "$own/kms.env" ] || "$3" "$ki_new"; then
+			rm -rf "/etc/xogta/kms/$1"
+			mv -T "$ki_new" "$own"
+		else
+			rm -rf "/etc/xogta/kms/$1.new"
+			warn "the KMS identity this push brought for $1 does not open its keys now. $1 keeps the one it has. If the identity was renewed, check it; to move the keys to another KMS, change nothing here by hand (docs/ESTATE.md, \"Keys in a KMS\")"
+		fi
 	fi
 	[ -s "$own/kms.env" ] || fail "no $own/kms.env: the KMS identity is missing (KMS_DIR in the inventory, then push)"
 	# shellcheck disable=SC2046 # one VAR=value to a word
@@ -204,20 +217,6 @@ files_digest() (
 	done | openssl dgst -sha256 -r | cut -d' ' -f1
 )
 
-# holds_rows <function> <table>...: whether any of the tables has a row, asked with
-# the function, which answers one query. Asked before a key is made: a key is
-# never made for data that has one. A database that cannot be asked ends the
-# install; it is not an empty one.
-holds_rows() {
-	hr_ask=$1; shift
-	for t in "$@"; do
-		there=$("$hr_ask" "SELECT to_regclass('public.$t') IS NOT NULL") || fail "could not ask the database whether it holds data; no key is made on a guess"
-		[ "$there" != f ] || continue
-		some=$("$hr_ask" "SELECT EXISTS (SELECT 1 FROM $t)") || fail "could not ask the database whether $t is empty; no key is made on a guess"
-		[ "$some" = f ] || return 0
-	done
-	return 1
-}
 local_db() { # local_db <port> <database> <query>, as postgres on this host
 	printf '%s' "$3" | su postgres -c "psql -p $1 -d $2 -qtA -v ON_ERROR_STOP=1"
 }
@@ -811,6 +810,61 @@ pg_create_primary() {
 		su postgres -c "psql -p $port -qtAc \"SELECT pg_create_physical_replication_slot('standby1')\"" >/dev/null
 }
 
+# pg_same_primary <cluster> <primary host> <primary port> <password>: ends the
+# install unless the cluster here may be dropped for a copy of that primary. It may
+# when the primary answers, is out of recovery, and is the database this cluster is
+# of: a new and empty one has another system identifier. A cluster here that is not
+# a standby is, after a failover, the vault's only primary, and is dropped only for
+# promote and rejoin (PG_REPLACE_PRIMARY=yes), which have fenced it.
+pg_same_primary() {
+	sp_data=$(readlink -f "$(pg_lsclusters -h | awk -v v="$PG_VERSION" -v c="$1" '$1 == v && $2 == c { print $6 }')")
+	[ -e "$sp_data/PG_VERSION" ] || return 0 # empty: an install that broke off
+	if [ ! -e "$sp_data/standby.signal" ] && [ "${PG_REPLACE_PRIMARY:-no}" != yes ]; then
+		fail "$1 on this host is a primary, not a standby: the vault failed over to it. It was not touched. Run estate.sh promote to fail back, and then install"
+	fi
+	sp_own=$(su postgres -c "/usr/lib/postgresql/$PG_VERSION/bin/pg_controldata '$sp_data'" | sed -n 's/^Database system identifier: *//p')
+	[ -n "$sp_own" ] || fail "could not read which database $1 on this host is; it was not touched"
+	sp_pass=$(mktemp)
+	printf '%s:%s:replication:replicator:%s\n' "$2" "$3" "$4" >"$sp_pass"
+	chmod 0600 "$sp_pass"; chown postgres "$sp_pass"
+	sp_ask() {
+		su postgres -c "PGPASSFILE=$sp_pass PGCONNECT_TIMEOUT=5 psql -Atqc '$1' \"host=$sp_host port=$sp_port user=replicator dbname=replication replication=true sslmode=verify-full sslrootcert=/etc/xogta/tls/ca.pem\"" 2>"$sp_pass.err"
+	}
+	sp_host=$2 sp_port=$3 sp_tries=${PG_BASEBACKUP_TRIES:-60}
+	while sp_there=$(sp_ask IDENTIFY_SYSTEM | cut -d'|' -f1); [ -z "$sp_there" ]; do
+		sp_tries=$((sp_tries - 1))
+		[ "$sp_tries" -gt 0 ] || { why=$(tail -n 1 "$sp_pass.err"); rm -f "$sp_pass" "$sp_pass.err"; fail "$1 holds the vault's data and the primary at $2:$3 does not answer ($why); it was not touched. Bring that primary up, and run this again"; }
+		sleep 10
+	done
+	sp_recovering=$(sp_ask 'SHOW in_hot_standby')
+	rm -f "$sp_pass" "$sp_pass.err"
+	[ "$sp_there" = "$sp_own" ] || fail "$1 on this host is a copy of database $sp_own, and the primary at $2:$3 is another, $sp_there. It was not touched: it may be the only copy of the vault. If that host was replaced, see docs/ESTATE.md, \"Losing a vault host\""
+	[ "$sp_recovering" = off ] || fail "the database at $2:$3 is not a primary (in recovery: ${sp_recovering:-unknown}); $1 on this host was not touched"
+}
+
+# holds_rows <cluster> <port> <database> <table>...: whether a table has a row, for
+# an install about to make a key: it makes none for data that has one. No cluster,
+# database or table is no data. A cluster that cannot be asked ends the install.
+holds_rows() {
+	hr_db=$3 hr_port=$2
+	command -v pg_lsclusters >/dev/null 2>&1 && pg_lsclusters -h | awk '{print $1, $2}' | grep -q "^$PG_VERSION $1$" || return 1
+	pg_ctlcluster "$PG_VERSION" "$1" start >/dev/null 2>&1 || true # it may be up
+	hr_ask() {
+		printf '%s' "$2" | su postgres -c "psql -p $hr_port -d $1 -qtA -v ON_ERROR_STOP=1" 2>/dev/null ||
+			fail "the database $hr_db on port $hr_port could not be asked whether it holds data, so no key was made. Bring it up, and run this again"
+	}
+	hr_there=$(hr_ask postgres "SELECT count(*) FROM pg_database WHERE datname = '$hr_db'") || exit 1
+	[ "$hr_there" != 0 ] || return 1
+	shift 3
+	for t in "$@"; do
+		hr_there=$(hr_ask "$hr_db" "SELECT to_regclass('public.$t') IS NOT NULL") || exit 1
+		[ "$hr_there" != f ] || continue
+		hr_there=$(hr_ask "$hr_db" "SELECT EXISTS (SELECT 1 FROM $t)") || exit 1
+		[ "$hr_there" = f ] || return 0
+	done
+	return 1
+}
+
 # pg_create_standby <cluster> <port> <primary host> <primary port> <password>
 #
 # Retries, because the primary is being installed at the same time and passes
@@ -823,13 +877,7 @@ pg_create_standby() {
 	cluster=$1 port=$2 primary_host=$3 primary_port=$4 replpass=$5
 	data="/var/lib/postgresql/$PG_VERSION/$cluster"
 	if pg_lsclusters -h | awk '{print $1, $2}' | grep -q "^$PG_VERSION $cluster$"; then
-		# What follows drops it. A standby's data is its primary's; a cluster
-		# without standby.signal was a primary, and after a failover this is the
-		# vault's only one. Only promote and rejoin, which fenced it, say so.
-		old=$(readlink -f "$(pg_lsclusters -h | awk -v c="$cluster" '$2 == c { print $6 }')")
-		if [ "${PG_REPLACE_PRIMARY:-no}" != yes ] && [ -e "$old/PG_VERSION" ] && [ ! -e "$old/standby.signal" ]; then
-			fail "$cluster here is not a standby: after a failover it is the vault's primary, and this would drop it. Nothing has been changed (estate.sh promote fails back)"
-		fi
+		pg_same_primary "$cluster" "$primary_host" "$primary_port" "$replpass"
 		pg_ctlcluster "$PG_VERSION" "$cluster" stop >/dev/null 2>&1 || true
 		pg_dropcluster "$PG_VERSION" "$cluster"
 	fi

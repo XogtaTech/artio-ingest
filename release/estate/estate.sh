@@ -813,9 +813,57 @@ install_lines() {
 	hosts_lines | awk -v only=" $ONLY " 'index(only, " " $1 " ")'
 }
 
+# vault_data <public> <cluster>: what a host holds of a vault, by its files, so a
+# database that is down counts: none, primary or standby. Nothing when the host does
+# not say.
+vault_data() {
+	ssh -o StrictHostKeyChecking=accept-new -o ConnectTimeout=10 "$SSH_USER@$1" "
+		command -v pg_lsclusters >/dev/null 2>&1 || { echo none; exit; }
+		d=\$(pg_lsclusters -h | awk '\$2 == \"$2\" { print \$6 }')
+		if [ -z \"\$d\" ] || [ ! -e \"\$d/PG_VERSION\" ]; then echo none
+		elif [ -e \"\$d/standby.signal\" ]; then echo standby
+		else echo primary; fi" </dev/null 2>/dev/null
+}
+
+# vaults_in_place: ends an install that would put a vault's database at risk, before
+# any host is touched. An install makes the vault host's cluster the primary and
+# clones the standby from it, so it is for a pair that is that way round, for hosts
+# that hold nothing yet, and for a vault host that says its database is on the other
+# one: after a failover, or a restore. Those go in $following: there the vault host's
+# cluster is the standby, and it is the other side that waits for it.
+vaults_in_place() {
+	following=""
+	for v in keyring custody; do
+		[ -n "$(role_addr "$v")" ] || continue
+		promote_sides "$v"
+		[ -n "$(install_lines | awk -v a="$A_NAME" -v b="$B_NAME" '$1 == a || $1 == b')" ] || continue
+		a=$(vault_data "$A_PUB" "$A_CL") || a=""
+		b=$(vault_data "$B_PUB" "$B_CL") || b=""
+		there=$(ssh "$SSH_USER@$A_PUB" "sed -n 's#.*@\([^/@]*\)/.*#\1#p' ${DSN_FILES%% *} 2>/dev/null" </dev/null 2>/dev/null) || there=""
+		[ "$B_PUB" = "$A_PUB" ] || [ "$there" != "$B_IP:$B_PORT" ] || there=B
+		case ${a:-unknown}/${b:-unknown} in
+			none/none )
+				[ ! -d "$STATE/$A_NAME/copy-$v" ] ||
+					fail "$v: $A_NAME holds no vault, and $STATE/$A_NAME/copy-$v is of one it had. Nothing has been installed. If that vault is to come back, its database has to: bring $B_NAME back, or see docs/ESTATE.md. For a new vault, move that directory away" ;;
+			primary/none | primary/standby ) ;;
+			standby/primary | none/primary )
+				if [ "$there" = B ]; then following="$following $v"
+				elif [ "$a" = none ]; then
+					fail "$v: $A_NAME holds no vault and $B_NAME is the primary of one. Nothing has been installed: an install would put an empty vault in its place. Run estate.sh restore $v, and then this again"
+				else
+					fail "$v: $B_NAME is the primary, and the vault on $A_NAME uses ${there:-no database}. Nothing has been installed. Run estate.sh promote $v first"
+				fi ;;
+			*unknown* ) fail "$v: $([ -n "$a" ] && echo "$B_NAME" || echo "$A_NAME") does not say what it holds of the vault. Nothing has been installed: it may hold the vault's primary. Bring it up, or leave $A_NAME and $B_NAME out with ONLY" ;;
+			none/standby ) fail "$v: $A_NAME holds no vault and $B_NAME is the standby of one. Nothing has been installed: an install would put an empty vault in its place. Run estate.sh promote $v --old-primary-is-down=powered-off, then estate.sh restore $v, and then this again" ;;
+			* ) fail "$v: $A_NAME holds a $a and $B_NAME a $b. Nothing has been installed. Run estate.sh promote $v, or rejoin, first" ;;
+		esac
+	done
+}
+
 cmd_install() {
 	load_inventory
 	known_hosts_prime
+	vaults_in_place
 	rm -f "$STATE"/.install-rc.*
 
 	# A vault primary waits for its standby to attach, and the standby waits
@@ -829,22 +877,6 @@ cmd_install() {
 	# the target, orchestra and source installs used to start while the vaults
 	# were still coming up, and with six sources that is six installs failing
 	# their vault reachability check.
-	# A vault whose standby was promoted is installed on that database: its host's
-	# cluster is the standby now, and it is the other side that waits for it. A host
-	# with neither a vault nor the word that the vault moved would make a new one.
-	following=""
-	for v in keyring custody; do
-		[ -n "$(install_lines | awk -v r="$v" '{ n = split($2, a, ","); for (i = 1; i <= n; i++) if (a[i] == r) print $1 }')" ] || continue
-		promote_sides "$v"
-		[ "$B_PUB" != "$A_PUB" ] || continue
-		[ "$(side_state "$B_PUB" "$B_CL" "$B_PORT")" = primary ] || continue
-		# Read without lib.sh, which a host just restored has no role to bring.
-		there=$(ssh "$SSH_USER@$A_PUB" "sed -n 's#.*@\([^/@]*\)/.*#\1#p' ${DSN_FILES%% *} 2>/dev/null" </dev/null) || there=""
-		[ "$there" = "$B_IP:$B_PORT" ] || fail "$v: $B_NAME/$B_CL is the primary, and $A_NAME does not say that its vault is there. Nothing has been installed.
-  A replaced $A_NAME: estate.sh restore $v. An unfinished failover: estate.sh promote $v"
-		following="$following $v"
-	done
-
 	step "vaults and their standbys"
 	for v in $following; do
 		(
@@ -2179,7 +2211,8 @@ rebuild )
 	. /etc/xogta/secrets.env
 	eval "pass=\${${REPL_VAR}:-}"
 	[ -n "$pass" ] || fail "secrets.env has no $REPL_VAR"
-	PG_REPLACE_PRIMARY=yes pg_create_standby "$CL" "$PORT" "$PEER" "$PEERPORT" "$pass"
+	PG_REPLACE_PRIMARY=yes
+	pg_create_standby "$CL" "$PORT" "$PEER" "$PEERPORT" "$pass"
 	# TLS too, so the local exporter (and an operator) can still read it.
 	pg_tls "$CL"
 	pg_ctlcluster "$PG_VERSION" "$CL" restart >/dev/null
@@ -2569,13 +2602,22 @@ take_back() {
 
 # keep_copy: what $A_NAME needs if it is lost, into $STATE: the wrapped keys, what
 # says how to open them, and how it reaches its database. Never a key in the clear.
+# A copy may be the only one there is, so it is never replaced by one of another
+# vault, and one that differs is kept beside the new one, by the time it was put aside.
 keep_copy() {
 	copy="$STATE/$A_NAME/copy-$vault"
-	(umask 077; rm -rf "${copy:?}.new"; mkdir -p "$copy.new" && on_vault copy </dev/null | tar -C "$copy.new" -xf -) &&
-		[ -n "$(ls "$copy.new")" ] || fail "$vault: could not copy what a lost $A_NAME would need into $copy"
-	[ ! -d "$copy" ] || { rm -rf "${copy:?}.old"; mv "$copy" "$copy.old"; }
+	id=$(on_vault id </dev/null) && [ -n "$id" ] || fail "$vault: $A_NAME does not say which vault it is; no copy was made, and the one in $copy stays"
+	if [ -d "$copy" ] && [ "$(cat "$copy/vault-id" 2>/dev/null)" != "$id" ]; then
+		fail "$vault: $copy is of vault $(cat "$copy/vault-id" 2>/dev/null || echo "(it does not say)"), and $A_NAME holds vault $id. Nothing was replaced: it may be the only copy of that vault's keys. If you no longer need them, move the directory away"
+	fi
+	rm -rf "${copy:?}.new"
+	(umask 077; mkdir -p "$copy.new" && on_vault copy </dev/null >"$copy.new/tar" && tar -C "$copy.new" -xf "$copy.new/tar" && rm "$copy.new/tar" && printf '%s\n' "$id" >"$copy.new/vault-id") ||
+		fail "$vault: could not copy what a lost $A_NAME would need; the copy in $copy stays"
+	if [ -d "$copy" ]; then
+		if diff -r "$copy" "$copy.new" >/dev/null; then rm -rf "${copy:?}.new"; return 0; fi
+		mv "$copy" "$copy.$(date -u +%Y%m%dT%H%M%SZ)"
+	fi
 	mv "$copy.new" "$copy"
-	rm -rf "${copy:?}.old"
 }
 
 # copy_digest: the digest of the wrapped keys in the copy, as the vault host's
@@ -2606,7 +2648,7 @@ cmd_restore() {
 		fail "$A_NAME has a $vault already ($first or its cluster). Nothing has been changed; restore is for a host that has none"
 	[ "$(side_state "$B_PUB" "$B_CL" "$B_PORT")" = primary ] || fail "$vault: $B_NAME/$B_CL is not the primary. If $A_NAME was lost, promote first: estate.sh promote $vault --old-primary-is-down=powered-off"
 	step "$vault: what $A_NAME had, from $copy"
-	COPYFILE_DISABLE=1 tar -C "$copy" --exclude='._*' -cf - . | ssh "$SSH_USER@$A_PUB" "umask 077 && tar -C / --no-same-owner --no-overwrite-dir -xf - &&
+	COPYFILE_DISABLE=1 tar -C "$copy" --exclude='._*' -cf - etc | ssh "$SSH_USER@$A_PUB" "umask 077 && tar -C / --no-same-owner --no-overwrite-dir -xf - &&
 		for f in $DSN_FILES; do sed -i 's#@[^/@]*/#@$B_IP:$B_PORT/#' \"\$f\" || exit 1; done" || fail "$vault: could not restore to $A_NAME"
 	audit "restore $vault: $A_NAME from $copy, on the database of $B_NAME/$B_CL"
 	say "$vault: restored, on the database at $B_IP:$B_PORT"
@@ -2681,7 +2723,7 @@ case ${1:-} in
 	push )    shift; cmd_push "$@" ;;
 	install ) shift; cmd_install "$@" ;;
 	status )  shift; cmd_status "$@" ;;
-	up )      shift; cmd_init; cmd_push; cmd_install; cmd_status; cmd_verify ;;
+	up )      shift; cmd_init; load_inventory; vaults_in_place; cmd_push; cmd_install; cmd_status; cmd_verify ;;
 	verify )  shift; cmd_verify "$@" ;;
 	unseal )  shift; cmd_unseal "$@" ;;
 	harvest ) shift; cmd_harvest "$@" ;;

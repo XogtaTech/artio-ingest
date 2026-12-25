@@ -22,6 +22,7 @@ case $act in
 	fingerprint ) cat "$FAKE/rows-$host"; exit ;;
 esac
 case $last in
+	*"key-custody.sh id" ) cat "$FAKE/vault-id"; exit ;;
 	*"key-custody.sh copy" ) echo "copy@$host" >>"$FAKE/log"; [ -d "$FAKE/host" ] && tar -C "$FAKE/host" -cf - etc; exit ;;
 	*"key-custody.sh move" ) echo "move@$host" >>"$FAKE/log"; [ ! -e "$FAKE/slow" ] || { : >"$FAKE/moving"; sleep 5; }; exit "$(cat "$FAKE/rc-move")" ;;
 	*key-custody.sh* ) c=${last##*key-custody.sh }; echo "$c@$host" >>"$FAKE/log"; exit "$(cat "$FAKE/rc-$c" 2>/dev/null || echo 0)" ;;
@@ -32,6 +33,7 @@ SSH
 chmod +x "$T/bin/ssh"
 mkdir -p "$T/host/etc/xogta/keyring/kms"
 echo state >"$T/host/etc/xogta/keyring-kms.env"; echo wrapped >"$T/host/etc/xogta/keyring/kms/kek"
+echo vault-one >"$T/vault-id"
 # What the vault host's own key-custody.sh would answer to "digest".
 # shellcheck disable=SC1091 # lib.sh is beside the roles
 digest=$(. "$HERE/../lib.sh" >/dev/null 2>&1; files_digest "$T/host" "etc/xogta/keyring-kms.env etc/xogta/keyring/kms")
@@ -70,6 +72,20 @@ try "a clean check" check standby same 0 0 "check@vaulthost copy@vaulthost" "cle
 try "nothing is destroyed unless the vault's check is clean" forget standby same 0 1 "check@vaulthost" "the old copies stay"
 try "nothing is destroyed unless the standby's is" forget standby other 0 0 "check@vaulthost" "the old copies stay"
 try "forget names the copy it was given first" forget standby same 0 0 "check@vaulthost copy@vaulthost forget $digest@vaulthost" ""
+
+# The copy may be the only one: it is of one vault, and no copy of it is lost.
+kept() { find "$T/state/kr" -maxdepth 1 -name 'copy-keyring*' | wc -l | tr -d ' '; }
+was=$(kept)
+try "a check with nothing new" check standby same 0 0 "check@vaulthost copy@vaulthost" "clean"
+[ "$(kept)" = "$was" ] && echo "ok   makes no other copy" || { echo "FAIL $(kept) copies, there were $was"; fails=$((fails + 1)); }
+echo rotated >"$T/host/etc/xogta/keyring/kms/kek"
+try "a check after a rotation" check standby same 0 0 "check@vaulthost copy@vaulthost" "clean"
+[ "$(kept)" = $((was + 1)) ] && grep -qr '^wrapped$' "$T"/state/kr/copy-keyring.*/etc && echo "ok   keeps the copy from before it" || { echo "FAIL the older copy is gone"; fails=$((fails + 1)); }
+echo vault-two >"$T/vault-id"; echo another >"$T/host/etc/xogta/keyring/kms/kek"
+try "a copy of another vault is not replaced" check standby same 0 0 "check@vaulthost" "may be the only copy of that vault"
+grep -q rotated "$T/state/kr/copy-keyring/etc/xogta/keyring/kms/kek" && echo "ok   and is as it was" || { echo "FAIL the copy was replaced"; fails=$((fails + 1)); }
+echo vault-one >"$T/vault-id"; echo wrapped >"$T/host/etc/xogta/keyring/kms/kek"
+
 mv "$T/host" "$T/gone"
 try "nothing is destroyed when no copy could be made" forget standby same 0 0 "check@vaulthost copy@vaulthost" "could not copy"
 mv "$T/gone" "$T/host"

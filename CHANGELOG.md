@@ -24,16 +24,12 @@
 - Custody's services may only read the two tables that say which vault the database is
   and what `k_index` it was indexed with.
 
-### Fixed
-- Estate installer: an install made new keys on a vault host that had lost its own,
-  though the database held rows that only the old ones open. It asks the database
-  first, and refuses.
-- Estate installer: `install` after a failover dropped the promoted database on the
-  standby host to clone it again. It is left as it is, and the vault host is installed
-  as its standby.
-- Estate installer: a lost vault host could not be installed on its promoted database,
-  though the documentation said so: the install made a new, empty vault. `estate.sh
-  restore` gives the host back what it had.
+- Estate installer: `estate.sh restore` gives a lost and replaced vault host back what
+  it had, and `install` then puts it on the promoted database. `estate-state` keeps
+  what that takes: a copy for each vault, never of a key in the clear, that is never
+  replaced by one of another vault, with the older ones beside it.
+- Estate installer: `install` and `up` work on a vault that failed over, which v1.10.8
+  refuses. The database stays where the failover put it.
 
 ## v1.10.8 — unreleased
 
@@ -49,6 +45,18 @@
   upgrade, and turn the same ones on again.
 
 ### Fixed
+- Estate installer: `install`, `up` and an upgrade could replace a vault's database.
+  After a failover the standby's host was cloned again, which took the promoted
+  primary out of service. On a vault host replaced by an empty one the standby was
+  cloned from the new and empty database, and the install reported success. Both are
+  refused before any host is touched, and the clone itself is only made from a primary
+  that is the same database. **Fail a vault back before you upgrade.** What an earlier
+  release replaced is still on the standby host, in a directory ending in
+  `.stale-<time>`.
+- Estate installer: an install made new keys beside rows that only the lost ones open:
+  the KEKs, or `k_index` and the DEK when HashiCorp Vault was empty or
+  `XOGTA_VAULT_RESET=yes` was given. It asks the database first, and makes none when
+  there are rows or it cannot be asked.
 - Estate installer: `estate.sh job` on a job already registered put back the
   defaults of everything it does not set, among them the `recovery_policy` an
   operator had given it in Orchestra, its time limit, and whether it was
@@ -59,6 +67,8 @@
   `orchestra` or `agent` role, and `docs/ESTATE.md` describes it.
 
 ### Documentation
+- `docs/ESTATE.md` said that a lost vault host is reinstalled against the promoted
+  database. No command does that yet; it says what to keep until one does.
 - `docs/ESTATE.md` says how to upgrade an estate, and to pause scheduled jobs
   while it is done.
 - `docs/ESTATE.md` says how a job that leaves no evidence ends since Orchestra

@@ -151,13 +151,13 @@ refuses() { # refuses <what> <words> <estate.sh argument>...
 	ok "refused: $what"
 }
 on kr 'mkdir /root/k; mv /etc/xogta/keyring/kek /etc/xogta/keyring/kek-restricted /root/k; mv /etc/xogta/keyring.env /root/k'
-ONLY=kr refuses "an install with its KEKs gone and rows in the database" "no KEK is in" install
+ONLY=kr refuses "an install with its KEKs gone and rows in the database" "No KEK was made" install
 on kr 'ls /etc/xogta/keyring/kek* 2>/dev/null' && die "a KEK was made"
 on kr 'mv /root/k/kek* /etc/xogta/keyring/; mv /root/k/keyring.env /etc/xogta/; systemctl restart xogta-artio-keyringd'
 # A Vault without the keys, as a host whose /var/lib/vault was lost has.
 on cu 'systemctl stop vault; mkdir /root/v; cp -a /var/lib/vault /root/v/; rm -rf /var/lib/vault/*; systemctl start vault'
 docker exec "$N-op" cp /work/estate-state/cu/vault-operator.env /root/vault-operator.env
-ONLY=cu refuses "an install with an empty Vault and cards in the database" "No key was made" install
+ONLY=cu refuses "an install with an empty Vault and cards in the database" "Restore /var/lib/vault" install
 on cu 'systemctl stop vault; rm -rf /var/lib/vault; mv /root/v/vault /var/lib/vault; systemctl start vault'
 docker exec "$N-op" cp /root/vault-operator.env /work/estate-state/cu/vault-operator.env
 ONLY="kr cu" must install
@@ -235,6 +235,13 @@ must push # and no install: what runs must still start
 on kr 'systemctl restart xogta-artio-keyringd'; on cu 'systemctl restart xogta-tok-hmacsvc xogta-tok-vaultsvc xogta-tok-tokenize xogta-tok-gateway'; sleep 5
 must install # all four hosts
 all_there "after an install over it"
+# An inventory that names another KMS is no move to it.
+on op 'cp -a /work/estate-kms /root/kms-before; sed -i "s#^VAULT_ADDR=.*#VAULT_ADDR=https://127.0.0.9:8200#" /work/estate-kms/keyring/kms.env /work/estate-kms/custody-hmac/kms.env /work/estate-kms/custody-vault/kms.env'
+must push; ONLY="kr cu" must install
+[ "$(grep -c 'does not open its keys now' "$W/out")" = 3 ] || die "an identity for another KMS was taken without a word"
+on kr 'systemctl restart xogta-artio-keyringd'; on cu 'systemctl restart xogta-tok-hmacsvc xogta-tok-vaultsvc xogta-tok-tokenize xogta-tok-gateway'; sleep 5
+all_there "with another KMS in the inventory, and restarted"
+on op 'rm -r /work/estate-kms; mv /root/kms-before /work/estate-kms'; must push; must install
 
 say "the KMS down"
 docker pause "$N-kms" >/dev/null
@@ -270,6 +277,7 @@ lose() { # lose <host> <address> <vault>
 	docker exec "$N-op" sh -c "ssh-keygen -R $NET.$2 >/dev/null 2>&1; ssh -o StrictHostKeyChecking=accept-new root@$NET.$2 true"
 	ONLY=$1 must push
 	ONLY=$1 refuses "installing the replaced $1 as if it were new" "estate.sh restore $3" install
+	refuses "and all of the estate" "estate.sh restore $3" install
 	must restore "$3"
 	ONLY=$1 must install
 	refuses "restoring over it" "has a $3 already" restore "$3"

@@ -191,6 +191,17 @@ unseal_key_here() {
 }
 [ -n "$VAULT_UNSEAL_KEY" ] || VAULT_UNSEAL_KEY=$(unseal_key_here || true)
 
+# cards_here: whether this host's database holds cards, which only the keys that
+# were there open. No key is made, and no Vault destroyed, beside them.
+# A database on another host is of a vault that was: failed over, or restored. With
+# the keys in a KMS, this host's Vault holds none that anything needs.
+primary_at=$(db_elsewhere "$CONF/vaultsvc-dsn")
+cards_here() {
+	[ ! -e /etc/xogta/custody-kms-hmac.env ] || return 1
+	[ -z "$primary_at" ] || return 0
+	holds_rows custody "$PG_PORT" tokenization vault pan_index index_key_check
+}
+
 vault_init() {
 	out=$(vault operator init -key-shares=1 -key-threshold=1 -format=json)
 	VAULT_UNSEAL_KEY=$(printf '%s' "$out" | jq -r '.unseal_keys_b64[0]')
@@ -203,6 +214,8 @@ vault_init() {
 }
 
 if vault status -format=json 2>/dev/null | jq -e '.initialized == false' >/dev/null; then
+	! cards_here ||
+		fail "the database on this host holds cards, and HashiCorp Vault at /var/lib/vault is empty. Nothing was made: new keys would give every card a second token and open none. Restore /var/lib/vault from your backup."
 	vault_init
 	say "vault initialised"
 elif [ -z "$VAULT_UNSEAL_KEY" ] && [ "${XOGTA_VAULT_RESET:-no}" = yes ]; then
@@ -212,6 +225,8 @@ elif [ -z "$VAULT_UNSEAL_KEY" ] && [ "${XOGTA_VAULT_RESET:-no}" = yes ]; then
 	# anybody can read — but it is opt-in, and it says what it is doing,
 	# because the same command against a working vault would destroy every
 	# token and DEK this estate has issued.
+	! cards_here ||
+		fail "XOGTA_VAULT_RESET=yes would destroy the keys of the cards in this host's database. Nothing was destroyed. Restore estate-state/<host>/vault-operator.env, which has the unseal key, or /var/lib/vault, from your backup."
 	warn "XOGTA_VAULT_RESET=yes: destroying the unopenable vault at /var/lib/vault and starting again"
 	systemctl stop vault >/dev/null 2>&1 || true
 	rm -rf /var/lib/vault/*
@@ -364,10 +379,6 @@ step "key material and policies"
 # rotation makes it. Asked of the metadata: the installer may create a key
 # but never read one.
 # Not when they are in a KMS (key-custody.sh), where the KV may hold none.
-#
-# What is missing from the KV is made below, once the database can say that it
-# holds nothing a key was made for.
-make_keys=""
 if [ -e /etc/xogta/custody-kms-hmac.env ] || [ -e /etc/xogta/custody-kms-vault.env ]; then
 	[ -s /etc/xogta/custody-kms-hmac.env ] && [ -s /etc/xogta/custody-kms-vault.env ] ||
 		fail "custody's keys are in a KMS, and one of /etc/xogta/custody-kms-hmac.env and custody-kms-vault.env is missing. Restore it (estate.sh restore custody, or your backup)."
@@ -376,21 +387,29 @@ if [ -e /etc/xogta/custody-kms-hmac.env ] || [ -e /etc/xogta/custody-kms-vault.e
 			fail "custody's keys are in a KMS, and no wrapped $k is in $CONF/keys. Restore it (estate.sh restore custody, or your backup)."
 	done
 	chown -R tok:tok "$CONF/keys" # restored ones have another host's numbers
-	for i in hmac vault; do kms_identity "custody-$i" tok; done
+	opens_keys() { # opens_keys <identity>: whether its service, started with it, would have its key
+		case $1 in *custody-hmac* ) k=k_index f=/etc/xogta/custody-kms-hmac.env ;; * ) k=dek f=/etc/xogta/custody-kms-vault.env ;; esac
+		id=$(sed -n "s/.* -vault-id \([^ ']*\).*/\1/p" /etc/xogta/custody-kms-hmac.env)
+		flags=$(sed -n "s/^[A-Z]*_CUSTODY_ARGS='\(.*\)'\$/\1/p" "$f" | sed 's/ -vault-id .*//')
+		for v in $(cd "$CONF/keys" && ls "$k".[0-9]* | sed 's/.*\.//'); do
+			# shellcheck disable=SC2046,SC2086 # one VAR=value, and one flag, to a word
+			env $(kms_env "$1") "$BIN/tok-keys" open -key "$k" -version "$v" -vault-id "$id" $flags >/dev/null 2>&1 || return 1
+		done
+	}
+	for i in hmac vault; do kms_identity "custody-$i" tok opens_keys; done
 	# The services do not read this host's Vault, and do not wait for it.
 	unseal_requires=""
 	say "k_index and the DEK are kept in a KMS; the wrapped ones stay as they are"
 else
-	for k in k_index dek; do
-		if ! said=$(vault kv metadata get "secret/tokenization/$k" 2>&1); then
-			case $said in
-				*"No value found"* ) make_keys="$make_keys $k" ;;
-				* ) fail "Vault did not say whether it holds $k: $said" ;;
-			esac
-		fi
+	for key in k_index dek; do
+		said=$(vault kv metadata get "secret/tokenization/$key" 2>&1) && continue
+		case $said in *"No value found"* ) ;; * ) fail "Vault did not say whether it holds $key, so none was made: $said" ;; esac
+		[ -z "$(ls "$CONF/keys" 2>/dev/null)" ] ||
+			fail "the KV holds no $key, $CONF/keys holds wrapped keys, and /etc/xogta/custody-kms-hmac.env, which says what opens them, is missing. Restore it (estate.sh restore custody, or your backup). No key was made."
+		! cards_here ||
+			fail "the database holds cards, and Vault holds no $key. None was made: a new one would give every card a second token, or open none. Restore /var/lib/vault from your backup."
+		vault kv put "secret/tokenization/$key" key="$(rand_hex 32)" >/dev/null
 	done
-	[ -z "$make_keys" ] || [ -z "$(ls "$CONF/keys" 2>/dev/null)" ] ||
-		fail "the KV holds no$make_keys, $CONF/keys holds wrapped keys, and /etc/xogta/custody-kms-hmac.env, which says what opens them, is missing. Restore it (estate.sh restore custody, or your backup). No key was made."
 	unseal_requires="Requires=xogta-vault-unseal.service"
 fi
 
@@ -446,7 +465,6 @@ if [ -z "${PG_APP_PASS:-}" ]; then
 	PG_APP_PASS=$(rand_hex 24)
 	write_secret_env /etc/xogta/custody-pg.env "PG_REPL_PASS=$PG_REPL_PASS" "PG_APP_PASS=$PG_APP_PASS"
 fi
-primary_at=$(db_elsewhere "$CONF/vaultsvc-dsn")
 if [ -n "$primary_at" ]; then
 	# Failed over, or a lost host brought back (estate.sh restore): the database is
 	# where the DSN file says, and nothing is made here in its place.
@@ -539,12 +557,6 @@ cus_db() {
 	fi
 	local_db "$PG_PORT" tokenization "$1"
 }
-if [ -n "$make_keys" ]; then
-	! holds_rows cus_db vault pan_index index_key_check ||
-		fail "the database holds cards, or the check of the key they were indexed with, and Vault's KV on this host holds no$make_keys. Restore /var/lib/vault from your backup; new keys would make every card unreadable. No key was made."
-	for k in $make_keys; do vault kv put "secret/tokenization/$k" key="$(rand_hex 32)" >/dev/null; done
-	say "generated$make_keys in this host's Vault"
-fi
 if [ ! -f "$STATE/shards/.initialised" ]; then
 	"$BIN/tok-shardinit" -dir "$STATE/shards" -partitions "$PARTITIONS" >/dev/null
 	# New shards hold nothing, so the tokenize service has to read every row again

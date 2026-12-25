@@ -477,6 +477,9 @@ jobs:
         run: release/estate/test/key-custody-host-test.sh
       - name: a move that fails costs no outage, leaves nothing and can be run again
         run: release/estate/test/key-custody-failed-move-test.sh
+      # Real clusters and a real Vault: what an install may not replace.
+      - name: an install keeps a promoted database, a lost host's standby and the keys
+        run: release/estate/test/vault-data-test.sh
       # An upgrade's old pod going away is not a failed upgrade.
       - name: the wait for pods outlives one that goes away
         run: release/estate/test/until-ready-test.sh
