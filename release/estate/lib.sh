@@ -357,58 +357,252 @@ EOF
 
 # ------------------------------------------------------------------ storage --
 #
-# These hosts have a small boot disk and several large NVMe devices. Left
-# alone, Postgres and a 228 GiB extract both land on the boot disk and the
-# install fails hours later, out of space, in the middle of a run.
+# These hosts can have a small boot disk and several large ones. Left alone, Postgres and a
+# 228 GiB extract both land on the boot disk and the install fails hours later, out of
+# space, in the middle of a run.
 #
-# storage_prepare <mountpoint> [stripe]
-#   Claims every unmounted, unpartitioned NVMe that is not the boot device,
-#   makes one filesystem and mounts it. With "stripe" and more than one device
-#   it builds a RAID 0 first: for scratch that is read back once, twice the
-#   spindles is twice the read throughput, and losing a striped array loses a
-#   file that is regenerated rather than data that matters.
+# Nothing here can know that a disk is free: a raw database device, a LUKS volume whose
+# header is kept elsewhere or a disk that left an array can have data, and no partition and
+# no signature. So a disk is formatted only when the inventory names it for that host:
+#
+#   DISKS=/dev/disk/by-id/<name>[,/dev/disk/by-id/<name>...]
+#
+# and only if it has nothing on it that can be seen (disk_has). Whoever names one with
+# something on it has to wipe it themselves.
+
+# looks_zero <device>: whether there are zeros alone in its first and last 16 MiB, in 64 KiB
+# at each GiB, and in 64 KiB at 4,096 places evenly over it. What cannot be read is not. It
+# prints where the first other byte or the error is.
+looks_zero() {
+	perl -e '
+		use strict; use Fcntl;
+		my $k = 65536; my $gib = 1 << 30; my $end = 1 << 24; my $zero = "\0" x $k;
+		sysopen(my $d, $ARGV[0], O_RDONLY) or die "it cannot be opened: $!\n";
+		my $size = sysseek($d, 0, 2) or die "its size cannot be told\n";
+		$size >= 2 * $end or die "it is too small\n";
+		my %at;
+		for (my $o = 0; $o < $end; $o += $k) { $at{$o} = 1; $at{$size - $end + $o} = 1 }
+		for (my $o = 0; $o + $k <= $size; $o += $gib) { $at{$o} = 1 }
+		for my $i (0 .. 4095) { my $o = int($size / 4096) * $i; $o -= $o % 4096; $at{$o} = 1 if $o + $k <= $size }
+		for my $o (sort { $a <=> $b } keys %at) {
+			sysseek($d, $o, 0) or die "it cannot be read at $o: $!\n";
+			my ($b, $got) = ("", 0);
+			while ($got < $k) {
+				my $n = sysread($d, $b, $k - $got, $got);
+				die "it cannot be read at $o: $!\n" unless defined $n;
+				die "it ends at $o\n" unless $n;
+				$got += $n;
+			}
+			die "there is data on it, at byte $o\n" if $b ne $zero;
+		}' "$1" 2>&1
+}
+
+# disk_has <device>: what speaks against formatting it, a line for each; nothing for a disk
+# that is free. What cannot be read speaks against it.
+disk_has() {
+	dh=$(readlink -f "$1") dh_n=${dh##*/}
+	[ -b "$dh" ] || { echo "there is no such disk"; return; }
+	dh_type=$(lsblk -dnro TYPE "$dh" 2>/dev/null) || dh_type=unknown
+	case $dh_type in
+		disk | loop ) ;;
+		* ) echo "it is no whole disk ($dh_type)"; return ;;
+	esac
+	# What this host runs on, down to the disks: through LVM, LUKS and arrays, and with
+	# what btrfs and a bind mount put after the device taken off.
+	for dh_m in / /boot /boot/efi swap; do
+		case $dh_m in
+			swap ) dh_s=$(awk 'NR > 1 && $1 ~ /^\/dev\// { print $1 }' /proc/swaps) || dh_s="?" ;;
+			* ) dh_s=$(findmnt -nro SOURCE -M "$dh_m" 2>/dev/null) || { [ "$dh_m" = / ] || continue; dh_s="?"; } ;;
+		esac
+		printf '%s\n' "$dh_s" | sed 's/\[.*//' | sort -u | while read -r dh_x; do
+			[ -n "$dh_x" ] || continue
+			if [ -b "$dh_x" ] && dh_on=$(lsblk -nsro NAME "$dh_x" 2>/dev/null) && [ -n "$dh_on" ]; then
+				! printf '%s\n' "$dh_on" | grep -qxF "$dh_n" || echo "$dh_m of this host is on it"
+			else echo "it cannot be told which disks $dh_m of this host is on ($dh_x), and this may be one"; fi
+		done
+	done
+	[ "$(cat "/sys/class/block/$dh_n/ro" 2>/dev/null)" = 0 ] || echo "it cannot be written to"
+	dh_x=$(ls "/sys/class/block/$dh_n/holders" 2>/dev/null | paste -sd' ' -)
+	[ -z "$dh_x" ] || echo "it is in use by $dh_x (an array, a volume or a multipath device)"
+	dh_p=$(for dh_x in "/sys/class/block/$dh_n/"*/partition; do [ -e "$dh_x" ] && basename "$(dirname "$dh_x")"; done | xargs)
+	[ -z "$dh_p" ] || echo "it has partitions: $dh_p"
+	dh_x=$(lsblk -nro NAME,FSTYPE,MOUNTPOINT "$dh" 2>/dev/null) || echo "lsblk cannot read it"
+	dh_x=$(printf '%s\n' "$dh_x" | awk '$2 != "" { print $2 (($3 != "") ? " at " $3 : "") }' | sort -u | paste -sd, -)
+	[ -z "$dh_x" ] || echo "it holds $dh_x"
+	# The disk itself, whatever lsblk says of its contents, which comes from udev and may be
+	# nothing. blkid ends with 2 when there is nothing it knows.
+	dh_x=0; blkid -p "$dh" >/dev/null 2>&1 || dh_x=$?
+	[ "$dh_x" = 2 ] || echo "blkid finds something on it, or cannot read it"
+	dh_x=$(wipefs --no-act --noheadings --output TYPE "$dh" 2>&1) || dh_x="something wipefs cannot read: $dh_x"
+	[ -z "$dh_x" ] || echo "it has the signature of $(printf '%s\n' "$dh_x" | sort -u | paste -sd, -)"
+	[ "$(blkid -p -s LABEL -o value "$dh" 2>/dev/null)" != artio-data ] || echo "its label is the one that an install gives. If one was cut short here, this may be its new file system: mount it and look, and if it is, put it into /etc/fstab yourself"
+	dh_x=$(lsblk -bdnro SIZE "$dh" 2>/dev/null) || dh_x=0
+	if [ "${dh_x:-0}" -lt 1073741824 ]; then echo "it is smaller than 1 GiB"
+	else dh_x=$(looks_zero "$dh") || echo "${dh_x:-it could not be looked at}"; fi
+}
+
+# disk_id <device>: its WWN and its serial number, as "wwn|serial", each empty if it has none.
+# A WWN is written in several ways, with what kind it is before it.
+disk_id() {
+	di_w=$(lsblk -dnro WWN "$1" 2>/dev/null) || di_w=""
+	[ -n "$di_w" ] || di_w=$(cat "/sys/class/block/${1##*/}/wwid" "/sys/class/block/${1##*/}/device/wwid" 2>/dev/null | head -n 1)
+	di_s=$(lsblk -dnro SERIAL "$1" 2>/dev/null) || di_s=""
+	printf '%s|%s\n' "$(printf '%s' "$di_w" | tr 'A-F' 'a-f' | sed 's/^0x//; s/^[a-z0-9]*\.//' | xargs)" "$(printf '%s' "$di_s" | xargs)"
+}
+# same_disk <id> <id>: by the WWN where both have one, or else by the serial number, which
+# the namespaces of one NVMe controller share.
+same_disk() {
+	sd_1=${1%%|*} sd_2=${2%%|*}
+	if [ -n "$sd_1" ] && [ -n "$sd_2" ]; then [ "$sd_1" = "$sd_2" ]; else [ -n "${1#*|}" ] && [ "${1#*|}" = "${2#*|}" ]; fi
+}
+
+# disks_that_look_empty: by the names DISKS takes, with their size.
+disks_that_look_empty() {
+	de_seen=" "
+	for de in /dev/disk/by-id/*; do
+		[ -b "$de" ] || continue
+		de_r=$(readlink -f "$de")
+		case "$de_seen" in *" $de_r "* ) continue ;; esac
+		[ "$(lsblk -dnro TYPE "$de_r" 2>/dev/null)" = disk ] && [ -z "$(disk_has "$de")" ] || continue
+		de_seen="$de_seen$de_r "
+		printf '%s %s\n' "$de" "$(lsblk -dnro SIZE "$de_r")"
+	done
+}
+
+# storage_prepare <directory> [stripe]: the directory a role keeps its data in. Mounted
+# already, it stays as it is. With DISKS for this host, those become its file system: one
+# disk, or with "stripe" several as RAID 0, for data that is made again when it is lost.
 storage_prepare() {
 	mountpoint=$1 mode=${2:-single}
-	mkdir -p "$mountpoint"
-	# The services below it run as their own users. An installer before v1.10.6
-	# left it root-only on a WireGuard host.
-	chmod 0755 "$mountpoint"
 	if mountpoint -q "$mountpoint" 2>/dev/null; then
+		chmod 0755 "$mountpoint"
 		say "$mountpoint is already a mount: $(df -h "$mountpoint" | awk 'NR==2 {print $2 " on " $1}')"
 		return 0
 	fi
-	pkg_install util-linux xfsprogs mdadm
-
-	root_dev=$(findmnt -no SOURCE / | sed 's/p\?[0-9]*$//')
-	devs=""
-	for d in /dev/nvme?n1 /dev/nvme??n1; do
-		[ -b "$d" ] || continue
-		case $d in "$root_dev"* ) continue ;; esac
-		# Anything holding a filesystem, a partition or an array is left alone:
-		# this must never eat a disk that already has something on it.
-		lsblk -no FSTYPE,MOUNTPOINT "$d" 2>/dev/null | tr -d ' \n' | grep -q . && continue
-		devs="$devs $d"
-	done
-	# shellcheck disable=SC2086 # $devs holds /dev/nvme*n1 paths from the glob above (no spaces); set -- splits them into one argument each
-	set -- $devs
-	[ $# -gt 0 ] || { warn "no spare NVMe found; $mountpoint stays on the boot disk"; return 0; }
-
-	if [ "$mode" = stripe ] && [ $# -gt 1 ]; then
-		say "striping $* into /dev/md0"
-		mdadm --create /dev/md0 --run --level=0 --raid-devices=$# "$@" >/dev/null 2>&1
-		target=/dev/md0
-		mdadm --detail --scan >>/etc/mdadm/mdadm.conf 2>/dev/null || true
-	else
-		target=$1
-		[ $# -gt 1 ] && say "using $1 for $mountpoint; $(shift; echo "$*") left unused"
+	# A disk that was there and is not now: another one in its place would be empty, and so
+	# would the directory below it.
+	if awk '$1 !~ /^#/ { p = $2; if (p != "/") sub(/\/+$/, "", p); print p }' /etc/fstab 2>/dev/null | grep -qxF "$mountpoint"; then
+		mounted_again "/etc/fstab" mount "$mountpoint"
+		return 0
+	fi
+	# What a container sees are the disks of the machine it runs on.
+	sp_in=$(systemd-detect-virt -c 2>/dev/null) || true
+	if [ "${sp_in:-unknown}" != none ]; then
+		[ -z "${DISKS:-}" ] || fail "DISKS is set, and this is a container ($sp_in): the disks it sees are those of the machine it runs on. Nothing was formatted. Mount what it is to have at $mountpoint, and take DISKS out"
+		mkdir -p "$mountpoint"; chmod 0755 "$mountpoint"
+		say "$mountpoint stays on this container's own storage"
+		return 0
+	fi
+	sp_unit=$(systemd-escape -p --suffix=mount "$mountpoint") || fail "systemd-escape does not work here, so it cannot be told whether $mountpoint has a mount unit. Nothing was formatted"
+	if systemctl cat "$sp_unit" >/dev/null 2>&1; then
+		mounted_again "the mount unit $sp_unit" systemctl start "$sp_unit"
+		return 0
+	fi
+	if [ -z "${DISKS:-}" ]; then
+		# The services below it run as their own users.
+		mkdir -p "$mountpoint"; chmod 0755 "$mountpoint"
+		warn "$mountpoint stays on $(findmnt -nro SOURCE -T "$mountpoint"), with $(df -hP "$mountpoint" | awk 'NR == 2 { print $4 }') free"
+		sp_free=$(disks_that_look_empty)
+		[ -z "$sp_free" ] || say "These disks look empty, which does not mean that nobody needs them:
+$(printf '%s\n' "$sp_free" | sed 's/^/  /')
+No disk is formatted unless you name it. To use one for $mountpoint, put DISKS=<its name above> on this host's line in the inventory, and then init, push and install (docs/ESTATE.md, \"Disks\")"
+		return 0
 	fi
 
-	mkfs.xfs -f -q "$target" >/dev/null
+	[ -z "$(ls -A "$mountpoint" 2>/dev/null)" ] ||
+		fail "DISKS is set, and $mountpoint has files already, which a disk mounted there would hide. Nothing was formatted. Move them away first, or take DISKS out"
+	pkg_install util-linux xfsprogs mdadm
+	# The same names that estate.sh takes. This file can have been changed by hand.
+	case $DISKS in *[!A-Za-z0-9._:+@/,-]* ) fail "DISKS has a character that no disk's name has. Nothing was formatted" ;; esac
+	set -f
+	# shellcheck disable=SC2046 # one name to a word
+	set -- $(printf '%s' "$DISKS" | tr ',' ' ')
+	set +f
+	[ $# -gt 0 ] || fail "DISKS names no disk. Nothing was formatted"
+	[ "$mode" = stripe ] || [ $# = 1 ] || fail "DISKS names $# disks, and $mountpoint takes one. Nothing was formatted"
+	# Each name is followed once. What is checked is what is formatted.
+	udevadm settle || warn "udev is still at work; a disk may not have its name yet"
+	sp_bad="" sp_devs="" sp_pairs=""
+	for sp_d in "$@"; do
+		sp_r=""
+		case $sp_d in
+			/dev/disk/by-id/*/* | *-part[0-9] | *-part[0-9][0-9] | *-part[0-9][0-9][0-9] ) sp_has="it is not the name of a whole disk" ;;
+			/dev/disk/by-id/?* )
+				sp_r=$(readlink -f "$sp_d") || sp_r=""
+				if [ -z "$sp_r" ] || [ ! -b "$sp_r" ]; then sp_has="there is no such disk"
+				else sp_has=$(disk_has "$sp_r"; disk_twice "$sp_r"); fi
+				case " $sp_devs " in *" $sp_r "* ) sp_has="it is named twice" ;; esac ;;
+			* ) sp_has="it is not named as /dev/disk/by-id/..., and another name can be another disk after a restart" ;;
+		esac
+		if [ -z "$sp_has" ]; then sp_devs="$sp_devs $sp_r" sp_pairs="$sp_pairs $sp_d=$sp_r"
+		else sp_bad="$sp_bad
+  $sp_d: $(printf '%s\n' "$sp_has" | paste -sd';' - | sed 's/;/; /g')"; fi
+	done
+	[ -z "$sp_bad" ] || fail "DISKS names a disk that is not free. Nothing was formatted.$sp_bad
+If nothing on it is needed any more, wipe it yourself and run this again. Look at its size and serial number first (lsblk -o NAME,SIZE,MODEL,SERIAL): what is wiped does not come back"
+	say "to be formatted for $mountpoint, with nothing found on them:"
+	for sp_p in $sp_pairs; do say "  ${sp_p%%=*}: $(lsblk -dno SIZE,MODEL,SERIAL "${sp_p#*=}" | xargs)"; done
+
+	# shellcheck disable=SC2086 # one device to a word
+	set -- $sp_devs
+	sp_md=""
+	names_hold
+	if [ $# -gt 1 ]; then
+		sp_n=0; while [ -e "/sys/block/md$sp_n" ]; do sp_n=$((sp_n + 1)); done
+		target=/dev/md$sp_n sp_md=$target
+		say "striping them into $target"
+		# It asks when it sees something on a disk, and no answer is no.
+		mdadm --create "$target" --level=0 --metadata=1.2 --raid-devices=$# "$@" </dev/null || fail "$target was not made (above); no file system was"
+		udevadm settle || true
+		# Its first block is not that of any disk.
+		if ! sp_x=$(looks_zero "$target"); then
+			undo_stripe "$@"
+			fail "these disks are not empty where they would be the stripe ($sp_x). Nothing was formatted. Wipe them yourself if nobody needs what is there"
+		fi
+	else
+		target=$1
+	fi
+	# Without force: it looks for itself, once more, and leaves a disk alone that has
+	# something on it. -K: it does not tell the whole disk to forget what it has.
+	mkfs.xfs -q -K -L artio-data "$target" >/dev/null || { [ -z "$sp_md" ] || undo_stripe "$@"; fail "no file system was made on $target (above)"; }
 	uuid=$(blkid -s UUID -o value "$target")
-	grep -q "$uuid" /etc/fstab 2>/dev/null ||
-		printf 'UUID=%s %s xfs noatime,nodiratime 0 2\n' "$uuid" "$mountpoint" | add_to_file /etc/fstab
+	[ -n "$uuid" ] || fail "the new file system on $target has no id"
+	[ -z "$sp_md" ] || mdadm --detail --brief "$target" | add_to_file /etc/mdadm/mdadm.conf
+	mkdir -p "$mountpoint"
+	# awk, as the last line may lack its end, and the new one would be a part of it.
+	{ awk 1 /etc/fstab; printf 'UUID=%s %s xfs noatime,nodiratime 0 2\n' "$uuid" "$mountpoint"; } | put_file /etc/fstab 0644
+	systemctl daemon-reload || true
 	mount "$mountpoint"
-	say "$mountpoint: $(df -h "$mountpoint" | awk 'NR==2 {print $2}') on $target"
+	chmod 0755 "$mountpoint"
+	say "$mountpoint: $(df -h "$mountpoint" | awk 'NR==2 {print $2}') on $target, from $DISKS"
+}
+# mounted_again <where it is named> <command>...: what storage_prepare does for a directory
+# that is to have a file system and has it not.
+mounted_again() {
+	ma=$1; shift
+	mkdir -p "$mountpoint"
+	"$@" || true
+	mountpoint -q "$mountpoint" || fail "$mountpoint is in $ma, and its disk is not there or cannot be mounted. Nothing was installed, and no other disk was taken. Bring that disk back, and run this again"
+	chmod 0755 "$mountpoint"
+	say "$mountpoint was not mounted, and is again"
+}
+# names_hold: just before the first write: every name still leads to the disk that was checked.
+names_hold() {
+	for nh in $sp_pairs; do
+		[ "$(readlink -f "${nh%%=*}")" = "${nh#*=}" ] || fail "${nh%%=*} was ${nh#*=} when it was checked, and is not now. Nothing was formatted. Run this again"
+	done
+}
+# disk_twice <device>: whether another disk of this host is the same one, by a second path.
+disk_twice() {
+	dt_id=$(disk_id "$1")
+	for dt in $(lsblk -dnpro NAME,TYPE | awk '$2 == "disk" || $2 == "loop" { print $1 }'); do
+		[ "$dt" != "$1" ] && same_disk "$dt_id" "$(disk_id "$dt")" || continue
+		echo "it has the same WWN or serial number ($dt_id) as $dt: that is one disk with two paths and no multipath device"
+	done
+}
+# undo_stripe <disk>...: takes away the array that was just made, and what it wrote.
+undo_stripe() {
+	mdadm --stop "$target" && for us in "$@"; do mdadm --zero-superblock "$us"; done || warn "$target could not be taken apart; it has no file system"
 }
 
 # pg_move_datadir <cluster> <parent>: put a cluster's data on the fast disk.
@@ -1188,7 +1382,7 @@ pg_promotable() {
 	# the times of the ones replayed.
 	[ -n "${2:-}" ] || return 0
 	pr_time=$(su postgres -c "psql -p $2 -Atq" 2>/dev/null <<-'SQL'
-		SELECT to_char(pg_last_xact_replay_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS.US') || '|' || redo_lsn
+		SELECT to_char(pg_last_xact_replay_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS.US') || '|' || redo_lsn || '|' || (pg_last_xact_replay_timestamp() >= checkpoint_time + interval '2 seconds')
 		  FROM pg_control_checkpoint() WHERE pg_last_xact_replay_timestamp() >= checkpoint_time
 	SQL
 	) || {
@@ -1199,8 +1393,26 @@ pg_promotable() {
 		return 2
 	}
 	[ -n "$pr_time" ] || return 0 # it replayed no transaction since
-	pr_seen=$({ pg_wal_dump "$1" "${pr_at%% *}" "${pr_time#*|}" -r Transaction || [ $? = 2 ] || echo "$WAL_UNREAD"; } |
-		grep -F -m 1 -e " ${pr_time%|*} UTC" -e "$WAL_UNREAD") || return 1
+	pr_redo=${pr_time#*|} pr_late=${pr_time##*|}; pr_redo=${pr_redo%|*} pr_time=${pr_time%%|*}
+	pg_wal_has "$1" "${pr_at%% *}" "$pr_redo" && return 0 || [ $? = 1 ] || return 2
+	# The time of a checkpoint is in whole seconds, and taken before its place in the log is. A
+	# commit of the same second can be before that place, on a vault that is idle since for as
+	# long as it is idle; and so can one of before the clock was set back. So all the log
+	# before it is looked at too: one that is whole is never called lost.
+	sf_size=$(pg_seg_size "$1") || return 2
+	pr_n=$((0x$(lsn "$pr_redo") / sf_size)) pr_k=0
+	while [ "$pr_k" -lt 256 ] && [ "$pr_n" -gt 1 ] && pg_seg_file "$1" "${pr_at%% *}" $((pr_n - 1)) >/dev/null; do pr_n=$((pr_n - 1)) pr_k=$((pr_k + 1)); done
+	pr_n=$((pr_n * sf_size))
+	pg_wal_has "$1" "${pr_at%% *}" "$(printf '%X/%X' $((pr_n / 4294967296)) $((pr_n % 4294967296)))" && return 0 || [ $? = 1 ] || return 2
+	# Nowhere: it is lost if it is later than that checkpoint for certain.
+	[ "$pr_late" = true ] || return 2
+	return 1
+}
+# pg_wal_has <data directory> <timeline> <position>: whether a transaction of pr_time is in the
+# log from there on: 0 yes, 1 no, 2 it could not be read.
+pg_wal_has() {
+	pr_seen=$({ pg_wal_dump "$1" "$2" "$3" -r Transaction || [ $? = 2 ] || echo "$WAL_UNREAD"; } |
+		grep -F -m 1 -e " $pr_time UTC" -e "$WAL_UNREAD") || return 1
 	[ "$pr_seen" != "$WAL_UNREAD" ] || return 2
 }
 

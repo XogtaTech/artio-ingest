@@ -20,6 +20,15 @@
   the keyring's host, puts a copy back where every key was lost. Until now the two KEKs were on one host and no command copied them.
 
 ### Fixed
+- **Estate installer: an install could format a disk that was in use.** On a host whose data
+  directory was not mounted, it took every NVMe device on which `lsblk` showed no file system
+  for a spare one, and formatted it by force. A disk with raw data looks like that, with or
+  without partitions: a database's own devices, an encrypted volume with its header
+  elsewhere, a former member of an array. So does every disk of the machine from inside a
+  privileged container. An install now formats only disks that the inventory names for that
+  host (`DISKS=/dev/disk/by-id/...`), and refuses one with anything on it. Hosts that have
+  their disk already are not asked. **If you install 1.0.0.103 or earlier**, see "Disks" in
+  docs/ESTATE.md for what to do first.
 - Estate installer: `install`, `up` and an upgrade could replace a vault's database.
   After a failover the standby's host was cloned again, which took the promoted
   primary out of service. On a vault host replaced by an empty one the standby was

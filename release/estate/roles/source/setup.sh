@@ -84,9 +84,9 @@ step "network"
 net_setup "$TRANSPORT"
 
 step "workspace"
-# Striped across every spare NVMe: the extract is read back once at full
-# speed, and a lost stripe loses a file that is regenerated rather than data
-# that matters.
+# Striped across the disks the inventory names for this host, if any: the extract is
+# read back once at full speed, and a lost stripe loses a file that is regenerated
+# rather than data that matters.
 storage_prepare "${SOURCE_WORK_DIR:-/srv/xogta}" stripe
 # The extract and its output live here. Both are large — a 100M-row wide
 # EBCDIC file is 45.5 GiB and its Parquet is larger — so this is deliberately
