@@ -132,6 +132,9 @@ try "nothing is destroyed unless the vault's check is clean" "check" "the old co
 rm "$T/rc-check"
 ROWS=other try "nothing is destroyed unless the standby's is" "check" "the old copies stay" forget
 try "forget names the copy it was given first, and takes another after" "check copy forget $digest copy takeback" "" forget
+echo "abc keys-keyring-2026.enc operational.1" >"$T/state/kr/keys-keyring.copies"
+try "it names the copies that backup-keys made, before it destroys anything" "check copy forget $digest copy takeback" "  keys-keyring-2026.enc" forget
+rm "$T/state/kr/keys-keyring.copies"
 # Two hosts that say the same and answer nothing: a greeting, and a query that fails.
 touch "$T/greets"; echo 1 >"$T/rc-fingerprint"
 try "two failed questions are no two equal answers" "check" "the old copies stay" forget

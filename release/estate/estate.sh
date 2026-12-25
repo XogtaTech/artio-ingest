@@ -3765,6 +3765,14 @@ cmd_key_custody() {
 		# first, and the vault host compares its own with this copy.
 		keep_copy
 		copied=$(copy_digest) && is_hex 64 "$copied" || fail "$vault: the copy in $copy could not be read; the old copies stay"
+		# What "estate.sh backup-keys" made is written down there: a line for each, its second
+		# word the file's name.
+		if [ -s "$STATE/$A_NAME/keys-$vault.copies" ]; then
+			backups=$(awk 'NF >= 2 { print "  " $2 }' "$STATE/$A_NAME/keys-$vault.copies") || backups="  (their list, $STATE/$A_NAME/keys-$vault.copies, could not be read)"
+			warn "$vault: these copies of its keys, made by backup-keys, still open it without any KMS or approver:
+$backups
+Have whoever holds one destroy it, or add new keys (key-custody $vault add) and write no row under the old ones. This command does not reach them"
+		fi
 		audit "key-custody $vault forget: the files on $A_NAME are destroyed, $now keeps the keys"
 		if printf '%s\n' "$ids" | on_vault "forget $copied"; then audit "key-custody $vault forget: done"
 		else audit "key-custody $vault forget: did not go through to its end"; fail "$vault: the old copies were not all destroyed. Run this again"; fi
