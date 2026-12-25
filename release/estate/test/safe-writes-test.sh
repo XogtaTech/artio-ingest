@@ -44,6 +44,7 @@ lib.sh: ln -sfn "$new" "$old"
 lib.sh: ln -sfn "$place" "$data"
 lib.sh: ln -s "$ws_f" "$ws_dir/
 lib.sh: >/tmp/dpkg.log
+lib.sh: >"$as_tmp"
 lib.sh: cp -a "$old" "$new.moving"
 lib.sh: mv -T "$new.moving" "$new"
 lib.sh: mv -T "$old" "$old.moved"

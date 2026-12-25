@@ -2057,7 +2057,25 @@ each_vault() {
 			* ) echo "  $v: $SAY"; echo "  ->  ${WAY:-Run estate.sh install}"; echo "$v" >>"$STATE/.verify-failed" ;;
 		esac
 		list_copies
+		[ "$v" != custody ] || [ "$CAN" = new ] || operator_holds
 	done
+}
+
+# operator_holds: what opens custody's Vault, and what an install works it with, are on
+# this machine. An install that was cut can have left them with nobody, on a host that
+# serves and looks well: until it restarts, with VAULT_UNSEAL=manual, or needs an install.
+operator_holds() {
+	o_f="$STATE/$A_NAME/vault-operator.env" o_no=""
+	grep -q '^VAULT_UNSEAL_KEY=.' "$o_f" 2>/dev/null || o_no="unseal key"
+	grep -q '^VAULT_INSTALLER_SECRET_ID=.' "$o_f" 2>/dev/null || o_no="${o_no:+$o_no and no }installer credential"
+	[ -n "$o_no" ] || return 0
+	echo "  custody: this machine holds no $o_no of the Vault on $A_NAME ($o_f)"
+	if ssh -o ConnectTimeout=10 "$SSH_USER@$A_PUB" "test -s /etc/xogta/vault-unseal.cred || test -s /etc/xogta/vault-unseal.key" </dev/null 2>/dev/null; then
+		echo "  ->  If your secure store has that file, put it back. Else run ONLY=$A_NAME estate.sh install: $A_NAME keeps the unseal key, and the install makes a credential with it and brings both here. Until then the only unseal key is on that host"
+	else
+		echo "  ->  Put that file back from your secure store. $A_NAME does not keep the unseal key: do not restart it, as nobody could open its Vault after that, nor any card"
+	fi
+	echo "$A_NAME" >>"$STATE/.verify-failed"
 }
 
 cmd_verify() {

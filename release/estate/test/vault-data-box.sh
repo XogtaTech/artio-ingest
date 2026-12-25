@@ -54,7 +54,10 @@ estate promote keyring; case $(copies) in *removing* ) bad "a removal that was c
 echo "-- cut in the first install"
 fresh; rows0() { [ "$(q 5432 "SELECT 1 FROM pg_stat_replication WHERE sync_state = 'sync'")" = 1 ] && [ "$(q 5433 'SELECT pg_is_in_recovery()')" = t ] && [ ! -e /etc/xogta/opening-keyring ]; }
 begun() { drop keyring keyring_standby; rm -f /etc/xogta/keyring/* /etc/xogta/keyring*.env; : >/etc/xogta/opening-keyring; }
-begun; estate install && rows0 && ok "before there was a database" || bad "cut before there was a database"
+# As after a cut in the package step: dpkg is content, and the certificate that a new
+# cluster is pointed at is empty.
+: >/etc/ssl/certs/ssl-cert-snakeoil.pem; : >/etc/ssl/private/ssl-cert-snakeoil.key
+begun; estate install && rows0 && ok "before there was a database, the distribution's certificate empty" || bad "cut before there was a database"
 begun; pg_createcluster $PG_VERSION keyring -p 5432 >/dev/null; : >/etc/postgresql/$PG_VERSION/keyring/start.conf; : >/etc/postgresql/$PG_VERSION/keyring/postgresql.conf; : >$D/keyring/PG_VERSION
 estate install && rows0 && ok "after pg_createcluster, with its files empty" || bad "cut after pg_createcluster"
 begun; pg_createcluster $PG_VERSION keyring -p 5432 >/dev/null; mkdir -p $P; cp -a $D/keyring $P/keyring.moving; rm $P/keyring.moving/PG_VERSION
@@ -68,6 +71,19 @@ estate rejoin keyring && [ "$(rows 5432)/$(rows 5433)" = 100/100 ] && [ "$(cat /
 # A package that was being installed.
 mkdir -p /tmp/deb/DEBIAN; printf 'Package: half-done\nVersion: 1\nArchitecture: all\nMaintainer: t\nDescription: t\n' >/tmp/deb/DEBIAN/control; dpkg-deb -b /tmp/deb /tmp/half.deb >/dev/null; dpkg --unpack /tmp/half.deb >/dev/null 2>&1
 (. $E/lib.sh; apt_quiet() { :; }; pkg_install jq) >/tmp/out 2>&1; dpkg -s half-done | grep -q "install ok installed" && ok "a package that was half installed is finished first" || bad "a package that was half installed"
+# Both at once, on a vault in use: a package half installed, and the primary's directory torn.
+fresh; mkdir -p /tmp/deb2/DEBIAN; sed 's/half-done/half-too/' /tmp/deb/DEBIAN/control >/tmp/deb2/DEBIAN/control; dpkg-deb -b /tmp/deb2 /tmp/half2.deb >/dev/null; dpkg --unpack /tmp/half2.deb >/dev/null 2>&1
+pg_ctlcluster $PG_VERSION keyring stop -m immediate; find $P/keyring/ -type f \( -name PG_VERSION -o -name '1*' \) -exec truncate -s 0 {} +
+if estate install; then bad "an install over a torn primary"; else
+	grep -q "Run estate.sh promote keyring" /tmp/out && estate promote keyring && estate promote keyring && again 100/100 "a package half installed and a torn primary at once: promote, as install says, and back" || bad "a torn primary and a half installed package"
+fi
+(. $E/lib.sh; apt_quiet() { :; }; pkg_install jq) >/tmp/out 2>&1; dpkg -s half-too | grep -q "install ok installed" && ok "  and the package is finished" || bad "the package beside a torn primary"
+# An archive's key that the same cut left empty.
+: >/usr/share/keyrings/pgdg.gpg; echo 'deb [signed-by=/usr/share/keyrings/pgdg.gpg] https://apt.example.invalid/ x main' >/etc/apt/sources.list.d/pgdg.list
+gpg --batch --quiet --passphrase '' --quick-gen-key t@example.invalid default default never 2>/dev/null; gpg --armor --export t@example.invalid >/tmp/pub.asc
+(. $E/lib.sh; curl() { cat /tmp/pub.asc; }; apt_quiet() { [ ! -e /etc/apt/sources.list.d/pgdg.list ] || [ -s /usr/share/keyrings/pgdg.gpg ] || { echo "apt met an empty key"; return 1; }; }
+	pkg_install jq && apt_source pgdg https://x/key "deb [SIGNED] https://apt.example.invalid/ x main") >/tmp/out 2>&1
+[ -s /usr/share/keyrings/pgdg.gpg ] && grep -q "signed-by=/usr/share/keyrings/pgdg.gpg" /etc/apt/sources.list.d/pgdg.list && ok "a package archive's key that was left empty is fetched again" || bad "an archive's empty key"
 # The other half of the pair does not wait for one that failed.
 mkdir -p /run/xogta; echo "the keyring role on kr failed" >/run/xogta/failed-keyring
 # shellcheck disable=SC2034 # read in lib.sh

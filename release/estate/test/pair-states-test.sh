@@ -13,7 +13,7 @@ if [ -n "${PART:-}" ]; then
 	# shellcheck disable=SC2046 # one name to a word
 	set -- $(grep -v '^#' "$HERE/pair-states.txt" | cut -d'|' -f1 | awk -v k="${PART%/*}" -v n="${PART#*/}" 'NR % n == k % n')
 fi
-box=$(docker run -d --init ubuntu:24.04 sleep 7200)
+box=$(docker run -d --init --shm-size=1g ubuntu:24.04 sleep 7200)
 trap 'docker rm -f -v "$box" >/dev/null' EXIT
 free=$(docker exec "$box" df -Pk / | awk 'NR == 2 { print int($4 / 1048576) }')
 [ "$free" -ge 4 ] || { echo "Docker has $free GB free; this needs 4"; exit 1; }

@@ -49,6 +49,8 @@ pkg_install() {
 		# every update fails, this one first.
 		for k in pgdg hashicorp grafana; do
 			[ ! -f "/usr/share/keyrings/$k.gpg" ] || chmod 0644 "/usr/share/keyrings/$k.gpg"
+			# Without its key an archive stops every update; apt_source puts both back.
+			[ -s "/usr/share/keyrings/$k.gpg" ] || rm -f "/etc/apt/sources.list.d/$k.list"
 		done
 		# What a power cut left half installed is finished first: apt does nothing else
 		# until it is. A configuration file that is there stays as it is.
@@ -57,6 +59,26 @@ pkg_install() {
 		apt_quiet update; APT_UPDATED=1
 	fi
 	apt_quiet install -y --no-install-recommends "$@" >/dev/null
+	# dpkg syncs the files of a package, and not what its scripts make.
+	sync
+}
+
+# apt_source <name> <key's URL> <the line, with SIGNED for the key>: a package archive and
+# the key it is signed with. Either can be there and empty after a power cut, and apt then
+# does nothing at all.
+apt_source() {
+	as_key=/usr/share/keyrings/$1.gpg as_list=/etc/apt/sources.list.d/$1.list
+	if [ ! -s "$as_key" ]; then
+		as_tmp=$(mktemp)
+		curl -fsSL "$2" >"$as_tmp" && [ -s "$as_tmp" ] || { rm -f "$as_tmp"; return 1; }
+		put_output "$as_key" 0644 "" gpg --dearmor <"$as_tmp"
+		rm -f "$as_tmp"
+		APT_UPDATED=
+	fi
+	if [ ! -s "$as_list" ]; then
+		printf '%s\n' "$3" | sed "s#SIGNED#signed-by=$as_key#" | put_file "$as_list" 0644
+		APT_UPDATED=
+	fi
 }
 
 rand_hex() { openssl rand -hex "${1:-32}"; }
@@ -681,13 +703,8 @@ PG_VERSION=${PG_VERSION:-17}
 
 pg_install() {
 	pkg_install curl ca-certificates gnupg
-	if [ ! -f /usr/share/keyrings/pgdg.gpg ]; then
-		curl -fsSL https://www.postgresql.org/media/keys/ACCC4CF8.asc |
-			gpg --dearmor -o /usr/share/keyrings/pgdg.gpg
-		printf 'deb [signed-by=/usr/share/keyrings/pgdg.gpg] https://apt.postgresql.org/pub/repos/apt %s-pgdg main\n' \
-			"$OS_CODENAME" >/etc/apt/sources.list.d/pgdg.list
-		APT_UPDATED=
-	fi
+	apt_source pgdg https://www.postgresql.org/media/keys/ACCC4CF8.asc \
+		"deb [SIGNED] https://apt.postgresql.org/pub/repos/apt $OS_CODENAME-pgdg main" || fail "could not fetch PostgreSQL's signing key"
 	pkg_install "postgresql-$PG_VERSION" "postgresql-client-$PG_VERSION" "postgresql-contrib-$PG_VERSION"
 	# Debian creates a "main" cluster on install. The roles create their own
 	# with their own tuning, so the default is removed rather than left running
@@ -849,6 +866,10 @@ pg_create_primary() {
 	fi
 	pg_tune "$cluster" primary
 	pg_heal "$cluster"
+	# Before its first start: pg_createcluster points a cluster at the distribution's own
+	# certificate (ssl-cert-snakeoil), which a cut in the package step can leave empty, and
+	# nothing makes that again. No cluster here starts on it.
+	pg_tls "$cluster"
 	# The pair talks over the loopback of this host: a vault's standby is on
 	# the same machine as its primary in this estate, and nothing else may
 	# reach the database at all.
@@ -1447,7 +1468,19 @@ pg_create_standby() {
 	mv -T "$clone" "$place"
 	sync "$(dirname "$place")"
 	pg_heal "$cluster"
-	pg_ctlcluster "$PG_VERSION" "$cluster" start >/dev/null
+	pg_tls "$cluster" # as in pg_create_primary
+	pg_comes_up "$cluster"
+}
+
+# pg_comes_up <cluster>: starts it, or ends this with what Postgres itself said: systemd
+# only says that it failed.
+pg_comes_up() {
+	pg_ctlcluster "$PG_VERSION" "$1" start >/dev/null 2>&1 && return 0
+	[ -z "$(su postgres -c "psql -p $(pg_port_of "$1") -Atqc 'SELECT 1'" 2>/dev/null)" ] || return 0
+	for cu_l in "/var/log/postgresql/postgresql-$PG_VERSION-$1.log" $(find "$(pg_data_of "$1")/log" -type f 2>/dev/null | sort | tail -n 1); do
+		[ ! -s "$cu_l" ] || { echo "-- $cu_l"; tail -n 12 "$cu_l"; } >&2
+	done
+	fail "$1 does not start (its log is above)"
 }
 
 # pg_conninfo <data directory>: whom pg_create_standby's cluster follows. Appended by this
@@ -1772,12 +1805,8 @@ EOF
 
 	# Grafana is optional: the numbers are in Prometheus either way, and a
 	# session that cannot install it should not fail for a dashboard.
-	if [ ! -f /usr/share/keyrings/grafana.gpg ]; then
-		curl -fsSL https://apt.grafana.com/gpg.key | gpg --dearmor -o /usr/share/keyrings/grafana.gpg 2>/dev/null || true
-		printf 'deb [signed-by=/usr/share/keyrings/grafana.gpg] https://apt.grafana.com stable main\n' \
-			>/etc/apt/sources.list.d/grafana.list
-		APT_UPDATED=
-	fi
+	apt_source grafana https://apt.grafana.com/gpg.key "deb [SIGNED] https://apt.grafana.com stable main" ||
+		warn "could not fetch Grafana's signing key"
 	if pkg_install grafana 2>/dev/null; then
 		mkdir -p /etc/grafana/provisioning/datasources
 		cat >/etc/grafana/provisioning/datasources/xogta.yaml <<EOF
