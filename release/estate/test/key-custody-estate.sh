@@ -42,7 +42,21 @@ down() {
 trap '[ -n "${KEEP:-}" ] || down; rm -r "${W:?}"' EXIT
 say() { printf '\n== %s (%d min)\n' "$*" $((SECONDS / 60)); }
 ok() { echo "ok   $*"; }
-die() { echo "FAIL $*" >&2; exit 1; }
+die() { echo "FAIL $*" >&2; why >&2; exit 1; }
+# why: what the hosts say, once, for a log that is all there is to go by.
+why() {
+	[ ! -e "$W/why" ] || return 0
+	: >"$W/why"
+	for f in out asked; do echo "-- the last $f"; tail -n 25 "$W/$f" 2>/dev/null | cut -c1-600 || true; done
+	for b in kr cu; do
+		echo "-- $b"
+		on $b 'systemctl list-units "xogta-*" --all --plain --no-legend --no-pager | cut -c1-120
+			for u in xogta-artio-keyringd xogta-tok-hmacsvc xogta-tok-vaultsvc xogta-tok-tokenize xogta-tok-gateway; do journalctl -u $u -n 12 -o cat --no-pager 2>/dev/null | grep -v "^-- No entries" | cut -c1-500; done' || true
+	done
+	for b in kr kr-sb cu cu-sb; do
+		on $b 'for p in 5432 5433; do su postgres -c "psql -p $p -d postgres -Atc \"SELECT inet_server_port(), current_setting(\$\$port\$\$), pg_is_in_recovery(), current_setting(\$\$synchronous_standby_names\$\$), (SELECT string_agg(application_name || state || sync_state, \$\$ \$\$) FROM pg_stat_replication)\"" 2>/dev/null; done' | sed "s/^/-- $b: /" || true
+	done
+} 2>&1
 on() { docker exec -i "$N-$1" bash -c "$2"; }
 estate() { docker exec -i -e ONLY -w /work "$N-op" sh estate.sh "$@" >"$W/out" 2>&1; }
 export ONLY
@@ -121,7 +135,7 @@ curl -s --cacert $T/ca.pem --cert $T/host.crt --key $T/host.key -H content-type:
   -H "authorization: Bearer $(jq -r 'keys[0]' /etc/xogta/custody/gw-principals.json)" "https://$THIS_BIND_IP:8443/v1/$1" -d "$2"
 CU
 docker cp -q "$W/kr.sh" "$N-kr:/root/ask.sh"; docker cp -q "$W/cu.sh" "$N-cu:/root/ask.sh"
-ask() { docker exec -i "$N-$1" bash /root/ask.sh "$2" "$3"; }
+ask() { docker exec -i "$N-$1" bash /root/ask.sh "$2" "$3" | tee "$W/asked"; }
 seal() { ask kr encrypt "{\"dataset\":\"d\",\"subjects\":[\"$1\"],\"values\":[\"$2\"]${3:-}}" | jq -r '.values[0] // empty'; }
 opens() { # opens <subject> <sealed> <value> <when>
 	local body="{\"subjects\":[\"$1\"],\"values\":[\"$2\"]}" got
