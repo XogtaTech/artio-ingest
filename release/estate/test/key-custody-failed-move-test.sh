@@ -13,7 +13,7 @@ set -eu
 HERE=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 ROLES=${ROLE_DIR:-$HERE/../roles} LIB=${ROLE_DIR:-$HERE/..}/lib.sh
 box=$(docker run -d ubuntu:24.04 sleep 900)
-trap 'docker rm -f "$box" >/dev/null' EXIT
+trap 'docker rm -f -v "$box" >/dev/null' EXIT
 docker exec "$box" mkdir -p /src/keyring /src/custody
 for r in keyring custody; do docker cp -q "$ROLES/$r/key-custody.sh" "$box:/src/$r/"; done
 docker cp -q "$LIB" "$box:/src/"

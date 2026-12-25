@@ -120,7 +120,9 @@ if [ -s /etc/xogta/keyring/kek ] && [ "$(cat /etc/xogta/keyring/kek)" != "$kek" 
 
 drop keyring_standby; mkdir -p /work/estate-state/kr/copy-keyring
 refused "both databases gone, and a copy of the vault's files kept" "is of one it had" install
-rm -r /work/estate-state/kr/copy-keyring
+mv /work/estate-state/kr/copy-keyring /work/estate-state/kr/copy-keyring.20260101T000000Z
+refused "and a copy that was never put in its place" "is of one it had" install
+rm -r /work/estate-state/kr/copy-keyring.*
 
 echo "-- below estate.sh: the clone itself, and rejoin"
 fresh
@@ -156,13 +158,13 @@ mkdir -p /var/lib/vault /run/xogta
 printf 'disable_mlock = true\nstorage "file" { path = "/var/lib/vault" }\nlistener "tcp" {\n address = "127.0.0.1:8200"\n tls_disable = true\n}\n' >/etc/vault.hcl
 vault_up() { [ ! -s /tmp/vault.pid ] || kill "$(cat /tmp/vault.pid)" 2>/dev/null; sleep 1; vault server -config=/etc/vault.hcl >/tmp/vault.log 2>&1 & echo $! >/tmp/vault.pid; n=0; until vault status >/dev/null 2>&1 || [ $? = 2 ] || [ $n -gt 20 ]; do n=$((n + 1)); sleep 0.5; done; }
 {
-	echo 'set -eu; . /estate/lib.sh; PG_PORT=5434 VAULT_UNSEAL=local VAULT_CACERT=/dev/null CONF=/etc/xogta/custody'
+	echo 'set -eu; . /estate/lib.sh; PG_PORT=5434 VAULT_UNSEAL=local VAULT_CACERT=/dev/null CONF=/etc/xogta/custody BIN=/tmp/bin'
 	echo 'vault_wait() { sleep 1; }; unseal_key_here() { :; }'
 	echo 'systemctl() { case "$*" in "stop vault" ) kill "$(cat /tmp/vault.pid)"; sleep 1 ;; "start vault" ) vault server -config=/etc/vault.hcl >/tmp/vault.log 2>&1 & echo $! >/tmp/vault.pid; sleep 2 ;; esac; }'
 	echo 'curl() { cat >/dev/null; vault operator unseal "$VAULT_UNSEAL_KEY" >/dev/null; }'
 	part custody '^UNSEAL_CRED=' '^install -d -m 0700 \/run\/xogta'
 	echo 'HANDOFF_ENV=/run/xogta/handoff VAULT_UNSEAL_KEY=${KEY:-} VAULT_ROOT_TOKEN=${ROOT:-}'
-	part custody '^# cards_here' '^vault_init() {'
+	part custody '^# opens_keys <identity>' '^vault_init() {'
 	part custody '^vault_init() {' '^# ---- An administrative token'
 	echo 'export VAULT_TOKEN=$VAULT_ROOT_TOKEN; vault secrets enable -path=secret -version=2 kv >/dev/null 2>&1 || true'
 	part custody '^step "key material' '^# The capability split'
@@ -187,6 +189,16 @@ vault_up # sealed, and its key gone
 before=$(sum)
 no_keys "custody: XOGTA_VAULT_RESET does not destroy the keys of cards" "Nothing was destroyed" XOGTA_VAULT_RESET=yes
 [ "$(sum)" = "$before" ] && ok "custody: and /var/lib/vault is as it was" || bad "custody: /var/lib/vault was changed"
+# With the keys in a KMS this Vault has none that are needed, if the wrapped ones open.
+mkdir -p /tmp/bin /etc/xogta/custody/keys /etc/xogta/kms/custody-hmac /etc/xogta/kms/custody-vault
+printf '#!/bin/sh\n[ -e /tmp/kms-up ]\n' >/tmp/bin/tok-keys; chmod +x /tmp/bin/tok-keys
+for i in hmac vault; do echo "HMAC_CUSTODY_ARGS='-kms=x -vault-id 1'" >/etc/xogta/custody-kms-$i.env; echo A=b >/etc/xogta/kms/custody-$i/kms.env; done
+touch /tmp/kms-up
+no_keys "custody: nor with the keys in a KMS and the wrapped ones lost" "may have the only copy" XOGTA_VAULT_RESET=yes
+touch /etc/xogta/custody/keys/k_index.1 /etc/xogta/custody/keys/dek.1; rm /tmp/kms-up
+no_keys "custody: nor when the wrapped ones do not open" "may have the only copy" XOGTA_VAULT_RESET=yes
+[ "$(sum)" = "$before" ] && ok "custody: and /var/lib/vault is still as it was" || bad "custody: /var/lib/vault was changed"
+rm -r /etc/xogta/custody/keys /etc/xogta/custody-kms-*.env
 kill "$(cat /tmp/vault.pid)"; sleep 1; mv /var/lib/vault /var/lib/vault.lost; mkdir /var/lib/vault; vault_up
 no_keys "custody: an empty Vault beside cards is not initialised" "Restore /var/lib/vault" A=1
 pg_ctlcluster $PG_VERSION custody stop -m fast; mv /srv/pg /srv/pg.off 2>/dev/null; mv /var/lib/postgresql/$PG_VERSION/custody /tmp/custody.off

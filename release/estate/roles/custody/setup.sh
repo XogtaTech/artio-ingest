@@ -191,13 +191,32 @@ unseal_key_here() {
 }
 [ -n "$VAULT_UNSEAL_KEY" ] || VAULT_UNSEAL_KEY=$(unseal_key_here || true)
 
+# opens_keys <identity>: whether the service whose KMS identity that is would have its
+# key if it started with it: every wrapped version is there, and opens now.
+opens_keys() {
+	case $1 in *custody-hmac* ) k=k_index f=/etc/xogta/custody-kms-hmac.env ;; * ) k=dek f=/etc/xogta/custody-kms-vault.env ;; esac
+	id=$(sed -n "s/.* -vault-id \([^ ']*\).*/\1/p" /etc/xogta/custody-kms-hmac.env)
+	flags=$(sed -n "s/^[A-Z]*_CUSTODY_ARGS='\(.*\)'\$/\1/p" "$f" | sed 's/ -vault-id .*//')
+	versions=$(cd "$CONF/keys" 2>/dev/null && ls "$k".[0-9]* 2>/dev/null | sed 's/.*\.//')
+	[ -n "$versions" ] || return 1
+	for v in $versions; do
+		# shellcheck disable=SC2046,SC2086 # one VAR=value, and one flag, to a word
+		env $(kms_env "$1") "$BIN/tok-keys" open -key "$k" -version "$v" -vault-id "$id" $flags >/dev/null 2>&1 || return 1
+	done
+}
+
 # cards_here: whether this host's database holds cards, which only the keys that
 # were there open. No key is made, and no Vault destroyed, beside them.
 # A database on another host is of a vault that was: failed over, or restored. With
-# the keys in a KMS, this host's Vault holds none that anything needs.
+# the keys in a KMS, this host's Vault holds none that anything needs, if they do open:
+# where they are lost, it can have the last copy.
 primary_at=$(db_elsewhere "$CONF/vaultsvc-dsn")
+kms_says=""
 cards_here() {
-	[ ! -e /etc/xogta/custody-kms-hmac.env ] || return 1
+	if [ -e /etc/xogta/custody-kms-hmac.env ]; then
+		if opens_keys /etc/xogta/kms/custody-hmac && opens_keys /etc/xogta/kms/custody-vault; then return 1; fi
+		kms_says=" This vault's keys are in a KMS, and the wrapped ones in $CONF/keys do not open now, so this Vault may have the only copy."
+	fi
 	[ -z "$primary_at" ] || return 0
 	holds_rows custody "$PG_PORT" tokenization vault pan_index index_key_check
 }
@@ -215,7 +234,7 @@ vault_init() {
 
 if vault status -format=json 2>/dev/null | jq -e '.initialized == false' >/dev/null; then
 	! cards_here ||
-		fail "the database on this host holds cards, and HashiCorp Vault at /var/lib/vault is empty. Nothing was made: new keys would give every card a second token and open none. Restore /var/lib/vault from your backup."
+		fail "the database on this host holds cards, and HashiCorp Vault at /var/lib/vault is empty. Nothing was made: new keys would give every card a second token and open none. Restore /var/lib/vault from your backup.$kms_says"
 	vault_init
 	say "vault initialised"
 elif [ -z "$VAULT_UNSEAL_KEY" ] && [ "${XOGTA_VAULT_RESET:-no}" = yes ]; then
@@ -226,7 +245,7 @@ elif [ -z "$VAULT_UNSEAL_KEY" ] && [ "${XOGTA_VAULT_RESET:-no}" = yes ]; then
 	# because the same command against a working vault would destroy every
 	# token and DEK this estate has issued.
 	! cards_here ||
-		fail "XOGTA_VAULT_RESET=yes would destroy the keys of the cards in this host's database. Nothing was destroyed. Restore estate-state/<host>/vault-operator.env, which has the unseal key, or /var/lib/vault, from your backup."
+		fail "XOGTA_VAULT_RESET=yes would destroy the keys of the cards in this host's database. Nothing was destroyed. Restore estate-state/<host>/vault-operator.env, which has the unseal key, or /var/lib/vault, from your backup.$kms_says"
 	warn "XOGTA_VAULT_RESET=yes: destroying the unopenable vault at /var/lib/vault and starting again"
 	systemctl stop vault >/dev/null 2>&1 || true
 	rm -rf /var/lib/vault/*
@@ -387,15 +406,6 @@ if [ -e /etc/xogta/custody-kms-hmac.env ] || [ -e /etc/xogta/custody-kms-vault.e
 			fail "custody's keys are in a KMS, and no wrapped $k is in $CONF/keys. Restore it (estate.sh restore custody, or your backup)."
 	done
 	chown -R tok:tok "$CONF/keys" # restored ones have another host's numbers
-	opens_keys() { # opens_keys <identity>: whether its service, started with it, would have its key
-		case $1 in *custody-hmac* ) k=k_index f=/etc/xogta/custody-kms-hmac.env ;; * ) k=dek f=/etc/xogta/custody-kms-vault.env ;; esac
-		id=$(sed -n "s/.* -vault-id \([^ ']*\).*/\1/p" /etc/xogta/custody-kms-hmac.env)
-		flags=$(sed -n "s/^[A-Z]*_CUSTODY_ARGS='\(.*\)'\$/\1/p" "$f" | sed 's/ -vault-id .*//')
-		for v in $(cd "$CONF/keys" && ls "$k".[0-9]* | sed 's/.*\.//'); do
-			# shellcheck disable=SC2046,SC2086 # one VAR=value, and one flag, to a word
-			env $(kms_env "$1") "$BIN/tok-keys" open -key "$k" -version "$v" -vault-id "$id" $flags >/dev/null 2>&1 || return 1
-		done
-	}
 	for i in hmac vault; do kms_identity "custody-$i" tok opens_keys; done
 	# The services do not read this host's Vault, and do not wait for it.
 	unseal_requires=""

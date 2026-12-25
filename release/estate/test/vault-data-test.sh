@@ -19,5 +19,5 @@ docker cp -q "$HERE/vault-data-box.sh" "$box:/box.sh"
 # The binary alone; the image is the one the vaults' own tests use.
 v=$(docker create hashicorp/vault@sha256:dfa48c2fa2b0099ccb47681ec5c4804bf5aec9d6879ecfee07ad4b92a5427ad6)
 docker cp -q "$v:/bin/vault" - | docker exec -i "$box" tar -xf - -C /usr/local/bin
-docker rm "$v" >/dev/null
+docker rm -v "$v" >/dev/null
 docker exec "$box" sh /box.sh

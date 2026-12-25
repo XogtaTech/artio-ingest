@@ -843,8 +843,9 @@ vaults_in_place() {
 		[ "$B_PUB" = "$A_PUB" ] || [ "$there" != "$B_IP:$B_PORT" ] || there=B
 		case ${a:-unknown}/${b:-unknown} in
 			none/none )
-				[ ! -d "$STATE/$A_NAME/copy-$v" ] ||
-					fail "$v: $A_NAME holds no vault, and $STATE/$A_NAME/copy-$v is of one it had. Nothing has been installed. If that vault is to come back, its database has to: bring $B_NAME back, or see docs/ESTATE.md. For a new vault, move that directory away" ;;
+				kept=$(find "$STATE/$A_NAME" -maxdepth 1 -name "copy-$v*" 2>/dev/null | sort | tail -n 1)
+				[ -z "$kept" ] ||
+					fail "$v: $A_NAME holds no vault, and $kept is of one it had. Nothing has been installed. If that vault is to come back, its database has to: bring $B_NAME back, or see docs/ESTATE.md. For a new vault, move every $STATE/$A_NAME/copy-$v* away" ;;
 			primary/none | primary/standby ) ;;
 			standby/primary | none/primary )
 				if [ "$there" = B ]; then following="$following $v"
@@ -2641,6 +2642,8 @@ cmd_restore() {
 	load_inventory
 	promote_sides "${1:-}"
 	copy="$STATE/$A_NAME/copy-$vault"
+	kept=$(find "$STATE/$A_NAME" -maxdepth 1 -name "copy-$vault.*" 2>/dev/null | sort | tail -n 1)
+	[ -n "$(ls "$copy" 2>/dev/null)" ] || [ -z "$kept" ] || fail "$vault: there is no copy in $copy, and an older one in $kept. If that is the one to restore, rename it to $copy"
 	[ -n "$(ls "$copy" 2>/dev/null)" ] || fail "$vault: there is no copy in $copy. Restore the files docs/ESTATE.md names from your own backup"
 	first=${DSN_FILES%% *}
 	ssh "$SSH_USER@$A_PUB" "test -d /etc/xogta/tls" </dev/null || fail "$A_NAME has nothing of the estate yet: run ONLY=$A_NAME sh estate.sh push first"
