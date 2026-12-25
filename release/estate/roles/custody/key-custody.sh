@@ -172,6 +172,8 @@ started() {
 	printf '%s\n' "$dek" | sed 's/.*"msg":"\([^";]*\)[^"]*".*"version":\([0-9]*\).*"rows_opened":\([0-9]*\).*/  dek v\2: \1 (\3 opened)/'
 	printf '%s\n' "$idx" | sed 's/.*"version":\([0-9]*\).*"index":"\([^"]*\)".*"result":"\([^"]*\)".*/  k_index v\1: \2 \3/'
 	! printf '%s\n%s\n' "$dek" "$idx" | grep -q 'NOT CHECKED\|opens SOME' || return 1
+	# shellcheck disable=SC2046 # one key to a word
+	all_in_set $(printf '%s\n' "$dek" | sed 's/.*"version":\([0-9]*\).*/dek.\1/') $(printf '%s\n' "$idx" | sed 's/.*"version":\([0-9]*\).*/k_index.\1/')
 }
 
 # match: tok-keys opens every key in the set now, compares it with the KV's, and asks the

@@ -73,7 +73,9 @@ started() {
 	lines=$(unit_log "$UNIT" | grep '"msg":"kek check' || true)
 	[ -n "$lines" ] || { warn "the running vault made no check of its KEKs"; return 1; }
 	printf '%s\n' "$lines" | sed 's/.*"msg":"\([^";]*\)[^"]*".*"kind":"\([^"]*\)","version":\([0-9]*\).*"rows_opened":\([0-9]*\).*/  \2 v\3: \1 (\4 opened)/'
-	! printf '%s\n' "$lines" | grep -q 'NOT CHECKED\|opens SOME'
+	! printf '%s\n' "$lines" | grep -q 'NOT CHECKED\|opens SOME' || return 1
+	# shellcheck disable=SC2046 # one key to a word
+	all_in_set $(printf '%s\n' "$lines" | sed 's/.*"kind":"\([^"]*\)","version":\([0-9]*\).*/\1.\2/')
 }
 
 # match: the vault's program opens every KEK in the set now and compares it with its hex

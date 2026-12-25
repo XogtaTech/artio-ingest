@@ -249,7 +249,7 @@ set_versions() { (cd "$KEYS/active/current" 2>/dev/null && ls "$1".[0-9]* 2>/dev
 
 # why <file>: what a program's log says went wrong, without the line for each use of a KMS.
 why() {
-	grep -v '"msg":"key custody"' "$1" | sed -n -e 's/.*"level":"ERROR","msg":"[^"]*","error":"\(.*\)"}$/  \1/p' -e t -e 's/.*"level":"ERROR","msg":"\(.*\)"}$/  \1/p' -e t -e '/^{/d' -e 's/^/  /p' >&2
+	grep -v '"msg":"key custody"' "$1" | sed -n -e 's/,"service":"[a-z-]*"}$/}/' -e 's/.*"level":"ERROR","msg":"[^"]*","error":"\(.*\)"}$/  \1/p' -e t -e 's/.*"level":"ERROR","msg":"\(.*\)"}$/  \1/p' -e t -e '/^{/d' -e 's/^/  /p' >&2
 }
 
 # change_set <command> <flag>...: prepares a set and puts it in use, for the next start. One
@@ -307,6 +307,15 @@ clear_sets() {
 	done
 	rm -rf "${KEYS:?}"
 	rm -f "/etc/xogta/key-custody-$VAULT.proved"
+}
+
+# all_in_set <kind>.<version>...: whether the set in use has at least one key of each kind and
+# all of these, which the running services said they hold. The vault's program opens the
+# keys there are, and does not miss one.
+all_in_set() {
+	[ -e "$KMS_STATE" ] || return 0
+	for ai_k in $KINDS; do [ -n "$(set_versions "$ai_k")" ] || { warn "the key set has no $ai_k key"; return 1; }; done
+	for ai_k in "$@"; do [ -s "$KEYS/active/current/$ai_k" ] || { warn "$ai_k is not in the key set, and the running vault holds it"; return 1; }; done
 }
 
 # check_set [recently]: opens every key now, through the KMS in use and the previous one,

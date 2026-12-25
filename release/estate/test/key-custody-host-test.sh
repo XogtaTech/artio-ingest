@@ -35,7 +35,9 @@ refuses() { # refuses <what> <words> [<digest>]
 moved keyring
 [ "$(ls $KS | grep -c '^operational')" = 3 ] && ok "every prior KEK is in the set, the last one too" || bad "a prior KEK was lost: $(ls $KS)"
 [ ! -e /run/xogta/key-custody ] && ok "the custodian's login is gone from the host" || bad "the login stayed"
-rm $KS/operational.3; refuses "a KEK that is gone from the set" "not the same keys"
+rm $KS/operational.3; refuses "a KEK that is gone from the set" "operational.3 is not in the key set"
+run keyring check && bad "a check is clean without a KEK that the vault holds" || ok "nor is a check clean then"
+moved keyring; rm $KS/restricted.*; run keyring check && bad "a check is clean without a kind of key" || ok "nor without any restricted KEK"
 moved keyring; echo garbage >$KS/restricted.3; refuses "one that is garbage" "does not open"
 moved keyring; echo artio-wrapped-key-v1.999999aa >$KS/operational.3; refuses "one that is another key" "not the same keys"
 moved keyring; rm $KS/operational.1; refuses "a prior version that is missing" "not the same keys"
