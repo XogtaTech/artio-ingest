@@ -14,6 +14,10 @@
   upgrade, and turn the same ones on again.
 
 ### Fixed
+- Estate installer: the metrics exporters (ports 9100 and 9187) listened on
+  every interface of a host and not on the estate address they were given. The
+  host's firewall kept others out. An `install` moves them; nothing else
+  restarts for it.
 - Estate installer: **after a restart, a vault's host could come up without its
   standby, and the vault then did not mint until somebody restarted its
   Postgres.** Postgres can start before the WireGuard tunnel or the VLAN
