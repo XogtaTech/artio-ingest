@@ -971,15 +971,30 @@ pg_prewarm_all() {
 # that private.
 metrics_node() {
 	pkg_install prometheus-node-exporter
-	mkdir -p /etc/systemd/system/prometheus-node-exporter.service.d
-	cat >/etc/systemd/system/prometheus-node-exporter.service.d/10-bind.conf <<EOF
-[Service]
-Environment="ARGS=--web.listen-address=$THIS_BIND_IP:9100 --collector.processes"
-EOF
-	systemctl daemon-reload
-	systemctl enable --now prometheus-node-exporter >/dev/null 2>&1 ||
-		systemctl restart prometheus-node-exporter
+	metrics_listen prometheus-node-exporter "--web.listen-address=$THIS_BIND_IP:9100 --collector.processes"
 	say "node exporter on $THIS_BIND_IP:9100"
+}
+
+# metrics_listen <unit> <arguments> [environment file]: run a distribution's
+# exporter with these arguments, and start it again on them. The packages read
+# ARGS from /etc/default/<unit>, which holds ARGS="", and a file is read after
+# Environment= and wins: the address went nowhere and both listened on every
+# interface. So it is in a file as well, read after theirs. The address may not
+# be there yet when the host starts; the packages give up after five quick
+# tries, and this does not.
+metrics_listen() {
+	_ml_d=/etc/systemd/system/$1.service.d
+	mkdir -p "$_ml_d" /etc/xogta
+	printf "ARGS='%s'\n" "$2" >"/etc/xogta/$1.args"
+	chmod 0644 "/etc/xogta/$1.args"
+	{
+		printf '[Unit]\nStartLimitIntervalSec=0\n[Service]\nRestartSec=5\n'
+		[ -z "${3:-}" ] || printf 'EnvironmentFile=%s\n' "$3"
+		printf 'EnvironmentFile=/etc/xogta/%s.args\n' "$1"
+	} >"$_ml_d/10-bind.conf"
+	systemctl daemon-reload
+	systemctl enable "$1" >/dev/null 2>&1 || true
+	systemctl restart "$1"
 }
 
 # metrics_postgres <dsn>: the database's own view — commits, replication lag,
@@ -988,15 +1003,7 @@ metrics_postgres() {
 	dsn=$1
 	pkg_install prometheus-postgres-exporter
 	write_secret_env /etc/xogta/postgres-exporter.env "DATA_SOURCE_NAME=$dsn"
-	mkdir -p /etc/systemd/system/prometheus-postgres-exporter.service.d
-	cat >/etc/systemd/system/prometheus-postgres-exporter.service.d/10-bind.conf <<EOF
-[Service]
-EnvironmentFile=/etc/xogta/postgres-exporter.env
-Environment="ARGS=--web.listen-address=$THIS_BIND_IP:9187"
-EOF
-	systemctl daemon-reload
-	systemctl enable --now prometheus-postgres-exporter >/dev/null 2>&1 ||
-		systemctl restart prometheus-postgres-exporter
+	metrics_listen prometheus-postgres-exporter "--web.listen-address=$THIS_BIND_IP:9187" /etc/xogta/postgres-exporter.env
 	say "postgres exporter on $THIS_BIND_IP:9187"
 }
 

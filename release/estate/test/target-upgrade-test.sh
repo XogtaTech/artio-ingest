@@ -69,6 +69,7 @@ echo '<LifecycleConfiguration><Rule><ID>x</ID><Filter><Prefix></Prefix></Filter>
 chmod 644 "$T/policy" "$T/lifecycle"
 cp "$T/x" "$T/intruder.json"
 other curl -s -F "file=@$T/intruder.json" "http://$THIS_BIND_IP:8888/etc/iam/identities/intruder.json" -o /dev/null
+weed_shell $THIS_BIND_IP "fs.mkdir /etc/iam/groups" >/dev/null
 as ESTATE:estate-secret PUT '/landing?policy' "$T/policy" >/dev/null; as ESTATE:estate-secret PUT '/landing?lifecycle' "$T/lifecycle" >/dev/null
 key_before=$(other curl -s "http://$THIS_BIND_IP:8888/etc/iam/sts_signing_key" | sha256sum)
 sleep 3
@@ -100,6 +101,7 @@ check "nothing is left on the bucket, the lifecycle that would empty it included
 	"$(weed_shell $at 'fs.meta.cat /buckets/landing' >"$T/meta"; grep -c '"name": *"landing"' "$T/meta" || true) $(grep -c 's3-bucket' "$T/meta" || true)" "1 0"
 check "the signing key is another" "$([ "$(curl -s "http://$at:8888/etc/iam/sts_signing_key" | sha256sum)" = "$key_before" ] && echo same || echo another)" another
 check "what was found is named" "$(grep -c 'set aside .*/identities/intruder.json\|set aside the policy of the bucket landing\|set aside the lifecycle of the bucket landing' "$T/said" 2>/dev/null || true)" 3
+check "an empty folder is not" "$(grep -c 'set aside .*/groups' "$T/said" 2>/dev/null || true)" 0
 check "and logged, with no secret" "$(grep -c 'set aside' "$T/found.log" 2>/dev/null || true) $(cat "$T/said" "$T/found.log" 2>/dev/null | grep -c intruder-secret || true)" "3 0"
 from=$(sed -n 's/.*set aside \/etc\/iam\/identities\/intruder.json, as \(.*\)$/\1/p' "$T/said" 2>/dev/null | head -1)
 weed_shell $at "fs.mv ${from:-/none} /etc/iam/identities/intruder.json" >/dev/null || true; sleep 6

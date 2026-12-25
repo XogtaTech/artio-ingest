@@ -39,7 +39,13 @@ for line in sys.stdin:
 }
 # The key that encrypts objects at rest, if the store was ever asked to: moving
 # it would lose them. It gives nobody access.
-foreign() { files | grep -v -e '^/etc/s3/sse_kek' -e '^/etc/iam/sts_signing_key$' || true; }
+# A folder with nothing in it, which the drawing does not tell from a file,
+# is nobody's setting.
+foreign() {
+	files | { grep -v -e '^/etc/s3/sse_kek' -e '^/etc/iam/sts_signing_key$' || true; } | while IFS= read -r _f; do
+		shell "fs.meta.cat $_f" </dev/null | grep -q '"isDirectory": *true' || printf '%s\n' "$_f"
+	done
+}
 buckets() { shell "s3.bucket.list" | awk 'NF && $2 ~ /^size:/ { print $1 }'; }
 # settings <bucket>: the names of what is set on it.
 settings() {
