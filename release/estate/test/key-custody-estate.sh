@@ -196,6 +196,8 @@ all_there "after an install over a failed-over estate"
 must promote keyring; must promote custody
 all_there "after failing back"
 
+sql() { on cu "su postgres -c \"psql -d tokenization -qtA\"" <<<"$1"; }
+
 say "no key is made where there were some"
 refuses() { # refuses <what> <words> <estate.sh argument>...
 	local what=$1 words=$2; shift 2
@@ -215,6 +217,21 @@ on cu 'systemctl stop vault; rm -rf /var/lib/vault; mv /root/v/vault /var/lib/va
 docker exec "$N-op" cp /root/vault-operator.env /work/estate-state/cu/vault-operator.env
 ONLY="kr cu" must install
 all_there "with what was lost put back"
+
+say "the upgrade of a custody with cards, cut while its k_index is proved"
+# As a database of 1.0.0.103 is: without the three tables, and with cards.
+on cu 'systemctl stop xogta-tok-gateway xogta-tok-tokenize xogta-tok-vaultsvc xogta-tok-hmacsvc'
+sql "DROP TABLE key_version, index_key_check, custody_vault"
+# The proof opens cards. A lock on them keeps it waiting until the install is killed.
+docker exec -d "$N-cu" su postgres -c "psql -d tokenization -c 'BEGIN; LOCK TABLE vault IN ACCESS EXCLUSIVE MODE; SELECT pg_sleep(900)'"
+(ONLY=cu estate install) & cut=$!
+on cu 'for i in $(seq 600); do ! pgrep -f "tok-rotate prove" >/dev/null || exit 0; sleep 0.5; done; exit 1' || die "the install did not come to the proof"
+if [ -n "$(ask cu lookup "$CARDS" | jq -c '.tokens // empty' 2>/dev/null)" ]; then die "custody serves before its k_index is proved"; fi
+on cu 'pkill -9 -f "install[.]sh|role/setup[.]sh|tok-rotate prove"' || true
+wait "$cut" && die "an install that was killed says that it went through"
+on cu "su postgres -c \"psql -qtAc \\\"SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE query LIKE '%pg_sleep%' AND pid <> pg_backend_pid()\\\"\"" >/dev/null
+ONLY=cu must install
+all_there "an upgrade that was cut, and run again"
 
 say "two KMSs, and who may do what in them"
 vk() { local k=$1; shift; docker exec -i -e VAULT_ADDR=https://127.0.0.1:8200 -e VAULT_CACERT=/tmp/vault-ca.pem -e VAULT_TOKEN=root-of-this-test "$N-kms-$k" vault "$@"; }
@@ -327,7 +344,21 @@ on op '! grep -rlE "^VAULT_(ROLE_ID|SECRET_ID_FILE)=" /work/estate-state/*/copy-
 if estate key-custody custody back; then die "went back to keys that were deleted"; fi
 must verify
 all_there "after move and forget"; new_ones 3 "after move and forget"
-sql() { on cu "su postgres -c \"psql -d tokenization -qtA\"" <<<"$1"; }
+# An install of 1.0.0.103 over it: the lines of its custody role that make keys, as they stand in
+# it, with the credential that it would have.
+on op 'cat /work/estate-state/cu/vault-operator.env' | on cu 'set -a; . /dev/stdin; set +a
+	export VAULT_ADDR=https://127.0.0.1:8200 VAULT_CACERT=/etc/xogta/tls/ca.pem
+	VAULT_TOKEN=$(printf %s "$VAULT_INSTALLER_SECRET_ID" | vault write -field=token auth/approle/login role_id="$VAULT_INSTALLER_ROLE_ID" secret_id=-); export VAULT_TOKEN
+	rand_hex() { openssl rand -hex "$1"; }
+vault kv metadata get secret/tokenization/k_index >/dev/null 2>&1 ||
+	vault kv put secret/tokenization/k_index key="$(rand_hex 32)" >/dev/null
+vault kv metadata get secret/tokenization/dek >/dev/null 2>&1 ||
+	vault kv put secret/tokenization/dek key="$(rand_hex 32)" >/dev/null
+	for k in k_index dek; do
+		[ "$(vault kv metadata get -format=json secret/tokenization/$k | jq "[.data.versions[] | select(.destroyed | not)] | length")" = 0 ] || { echo "$k has a version again"; exit 1; }
+		! vault kv put secret/tokenization/$k key=x >/dev/null 2>&1 || { echo "$k can be written"; exit 1; }
+	done' || die "an install of 1.0.0.103 would make keys after forget"
+ok "after forget the KV takes no new key, from 1.0.0.103's install either"
 [ "$(sql "SELECT bool_or(has_table_privilege('tok_app', t, 'INSERT, UPDATE, DELETE')) OR has_column_privilege('tok_app', 'key_version', 'retired', 'INSERT, UPDATE') FROM unnest(ARRAY['custody_vault','index_key_check']) t")" = f ] ||
 	die "the services' role may write which vault this is, or that a key was retired"
 on kr 'mv /etc/xogta/keyring-kms.env /root/'; on cu 'mv /etc/xogta/custody-kms.env /root/'
@@ -430,6 +461,10 @@ refuses "a restore through a KMS that is down" "restore custody --through=previo
 as_written lost-host-previous /work '2,$p'
 docker unpause "$N-kms-b" >/dev/null
 [ "$(kms_of cu custody current)$(kms_of kr keyring current)" = vault-avault-b ] || die "custody is not on the previous KMS"
+on cu '. /etc/xogta/custody-runtime.env; export VAULT_ADDR VAULT_CACERT; test -n "$(vault status -format=json | jq -r .initialized)"' &&
+	on op 'cat /work/estate-state/cu/vault-operator.env' | on cu 'set -a; . /dev/stdin; set +a; export VAULT_ADDR=https://127.0.0.1:8200 VAULT_CACERT=/etc/xogta/tls/ca.pem
+	VAULT_TOKEN=$(printf %s "$VAULT_INSTALLER_SECRET_ID" | vault write -field=token auth/approle/login role_id="$VAULT_INSTALLER_ROLE_ID" secret_id=-); export VAULT_TOKEN
+	for k in k_index dek; do vault kv metadata get secret/tokenization/$k >/dev/null || exit 1; done' || die "the new Vault of the replaced host does not say that its keys are elsewhere: 1.0.0.103 would make new ones"
 all_there "the custody host replaced, with its KMS down"; new_ones 9 "both hosts replaced"
 
 say "the first KMS given up"

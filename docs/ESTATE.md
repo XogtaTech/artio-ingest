@@ -1017,8 +1017,8 @@ Install this release first. Then, for each vault:
 - `check` is clean when both services have opened stored rows with every key they hold rows
   for, every key opens now, and the standby has the same vault id and the same rows. Until
   it is, keep the files.
-- `forget` destroys the hex files, or deletes both keys with every version from custody's
-  Vault. A clean `check` is not enough for it: at that moment the vault host opens every key
+- `forget` destroys the hex files, or every version of both keys in custody's Vault, where
+  their empty entries stay. One that was cut short is run again as it is. A clean `check` is not enough for it: at that moment the vault host opens every key
   and compares it with the one it is about to destroy. One that is missing, extra or different
   stops it, and so does a card under a DEK that is not among them, which takes reading
   every row: minutes on a large vault. And so does a copy in `estate-state` that is not of
@@ -1029,6 +1029,17 @@ Install this release first. Then, for each vault:
 
 Then say in the inventory where the vaults are meant to be, `KMS=vault-a`. It moves nothing:
 `status` tells you when a vault is somewhere else.
+
+**Do not install an earlier release over a vault whose keys are in a KMS.** It knows nothing of
+key sets. After `forget`, 1.0.0.103's install makes no key: the keyring's stops, with the vault
+running on, and custody's leaves custody down, without a wrong token. Install this release
+again and the vault comes back. Its `promote` and `rejoin` stop and start the services where
+this release's hold them, so they need the KMS. And with `XOGTA_VAULT_RESET=yes` it deletes custody's
+Vault without looking at the database: never set that on a vault that holds cards.
+
+A vault's units name the directory of the version they were installed with,
+`/opt/xogta/<vault>/versions/<version>`, and no longer `current`. So to go back to another
+release, install it; changing the link `current` moves no service.
 
 ### From one KMS to another
 
@@ -1168,13 +1179,19 @@ comes back on that one:
   use a login that exists there while they run. For that the database has to be on the custody
   host: run `promote` first after a failover.
 
+One command of a vault runs at a time, whoever starts it. If one was cut short, by a lost
+connection for example, the next is refused until `estate.sh key-custody <vault> clear` has
+taken away what it left on the vault host; that refuses while one is running.
+
 Every command that changes something writes a line before it and one of how it ended into
-`estate-state/fence-audit.log`: the vault, the KMSs and the approver. The approver's KMS
+`estate-state/fence-audit.log`: the vault, the KMSs and the approver. When one fails, the host is
+asked which KMS the vault is on, as a check at the end can fail after the move is done. The approver's KMS
 has the signing in its own log.
 
 `status` says which KMS each vault is on and which was the previous one, when each last
 opened the keys, and when the CA it is verified with ends. It asks no KMS. `verify` does, and
-fails when the one in use does not open the keys. It goes to the KMSs at most once an hour,
+fails when the one in use does not open the keys, when the file that puts a vault on its key
+set is gone, and when a command that was cut short left a login on the host. It goes to the KMSs at most once an hour,
 however often you run it, so it neither locks a login out nor fills the KMS's log; `check`
 asks now.
 
