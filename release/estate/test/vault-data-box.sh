@@ -316,7 +316,7 @@ says_log() { lib pg_facts "${1:-keyring_standby}" | grep '^log='; }
 fresh; [ "$(says_log)" = log=ok ] && ok "a standby just copied, with no checkpoint of its own yet" || bad "just copied: $(says_log)"
 # One that is starting up: said every half minute, and a standby is given up on, a primary not.
 # shellcheck disable=SC2034 # read by pg_in_force
-up_after() { (. $E/lib.sh; sleep() { echo x >>/tmp/tried; }; su() { [ "$(wc -l </tmp/tried)" -lt 100 ] || { echo "9 on"; return 0; }; echo "FATAL:  the database system is starting up" >&2; return 2; }; STANDBY_UP_TRIES=70; pg_in_force "$1") >/tmp/out 2>&1; }
+up_after() { (. $E/lib.sh; sleep() { echo x >>/tmp/tried; }; su() { [ "$(wc -l </tmp/tried)" -lt 100 ] || { echo "9 0 on"; return 0; }; echo "FATAL:  the database system is starting up" >&2; return 2; }; STANDBY_UP_TRIES=70; pg_in_force "$1") >/tmp/out 2>&1; }
 : >/tmp/tried; up_after keyring_standby && bad "it waits for a standby without end" || { [ "$(grep -c 'is starting up: it replays its log' /tmp/out)" = 2 ] && grep -q "a standby, still takes no connection" /tmp/out && ok "a standby that goes on starting up is given up on, and says so meanwhile" || bad "a standby that goes on starting up"; }
 : >/tmp/tried; up_after keyring && [ "$(grep -c 'is starting up' /tmp/out)" = 3 ] && ok "  and a primary is waited for" || bad "a primary that goes on starting up"
 # Its checkpoint moves while it is read.
