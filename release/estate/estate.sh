@@ -653,6 +653,11 @@ push_host() {
 		scp -q "$STATE/prometheus.yml" "$SSH_USER@$public:/etc/xogta/prometheus.yml"
 	push_reveal "$name" "$roles" "$public"
 	push_alerts "$name" "$roles" "$public"
+	# lib.sh's address_before_interface, for a host installed by a release
+	# without it: this restarts nothing, and an install restarts the database.
+	ssh "$SSH_USER@$public" "printf '# Written by the Artio estate installer: listen on the estate address before its interface is up.\nnet.ipv4.ip_nonlocal_bind = 1\n' \
+		>/etc/sysctl.d/62-xogta-address.conf && sysctl -q -w net.ipv4.ip_nonlocal_bind=1" ||
+		fail "$name: net.ipv4.ip_nonlocal_bind cannot be set; after a restart its services would miss the estate address"
 	ssh "$SSH_USER@$public" "chmod 600 /etc/xogta/secrets.env /etc/xogta/tls/host.key; \
 		[ -f /etc/xogta/wg.key ] && chmod 600 /etc/xogta/wg.key; true"
 }
@@ -1785,6 +1790,56 @@ verify_host() {
 	true
 }
 
+# The vaults' databases, asked on their own hosts: one line for each cluster,
+# and after "<-" what is wrong with it. A primary with no synchronous standby
+# makes its vault refuse to mint, and one that does not listen on the estate
+# address, which is how Postgres comes up when the address was not there yet,
+# cannot get one.
+PAIR_SCRIPT='
+. /etc/xogta/estate.conf
+bad=0
+for c in $(pg_lsclusters -h 2>/dev/null | awk "\$2 ~ /^(keyring|custody)(_standby)?\$/ { print \$1 \":\" \$2 \":\" \$3 }"); do
+	v=${c%%:*} rest=${c#*:}; cl=${rest%%:*} port=${rest#*:} wrong=""
+	unit="postgresql@$v-$cl"
+	got=$(su postgres -c "PGCONNECT_TIMEOUT=5 psql -p $port -d postgres -qtA -F \"|\"" 2>/dev/null <<"SQL"
+SELECT pg_is_in_recovery(), replace(current_setting('\''listen_addresses'\''), '\'' '\'', '\'''\''),
+	(SELECT string_agg(application_name || '\'' '\'' || coalesce(host(client_addr), '\''local'\'') || '\'' '\'' || sync_state, '\'', '\'') FROM pg_stat_replication WHERE state = '\''streaming'\''),
+	(SELECT count(*) FROM pg_stat_replication WHERE state = '\''streaming'\'' AND sync_state IN ('\''sync'\'', '\''quorum'\'')),
+	(SELECT status FROM pg_stat_wal_receiver LIMIT 1)
+SQL
+	) || got=""
+	IFS="|" read -r standby listen attached synced receiver <<EOF
+$got
+EOF
+	case $standby in
+		"" ) say="does not answer"; wrong="start it: systemctl start $unit" ;;
+		t ) say="standby, ${receiver:-not connected to its primary}"
+			[ "$receiver" = streaming ] || wrong="it does not follow its primary, which cannot mint without it" ;;
+		* ) say="primary, ${attached:-no standby attached}"
+			[ "$synced" != 0 ] || wrong="NO SYNCHRONOUS STANDBY: the vault does not mint" ;;
+	esac
+	case ",$listen," in *",$THIS_BIND_IP,"* )
+		ss -ltnH "sport = :$port" | awk "{ print \$4 }" | grep -qxF "$THIS_BIND_IP:$port" ||
+			wrong="${wrong:+$wrong; }IT DOES NOT LISTEN on $THIS_BIND_IP:$port, so no other host reaches it: systemctl restart $unit" ;;
+	esac
+	echo "  database $cl: $say${wrong:+  <- $wrong}"
+	[ -z "$wrong" ] || bad=1
+done
+exit $bad
+'
+
+# pair_host: one vault or standby host's databases. A host that does not answer
+# has failed, too.
+pair_host() {
+	name=$1 roles=$2 public=$3
+	case ",$roles," in *,keyring,* | *,custody,* | *,standby,* ) ;; * ) return 0 ;; esac
+	rc=0
+	out=$(printf '%s' "$PAIR_SCRIPT" | ssh -o StrictHostKeyChecking=accept-new -o ConnectTimeout=10 "$SSH_USER@$public" "sh -s" 2>/dev/null) || rc=$?
+	[ "$rc" = 255 ] && out="  databases: unreachable"
+	printf '%s\n' "$out" | sed "s/^ */  $name  /"
+	[ "$rc" = 0 ] || echo "$name" >>"$STATE/.verify-failed"
+}
+
 cmd_verify() {
 	load_inventory
 	step "each host holds only its roles' secrets"
@@ -1796,6 +1851,13 @@ cmd_verify() {
 		fail "secrets check failed on: $failed"
 	fi
 	say "every host holds only its roles' secrets"
+	step "each vault's database has its standby and listens on its address"
+	hosts_each pair_host
+	if [ -s "$STATE/.verify-failed" ]; then
+		failed=$(paste -sd' ' - <"$STATE/.verify-failed")
+		rm -f "$STATE/.verify-failed"
+		fail "a vault's database is not as it should be on: $failed (above, after the arrow)"
+	fi
 	verify_alerts
 }
 
@@ -1860,6 +1922,9 @@ status_one() {
 		df -h /srv/pg /srv/xogta 2>/dev/null | awk "NR>1 {printf \"  disk %s %s used of %s\n\", \$6, \$5, \$2}"
 		true
 	' 2>/dev/null || say "  unreachable"
+	case ",$role," in *,keyring,* | *,custody,* | *,standby,* )
+		printf '%s' "$PAIR_SCRIPT" | ssh -o ConnectTimeout=10 "$SSH_USER@$public" "sh -s" 2>/dev/null || true ;;
+	esac
 	if has_role "$role" orchestra; then
 		orchestra_status "$public" "$private"
 	fi
