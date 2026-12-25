@@ -511,7 +511,9 @@ G
 		case $v in /* ) cp "$v" "/fake/$who/$(basename "$v")"; v=@$(basename "$v") ;; esac; echo "$k=$v"; done <"/fake/$who.env" >"/fake/$who/kms.env"; done
 		find /fake/keyring /fake/custodian /fake/approver -type f -exec chmod 0400 {} +'
 	on op 'cat /usr/local/bin/tok-keys' | on kr 'cat >/fake/tok-keys; chmod +x /fake/tok-keys'
-	on kr 'cd /fake; ./tok-keys set approver-new -kms gcp-kms -kms-key approver -identity ./approver -approver-key ./approver.key >approver.pub'
+	# An address on this machine is refused for a cloud, but where a test says so.
+	on kr 'echo ARTIO_ALLOW_LOOPBACK_HTTP=1 >>/etc/xogta/keyring.env'
+	on kr 'cd /fake; ARTIO_ALLOW_LOOPBACK_HTTP=1 ./tok-keys set approver-new -kms gcp-kms -kms-key approver -identity ./approver -approver-key ./approver.key >approver.pub'
 	on op 'mkdir -m 0700 /work/estate-kms/cloud'; on kr 'tar -C /fake -cf - keyring custodian approver.pub' | on op 'tar -C /work/estate-kms/cloud -xf -'
 	docker exec -i "$N-op" sh -c 'cat >/work/estate-kms/cloud/kms.conf' <kms-examples/gcp-kms/kms.conf
 	must key-custody keyring request cloud
