@@ -215,7 +215,9 @@ primary_at=$(db_elsewhere "$CONF/vaultsvc-dsn")
 KMS_NOTE=""
 cards_here() {
 	if [ -e /etc/xogta/custody-kms-hmac.env ]; then
-		if opens_keys /etc/xogta/kms/custody-hmac && opens_keys /etc/xogta/kms/custody-vault; then return 1; fi
+		# As the identities a push brought where the host has none yet: it was restored.
+		ids=/etc/xogta/kms; [ -s "$ids/custody-hmac/kms.env" ] || ids=/etc/xogta/kms.pushed
+		if opens_keys "$ids/custody-hmac" && opens_keys "$ids/custody-vault"; then return 1; fi
 		KMS_NOTE=" This vault's keys are in a KMS, and the wrapped ones in $CONF/keys do not open now, so this Vault may have the only copy."
 	fi
 	[ -z "$primary_at" ] || return 0
