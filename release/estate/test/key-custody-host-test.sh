@@ -125,7 +125,10 @@ run custody forget "$(cat /f/out)" && [ -z "$(ls /f/kv)" ] && ok "custody: a ver
 # A KEK that rows need and that nobody gave the vault, on hex files and in a KMS.
 fresh; run keyring asked && ok "verify has nothing to say of a vault on files" || bad "asked, on files"
 touch /f/missing; run keyring asked && bad "verify passes a vault that lacks a KEK" || { grep -q "13 rows are under the restricted KEK version 1" /f/out && ok "but of a KEK that its rows need and it lacks" || bad "a missing KEK, on files"; }
-rm /f/missing; moved keyring; touch /f/missing; run keyring check && bad "check passes a vault that lacks a KEK" || ok "in a KMS as well"; rm /f/missing
+rm /f/missing; moved keyring; touch /f/missing; run keyring check && bad "check passes a vault that lacks a KEK" || ok "in a KMS as well"
+run keyring check forget && bad "forget begins at a vault that lacks a KEK" || { grep -q "Purging those rows is NOT the way" /f/out && ok "forget is told so before anything goes" || bad "the check before forget"; }
+run keyring digest; run keyring forget "$(cat /f/out)" && bad "forget goes through at a vault that lacks a KEK" || { [ -s /etc/xogta/keyring/kek ] && [ ! -e $K/kms/forgetting ] && grep -q "it can be added to the hex files now" /f/out && ok "and destroys nothing" || bad "forget, with a KEK missing"; }
+fresh; lend one; run keyring move && [ -e /etc/xogta/keyring-kms.env ] && grep -q "LACKS A KEK that rows need" /f/out && grep -q "13 rows are under the restricted" /f/out && ok "a move goes on, with the loss named" || bad "a move, with a KEK missing"; rm /f/missing
 
 # The services' logins.
 moved keyring custody

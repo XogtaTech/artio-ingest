@@ -3816,7 +3816,7 @@ cmd_key_custody() {
 		keep_copy
 		say "$vault: clean, on the primary and the standby" ;;
 	forget )
-		on_vault check </dev/null && standby_has_the_rows || fail "$vault: not clean; the old copies stay"
+		on_vault "check forget" </dev/null && standby_has_the_rows || fail "$vault: not clean; the old copies stay"
 		ids=$(as_installer) || exit 1
 		lending
 		# From here on the key set is the only form of the keys, so it is in two places

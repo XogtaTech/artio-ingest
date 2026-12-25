@@ -72,7 +72,7 @@ plain_has() { # a prior list is version:KEK, separated by commas or lines
 none_missing() {
 	said=$(unit_log "$UNIT") || { warn "the vault's journal could not be read, so it is not known whether its rows need a KEK that it lacks"; return 1; }
 	lacks=$(printf '%s\n' "$said" | grep '"msg":"kek check: MISSING') || return 0
-	printf '%s\n' "$lacks" | sed 's/.*"kind":"\([^"]*\)","version":\([0-9]*\),"rows":\([0-9]*\).*/\1 \2 \3/' | while read -r nm_k nm_v nm_n; do
+	printf '%s\n' "$lacks" | sed -e 's/"rows":0/"rows":some/' -e 's/.*"kind":"\([^"]*\)","version":\([0-9]*\),"rows":\([0-9a-z]*\).*/\1 \2 \3/' | while read -r nm_k nm_v nm_n; do
 		warn "MISSING: $nm_n rows are under the $nm_k KEK version $nm_v, which this vault was not given, and cannot be opened. If that KEK still exists somewhere, keep it: its journal says how to add it (journalctl -u $UNIT)"
 	done
 	return 1
@@ -80,9 +80,9 @@ none_missing() {
 
 # started: what the running vault made of its KEKs when it started.
 started() {
-	lines=$(unit_log "$UNIT" | grep '"msg":"kek check' || true)
+	# A KEK that is not here is none_missing's to say: nothing that is done here makes that worse.
+	lines=$(unit_log "$UNIT" | grep '"msg":"kek check' | grep -v 'kek check: MISSING' || true)
 	[ -n "$lines" ] || { warn "the running vault made no check of its KEKs"; return 1; }
-	none_missing || return 1
 	printf '%s\n' "$lines" | sed 's/.*"msg":"\([^";]*\)[^"]*".*"kind":"\([^"]*\)","version":\([0-9]*\).*"rows_opened":\([0-9]*\).*/  \2 v\3: \1 (\4 opened)/'
 	! printf '%s\n' "$lines" | grep -q 'NOT CHECKED\|opens SOME' || return 1
 	# shellcheck disable=SC2046 # one key to a word
@@ -90,12 +90,19 @@ started() {
 }
 
 # match: the vault's program opens every KEK in the set now and compares it with its hex
-# file and with rows.
+# file and with rows. 3 is that those all match, and that rows need a KEK that is not here.
 match() {
 	mlog=$(mktemp)
-	if proved=$(keyringd -match-hex-keks -kek-set "$KEYS/active/current" -require-secret-files -kek-version "$(kek_version)" 2>"$mlog"); then
-		printf '%s\n' "$proved" | sed 's/^/  /'; rm -f "$mlog"
-	else why "$mlog"; rm -f "$mlog"; return 1; fi
+	m_rc=0; proved=$(keyringd -match-hex-keks -kek-set "$KEYS/active/current" -require-secret-files -kek-version "$(kek_version)" 2>"$mlog") || m_rc=$?
+	case $m_rc in 0 | 3 ) [ -z "$proved" ] || printf '%s\n' "$proved" | sed 's/^/  /' ;; esac
+	[ "$m_rc" = 0 ] || why "$mlog"
+	rm -f "$mlog"
+	return "$m_rc"
+}
+
+# nothing_lost: before the hex files go, that no row needs a KEK that nobody gave the vault.
+nothing_lost() {
+	none_missing || fail "the hex files stay, as this vault lacks a KEK that rows need (above). If it is found, in a safe or an old backup, it can be added to the hex files now, as a prior one, and not once they are gone. Purging those rows is NOT the way: they would open again with that KEK. A later release takes a recorded acknowledgement that it is lost"
 }
 
 back() {
@@ -122,7 +129,12 @@ move )
 	install -d -o keyvault -g keyvault -m 0700 "$KEYS"
 	with_target change_set init -kek-version "$(kek_version)" -custodian "$(lent)/to/custodian" ||
 		fail "no key set was made (above); the vault was not touched and stays on its files"
-	match || fail "the vault cannot open every KEK in the set, or one is not its hex twin (above); it was not touched and stays on its files"
+	m=0; match || m=$?
+	case $m in
+		0 ) ;;
+		3 ) warn "this vault LACKS A KEK that rows need (above), and lacked it before. The move goes on, as it destroys nothing; key-custody forget will not. Keep the hex files, and look for that KEK" ;;
+		* ) fail "the vault cannot open every KEK in the set, or one is not its hex twin (above); it was not touched and stays on its files" ;;
+	esac
 	sync
 	# The hex files are named in keyring.env, and the vault takes its KEKs from one or the other.
 	write_secret_env "$KMS_STATE" "KEYRING_CUSTODY_ARGS=-kek-set $KEYS/active/current" ARTIO_KEYRING_KEK_FILE= ARTIO_KEYRING_KEK_RESTRICTED_FILE= \
@@ -136,6 +148,7 @@ move )
 	finished=yes
 	tidy_sets
 	started && check_set || warn "keep the hex files: a KEK could not be checked"
+	none_missing || true
 	say "the KEKs are opened by $name; the hex files are still in $SECRETS" ;;
 request )
 	on_kms
@@ -199,6 +212,7 @@ check | asked )
 	on_kms
 	wait_http "$READY" 5 || fail "the vault is not ready"
 	if [ "$1" = asked ]; then check_set recently; exit; fi
+	if [ "${2:-}" = forget ]; then nothing_lost; else none_missing || exit 1; fi
 	started || exit 1
 	check_set ;;
 forget )
@@ -211,7 +225,8 @@ forget )
 		# Once they are proved it can be cut between two files, and is then finished as it is:
 		# what is left to compare would never be all of them again.
 		if [ ! -e "$KEYS/forgetting" ]; then
-			match || fail "the KEKs in the set are not proved to be the hex ones; the hex files stay"
+			nothing_lost
+			match || fail "the KEKs in the set are not proved to be the hex ones, or a KEK that rows need is not here (above); the hex files stay"
 			date -u +%Y-%m-%dT%H:%MZ | put_file "$KEYS/forgetting" 0600
 		fi
 		sync

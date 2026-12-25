@@ -121,7 +121,8 @@ case $c in
 match )
 	opens "$set_"
 	[ "$(keys "$set_" | sort)" = "$(plain | sort)" ] || die "not the same keys as in the files"
-	echo matched ;;
+	echo matched
+	[ ! -e /f/missing ] || { echo "the KEKs that are here match, and one that rows need is not here" >&2; exit 3; } ;;
 init )
 	[ ! -e "$base/active" ] || die "there is a set"
 	new "$id"; plain | wrap "$d/current" "$cust" || exit 1

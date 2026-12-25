@@ -52,7 +52,7 @@ case $last in
 	*"key-custody.sh request "* ) did "${last##*key-custody.sh }"; echo '{"a request"}'; exit "$(rc request)" ;;
 	*key-custody.sh* )
 		c=${last##*key-custody.sh }
-		case $c in check | asked | state* ) ;; * ) mine || { did "no lock: $c"; exit 1; } ;; esac
+		case $c in check* | asked | state* ) ;; * ) mine || { did "no lock: $c"; exit 1; } ;; esac
 		did "$c"
 		[ "$c" != move ] || [ ! -e "$FAKE/slow" ] || { : >"$FAKE/moving"; sleep 5; }
 		[ ! -e "$FAKE/changes-$c" ] || cp "$FAKE/changes-$c" "$FAKE/kms-digest"
@@ -146,18 +146,18 @@ echo one >"$T/kms-current"
 ROWS=other try "check asks both sides" "check" "keep the old copies" check
 try "a clean check" "check copy" "clean, on the primary and the standby" check
 echo 1 >"$T/rc-check"
-try "nothing is destroyed unless the vault's check is clean" "check" "the old copies stay" forget
+try "nothing is destroyed unless the vault's check is clean" "check forget" "the old copies stay" forget
 rm "$T/rc-check"
-ROWS=other try "nothing is destroyed unless the standby's is" "check" "the old copies stay" forget
-try "forget names the copy it was given first, and takes another after" "check copy forget $digest copy takeback" "" forget
+ROWS=other try "nothing is destroyed unless the standby's is" "check forget" "the old copies stay" forget
+try "forget names the copy it was given first, and takes another after" "check forget copy forget $digest copy takeback" "" forget
 echo "abc keys-keyring-2026.enc operational.1" >"$T/state/kr/keys-keyring.copies"
-try "it names the copies that backup-keys made, before it destroys anything" "check copy forget $digest copy takeback" "  keys-keyring-2026.enc" forget
+try "it names the copies that backup-keys made, before it destroys anything" "check forget copy forget $digest copy takeback" "  keys-keyring-2026.enc" forget
 rm "$T/state/kr/keys-keyring.copies"
 # Two hosts that say the same and answer nothing: a greeting, and a query that fails.
 touch "$T/greets"; echo 1 >"$T/rc-fingerprint"
-try "two failed questions are no two equal answers" "check" "the old copies stay" forget
+try "two failed questions are no two equal answers" "check forget" "the old copies stay" forget
 rm "$T/rc-fingerprint"
-ROWS="ERROR: canceling statement" try "nor is one that is no answer" "check" "the old copies stay" forget
+ROWS="ERROR: canceling statement" try "nor is one that is no answer" "check forget" "the old copies stay" forget
 rm "$T/greets"
 
 try "a request for a move" "lend:to/identity/.:two request switch takeback" "The approver of one signs it" request two
@@ -209,7 +209,7 @@ grep -q rotated "$T/state/kr/copy-keyring/etc/xogta/keyring/kms/active/current/o
 echo $one >"$T/vault-id"; echo wrapped >"$S/operational.1"
 
 mv "$T/host" "$T/gone"
-try "nothing is destroyed when no copy could be made" "check copy takeback" "could not copy" forget
+try "nothing is destroyed when no copy could be made" "check forget copy takeback" "could not copy" forget
 mv "$T/gone" "$T/host"
 
 # A lost host. The copy has the key sets of both KMSs and no login; those come from KMS_DIR.
