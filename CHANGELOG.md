@@ -37,7 +37,7 @@
     store does not answer completely that nothing else is left, it stays stopped,
     after a restart of the host too.
   - The rules that keep others out are loaded again every minute. If they had
-    gone, `estate.sh status` says so and the next install looks again.
+    gone, `estate.sh status` says so: install the target at once, which looks again.
   - `estate.sh renew-store-credentials` makes new S3 credentials.
   - docs/ESTATE.md, "The object store, and who reaches it", says what the owner
     of an estate that ran with these ports open should do, and how to close them
