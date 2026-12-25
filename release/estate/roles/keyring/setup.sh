@@ -63,6 +63,8 @@ KEYRING_POOL_MAX_CONNS=${KEYRING_POOL_MAX_CONNS:-256}
 # session ran with.
 XOGTA_GOGC=${XOGTA_GOGC:-800}
 
+OF_VAULT=keyring
+vault_opening keyring /etc/xogta/keyring/kek
 tls_prepare
 
 step "packages"
@@ -187,7 +189,7 @@ keyring_put() { printf '%s\n' "$2" | put_file "$SECRETS/$1" 0400 keyvault:keyvau
 for k in kek kek-restricted; do
 	# Empty and not missing: a host that lost power while it was being installed by
 	# v1.10.7 or earlier.
-	[ ! -e "$SECRETS/$k" ] || [ -s "$SECRETS/$k" ] || fail "$SECRETS/$k is there and empty, as a power cut can leave a file. No KEK was made.
+	[ ! -e "$SECRETS/$k" ] || [ -s "$SECRETS/$k" ] || [ -e /etc/xogta/opening-keyring ] || fail "$SECRETS/$k is there and empty, as a power cut can leave a file. No KEK was made.
   Put back your copy of $SECRETS, if there is one, and run this again.
   If there is none, nobody can read what was written under that KEK, and no new one changes that. To give it up and begin with an
   empty vault: pg_dropcluster --stop $PG_VERSION keyring here and pg_dropcluster --stop $PG_VERSION keyring_standby on the
@@ -196,10 +198,11 @@ done
 if [ ! -s "$SECRETS/kek" ] || [ ! -s "$SECRETS/kek-restricted" ]; then
 	! holds_rows keyring "$PG_PORT" keyring subject retained_copy ||
 		fail "the database holds keys that the KEKs wrapped, and a KEK is missing from $SECRETS. No KEK was made: a new one would make them unreadable. Restore $SECRETS from your backup."
-	[ ! -e "$SECRETS/kek" ] && [ ! -e "$SECRETS/kek-restricted" ] && [ ! -e "$ENVFILE" ] ||
+	[ -e /etc/xogta/opening-keyring ] || { [ ! -e "$SECRETS/kek" ] && [ ! -e "$SECRETS/kek-restricted" ] && [ ! -e "$ENVFILE" ]; } ||
 		fail "a KEK is missing from $SECRETS (and $ENVFILE does not hold it). Restore it from backup; generating a new one would make every wrapped key in the database unreadable."
-	keyring_put kek "$(rand_hex 32)"
-	keyring_put kek-restricted "$(rand_hex 32)"
+	# An install that was cut before this vault was ever opened may have left one of them.
+	[ -s "$SECRETS/kek" ] || keyring_put kek "$(rand_hex 32)"
+	[ -s "$SECRETS/kek-restricted" ] || keyring_put kek-restricted "$(rand_hex 32)"
 	say "generated the two KEKs in $SECRETS (back the directory up)"
 fi
 if [ ! -s "$SECRETS/api-token" ]; then
@@ -328,14 +331,17 @@ LockPersonality=true
 [Install]
 WantedBy=multi-user.target
 EOF
-systemctl restart xogta-artio-keyringd.service
-
+# Before the vault opens: nothing after that installs a package or moves what it needs.
 step "metrics"
 metrics_node
 metrics_postgres "postgresql://keyvault_app:$PG_APP_PASS@localhost:$PG_PORT/keyring?sslmode=verify-full&sslrootcert=$TLS/ca.pem"
 
 step "firewall"
 fw_apply "$TRANSPORT" "$PRIVATE_CIDR" "${SSH_PORT:-22}" "$MESH_PORT"
+
+step "open"
+vault_opens keyring
+systemctl restart xogta-artio-keyringd.service
 
 step "ready"
 # The admin listener is loopback-only, so readiness is asked for here rather

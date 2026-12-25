@@ -216,16 +216,20 @@ kc_secret() { kube_secret "$ARTIO_ORCHESTRA_NS" "$@"; }
 # "helm --wait" is not that: a container that starts, passes its first probe
 # and then crash-loops (the notification worker refusing its channels did)
 # left the role saying ready.
+# A pod in the phase Failed never will be: k3s evicted it, for a full disk say,
+# has started another and keeps the old one listed. Waited for as well, it made
+# every later install fail.
 pods_ready() {
-	until_ready "$2" kc wait --for=condition=Ready pod -l "app.kubernetes.io/instance=$1" >/dev/null
+	until_ready "$2" kc wait --for=condition=Ready pod --field-selector=status.phase!=Failed -l "app.kubernetes.io/instance=$1" >/dev/null
 }
 # restarts <release>: the containers' restart count, summed.
 restarts() {
-	kc get pods -l "app.kubernetes.io/instance=$1" \
+	kc get pods --field-selector=status.phase!=Failed -l "app.kubernetes.io/instance=$1" \
 		-o jsonpath='{range .items[*]}{range .status.containerStatuses[*]}{.restartCount}{" "}{end}{end}' |
 		awk '{ for (i = 1; i <= NF; i++) s += $i } END { print s + 0 }'
 }
 
+kc delete pod --field-selector=status.phase=Failed >/dev/null 2>&1 || true
 if kc get secret artio-orchestra-postgres-auth >/dev/null 2>&1; then
 	db_pass=$(kc get secret artio-orchestra-postgres-auth -o 'jsonpath={.data.password}' | base64 -d)
 else

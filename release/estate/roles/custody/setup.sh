@@ -61,6 +61,8 @@ STATE=/var/lib/tokenization
 RUN=/run/tokenization
 BIN=$XOGTA_INSTALL_DIR/current/bin
 
+OF_VAULT=custody
+vault_opening custody /var/lib/vault/core
 tls_prepare
 
 step "packages"
@@ -806,18 +808,21 @@ RestrictAddressFamilies=AF_INET AF_INET6
 WantedBy=multi-user.target
 EOF
 
-systemctl restart xogta-vault-unseal.service
-for s in hmacsvc vaultsvc tokenize gateway; do
-	systemctl restart "xogta-tok-$s.service"
-	sleep 2
-done
-
+# Before the vault opens: nothing after that installs a package or moves what it needs.
 step "metrics"
 metrics_node
 metrics_postgres "postgresql://tok_app:$PG_APP_PASS@localhost:$PG_PORT/tokenization?sslmode=verify-full&sslrootcert=$TLS/ca.pem"
 
 step "firewall"
 fw_apply "$TRANSPORT" "$PRIVATE_CIDR" "${SSH_PORT:-22}" "$MESH_PORT"
+
+step "open"
+vault_opens custody
+systemctl restart xogta-vault-unseal.service
+for s in hmacsvc vaultsvc tokenize gateway; do
+	systemctl restart "xogta-tok-$s.service"
+	sleep 2
+done
 
 step "ready"
 for probe in 9464:gateway 9465:vaultsvc 9466:tokenize; do

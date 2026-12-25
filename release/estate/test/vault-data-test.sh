@@ -12,12 +12,12 @@
 # parts, and systemctl and curl are stand-ins.
 set -eu
 HERE=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
-box=$(docker run -d ubuntu:24.04 sleep 3600)
+box=$(docker run -d --init ubuntu:24.04 sleep 3600)
 trap 'docker rm -f -v "$box" >/dev/null' EXIT
 docker cp -q "${1:-$HERE/..}" "$box:/estate"
-docker cp -q "$HERE/vault-data-box.sh" "$box:/box.sh"
+docker cp -q "$HERE" "$box:/test"
 # The binary alone; the image is the one the vaults' own tests use.
 v=$(docker create hashicorp/vault@sha256:dfa48c2fa2b0099ccb47681ec5c4804bf5aec9d6879ecfee07ad4b92a5427ad6)
 docker cp -q "$v:/bin/vault" - | docker exec -i "$box" tar -xf - -C /usr/local/bin
 docker rm -v "$v" >/dev/null
-docker exec "$box" sh /box.sh
+docker exec "$box" sh /test/vault-data-box.sh

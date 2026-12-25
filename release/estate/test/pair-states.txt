@@ -1,0 +1,49 @@
+# A vault's two sides: every state, and what each command does in it.
+#
+# This is the input of pair-states-test.sh, which makes each state with real clusters.
+# A is the vault host's cluster, B the standby host's. V is the vault's side.
+#
+#   settle   V is the primary that the vault uses, the other its synchronous standby
+#   switch   the other side takes over, and then the same
+#   refuse   nothing is changed: what ran still runs, with its rows. The command that is
+#            printed is then run, and what that one prints, until the pair is in order
+#            with all rows: three commands at most
+#   hand     nothing is changed, and what is printed is for a person: each side's rows, and
+#            what to keep. "verify" fails and says the same
+#
+# state | what it is | V after | rows after | install | promote | rejoin
+order | a pair in order | A | 100 | settle | switch | settle
+standby_stopped | B is stopped, and A has rows since | A | 150 | settle | refuse | settle
+standby_lost_connection | B runs and does not reach A | A | 150 | settle | refuse | settle
+standby_paused | B does not replay | A | 150 | settle | refuse | settle
+standby_with_target | B has a recovery target | A | 100 | settle | refuse | settle
+standby_gone | B has no cluster | A | 100 | settle | refuse | settle
+standby_damaged | B's directory is torn | A | 100 | settle | refuse | settle
+standby_not_mounted | B's directory is not there | A | 100 | hand | hand | hand
+standby_unreachable | B's host does not answer | A | 100 | hand | hand | hand
+primary_stopped | A is stopped | A | 100 | settle | switch | settle
+primary_crashed | A was killed | A | 100 | settle | switch | settle
+primary_crashed_ahead | A was killed with a commit that B did not get | A | 101 | settle | refuse | settle
+both_stopped | as after both hosts were cut | A | 100 | settle | refuse | settle
+primary_damaged | A's directory is torn, B has every row | B | 100 | refuse | switch | refuse
+primary_unreachable | A's host does not answer | - | 100 | hand | hand | hand
+primary_host_replaced | A's host is new, and has none of the vault's keys | B | 100 | hand | hand | hand
+primary_not_mounted | A's directory is not there | - | 100 | hand | hand | hand
+failed_over | B was promoted, A follows it | B | 150 | refuse | switch | settle
+failed_over_unpointed | the same, cut before the services were pointed at B | B | 150 | refuse | settle | settle
+fenced | a promote cut after A was stopped | A | 100 | settle | switch | settle
+promoted | a promote cut after B was promoted | B | 150 | refuse | settle | settle
+clone_cut | a promote cut in the new copy of A | B | 150 | refuse | settle | settle
+old_primary_back | power failure: B was promoted with A's host down, and A came back | B | 150 | refuse | settle | settle
+old_primary_back_vault_stopped | the same, and B is stopped | B | 150 | refuse | settle | settle
+old_primary_back_with_rows | the same, and A committed a row that B never got | - | 150 | hand | hand | hand
+older_image_standby_stopped | A is from an older image and was not used, B is stopped | B | 200 | refuse | switch | refuse
+older_image | the same, and B runs | B | 200 | refuse | switch | refuse
+older_image_used | A is from an older image and was used, B is stopped | - | 200 | hand | hand | hand
+older_image_log_lost | the same, and B ran: it answers and could not start again | - | 200 | hand | hand | hand
+older_image_log_lost_stopped | the same, and B was stopped since | - | 0 | hand | hand | hand
+both_used | two primaries that both took rows | - | 150 | hand | hand | hand
+promotion_cut | a promotion killed late: two primaries on one timeline | - | 100 | refuse | refuse | refuse
+two_standbys | no primary | - | 100 | refuse | refuse | refuse
+two_databases | B is a copy of another database | - | 100 | hand | hand | hand
+never_opened | a first install cut before the vault opened, A torn | A | 0 | settle | refuse | refuse

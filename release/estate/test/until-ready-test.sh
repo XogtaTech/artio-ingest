@@ -24,3 +24,16 @@ if until_ready 2 never wait; then echo "FAIL never ready, reported ready"; exit 
 echo "ok   pods that never become ready still fail"
 grep -q 'until_ready "$2" kc wait' "$HERE/../roles/orchestra/setup.sh" || { echo "FAIL the orchestra role does not use it"; exit 1; }
 echo "ok   the orchestra role waits with it"
+# An evicted pod stays listed for good.
+grep -q 'kc wait .*--field-selector=status.phase!=Failed' "$HERE/../roles/orchestra/setup.sh" || { echo "FAIL the orchestra role waits for pods that k3s has ended"; exit 1; }
+echo "ok   and not for a pod that k3s has ended"
+# What "estate.sh status" says of them.
+T=$(mktemp -d); trap 'rm -rf "$T"' EXIT; mkdir "$T/bin"; cd "$T"
+printf 'ESTATE_NAME=lab\nVERSION=1\nTRANSPORT=vlan\nHOSTS="\nor orchestra 203.0.113.1 10.0.0.1\n"\n' >estate.inventory
+printf '#!/bin/sh\ncase $* in *k3s* ) shift 3; sh -c "$*" ;; esac\n' >bin/ssh
+printf '#!/bin/sh\ncat "%s/pods"\n' "$T" >bin/k3s; printf '#!/bin/sh\nprintf 200\n' >bin/curl; chmod +x bin/*; PATH=$T/bin:$PATH
+printf 'm-1 Failed  \nm-2 Failed False 33, \nm-3 Running True 0, 0, \n' >pods; sh "$HERE/../estate.sh" status >out 2>&1
+[ "$(grep -c 'NOT HEALTHY' out) $(grep -c '^  2 pod(s) that k3s ended' out) $(grep -c 'pod m-3 Running ready=True restarts=0$' out)" = "0 1 1" ] || { echo "FAIL status, of pods that were replaced:"; cat out; exit 1; }
+printf 'm-1 Failed  \n' >pods; sh "$HERE/../estate.sh" status >out 2>&1
+grep -q 'no pod is running or starting  <- NOT HEALTHY' out || { echo "FAIL status, when none runs:"; cat out; exit 1; }
+echo "ok   status counts them, and says so when nothing took their place"

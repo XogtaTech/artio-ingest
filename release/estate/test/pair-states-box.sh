@@ -1,0 +1,140 @@
+#!/bin/sh
+# The inside of pair-states-test.sh.
+. /test/vault-box.sh
+D=/var/lib/postgresql/$PG_VERSION P=/srv/pg/postgresql/$PG_VERSION
+KEEP=/saved; mkdir -p $KEEP
+stop() { pg_ctlcluster $PG_VERSION "$1" stop -m "${2:-fast}" >/dev/null 2>&1; }
+start() { pg_ctlcluster $PG_VERSION "$1" start >/dev/null 2>&1; }
+here() { su postgres -c "PGOPTIONS='-c synchronous_commit=local' psql -p $1 -d keyring -qtAc \"$2\"" 2>/dev/null; }
+until_rows() { n=0; until [ "$(rows "$1")" = "$2" ] || [ $n -gt 40 ]; do n=$((n + 1)); sleep 0.25; done; }
+up() { [ "$(q "$1" 'SELECT 1')" = 1 ]; }
+save() { rm -rf "$KEEP/$1"; mkdir -p "$KEEP/$1"; for d in /srv/pg /etc/postgresql /var/lib/postgresql/$PG_VERSION /etc/xogta; do mkdir -p "$KEEP/$1$(dirname "$d")"; cp -a "$d" "$KEEP/$1$d"; done; }
+restore() {
+	pkill -KILL -u postgres postgres 2>/dev/null; while pgrep -u postgres postgres >/dev/null; do sleep 0.1; done
+	rm -f /tmp/unreachable /var/run/postgresql/.s.PGSQL.*; rm -rf /work/estate-state/.[a-z]*
+	for d in /srv/pg /etc/postgresql /var/lib/postgresql/$PG_VERSION /etc/xogta; do rm -rf "$d"; cp -a "$KEEP/$1$d" "$d"; done
+}
+pair() { restore pair; start keyring; start keyring_standby; until_rows 5433 100; n=0; until [ "$(q 5432 "SELECT 1 FROM pg_stat_replication WHERE sync_state = 'sync'")" = 1 ] || [ $n -gt 60 ]; do n=$((n + 1)); sleep 0.25; done; }
+over() { restore over; start keyring_standby; start keyring; until_rows 5432 150; n=0; until [ "$(q 5433 "SELECT 1 FROM pg_stat_replication WHERE sync_state = 'sync'")" = 1 ] || [ $n -gt 60 ]; do n=$((n + 1)); sleep 0.25; done; }
+points() { sed -i "s#@[^/@]*/#@$1/#" /etc/xogta/keyring/dsn; }
+tear() { find "$P/$1/" -type f \( -name PG_VERSION -o -name '1*' \) -exec truncate -s 0 {} +; : >"$P/$1/postgresql.auto.conf"; }
+
+m_order() { pair; }
+m_standby_stopped() { pair; stop keyring_standby; here 5432 'INSERT INTO subject SELECT generate_series(101, 150)'; }
+off_line() { q 5433 "ALTER SYSTEM SET primary_conninfo = 'host=127.0.0.2 port=1'"; q 5433 'SELECT pg_reload_conf()' >/dev/null; sleep 1; }
+m_standby_lost_connection() { pair; off_line; here 5432 'INSERT INTO subject SELECT generate_series(101, 150)'; }
+m_standby_paused() { pair; q 5433 'SELECT pg_wal_replay_pause()' >/dev/null; here 5432 'INSERT INTO subject SELECT generate_series(101, 150)'; sleep 1; }
+m_standby_with_target() { pair; stop keyring_standby; echo "recovery_target_action = 'promote'" >>$P/keyring_standby/postgresql.auto.conf; }
+m_standby_gone() { pair; drop keyring_standby; }
+m_standby_damaged() { pair; stop keyring_standby; tear keyring_standby; }
+m_standby_not_mounted() { pair; stop keyring_standby; mv $P/keyring_standby /tmp/away; }
+m_standby_unreachable() { pair; echo 127.0.0.3 >/tmp/unreachable; }
+m_primary_stopped() { pair; stop keyring; }
+m_primary_crashed() { pair; stop keyring immediate; }
+m_primary_crashed_ahead() { pair; off_line; here 5432 'INSERT INTO subject VALUES (101)'; stop keyring immediate; }
+m_both_stopped() { pair; stop keyring; stop keyring_standby; }
+m_primary_damaged() { pair; stop keyring immediate; tear keyring; }
+m_primary_unreachable() { pair; stop keyring; echo 127.0.0.2 >/tmp/unreachable; }
+m_primary_host_replaced() { pair; drop keyring; rm -f /etc/xogta/keyring/* /etc/xogta/keyring*.env; }
+m_primary_not_mounted() { pair; stop keyring; mv $P/keyring /tmp/away; }
+m_failed_over() { over; }
+m_failed_over_unpointed() { over; points localhost:5432; }
+m_fenced() { pair; stop keyring; }
+promoted() { pair; stop keyring; pg_ctlcluster $PG_VERSION keyring_standby promote; n=0; until [ "$(q 5433 'SELECT pg_is_in_recovery()')" = f ]; do sleep 0.2; done; here 5433 'INSERT INTO subject SELECT generate_series(101, 150)'; }
+m_promoted() { promoted; }
+m_clone_cut() { promoted; pg_dropcluster $PG_VERSION keyring 2>/dev/null; rm -rf $D/keyring $P/keyring; mkdir -p $P/keyring.cloning/base; chown -R postgres $P/keyring.cloning; pg_createcluster $PG_VERSION keyring -p 5432 >/dev/null; }
+lost_power() { pair; stop keyring immediate; echo 127.0.0.2 >/tmp/unreachable; must estate promote keyring --old-primary-is-down=powered-off; rm /tmp/unreachable; here 5433 'INSERT INTO subject SELECT generate_series(101, 150)'; }
+m_old_primary_back() { lost_power; start keyring; sleep 1; }
+m_old_primary_back_vault_stopped() { lost_power; stop keyring_standby; start keyring; sleep 1; }
+m_old_primary_back_with_rows() { pair; off_line; here 5432 'INSERT INTO subject VALUES (901)'; stop keyring immediate; echo 127.0.0.2 >/tmp/unreachable; must estate promote keyring --old-primary-is-down=powered-off; rm /tmp/unreachable; here 5433 'INSERT INTO subject SELECT generate_series(101, 150)'; start keyring; sleep 1; }
+newer() { pair; stop keyring; rm -rf /tmp/older; cp -a $P/keyring /tmp/older; start keyring; sleep 1; n=0; until [ "$(q 5432 "SELECT 1 FROM pg_stat_replication WHERE sync_state = 'sync'")" = 1 ] || [ $n -gt 60 ]; do n=$((n + 1)); sleep 0.25; done; q 5432 'INSERT INTO subject SELECT generate_series(101, 200)'; until_rows 5433 200; }
+older() { stop keyring; rm -rf $P/keyring; mv /tmp/older $P/keyring; start keyring; }
+used() { here 5432 'INSERT INTO subject SELECT generate_series(301, 320)'; here 5432 'CREATE TABLE more AS SELECT generate_series(1, 20000)' >/dev/null; }
+m_older_image_standby_stopped() { newer; stop keyring_standby; older; }
+m_older_image() { newer; older; sleep 1; }
+m_older_image_used() { newer; stop keyring_standby; older; used; }
+m_older_image_log_lost() { newer; older; used; sleep 7; }
+m_older_image_log_lost_stopped() { m_older_image_log_lost; stop keyring_standby; }
+m_both_used() { promoted; start keyring; sleep 1; here 5432 'INSERT INTO subject SELECT generate_series(301, 320)'; }
+m_promotion_cut() { pair; stop keyring; stop keyring_standby; rm $P/keyring_standby/standby.signal; start keyring; }
+m_two_standbys() { pair; stop keyring; touch $P/keyring/standby.signal; start keyring; }
+m_two_databases() { pair; drop keyring_standby; pg_createcluster $PG_VERSION keyring_standby -p 5433 -d $P/keyring_standby >/dev/null; touch $P/keyring_standby/standby.signal; }
+m_never_opened() { pair; stop keyring; stop keyring_standby; for p in 5432; do :; done; start keyring; here 5432 'TRUNCATE subject' ; start keyring_standby; sleep 1; stop keyring immediate; tear keyring; : >/etc/xogta/opening-keyring; }
+
+# seen: what runs, and with which rows.
+seen() { for p in 5432 5433; do printf '%s ' "$(q $p 'SELECT pg_is_in_recovery()')$(rows $p)"; done; }
+# ended <side> <rows>: a pair in order there, with the services on it, and each row on both.
+ended() {
+	if [ "$1" = B ]; then p=5433 s=5432 h=127.0.0.3:5433; else p=5432 s=5433 h=localhost:5432; fi
+	n=0; until [ "$(rows $s)" = "$2" ] || [ $n -gt 20 ]; do n=$((n + 1)); sleep 0.25; done
+	[ "$(q $p 'SELECT pg_is_in_recovery()')/$(q $s 'SELECT pg_is_in_recovery()')" = f/t ] && [ "$(rows $p)/$(rows $s)" = "$2/$2" ] &&
+		[ "$(q $p "SELECT count(*) FROM pg_stat_replication WHERE sync_state = 'sync'")" = 1 ] && grep -q "@$h/" /etc/xogta/keyring/dsn
+}
+now() { echo "rows $(rows 5432)/$(rows 5433), in recovery $(q 5432 'SELECT pg_is_in_recovery()')/$(q 5433 'SELECT pg_is_in_recovery()'), dsn $(sed 's/.*@\([^/]*\).*/\1/' /etc/xogta/keyring/dsn 2>/dev/null)"; }
+advice() { grep -a '^error:' /tmp/out | tail -n 1 | grep -o 'estate.sh [a-z-]* keyring[^,.;(]*\|estate.sh install' | head -n 1 | sed -e 's/^estate.sh //' -e 's/ or --to=.*//' -e 's/ to fail back.*//' -e 's/ *$//'; }
+run() { # run <state> <what> <V> <rows> <command> <does>
+	name="$1: $5"; "m_$1"; was=$(seen); cmd="$5 keyring"; [ "$5" != install ] || cmd=install
+	v=$3; if [ "$6" = switch ] && [ "$1" != primary_damaged ] && [ "${1#older}" = "$1" ]; then case $3 in A ) v=B ;; B ) v=A ;; esac; fi
+	rc=0; estate $cmd || rc=$?
+	case $6 in
+	settle | switch )
+		if [ $rc = 0 ] && ended "$v" "$4"; then ok "$name: ${6}s"; else bad "$name: want $6, with $4 rows and $v the primary; exit $rc, $(now)"; fi ;;
+	refuse | hand )
+		if [ $rc = 0 ]; then bad "$name: it went through; $(now)"; return; fi
+		if [ "$(seen)" != "$was" ]; then bad "$name: refused, and what ran was '$was' and is '$(seen)'"; return; fi
+		if [ "$6" = hand ]; then
+			told=$(grep -a '^error:' /tmp/out | tail -n 1)
+			if estate verify; then bad "$name: verify finds nothing wrong"; return; fi
+			"h_$1" "$told" && ok "$name: refuses, and what it says to do by hand helps" || { echo "$told" >>/tmp/out; bad "$name: what it says to do by hand; $(now)"; }
+			return
+		fi
+		steps=""; for i in 1 2 3; do
+			next=$(advice); [ -n "$next" ] || break; steps="$steps, $next"; rc=0; estate $next || rc=$?
+			[ $rc != 0 ] || break
+		done
+		if { ended A "$4" || ended B "$4"; }; then ok "$name: refuses, and what is printed ends in order$steps"; else bad "$name: after$steps it is not in order: exit $rc, $(now)"; fi ;;
+	esac
+}
+# What a person does, as the message says.
+mounts() { case $1 in *"disk mounted"* ) ;; * ) return 1 ;; esac; mv /tmp/away "$P/$2"; estate rejoin keyring && ended A 100; }
+h_standby_not_mounted() { mounts "$1" keyring_standby; }
+h_primary_not_mounted() { mounts "$1" keyring; }
+h_standby_unreachable() { case $1 in *"Bring kr-sb up"* ) ;; * ) return 1 ;; esac; rm /tmp/unreachable; estate rejoin keyring && ended A 100; }
+h_primary_unreachable() {
+	case $1 in *"--old-primary-is-down=powered-off"* ) ;; * ) return 1 ;; esac
+	estate promote keyring --old-primary-is-down=powered-off || return 1
+	[ "$(q 5433 'SELECT pg_is_in_recovery()')" = f ] && grep -q "powered-off" /work/estate-state/fence-audit.log || return 1
+	rm /tmp/unreachable; estate rejoin keyring && ended B 100
+}
+h_primary_host_replaced() { case $1 in *"Losing a vault host"* ) [ "$(rows 5433)" = 100 ] ;; * ) false ;; esac; }
+h_two_databases() { case $1 in *"two different databases"* ) [ "$(rows 5432)" = 100 ] ;; * ) false ;; esac; }
+# by_hand <message> <words it has to say> <the other cluster> <its host> <V> <rows>
+by_hand() {
+	case $1 in *"$2"* ) ;; * ) echo "it does not say: $2" >>/tmp/out; return 1 ;; esac
+	how=$(printf '%s\n' "$1" | sed -n 's/.*: \(pg_ctlcluster [0-9]* CLUSTER stop.*pg_dropcluster [0-9]* CLUSTER\)\. .*/\1/p'); [ -n "$how" ] || return 1
+	sh -c "$(printf '%s' "$how" | sed "s/CLUSTER/$3/g")" >>/tmp/out 2>&1 || return 1
+	[ -d "$P/$3.kept" ] || return 1
+	estate verify; next=$(grep -ao 'estate.sh [a-z-]* keyring' /tmp/out | head -n 1 | cut -d' ' -f2-)
+	[ -n "$next" ] && estate $next && ended "$4" "$5" && [ -d "$P/$3.kept" ]
+}
+h_old_primary_back_with_rows() { by_hand "$1" "1 rows in subject" keyring B 150; }
+h_older_image_used() { by_hand "$1" "20 rows in subject" keyring B 200; }
+h_both_used() { by_hand "$1" "20 rows in subject" keyring B 150; }
+h_older_image_log_lost() {
+	case $1 in *"Do not stop or restart keyring_standby"* ) ;; * ) return 1 ;; esac
+	dump=$(printf '%s\n' "$1" | sed -n 's/.*2\. on kr-sb: \(.*\.dump\)  Then.*/\1/p'); [ -n "$dump" ] || return 1
+	sh -c "$dump" >>/tmp/out 2>&1 && [ "$(pg_restore -f - -a -t subject /root/keyring-keyring_standby.dump | grep -c '^[0-9]')" = 200 ] && [ "$(rows 5433)" = 200 ]
+}
+h_older_image_log_lost_stopped() { case $1 in *"Do not start keyring_standby"* ) ! up 5433 ;; * ) false ;; esac; }
+
+fresh; save pair
+must estate promote keyring; q 5433 'INSERT INTO subject SELECT generate_series(101, 150)'; until_rows 5432 150; save over
+grep -v '^#' /test/pair-states.txt | while IFS='|' read -r st what v r i p j; do
+	[ -n "$st" ] || continue
+	set -- "$(echo $st)" "$what" "$(echo $v)" "$(echo $r)" "$(echo $i)" "$(echo $p)" "$(echo $j)"
+	case " ${ONLY_STATES:-$1} " in *" $1 "* ) ;; * ) continue ;; esac
+	run "$1" "$2" "$3" "$4" install "$5" </dev/null
+	run "$1" "$2" "$3" "$4" promote "$6" </dev/null
+	run "$1" "$2" "$3" "$4" rejoin "$7" </dev/null
+done 2>&1 | tee /tmp/results
+! grep -q '^FAIL' /tmp/results

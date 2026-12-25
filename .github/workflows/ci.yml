@@ -486,6 +486,9 @@ jobs:
       # A bucket an earlier install made is not a failure; none at all is.
       - name: the target's bucket is there, or the install fails
         run: release/estate/test/bucket-ready-test.sh
+      # The packages' own ARGS="" won over the address they were given.
+      - name: the metrics exporters listen on the estate address alone
+        run: sudo release/estate/test/exporters-address-test.sh
       # After a restart the tunnel can come up after the database.
       - name: Postgres and a daemon answer on an estate address that comes up late
         run: sudo release/estate/test/boot-address-test.sh
