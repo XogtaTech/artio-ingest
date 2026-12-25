@@ -1461,17 +1461,22 @@ pg_same_wal() {
 	sw_name() { printf '%08X%08X%08X' "$1" "$(($2 / (4294967296 / sw_size)))" "$(($2 % (4294967296 / sw_size)))"; }
 	sw_file=$(sw_name "$2" $((sw_last / sw_size)))
 	sw_dir=$(mktemp -d) || { sw_why="its WAL could not be compared: no directory could be made in ${TMPDIR:-/tmp}"; return 1; }
+	# The last two: the last can have begun a moment ago, and be the same in two histories.
+	sw_n=$((sw_last / sw_size)) sw_back=2; [ "$sw_n" -ge 3 ] || sw_back=1 # it takes no segment 0 for one
 	# pg_receivewal goes on after the last segment it finds, and ends when it has more
 	# than it was asked for.
-	truncate -s "$sw_size" "$sw_dir/$(sw_name "$2" $((sw_last / sw_size - 1)))"
+	truncate -s "$sw_size" "$sw_dir/$(sw_name "$2" $((sw_n - sw_back)))"
 	chown -R postgres "$sw_dir"
 	sw_tries=${PG_BASEBACKUP_TRIES:-60} sw_all=yes
 	until
-		su postgres -c "PGPASSFILE=$6 PGCONNECT_TIMEOUT=5 timeout 60 /usr/lib/postgresql/$PG_VERSION/bin/pg_receivewal -D $sw_dir -n --no-sync \
+		${SW_RUN:-su postgres -c} "PGPASSFILE=$6 PGCONNECT_TIMEOUT=5 timeout 60 /usr/lib/postgresql/$PG_VERSION/bin/pg_receivewal -D $sw_dir -n --no-sync \
 			-E $(printf '%X/%X' $((sw_last / 4294967296)) $((sw_last % 4294967296))) \
 			-d 'host=$4 port=$5 user=replicator sslmode=verify-full sslrootcert=/etc/xogta/tls/ca.pem'" >"$sw_dir/err" 2>&1
 	do
 		# An install restarts the primary at this moment. WAL that is gone stays gone.
+		if [ "$sw_back" = 2 ] && grep -q 'already been removed' "$sw_dir/err"; then
+			sw_back=1; rm -f "$sw_dir"/0*; truncate -s "$sw_size" "$sw_dir/$(sw_name "$2" $((sw_n - 1)))"; chown -R postgres "$sw_dir"; continue
+		fi
 		sw_tries=$((sw_tries - 1))
 		if [ "$sw_tries" -le 0 ] || grep -q 'already been removed' "$sw_dir/err"; then sw_all=no; break; fi
 		say "  waiting for $4:$5 to send WAL to compare ($(tail -n 1 "$sw_dir/err" | cut -c1-90))"
@@ -1483,9 +1488,15 @@ pg_same_wal() {
 	if grep -q 'already been removed' "$sw_dir/err"; then
 		sw_ok=1 sw_why="that primary no longer has the WAL that would show that this one follows it"
 	elif [ "$sw_all" = no ] || [ ! -e "$sw_got" ]; then
-		sw_ok=1 sw_why="its WAL could not be fetched to compare: $(tail -n 1 "$sw_dir/err" | cut -c1-200)"
+		# On a full disk there is no room for what it said either.
+		sw_ok=1 sw_why=$(tail -n 1 "$sw_dir/err" | cut -c1-200)
+		[ "$(df -Pk "$sw_dir" | awk 'NR == 2 { print $4 }')" -ge $((sw_size / 1024)) ] || sw_why="No space left in ${TMPDIR:-/tmp}"
+		sw_why="its WAL could not be fetched to compare: ${sw_why:-it said nothing}"
 	else
 		sw_said=$(cmp -n $((sw_last % sw_size + 1)) "$sw_got" "$1/pg_wal/$sw_file" 2>&1) || sw_rc=$?
+		# The one before it, where both have it on this timeline.
+		sw_file=$(sw_name "$2" $((sw_n - 1)))
+		if [ "$sw_rc" = 0 ] && [ "$sw_back" = 2 ] && [ -e "$1/pg_wal/$sw_file" ]; then sw_said=$(cmp "$sw_dir/$sw_file" "$1/pg_wal/$sw_file" 2>&1) || sw_rc=$?; fi
 		case $sw_rc in 0 ) ;; 1 ) sw_ok=1 sw_why="the two have gone separate ways" ;; * ) sw_ok=1 sw_why="the two logs could not be compared: $sw_said" ;; esac
 	fi
 	rm -rf "$sw_dir"
@@ -1583,7 +1594,7 @@ pg_may_replace() {
 pg_keeps() {
 	pg_tune "$1" standby
 	pg_heal "$1"
-	pg_conninfo "$(pg_data_of "$1")"
+	pg_conninfo "$1" "$(pg_data_of "$1")"
 	pg_ctlcluster "$PG_VERSION" "$1" reload >/dev/null 2>&1 || pg_ctlcluster "$PG_VERSION" "$1" start >/dev/null 2>&1 || true
 	ke_port=$(pg_port_of "$1") ke_n=0
 	until [ "$(su postgres -c "psql -p $ke_port -Atqc 'SELECT status FROM pg_stat_wal_receiver'" 2>/dev/null)" = streaming ]; do
@@ -1735,7 +1746,7 @@ pg_create_standby() {
 	rm -rf "${clone:?}/$FORK_KEPT"
 
 	pg_tune "$cluster" standby
-	pg_conninfo "$clone"
+	pg_conninfo "$cluster" "$clone"
 	# All of it is on the disk before it gets its name.
 	sync
 	mv -T "$clone" "$place"
@@ -1785,16 +1796,249 @@ pg_comes_up() {
 	pg_in_force "$1"
 }
 
-# pg_conninfo <data directory>: whom pg_create_standby's cluster follows. Appended by this
+# pg_conninfo <cluster> <data directory>: whom pg_create_standby's cluster follows. This is
+# the one place that writes the setting; "cut-off" in estate.sh empties it. Appended by this
 # shell, not through su -c: the password must not be on a command line. -R wrote one that
 # names a passfile that is gone; the last line counts.
+#
+# Where the gate below is on, the setting names the gate's file and holds no password.
 pg_conninfo() {
-	put_output "$1/postgresql.auto.conf" 0600 postgres:postgres pg_conninfo_lines "$1/postgresql.auto.conf"
+	ci_how="password=$replpass"
+	if pg_gated "$1"; then gate_peer "$1"; ci_how="passfile=$(gate_file "$1")"; fi
+	put_output "$2/postgresql.auto.conf" 0600 postgres:postgres pg_conninfo_lines "$2/postgresql.auto.conf"
 }
 pg_conninfo_lines() {
 	grep -v '^primary_conninfo = ' "$1" || true
-	printf "primary_conninfo = 'host=%s port=%s user=replicator password=%s application_name=standby1 sslmode=verify-full sslrootcert=/etc/xogta/tls/ca.pem'\n" \
-		"$primary_host" "$primary_port" "$replpass"
+	printf "primary_conninfo = 'host=%s port=%s user=replicator %s application_name=standby1 sslmode=verify-full sslrootcert=/etc/xogta/tls/ca.pem'\n" \
+		"$primary_host" "$primary_port" "$ci_how"
+}
+
+# --------------------------------------------------------- the gate of a standby --
+#
+# A vault host that is brought back from an older image boots with its services. Its standby
+# is connected again within seconds, and that primary writes its log over the one that the
+# standby's newer rows need. An older image has none of this release's scripts, so the
+# standby looks for itself, before every connection.
+#
+# Its primary_conninfo names a password file in /run, which Postgres reads at each attempt.
+# A unit on this host, xogta-standby-gate@<cluster>, puts it there once it has seen that the
+# primary has all that this standby has, and takes it away as soon as the stream is up. After
+# a boot there is none, so the gate is closed without anybody closing it. A stream that is up
+# is left alone. The unit runs on both hosts and does nothing beside a primary.
+
+gate_conf() { echo "/etc/xogta/gate-$1"; }
+gate_dir() { echo "/run/xogta-gate/$1"; }
+gate_file() { echo "$(gate_dir "$1")/pass"; }
+GATE_BIN=/usr/local/lib/xogta/standby-gate.sh
+
+# pg_gated <cluster>: whether the gate is on here. It is a file, so that a copy made by
+# promote or rejoin is behind it as well.
+pg_gated() { [ -e "$(gate_conf "$1").on" ] && [ -x "$GATE_BIN" ]; }
+
+# gate_peer <cluster>: whom the gate asks, and as whom. For root alone.
+gate_peer() {
+	printf '%s:%s:replication:replicator:%s\n' "$primary_host" "$primary_port" "$replpass" | put_file "$(gate_conf "$1").pass" 0600 root:root
+	printf 'GATE_HOST=%s\nGATE_PORT=%s\n' "$primary_host" "$primary_port" | put_file "$(gate_conf "$1").peer" 0600 root:root
+}
+
+# gate_close <cluster>; gate_open <cluster>: the file, which postgres alone can read, in a
+# directory that is its own.
+gate_close() { rm -f "$(gate_file "$1")" "$(gate_file "$1").new"; }
+gate_open() {
+	install -d -m 0755 /run/xogta-gate
+	install -d -o postgres -g postgres -m 0700 "$(gate_dir "$1")"
+	(umask 077; cat "$(gate_conf "$1").pass" >"$(gate_file "$1").new") &&
+		chown postgres:postgres "$(gate_file "$1").new" && mv -f "$(gate_file "$1").new" "$(gate_file "$1")"
+}
+# gate_says <cluster> <what>: for verify and status, and in the journal when it changes.
+gate_says() {
+	[ "$(cat "/run/xogta-gate/$1.state" 2>/dev/null)" != "$2" ] || return 0
+	printf '%s\n' "$2" >"/run/xogta-gate/$1.state.new" && mv -f "/run/xogta-gate/$1.state.new" "/run/xogta-gate/$1.state"
+	echo "$1: $2"
+}
+
+# gate_ask <command>: of the primary, as the standby would.
+gate_ask() {
+	PGPASSFILE="$ga_conf.pass" PGCONNECT_TIMEOUT=3 psql -Atqc "$1" "host=$GATE_HOST port=$GATE_PORT user=replicator dbname=replication replication=true sslmode=verify-full sslrootcert=/etc/xogta/tls/ca.pem" 2>&1
+}
+# gate_where <cluster>: ga_tl and ga_end, how far this standby's own log goes. A standby that
+# answers is asked: what it has received and what it has replayed, the later of the two. Its
+# files say the same, and reading them takes minutes when the last checkpoint is far back.
+# They are read only for one that takes no connection (GATE_FILES=yes).
+gate_where() {
+	ga_data=$(pg_data_of "$1") && ga_port=$(pg_port_of "$1") && [ -n "$ga_port" ] || { GATE_WHY="where this standby's files are could not be read"; return 1; }
+	if [ "${GATE_FILES:-no}" = yes ]; then
+		ga_at=$(pg_position "$ga_data" "$ga_port") || { GATE_WHY="how far this standby goes could not be read"; return 1; }
+		ga_tl=${ga_at%% *} ga_did=${ga_at##* } ga_end=${ga_at#* }; ga_end=$(later "${ga_end% *}" "$ga_did"); return 0
+	fi
+	ga_at=$(su postgres -c "psql -p $ga_port -Atq -F ' ' -c 'SELECT coalesce(pg_last_wal_replay_lsn()::text, chr(45)), coalesce(pg_last_wal_receive_lsn()::text, chr(45))'" 2>/dev/null) || ga_at=""
+	# Postgres sets the second once it has read all the log it has, and asks for more.
+	case $ga_at in "" ) GATE_WHY="this standby does not answer"; return 1 ;; *-* ) GATE_WHY="this standby still reads its own log"; return 1 ;; esac
+	ga_end=$(later "${ga_at% *}" "${ga_at#* }")
+	ga_tl=""
+	for ga_h in $(find "$ga_data/pg_wal" -maxdepth 1 -name '*.history' | sort -r); do
+		ga_from=$(awk '$1 ~ /^[0-9]+$/ { at = $2 } END { print at }' "$ga_h")
+		[ -z "$ga_from" ] || [ "$(later "$ga_from" "$ga_end")" = "$ga_from" ] || { ga_tl=$(printf '%d' "0x$(basename "$ga_h" .history)"); break; }
+	done
+	[ -n "$ga_tl" ] || ga_tl=$(pg_control "$ga_data" | sed -n "s/^Latest checkpoint's TimeLineID: *//p")
+	[ -n "$ga_tl" ] || { GATE_WHY="which history this standby is of could not be read"; return 1; }
+}
+# gate_check <cluster>: whether the primary has all that this standby has. GATE_WHY says why
+# not. The two are compared at this standby's own end, however far the primary is.
+gate_check() {
+	ga_conf=$(gate_conf "$1")
+	[ -s "$ga_conf.pass" ] && [ -s "$ga_conf.peer" ] || { GATE_WHY="this host has no password for the primary; run estate.sh rejoin"; return 1; }
+	# shellcheck disable=SC1090 # written by gate_peer
+	. "$ga_conf.peer"
+	gate_where "$1" || return 1
+	ga_is=$(gate_ask IDENTIFY_SYSTEM) || {
+		case $ga_is in
+			*"password authentication failed"* | *"no password supplied"* ) GATE_WHY="the primary refuses its password; run estate.sh rejoin" ;;
+			*certificate* | *SSL* ) GATE_WHY="the primary's certificate is refused ($(printf '%s\n' "$ga_is" | tail -n 1 | cut -c1-160)); run estate.sh push and install" ;;
+			*pg_hba* ) GATE_WHY="the primary admits no standby from here (its pg_hba.conf); run estate.sh rejoin" ;;
+			* ) GATE_WHY="the primary at $GATE_HOST:$GATE_PORT does not answer" ;;
+		esac
+		return 1
+	}
+	ga_own=$(pg_control "$ga_data" | sed -n 's/^Database system identifier: *//p')
+	[ -n "$ga_own" ] || { GATE_WHY="which database this standby is could not be read"; return 1; }
+	[ "${ga_is%%|*}" = "$ga_own" ] || { GATE_WHY="the primary at $GATE_HOST:$GATE_PORT is another database"; return 1; }
+	[ "$(gate_ask 'SHOW in_hot_standby')" = off ] || { GATE_WHY="the database at $GATE_HOST:$GATE_PORT is no primary"; return 1; }
+	ga_ptl=$(printf '%s' "$ga_is" | cut -d'|' -f2) ga_lsn=$(printf '%s' "$ga_is" | cut -d'|' -f3)
+	ga_ends=$ga_lsn
+	if [ "$ga_ptl" != "$ga_tl" ]; then
+		ga_hist=$(gate_ask "TIMELINE_HISTORY $ga_ptl") || { GATE_WHY="the primary did not say what its history is"; return 1; }
+		ga_ends=$(printf '%s\n' "$ga_hist" | sed 's/^[^|]*|//' | awk -v t="$ga_tl" '$1 == t { print $2 }')
+	fi
+	if [ -z "$ga_ends" ] || [ "$(later "$ga_ends" "$ga_end")" != "$ga_ends" ]; then
+		GATE_WHY="the primary is behind this standby, as after an older image (timeline and position $ga_ptl $ga_lsn there, $ga_tl $ga_end here). Run estate.sh verify, which says how to go on"; return 1
+	fi
+	if [ "$ga_ptl" = "$ga_tl" ]; then
+		ga_diff=$(SW_RUN='sh -c' PG_BASEBACKUP_TRIES=1; pg_same_wal "$ga_data" "$ga_tl" "$ga_end" "$GATE_HOST" "$GATE_PORT" "$ga_conf.pass" >/dev/null || echo "$sw_why")
+		case $ga_diff in
+			"" ) ;;
+			*"No space left"* | *"no directory could be made"* ) GATE_WHY="${TMPDIR:-/tmp} on this host is full, so the primary's log could not be compared; make room there"; return 1 ;;
+			* ) GATE_WHY="$ga_diff. Run estate.sh verify, which says how to go on"; return 1 ;;
+		esac
+	fi
+	GATE_WHY=""
+}
+# gate_around <cluster>: when the standby connects without the gate, why.
+gate_around() {
+	ge_f=/etc/postgresql/$PG_VERSION/$1/environment
+	! grep -Eq '^[[:space:]]*PGPASSWORD' "$ge_f" 2>/dev/null || echo "NOT IN EFFECT: $ge_f sets PGPASSWORD, so this standby connects to any primary. Take that line out and run: systemctl restart postgresql@$PG_VERSION-$1"
+}
+
+# gate_run <cluster>: what the unit does, for as long as the host runs.
+gate_run() {
+	install -d -m 0755 /run/xogta-gate
+	gate_close "$1"
+	# su writes to the log of logins each time, and this unit asks often.
+	su() { setpriv --reuid="$1" --regid="$1" --init-groups sh -c "$3"; }
+	gate_own() { su postgres -c "psql -p $gr_port -Atq -F ' ' -c \"SELECT pg_is_in_recovery(), CASE current_setting('primary_conninfo') WHEN '' THEN 'cut-off' ELSE 'set' END, (SELECT status || ' ' || pid FROM pg_stat_wal_receiver)\"" 2>/dev/null; }
+	gr_quiet=0 gr_shut=0
+	while :; do
+		gr_port=$(pg_port_of "$1") gr_is="" GATE_FILES=no
+		[ -z "$gr_port" ] || gr_is=$(gate_own) || gr_is=""
+		gr_around=$(gate_around "$1")
+		if [ -n "$gr_is" ]; then gr_quiet=0; else gr_quiet=$((gr_quiet + 1)); fi
+		# One that takes no connection for half a minute may need its primary for that.
+		if [ "$gr_quiet" -ge 60 ] && gr_c=$(pg_lsclusters -h) && printf '%s\n' "$gr_c" | awk -v c="$1" '$2 == c' | grep -q ' online'; then
+			gr_is="t set" GATE_FILES=yes gr_quiet=30
+			! grep -qx "primary_conninfo = ''" "$(pg_data_of "$1")/postgresql.auto.conf" || gr_is="t cut-off"
+		fi
+		case $gr_is in
+			"t set streaming "* )
+				gate_close "$1"; gate_says "$1" "${gr_around:-open: it is connected}"; gr_shut=0
+				# Nothing to do while the process that receives is there.
+				gr_n=0; while kill -0 "${gr_is##* }" 2>/dev/null && [ "$gr_n" -lt 120 ]; do gr_n=$((gr_n + 1)); sleep 0.5; done ;;
+			"t cut-off"* ) gate_close "$1"; gate_says "$1" "closed: this standby is cut off from its primary on purpose"; sleep 2 ;;
+			"t set"* )
+				if [ -n "$gr_around" ]; then gate_close "$1"; gate_says "$1" "$gr_around"; sleep 5
+				elif gate_check "$1"; then
+					gate_says "$1" "open: the primary has all that this standby has"; gr_shut=0
+					gate_open "$1"
+					# Postgres tries every five seconds. A reload has it try now.
+					pg_ctlcluster "$PG_VERSION" "$1" reload >/dev/null 2>&1 || true
+					gr_n=0; until case $(gate_own) in "t set streaming "* ) ;; * ) false ;; esac || [ "$gr_n" -ge 50 ]; do gr_n=$((gr_n + 1)); sleep 0.2; done
+					gate_close "$1"
+				else
+					gate_close "$1"; gate_says "$1" "closed: $GATE_WHY"
+					# Once a second at first, for a primary that restarts.
+					gr_shut=$((gr_shut + 1)); if [ "$gr_shut" -lt 30 ]; then sleep 1; else sleep 5; fi
+				fi ;;
+			f* ) gate_close "$1"; gate_says "$1" "nothing to do: this is the primary"; sleep 2 ;;
+			* )
+				gate_close "$1"; sleep 0.5
+				[ "$gr_quiet" -gt 30 ] || gate_says "$1" "closed: this cluster does not answer" ;; # after that, what its files say
+		esac
+	done
+}
+
+# gate_files <cluster> <lib.sh>: the unit, on both hosts of a vault. It is on from here for
+# a cluster that is made a standby later, by promote or rejoin.
+gate_files() {
+	[ -d /run/systemd/system ] || return 0
+	mkdir -p "$(dirname "$GATE_BIN")"
+	{
+		echo '#!/bin/sh'
+		echo '# Written by the Artio estate installer: lib.sh, and the gate of a standby.'
+		cat "$2"
+		echo '[ ! -r /etc/xogta/estate.conf ] || . /etc/xogta/estate.conf'
+		echo ': "${PG_VERSION:=17}"'
+		echo 'gate_run "$1"'
+	} | put_file "$GATE_BIN" 0755
+	put_file /etc/systemd/system/xogta-standby-gate@.service 0644 <<'UNIT'
+[Unit]
+Description=lets the standby %i reach its primary once that has all it has
+After=network-online.target
+Wants=network-online.target
+StartLimitIntervalSec=0
+
+[Service]
+ExecStart=/bin/sh /usr/local/lib/xogta/standby-gate.sh %i
+# Whatever ends it, a kill too: no password stays in /run.
+ExecStopPost=/bin/rm -f /run/xogta-gate/%i/pass /run/xogta-gate/%i/pass.new
+Restart=always
+RestartSec=1
+
+[Install]
+WantedBy=multi-user.target
+UNIT
+	systemctl daemon-reload
+	put_file "$(gate_conf "$1").on" 0644 </dev/null
+	systemctl enable "xogta-standby-gate@$1" >/dev/null 2>&1 || true
+	systemctl restart "xogta-standby-gate@$1"
+}
+
+# gate_on <cluster> <lib.sh>: behind a standby that pg_create_standby has just made or kept,
+# and that follows. The check passes once before anything is changed. When the standby does
+# not come back through the gate, it gets its password back and goes on without.
+gate_on() {
+	[ -d /run/systemd/system ] || return 0
+	gn_port=$(pg_port_of "$1")
+	gn_up() {
+		gn_n=0; until [ "$(su postgres -c "psql -p $gn_port -Atqc 'SELECT status FROM pg_stat_wal_receiver'" 2>/dev/null)" = streaming ]; do
+			gn_n=$((gn_n + 1)); [ "$gn_n" -lt "$1" ] || return 1; sleep 1
+		done
+	}
+	gn_up 60 || { warn "the gate of $1 is not on: it does not follow its primary yet. Install again"; return 0; }
+	gn_a=$(gate_around "$1"); [ -z "$gn_a" ] || { warn "the gate of $1 is $gn_a. Then install again"; return 0; }
+	if ! pg_gated "$1"; then
+		gate_peer "$1"
+		gate_check "$1" || { warn "the gate of $1 is not on: $GATE_WHY"; return 0; }
+	fi
+	gate_files "$1" "$2"
+	pg_conninfo "$1" "$(pg_data_of "$1")"
+	pg_ctlcluster "$PG_VERSION" "$1" reload >/dev/null
+	sleep 1
+	if gn_up 60; then say "the gate of $1 is on: it reaches its primary only when that has all it has"; return 0; fi
+	gn_why=$(cat "/run/xogta-gate/$1.state" 2>/dev/null) || gn_why=""
+	systemctl disable --now "xogta-standby-gate@$1" >/dev/null 2>&1 || true
+	rm -f "$(gate_conf "$1").on"
+	pg_conninfo "$1" "$(pg_data_of "$1")"
+	pg_ctlcluster "$PG_VERSION" "$1" reload >/dev/null
+	warn "the gate of $1 was taken off again: the standby did not come back through it ($gn_why)"
 }
 
 # pg_tls <cluster>: serve TLS from the estate's certificate.

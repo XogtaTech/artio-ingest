@@ -824,36 +824,50 @@ key is destroyed does.
 
 ### A vault host brought back from an older image
 
-Its database has less than its standby, and may take rows of its own at once. **Stop the
-standby before the host boots.** On the standby's host, as root:
-
-    systemctl stop postgresql@17-keyring_standby       # custody: postgresql@17-custody_standby
-
-If you cannot, take the host off the estate's network, but not off the one you reach it by.
-Either way **do not start the vault's services on it**. They start with the host, so stop them
-there as soon as it is up:
+Its database has less than its standby, and it may take rows of its own at once. **Stop the
+vault's services on it as soon as it is up**, as root; they start with the host:
 
     systemctl stop xogta-artio-keyringd                                             # keyring
     systemctl stop xogta-tok-gateway xogta-tok-tokenize xogta-tok-vaultsvc          # custody
 
 **While they run on the older database, whoever was erased since the image was made can be read
 again**: it still has their key, and nothing on that host knows of the erasure. The same holds
-for a database, a backup or a disk image that is put back in any other way. If you
-cut the network, stop its Postgres too, and only then give the network back: `promote` needs it
-to copy the database, and changes nothing while the two hosts do not reach each other.
+for a database, a backup or a disk image that is put back in any other way.
+
+The standby does not connect to it: before every connection a unit on the standby's host,
+`xogta-standby-gate@<cluster>`, asks the primary for its position and for the end of the log
+that both have, and lets the standby in only when that primary has all that it has. So its log
+stays whole. Run `verify`, and what it prints. `promote` starts what you stopped, with the
+services on the database that has everything:
+
+- The host has committed nothing since: `promote` makes the standby the primary, and the
+  older one a copy of it.
+- It has commits of its own: a person decides, as above. That is usual when the host has
+  been up for a minute, as Postgres's own maintenance commits too; the message says when none of them
+  wrote a row of the vault.
+
+An estate gets the gate with its next `install`, and `verify` names a standby without one.
+**Until each standby has it, stop the standby before the host boots.** On the standby's host, as
+root:
+
+    systemctl stop postgresql@17-keyring_standby       # custody: postgresql@17-custody_standby
+
+If you cannot, take the host off the estate's network, but not off the one you reach it by. Stop
+the services there, as above, and its Postgres, and only then give the network back: `promote`
+needs it to copy the database, and changes nothing while the two hosts do not reach each other.
 
     pg_ctlcluster --skip-systemctl-redirect 17 keyring stop -m immediate            # or custody
 
-Then run `verify`, and what it prints. `promote` starts what you stopped, with the services on
-the database that has everything:
+Without either, the older primary writes over the standby's log within half a minute. `verify`
+then says "URGENT": the standby still answers with all its rows, and only as long as it runs.
+Do not stop or restart it, nor its host. The message has the commands to stop the vault's
+services and to save its rows to a file. Do that first, and ask for help before anything else.
 
-- The host has taken nothing since: `promote` makes the standby the primary, and the
-  older one a copy of it.
-- Both took rows: a person decides, as above.
-- **"URGENT ... has lost the log it would need to start again"**: the older primary wrote
-  over it. The standby still answers with all its rows, and only as long as it runs. Do not
-  stop or restart it, nor its host. The message has the commands to stop the vault's services and
-  to save its rows to a file. Do that first, and ask for help before anything else.
+The gate is closed after a boot, and whenever the primary cannot be asked. A connection that is up
+is left alone. `verify` names what keeps it closed: the primary does not answer, is behind, has another
+history, or refuses the password or the certificate. It opens by itself once that is put right,
+and `rejoin` gives the standby the password there is now. The password itself lies in `/run`
+for the moment in which Postgres connects, for the postgres user alone.
 
 ### Losing a vault host
 

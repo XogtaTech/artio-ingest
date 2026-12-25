@@ -61,6 +61,8 @@ lib.sh: ln -sfn "$place" "$data"
 lib.sh: ln -s "$ws_f" "$ws_dir/
 lib.sh: >/tmp/dpkg.log
 lib.sh: >"$as_tmp"
+lib.sh: >"$(gate_file "$1").new"
+lib.sh: mv -f "$(gate_file "$1").new"
 lib.sh: cp -a "$old" "$new.moving"
 lib.sh: mv -T "$new.moving" "$new"
 lib.sh: mv -T "$old" "$old.moved"

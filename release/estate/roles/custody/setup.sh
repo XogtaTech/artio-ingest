@@ -576,6 +576,9 @@ else
 	pg_enable_sync custody "$PG_PORT"
 	pg_wait_sync "$PG_PORT" || fail "the standby did not reach sync; the tokenize service would refuse to assign"
 fi
+# As in the keyring's role.
+gate_files custody "$here/lib.sh"
+[ -n "${CUSTODY_STANDBY_IP:-}" ] || gate_on custody_standby "$here/lib.sh"
 pg_app_role "$PG_PORT" tokenization tok_app "$PG_APP_PASS"
 # Each of vaultsvc and tokenize opens its own pool from this DSN. Unset, pgx
 # takes max(4, NumCPU). The rule is keyring's (its README, "Sizing the

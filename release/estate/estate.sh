@@ -2013,7 +2013,15 @@ EOF
 	case $standby in
 		"" ) say="does not answer"; wrong="it is stopped, or does not start: journalctl -u $unit" ;;
 		t ) say="standby, ${receiver:-not connected to its primary}"
-			[ "$receiver" = streaming ] || wrong="it does not follow its primary, which cannot mint without it" ;;
+			[ "$receiver" = streaming ] || wrong="it does not follow its primary, which cannot mint without it"
+			if [ -e "/etc/xogta/gate-$cl.on" ]; then
+				if ! systemctl is-active --quiet "xogta-standby-gate@$cl"; then
+					wrong="${wrong:+$wrong; }THE UNIT OF ITS GATE DOES NOT RUN, so it could not connect again: systemctl start xogta-standby-gate@$cl"
+				else
+					state=$(cat "/run/xogta-gate/$cl.state" 2>/dev/null) || state="silent"
+					case $receiver/$state in streaming/"NOT IN EFFECT"* | [!s]*/* | /* ) wrong="${wrong:+$wrong. }Its gate is $state" ;; esac
+				fi
+			else say="$say, WITHOUT A GATE: it follows any primary, one from an older image too, until this host is installed again"; fi ;;
 		* ) say="primary, ${attached:-no standby attached}"
 			[ "$synced" != 0 ] || wrong="NO SYNCHRONOUS STANDBY: the vault does not mint" ;;
 	esac
@@ -2432,6 +2440,13 @@ serve )
 	done
 	[ -z "$first" ] || echo "the replication slot took $n tries; the first answer was: $first; now: $(q "SELECT pg_is_in_recovery(), pg_current_wal_lsn(), now()")"
 	echo "serving: $CL on $THIS_BIND_IP:$PORT is the primary" ;;
+follow )
+	. /etc/xogta/secrets.env
+	eval "replpass=\${${REPL_VAR}:-}"
+	[ -n "$replpass" ] || fail "secrets.env has no $REPL_VAR"
+	primary_host=$PEER primary_port=$PEERPORT
+	pg_keeps "$CL" || fail "$CL does not follow $PEER:$PEERPORT"
+	echo "following: $CL on $THIS_BIND_IP:$PORT follows $PEER:$PEERPORT" ;;
 rebuild )
 	. /etc/xogta/secrets.env
 	eval "pass=\${${REPL_VAR}:-}"
@@ -2958,9 +2973,11 @@ settle() {
 	if [ "$(of "$O" kind)" = standby ] && [ "$(of "$O" tl)" = "$(of "$N" tl)" ] && [ "$SAME" = yes ] && can_take_over "$O" &&
 		[ "$(later "$(of "$N" end)" "$(of "$O" end)")" = "$(of "$N" end)" ]; then
 		if [ "$(of "$O" up)" = yes ] && [ "$(of "$O" follows)" = streaming ]; then follows=yes
-		elif [ "$(of "$O" up)" != yes ]; then
-			step "$vault: start $(at "$O"), its standby"
-			if side "$O" ACT=up UP_TRIES=30 && side "$N" ACT=attached COUNT=15; then follows=yes; fi
+		else
+			# With the password and the address that there are now: a copy of the whole database
+			# would cost more.
+			step "$vault: $(at "$O") follows $(at "$N") again"
+			if side "$O" ACT=follow PEER="$(of "$N" PEER)" PEERPORT="$(of "$N" PORT)" REPL_VAR="$REPL_VAR" PG_KEEP_TRIES="${PG_KEEP_TRIES:-15}" UP_TRIES=30 && side "$N" ACT=attached COUNT=15; then follows=yes; fi
 		fi
 	fi
 	if [ "$follows" = no ]; then

@@ -23,6 +23,13 @@
   host (`DISKS=/dev/disk/by-id/...`), and refuses one with anything on it. Hosts that have
   their disk already are not asked. **If you install 1.0.0.103 or earlier**, see "Disks" in
   docs/ESTATE.md for what to do first.
+- Estate installer: **a vault host that was brought back from an older image cost the newer rows
+  on its standby.** The standby connected to it within seconds, and that primary wrote over
+  the log those rows needed. A standby now looks before every connection whether the
+  primary has all that it has, and stays away if not. **Until each standby has this, which
+  the next `install` brings: stop the standby before a vault host that comes back from an
+  image boots, or take that host off the network.** In either case do not start the vault's
+  services on it. `verify` names a standby without this.
 - Estate installer: `install`, `up` and an upgrade could replace a vault's database.
   After a failover the standby's host was cloned again, which took the promoted
   primary out of service. On a vault host replaced by an empty one the standby was
