@@ -68,10 +68,21 @@ plain_has() { # a prior list is version:KEK, separated by commas or lines
 		{ [ -s "$SECRETS/$ph-prior" ] && { cat "$SECRETS/$ph-prior"; echo; } | tr ',\r' '\n\n' | grep -q "^[ 	]*$2[ 	]*:"; }
 }
 
+# none_missing: whether the running vault has said that rows need a KEK that it was not given.
+none_missing() {
+	said=$(unit_log "$UNIT") || { warn "the vault's journal could not be read, so it is not known whether its rows need a KEK that it lacks"; return 1; }
+	lacks=$(printf '%s\n' "$said" | grep '"msg":"kek check: MISSING') || return 0
+	printf '%s\n' "$lacks" | sed 's/.*"kind":"\([^"]*\)","version":\([0-9]*\),"rows":\([0-9]*\).*/\1 \2 \3/' | while read -r nm_k nm_v nm_n; do
+		warn "MISSING: $nm_n rows are under the $nm_k KEK version $nm_v, which this vault was not given, and cannot be opened. If that KEK still exists somewhere, keep it: its journal says how to add it (journalctl -u $UNIT)"
+	done
+	return 1
+}
+
 # started: what the running vault made of its KEKs when it started.
 started() {
 	lines=$(unit_log "$UNIT" | grep '"msg":"kek check' || true)
 	[ -n "$lines" ] || { warn "the running vault made no check of its KEKs"; return 1; }
+	none_missing || return 1
 	printf '%s\n' "$lines" | sed 's/.*"msg":"\([^";]*\)[^"]*".*"kind":"\([^"]*\)","version":\([0-9]*\).*"rows_opened":\([0-9]*\).*/  \2 v\3: \1 (\4 opened)/'
 	! printf '%s\n' "$lines" | grep -q 'NOT CHECKED\|opens SOME' || return 1
 	# shellcheck disable=SC2046 # one key to a word
@@ -181,7 +192,10 @@ back )
 	rm -f "$KMS_STATE.undone"
 	say "removed from this host: the key set, and what logs in to the KMS. Revoke that login in the KMS" ;;
 check | asked )
-	[ "$1" = check ] || [ -e "$KMS_STATE" ] || exit 0
+	if [ "$1" = asked ]; then
+		none_missing || exit 1
+		[ -e "$KMS_STATE" ] || exit 0
+	fi
 	on_kms
 	wait_http "$READY" 5 || fail "the vault is not ready"
 	if [ "$1" = asked ]; then check_set recently; exit; fi

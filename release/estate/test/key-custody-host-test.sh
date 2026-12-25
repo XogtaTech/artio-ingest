@@ -122,6 +122,11 @@ LOCK="" run keyring back && bad "a command went on without a lock" || ok "nor on
 forgotten custody; rm /etc/xogta/custody/kms/forgotten; date >/etc/xogta/custody/kms/forgetting; echo soft >/f/kv/dek.2; touch /f/kv-soft; run custody digest
 run custody forget "$(cat /f/out)" && [ -z "$(ls /f/kv)" ] && ok "custody: a version deleted since is destroyed as well" || bad "custody: a soft-deleted version"; rm -f /f/kv-soft
 
+# A KEK that rows need and that nobody gave the vault, on hex files and in a KMS.
+fresh; run keyring asked && ok "verify has nothing to say of a vault on files" || bad "asked, on files"
+touch /f/missing; run keyring asked && bad "verify passes a vault that lacks a KEK" || { grep -q "13 rows are under the restricted KEK version 1" /f/out && ok "but of a KEK that its rows need and it lacks" || bad "a missing KEK, on files"; }
+rm /f/missing; moved keyring; touch /f/missing; run keyring check && bad "check passes a vault that lacks a KEK" || ok "in a KMS as well"; rm /f/missing
+
 # The services' logins.
 moved keyring custody
 lend one; touch /f/down-one; run keyring identity && bad "a login that opens nothing was taken" || ok "a login that does not open the keys is not taken"
