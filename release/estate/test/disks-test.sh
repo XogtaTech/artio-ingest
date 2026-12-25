@@ -34,14 +34,14 @@ disk() { # disk <name> [<MiB>]: an empty one
 	l=$(losetup --show -Pf "$T/$1.img"); echo "${l#/dev/}" >>"$T/loops"; ln -s "$l" "$ID-$1"
 }
 dev() { readlink -f "$ID-$1"; }
-sum() { sha256sum "$T/$1.img" | cut -d' ' -f1; }
+sum() { sync; sha256sum "$T/$1.img" | cut -d' ' -f1; }
 fails=0
 good() { echo "ok   $1"; }
 bad() { echo "FAIL $1"; sed 's/^/     /' "$T/out" | tail -n 12; fails=1; }
 # prepare <directory> <mode> [<name=value>...]: storage_prepare as a role calls it.
 prepare() {
-	d=$1 m=$2; shift 2
-	env "$@" sh -euc '. "$1"; pkg_install() { :; }; storage_prepare "$2" "$3"' sh "${LIB:-$HERE/../lib.sh}" "$d" "$m" >"$T/out" 2>&1
+	local to=$1 how=$2; shift 2
+	env "$@" sh -euc '. "$1"; pkg_install() { :; }; storage_prepare "$2" "$3"' sh "${LIB:-$HERE/../lib.sh}" "$to" "$how" >"$T/out" 2>&1
 }
 names() { local o="" n; for n in "$@"; do o="$o,$ID-$n"; done; echo "DISKS=${o#,}"; }
 n=0
@@ -77,7 +77,7 @@ done <<X
 / as btrfs and a bind mount show it|/dev/mapper/artiotest-held[/@/some/path]|^/ of this host is on it
 / on what is no device: refused|overlay|cannot be told which disks / of this host is on
 X
-disk md1; disk md2; mdadm -q --create /dev/md/artiotest --run --level=1 --metadata=1.0 --raid-devices=2 "$(dev md1)" "$(dev md2)" >/dev/null 2>&1; udevadm settle
+disk md1; disk md2; mdadm -q --create /dev/md/artiotest --run --assume-clean --level=1 --metadata=1.0 --raid-devices=2 "$(dev md1)" "$(dev md2)" >/dev/null 2>&1; udevadm settle
 refuses "a member of an array" "in use by" md1
 mdadm -q --stop /dev/md/artiotest 2>/dev/null || mdadm -q --stop "$(readlink -f /dev/md/artiotest)"; refuses "a former one, with the array gone" "linux_raid_member" md2
 disk xfs; mkfs.xfs -q "$(dev xfs)"; refuses "a file system" "xfs" xfs
@@ -92,7 +92,7 @@ ln -s "$(dev parts)p1" "$ID-part"; was=$(sum parts); prepare "$M/p" single "DISK
 was=$(sum empty)
 ln -s "$(dev empty)" "$ID-again"
 for d in "$(dev empty)" "$ID-absent" "$ID-empty,$ID-empty" "$ID-empty,$ID-again" "$ID-empty,$ID-raw" "$ID-empt*" "/dev/disk/by-id/../../$(basename "$(dev empty)")" ","; do
-	m=stripe; prepare "$M/w" $m "DISKS=$d" && bad "taken: $d" || { [ "$(sum empty)" = "$was" ] && good "refused: DISKS=${d//$ID/ID}" || bad "refused, and the empty disk was written to: $d"; }
+	prepare "$M/w" stripe "DISKS=$d" && bad "taken: $d" || { [ "$(sum empty)" = "$was" ] && good "refused: DISKS=${d//$ID/ID}" || bad "refused, and the empty disk was written to: $d"; }
 done
 prepare "$M/w" single "$(names empty raw)" && bad "two disks for one" || good "two disks where one goes"
 mkdir "$M/full"; echo x >"$M/full/file"; prepare "$M/full" single "$(names empty)" && bad "mounted over files" || { [ "$(sum empty)" = "$was" ] && grep -q "has files already" "$T/out" && good "nothing is mounted over files" || bad "files in the directory"; }

@@ -376,7 +376,7 @@ disk_has() {
 	# nothing. blkid ends with 2 when there is nothing it knows.
 	dh_x=0; blkid -p "$dh" >/dev/null 2>&1 || dh_x=$?
 	[ "$dh_x" = 2 ] || echo "blkid finds something on it, or cannot read it"
-	dh_x=$(wipefs -n --noheadings -o TYPE "$dh" 2>&1) || dh_x="something wipefs cannot read: $dh_x"
+	dh_x=$(wipefs --no-act --noheadings --output TYPE "$dh" 2>&1) || dh_x="something wipefs cannot read: $dh_x"
 	[ -z "$dh_x" ] || echo "it has the signature of $(printf '%s\n' "$dh_x" | sort -u | paste -sd, -)"
 	[ "$(blkid -p -s LABEL -o value "$dh" 2>/dev/null)" != artio-data ] || echo "its label is the one that an install gives. If one was cut short here, this may be its new file system: mount it and look, and if it is, put it into /etc/fstab yourself"
 	dh_x=$(lsblk -bdnro SIZE "$dh" 2>/dev/null) || dh_x=0
