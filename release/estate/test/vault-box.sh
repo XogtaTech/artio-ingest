@@ -73,9 +73,10 @@ rc=0; /usr/bin/pg_ctlcluster "$@" || rc=$?
 exit $rc
 X
 # With /tmp/no-psql, psql has no connection; with /tmp/no-waldump, pg_waldump ends early, and
-# with /tmp/no-lsclusters there is no list.
+# with /tmp/no-lsclusters there is no list. With /tmp/no-checkpoint one that was promoted makes none.
 cat >$B/su <<'X'
 #!/bin/sh
+[ ! -e /tmp/no-checkpoint ] || case "$*" in *timeline_id*pg_walfile_name* ) echo f; exit ;; *psql*CHECKPOINT* ) echo "ERROR:  checkpoint request failed" >&2; exit 1 ;; esac
 case "$*" in *psql* ) [ ! -e /tmp/no-psql ] || { echo "FATAL:  sorry, too many clients already" >&2; exit 2; } ;; esac
 exec /usr/bin/su "$@"
 X
