@@ -308,8 +308,69 @@ is missing, or the database cannot be asked, it makes none and says what to rest
 there and empty is what a power cut left on a host installed by v1.10.7 or earlier: the
 install names it, and says how to put a copy back or to begin with an empty vault.
 
-No command makes these copies yet. `install` ends by saying which keys are on one host
-alone. Take the copy as soon as it does.
+`install` ends by saying which keys are on one host alone. Take the copy as soon as it does.
+For the keyring one command makes it, as follows. For custody it is by hand.
+
+### A copy of the keyring's keys
+
+Decide who keeps it: somebody other than the person who runs the estate, on a machine that is
+not part of it, or in a safe. They make a key pair for this and send you the certificate alone:
+
+    openssl req -x509 -newkey rsa:3072 -days 3650 -subj "/CN=keyring key copies" \
+      -addext keyUsage=critical,keyEncipherment -keyout holder.key -out holder.pem
+
+Then, on the operator's machine:
+
+    sh estate.sh backup-keys keyring --for holder.pem --fingerprint <SHA-256>
+
+The fingerprint is what the holder reads to you, by telephone or in person and not over the way
+the file came. On their machine: `openssl x509 -noout -fingerprint -sha256 -in holder.pem`. Whoever
+swaps the file on its way would otherwise get a copy that they can open.
+
+The keyring's host packs the files and encrypts them for that certificate. The operator's machine gets the
+encrypted file only, in `estate-state/<host>/keys-keyring-<time>.cms`. **What is in it is worth
+as much as the vault:** the KEKs, and also the keyring's API token, the capability that erasures
+need if there is one, and the password of the vault's database. Where the installed release can, the
+host first checks that these keys open the vault's rows, and makes no copy if they do not.
+
+**A copy that nobody has opened is no copy to count on.** Send the file and `estate.sh` to the
+holder, who runs this on their own machine. It needs no network, writes nothing and shows no key:
+
+    sh estate.sh backup-keys --verify keys-keyring-<time>.cms --key holder.key
+
+It needs OpenSSL 3 or later and python3. The `openssl` that comes with macOS cannot open such
+a file: name another with `OPENSSL=/opt/homebrew/bin/openssl`. It shows a word that is only inside the
+copy. **The holder writes it down and keeps it with the key**: putting the copy back needs it. When the holder has read it to you:
+
+    sh estate.sh backup-keys keyring --opened <word>
+
+It says at the same time whether the vault still uses these keys. Until then, and again when the vault
+has a new KEK, `verify` warns and does not fail; it names a copy that has no key in use any more.
+Each copy, and that it was opened, is written to `estate-state/fence-audit.log`. Make a new one after
+each change of a KEK.
+
+If the keys are lost, and only then: bring the vault's database up, take the copy, the private key and
+`estate.sh` to the keyring's host for as long as it takes, and run as root:
+
+    sh estate.sh backup-keys --restore keys-keyring-<time>.cms --key holder.key --word <word>
+
+Anybody who has the holder's certificate can make a file that opens with that key. The word shows that
+it is the one which this estate made. If it is lost, give the digest of that file instead, the first
+word of its line in `estate-state/<host>/keys-keyring.copies`.
+
+It opens the copy in memory and puts nothing in place unless all of it is right: only the files that
+a copy has, for the vault that this database is of, with keys that open its rows where the installed
+release can check that. Where any KEK or a key set is there it refuses, as a copy could take
+the place of a key that nothing else has. If it is cut short, run it again: it goes on. On a host that
+has lost the vault's database settings too, it names the address in the copy, and takes it only when
+you give it back with `--database`. Other files that are there stay. It says what to run
+next, and which `-kek-version` the keyring's unit has to name.
+
+With the KEKs in a KMS there is nothing to copy with this: the host has them only as that KMS
+wrapped them, and the command says so. **A copy made before the move opens the vault without the KMS**,
+until a KEK is added. Once the files on the host are destroyed (`forget`), have the copy destroyed too;
+`verify` names the ones made on this machine. While keys are being moved or restored, or when it
+cannot be told where they are, no copy is made, and the command says why.
 
 ## Disks
 

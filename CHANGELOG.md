@@ -13,6 +13,12 @@
 - `estate.sh pause` and `resume` turn off the jobs of the estate's Agents for an
   upgrade, and turn the same ones on again.
 
+- `estate.sh backup-keys keyring --for <certificate> --fingerprint <SHA-256>` makes a copy of
+  the keyring's keys, encrypted on its host for whoever keeps it. They open it offline with
+  `--verify`, which shows them a word that is only in the copy, and `--opened` takes it.
+  `verify` warns until a copy with every key of the vault has been opened. `--restore`, on
+  the keyring's host, puts a copy back where every key was lost. Until now the two KEKs were on one host and no command copied them.
+
 ### Fixed
 - **Estate installer: an install could format a disk that was in use.** On a host whose data
   directory was not mounted, it took every NVMe device on which `lsblk` showed no file system
