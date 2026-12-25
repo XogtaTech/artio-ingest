@@ -784,7 +784,8 @@ pg_own() { su postgres -c "PGOPTIONS='-c synchronous_commit=local' psql -p $1 $2
 # had this vault: no database of it, nor that file, which holds its keys.
 vault_opening() {
 	[ ! -e "/etc/xogta/opening-$1" ] || return 0
-	if [ -z "$(command -v pg_lsclusters)" ] || ! pg_lsclusters -h | awk '{ print $2 }' | grep -qx "$1"; then
+	vo_l=""; [ -z "$(command -v pg_lsclusters)" ] || vo_l=$(pg_lsclusters -h) || fail "pg_lsclusters fails, so whether this host has the database of $1 is not known; nothing was changed"
+	if ! printf '%s\n' "$vo_l" | awk '{ print $2 }' | grep -qx "$1"; then
 		[ -e "$2" ] || put_file "/etc/xogta/opening-$1" 0600 </dev/null
 	fi
 }
@@ -815,11 +816,13 @@ pg_begin_again() {
 	[ -e "/etc/postgresql/$PG_VERSION/$1" ] || [ -e "/var/lib/postgresql/$PG_VERSION/$1" ] || [ -e "$(pg_place "$1")" ] || [ -e "$(pg_place "$1").moving" ] || return 0
 	if pg_facts "$1" | grep -qx kind=primary; then
 		case $1 in keyring ) set -- "$1" "$2" keyring subject retained_copy ;; * ) set -- "$1" "$2" tokenization vault pan_index ;; esac
-		# One that cannot be asked does not start, and nobody was ever answered from it.
-		! (holds_rows "$@") 2>/dev/null || fail "$1 on this host has rows, and /etc/xogta/opening-$1 says that it was never opened. It was not touched. If it is a vault in use, remove that file, and run this again"
+		ba_said=$(holds_rows "$@" 2>&1) && fail "$1 on this host has rows, and /etc/xogta/opening-$1 says that it was never opened. It was not touched. If it is a vault in use, remove that file, and run this again"
 	fi
 	say "an earlier install stopped before $1 was opened; its database is begun again"
 	pg_stop_now "$1"
+	# One that could not be asked does not start, and nobody was ever answered from it. Its
+	# files stay beside the new one all the same.
+	[ -z "${ba_said:-}" ] || pg_set_aside "$1"
 	pg_dropcluster "$PG_VERSION" "$1" >/dev/null 2>&1 || true
 	rm -rf "/var/lib/postgresql/${PG_VERSION:?}/$1" "/etc/postgresql/${PG_VERSION:?}/$1" "$(pg_place "$1")" "$(pg_place "$1").moving"
 }
@@ -850,7 +853,7 @@ later() { if [ "$(printf '%s\n%s\n' "$(lsn "$1")" "$(lsn "$2")" | sort | tail -n
 
 # With what it says beside it: that the file is damaged is a warning, on stderr from 17 on.
 pg_control() { su postgres -c "/usr/lib/postgresql/$PG_VERSION/bin/pg_controldata '$1'" 2>&1; }
-pg_seg_size() { pg_control "$1" | sed -n 's/^Bytes per WAL segment: *//p'; }
+pg_seg_size() { pg_control "$1" | awk '/^Bytes per WAL segment:/ { print $NF; ok = 1 } END { exit !ok }'; }
 # pg_history <data directory>: "<timeline> <position>" for each timeline it left, and where.
 pg_history() {
 	hi_f=$(find "$1/pg_wal" -maxdepth 1 -name '*.history' 2>/dev/null | sort | tail -n 1)
@@ -859,13 +862,13 @@ pg_history() {
 
 # pg_facts <cluster>: what this host has of a vault, one NAME=value to a line.
 #   kind      none, primary, standby, away (listed, and its files are not there), damaged,
-#             or unclear
+#             unclear, or unread: something here failed that was to tell, which says nothing
 #   why       of a kind that is none of the first three
 #   opened    no: an install that never came to opening this vault
 #   up        yes or no
 #   sys tl end did   its database, timeline, the end of its WAL, and how far its rows are
 #   hist      the timelines it left, as 1@0/5000000,2@...
-#   log       ok, or lost: it answers with rows whose log was written over
+#   log       ok, lost (it answers with rows whose log was written over), or unknown
 #   startable no, and startwhy
 #   last      the time of its last transaction, or of its last checkpoint
 #   follows   streaming, paused or no, of a standby that is up
@@ -873,7 +876,8 @@ pg_history() {
 pg_facts() {
 	[ ! -e "/etc/xogta/opening-${1%_standby}" ] || echo opened=no
 	if ! command -v pg_lsclusters >/dev/null 2>&1; then echo kind=none; return; fi
-	ft_l=$(pg_lsclusters -h 2>/dev/null | awk -v c="$1" '$2 == c { print $1, $4, $6 }')
+	ft_l=$(pg_lsclusters -h) || { printf 'kind=unread\nwhy=pg_lsclusters fails\n'; return; }
+	ft_l=$(printf '%s\n' "$ft_l" | awk -v c="$1" '$2 == c { print $1, $3, $4, $6 }')
 	if [ -d "$(pg_place "$1").cloning" ]; then printf 'kind=none\nwhy=a copy that was cut short\n'; return; fi
 	if [ -z "$ft_l" ]; then echo kind=none; return; fi
 	if [ "$(printf '%s\n' "$ft_l" | wc -l)" -ne 1 ] || [ "${ft_l%% *}" != "$PG_VERSION" ]; then
@@ -882,7 +886,8 @@ pg_facts() {
 	case $ft_l in *" online"* ) ft_up=yes ;; * ) ft_up=no ;; esac
 	echo "up=$ft_up"
 	ft_d=$(readlink -f "${ft_l##* }") || ft_d=""
-	pg_dir_facts "$ft_d" "$([ "$ft_up" = no ] || pg_port_of "$1")" "$1"
+	ft_p=${ft_l#* }; [ "$ft_up" = yes ] || ft_p=""
+	pg_dir_facts "$ft_d" "${ft_p%% *}" "$1"
 	if [ ! -d "$ft_d" ] && ft_s=$(pg_copies | grep "/$1\.stale-" | tail -n 1) && [ -n "$ft_s" ]; then
 		printf 'why=its data directory is not there. %s is beside it: a copy that was cut short had set it aside. If no disk is missing, run pg_dropcluster %s %s on this host\n' "$ft_s" "$PG_VERSION" "$1"
 	fi
@@ -892,14 +897,22 @@ pg_dir_facts() {
 	if [ ! -d "$1" ] || [ -z "$(ls -A "$1")" ]; then
 		printf 'kind=away\nwhy=its data directory is empty or not there, as when its disk is not mounted\n'; return
 	fi
-	df_ctl=$(pg_control "$1") || df_ctl=""
-	df_bad=""
-	for df_f in PG_VERSION global/pg_control global/pg_filenode.map $(cd "$1" && find base -mindepth 2 -maxdepth 2 \( -name PG_VERSION -o -name pg_filenode.map \)); do
+	df_unread() { printf 'kind=unread\nwhy=%s\n' "$1"; }
+	df_ok=yes df_bad="" df_maps=""
+	df_ctl=$(pg_control "$1") || df_ok=no
+	[ ! -d "$1/base" ] || df_maps=$(cd "$1" && find base -mindepth 2 -maxdepth 2 \( -name PG_VERSION -o -name pg_filenode.map \)) || { df_unread "its files could not be listed"; return; }
+	for df_f in PG_VERSION global/pg_control global/pg_filenode.map $df_maps; do
 		[ -s "$1/$df_f" ] || df_bad="$df_f is empty or gone"
 	done
-	case $df_ctl in "" | *"checksum does not match"* ) df_bad=${df_bad:-"global/pg_control cannot be read"} ;; esac
-	df_pos=""
-	[ -n "$df_bad" ] || df_pos=$(pg_position "$1" "${2:-}") || df_bad="how far it goes could not be read"
+	case $df_ctl in *"checksum does not match"* ) df_bad=${df_bad:-"global/pg_control cannot be read"} ;; esac
+	# A file that is short is damaged. When it is whole and pg_controldata fails, that says nothing.
+	if [ -z "$df_bad" ] && [ "$df_ok" = no ]; then
+		[ "$(stat -c %s "$1/global/pg_control")" != 8192 ] || { df_unread "pg_controldata fails: $(printf '%s\n' "$df_ctl" | tail -n 1)"; return; }
+		df_bad="global/pg_control cannot be read"
+	fi
+	df_pos="" df_rc=0
+	[ -n "$df_bad" ] || df_pos=$(pg_position "$1" "${2:-}") || df_rc=$?
+	case $df_rc in 0 ) ;; 2 ) df_unread "its log could not be read: $df_pos"; return ;; * ) df_bad="how far it goes could not be read" ;; esac
 	if [ -n "$df_bad" ]; then printf 'kind=damaged\nwhy=its data directory is damaged: %s\n' "$df_bad"; return; fi
 	printf '%s\n' "$df_ctl" | sed -n -e 's/^Database system identifier: */sys=/p' -e 's/^Bytes per WAL segment: */seg=/p' -e 's/^Database cluster state: */state=/p'
 	echo "tl=${df_pos%% *}"
@@ -907,13 +920,15 @@ pg_dir_facts() {
 	echo "end=$df_end"; echo "did=$df_did"
 	echo "hist=$(pg_history "$1" | tr ' ' @ | paste -sd, -)"
 	df_at=$(printf '%s\n' "$df_ctl" | sed -n "s/^Latest checkpoint's REDO location: *//p")
-	df_last=$(pg_wal_dump "$1" "${df_pos%% *}" "$df_at" -r Transaction | sed -n 's/.*desc: COMMIT \([-0-9]* [0-9:]*\).*/\1/p' | tail -n 1)
+	df_last=$({ pg_wal_dump "$1" "${df_pos%% *}" "$df_at" -r Transaction || [ $? = 2 ] || echo "$WAL_UNREAD"; } |
+		sed -n -e 's/.*desc: COMMIT \([-0-9]* [0-9:]*\).*/\1/p' -e "s/^$WAL_UNREAD\$/unknown/p" | tail -n 1)
 	[ -n "$df_last" ] || df_last=$(TZ=UTC date -d "$(printf '%s\n' "$df_ctl" | sed -n 's/^Time of latest checkpoint: *//p')" '+%Y-%m-%d %H:%M:%S' 2>/dev/null || true)
 	echo "last=${df_last:-unknown} UTC"
 	df_ask() { su postgres -c "psql -p $2 -Atqc \"$1\"" 2>/dev/null || true; }
 	if [ -e "$1/standby.signal" ]; then
 		echo kind=standby
-		if pg_promotable "$1" "${2:-}"; then echo log=ok; else echo log=lost; fi
+		df_rc=0; pg_promotable "$1" "${2:-}" || df_rc=$?
+		case $df_rc in 0 ) echo log=ok ;; 1 ) echo log=lost ;; * ) echo log=unknown ;; esac
 		if pg_startable "$1" "${3:-}"; then echo startable=yes; else printf 'startable=no\nstartwhy=%s\n' "$fo_why"; fi
 		if [ -n "${2:-}" ]; then
 			if [ "$(df_ask 'SELECT pg_is_wal_replay_paused()' "$2")" = t ]; then echo follows=paused
@@ -929,7 +944,8 @@ pg_dir_facts() {
 # pg_position <data directory> [<port, if it is up>]: "<timeline> <received> <replayed>":
 # the end of the last WAL it holds, and how far its data is. They are two questions, as a
 # primary brought back from an older image writes its own WAL over what its standby has
-# replayed: the first can then be behind the second, or be of the other history.
+# replayed: the first can then be behind the second, or be of the other history. 1 when
+# its control file does not say, and 2, with why, when its log could not be read.
 pg_position() {
 	pp_ctl=$(pg_control "$1") || return 1
 	pp_of() { printf '%s\n' "$pp_ctl" | sed -n "s/^$1: *//p"; }
@@ -948,28 +964,40 @@ pg_position() {
 		pp_t=$(printf '%d' "0x$(basename "$pp_h" .history)")
 		[ "$pp_t" -gt "$pp_tl" ] || break
 		pp_end=$(pg_wal_records "$1" "$pp_t" "$(awk '$1 ~ /^[0-9]+$/ { at = $2 } END { print at }' "$pp_h")" | tail -n 1)
+		case $pp_end in "$WAL_UNREAD"* ) echo "${pp_end#"$WAL_UNREAD"}"; return 2 ;; esac
 		[ -z "$pp_end" ] || { echo "$pp_t $(later "$pp_end" "${pp_now:-0/0}") $pp_did"; return 0; }
 	done
 	pp_end=$(pg_wal_records "$1" "$pp_tl" "$pp_at" | tail -n 1)
+	case $pp_end in "$WAL_UNREAD"* ) echo "${pp_end#"$WAL_UNREAD"}"; return 2 ;; esac
 	echo "$pp_tl $(later "$(later "$pp_at" "${pp_end:-0/0}")" "${pp_now:-0/0}") $pp_did"
 }
 
 # pg_wal_dump <data directory> <timeline> <position> [<option>...]: its records from there.
+# 0 when pg_waldump read all that was asked for. 2 when the log ends before that, as it does
+# for one that is not told where to stop. 1 when it failed, which says nothing about the log.
+# wd_why is what it said.
 pg_wal_dump() {
-	wd_d=$1 wd_t=$2 wd_s=$3; shift 3
-	su postgres -c "TZ=UTC /usr/lib/postgresql/$PG_VERSION/bin/pg_waldump -p '$wd_d/pg_wal' -t $wd_t -s $wd_s $*" 2>/dev/null || true
+	wd_d=$1 wd_t=$2 wd_s=$3 wd_rc=0; shift 3
+	{ wd_why=$(su postgres -c "LC_ALL=C TZ=UTC /usr/lib/postgresql/$PG_VERSION/bin/pg_waldump -p '$wd_d/pg_wal' -t $wd_t -s $wd_s $*" 2>&1 >&3 3>&-) || wd_rc=$?; } 3>&1
+	[ "$wd_rc" != 0 ] || return 0
+	case $wd_why in *"error in WAL record at"* | *"could not find file"* | *"could not find a valid record after"* ) return 2 ;; esac
+	return 1
 }
+# In a pipe that status is lost. This line then stands for a 1.
+WAL_UNREAD="pg_waldump failed"
 # pg_wal_records <data directory> <timeline> <position>: where each record from there
-# on begins, and last where the WAL ends.
+# on begins, and last where the WAL ends, or WAL_UNREAD and why.
 pg_wal_records() {
-	su postgres -c "/usr/lib/postgresql/$PG_VERSION/bin/pg_waldump -p '$1/pg_wal' -t $2 -s $3" 2>&1 |
-		sed -n -e 's/.*, lsn: \([0-9A-F]*\/[0-9A-F]*\), prev .*/\1/p' -e 's/^pg_waldump: error: .* at \([0-9A-F]*\/[0-9A-F]*\)\(:.*\)*$/\1/p'
+	{
+		wr_rc=0; pg_wal_dump "$1" "$2" "$3" || wr_rc=$?
+		case $wr_rc in 0 ) ;; 2 ) printf '%s\n' "$wd_why" | sed 's/^[^ ]*: error:/pg_waldump: error:/' ;; * ) echo "$WAL_UNREAD (exit $wd_rc) $(printf '%s\n' "$wd_why" | tail -n 1)" ;; esac
+	} | sed -n -e 's/.*, lsn: \([0-9A-F]*\/[0-9A-F]*\), prev .*/\1/p' -e 's/^pg_waldump: error: .* at \([0-9A-F]*\/[0-9A-F]*\)\(:.*\)*$/\1/p' -e "/^$WAL_UNREAD/p"
 }
 
-# pg_wal_ends_at <data directory> <timeline> <position> any|last: whether a record of
-# the WAL here ends at that position. With last, whether all of it does.
+# pg_wal_ends_at <data directory> <timeline> <position>: whether a record of the WAL here
+# ends at that position: 0 yes, 1 no, 2 it could not be read.
 pg_wal_ends_at() {
-	we_size=$(pg_seg_size "$1")
+	we_size=$(pg_seg_size "$1") || return 2
 	we_at=$((0x$(lsn "$3")))
 	[ $((we_at % we_size)) -ne 0 ] || return 0 # the end of a segment that was full
 	# At the start of a page a record begins after the page's header.
@@ -977,9 +1005,10 @@ pg_wal_ends_at() {
 		printf '%016X\n' $((we_at + we_o))
 		[ $((we_at % 8192)) -eq 0 ] || break
 	done)
-	pg_wal_records "$1" "$2" "$(printf '%X/%X' $((we_at / 4294967296)) $((we_at % 4294967296 / we_size * we_size)))" |
-		awk -F/ '{ printf "%8s%8s\n", $1, substr($2, length($2) > 8 ? length($2) - 7 : 1) }' | tr ' ' 0 |
-		if [ "$4" = last ]; then tail -n 1; else cat; fi | grep -qxF "$we_ends"
+	we_seen=$(pg_wal_records "$1" "$2" "$(printf '%X/%X' $((we_at / 4294967296)) $((we_at % 4294967296 / we_size * we_size)))" |
+		awk -F/ -v no="$WAL_UNREAD" 'index($0, no) == 1 { print no; exit } { a = sprintf("%8s%8s", $1, substr($2, length($2) > 8 ? length($2) - 7 : 1)); gsub(" ", "0", a); print a }' |
+		grep -xF -m 1 -e "$we_ends" -e "$WAL_UNREAD") || return 1
+	[ "$we_seen" != "$WAL_UNREAD" ] || return 2
 }
 
 # pg_seg_file <data directory> <timeline> <number>: a segment of its WAL, if it has it.
@@ -1011,57 +1040,61 @@ pg_keep_fork() {
 # commit or a checkpoint is in them. A segment that has just begun can be the same in two
 # histories.
 pg_wal_sums() {
-	sf_size=$(pg_seg_size "$1"); ws_at=$((0x$(lsn "$3"))); ws_n=$(((ws_at - 1) / sf_size))
-	ws_i=$((ws_n - $4 + 1)) ws_dir=$(mktemp -d); mkdir "$ws_dir/pg_wal"; ws_from=""
+	sf_size=$(pg_seg_size "$1") || return 1
+	ws_at=$((0x$(lsn "$3"))); ws_n=$(((ws_at - 1) / sf_size))
+	ws_i=$((ws_n - $4 + 1)) ws_from=""
+	ws_dir=$(mktemp -d) && mkdir "$ws_dir/pg_wal" || return 1
 	[ "$ws_i" -ge 1 ] || ws_i=1
 	while [ "$ws_i" -le "$ws_n" ]; do
-		if ws_f=$(pg_seg_file "$1" "$2" "$ws_i"); then
-			ws_len=$sf_size; [ "$ws_i" -ne "$ws_n" ] || ws_len=$((ws_at - ws_n * sf_size))
-			echo "$ws_i $(head -c "$ws_len" "$ws_f" | sha256sum | cut -d' ' -f1)"
-			ln -s "$ws_f" "$ws_dir/pg_wal/$(printf '%08X%08X%08X' "$2" $((ws_i / (4294967296 / sf_size))) $((ws_i % (4294967296 / sf_size))))"
+		ws_len=$sf_size; [ "$ws_i" -ne "$ws_n" ] || ws_len=$((ws_at - ws_n * sf_size))
+		if pg_seg_file "$1" "$2" "$ws_i" >/dev/null; then
+			# Right after a promotion Postgres renames and removes some of them at this moment.
+			ws_sum=$(pg_wal_pieces "$1" "$2" "$ws_i" 0 "$ws_len" "$ws_len") || { sleep 1; ws_sum=$(pg_wal_pieces "$1" "$2" "$ws_i" 0 "$ws_len" "$ws_len"); } ||
+				{ rm -rf "$ws_dir"; return 1; }
+			ws_f=$(pg_seg_file "$1" "$2" "$ws_i") || ws_f=$1
+			echo "$ws_i $ws_sum"
+			ln -s "$ws_f" "$ws_dir/pg_wal/$(printf '%08X%08X%08X' "$2" $((ws_i / (4294967296 / sf_size))) $((ws_i % (4294967296 / sf_size))))" || return 1
 			[ -n "$ws_from" ] || ws_from=$(printf '%X/%X' $((ws_i * sf_size / 4294967296)) $((ws_i * sf_size % 4294967296)))
 		else ws_from=""; fi
 		ws_i=$((ws_i + 1))
 	done
 	chmod -R a+rX "$ws_dir"
-	if [ -n "$ws_from" ] && pg_wal_dump "$ws_dir" "$2" "$ws_from" -e "$3" | grep -Eq 'desc: (COMMIT|CHECKPOINT_|END_OF_RECOVERY)'; then echo mark; fi
+	ws_mark=""
+	[ -z "$ws_from" ] || ws_mark=$({ pg_wal_dump "$ws_dir" "$2" "$ws_from" -e "$3" || [ $? = 2 ] || echo "$WAL_UNREAD"; } |
+		grep -E -m 1 "desc: (COMMIT|CHECKPOINT_|END_OF_RECOVERY)|^$WAL_UNREAD\$") || ws_mark=""
 	rm -rf "$ws_dir"
+	case $ws_mark in "" ) ;; "$WAL_UNREAD" ) echo "$WAL_UNREAD" >&2; return 1 ;; * ) echo mark ;; esac
 }
 # pg_wal_list <data directory> <timeline> <segment number>: where each of its records begins.
 pg_wal_list() {
-	sf_size=$(pg_seg_size "$1"); wl_at=$(($3 * sf_size))
-	pg_wal_dump "$1" "$2" "$(printf '%X/%X' $((wl_at / 4294967296)) $((wl_at % 4294967296)))" \
-		-e "$(printf '%X/%X' $(((wl_at + sf_size) / 4294967296)) $(((wl_at + sf_size) % 4294967296)))" | sed -n 's/.*, lsn: \([0-9A-F/]*\), prev .*/\1/p'
+	sf_size=$(pg_seg_size "$1") || return 1
+	wl_at=$(($3 * sf_size))
+	{ pg_wal_dump "$1" "$2" "$(printf '%X/%X' $((wl_at / 4294967296)) $((wl_at % 4294967296)))" \
+		-e "$(printf '%X/%X' $(((wl_at + sf_size) / 4294967296)) $(((wl_at + sf_size) % 4294967296)))" || [ $? = 2 ] || echo "$WAL_UNREAD"; } |
+		awk -v no="$WAL_UNREAD" '$0 == no { bad = 1 } match($0, /, lsn: [0-9A-F]+\/[0-9A-F]+, prev /) { print substr($0, RSTART + 7, RLENGTH - 14) } END { exit bad }' ||
+		{ echo "$WAL_UNREAD" >&2; return 1; }
 }
 # pg_wal_pieces <data directory> <timeline> <segment number> <offset> <length> <size>: a
 # checksum of each piece of that size. The log itself does not leave the host.
 pg_wal_pieces() {
-	sf_size=$(pg_seg_size "$1")
-	perl -MDigest::SHA=sha256_hex -e 'my ($f, $at, $len, $size) = @ARGV; open(F, "<:raw", $f) or exit 1; seek(F, $at, 0);
-		while ($len > 0 && read(F, my $b, $size < $len ? $size : $len)) { print substr(sha256_hex($b), 0, 20), "\n"; $len -= $size }' \
+	sf_size=$(pg_seg_size "$1") || return 1
+	perl -MDigest::SHA=sha256_hex -e 'my ($f, $at, $len, $size) = @ARGV; open(F, "<:raw", $f) && seek(F, $at, 0) or die "$f: $!\n";
+		while ($len > 0) { my $n = $size < $len ? $size : $len; my $got = read(F, my $b, $n) // die "$f: $!\n"; $got == $n or die "$f: it ends before $at + $len\n"; print substr(sha256_hex($b), 0, 20), "\n"; $len -= $n }' \
 		"$(pg_seg_file "$1" "$2" "$3")" "$4" "$5" "$6"
 }
 
 # pg_tail <data directory> <timeline> <position> <end> [<port, if it is up>]: what it
 # committed after that position and up to that end, on that timeline and the ones it went
-# on to: "commits=<number>", or unknown when its WAL no
-# longer reaches back; the times of the first and the last; and in wrote= how many rows of
+# on to: "commits=<number>", or unknown when its WAL no longer reaches back, or, with why=,
+# could not be read to that end; the times of the first and the last; and in wrote= how many rows of
 # which table, as <database>/<file>:<rows>.
 pg_tail() {
-	sf_size=$(pg_seg_size "$1"); ta_all=$(mktemp) ta_t=$2 ta_at=$3
-	ta_own=$(pg_position "$1" "${5:-}"); ta_own=${ta_own%% *} ta_end=$4
-	while :; do
-		ta_to=""; [ "$ta_t" = "$ta_own" ] || ta_to=$(pg_history "$1" | awk -v t="$ta_t" '$1 == t { print $2 }')
-		if [ -z "$ta_to" ] && [ "$ta_t" != "$ta_own" ]; then rm -f "$ta_all"; echo commits=unknown; return; fi
-		if [ "$(later "$ta_at" "${ta_to:-$ta_end}")" != "$ta_at" ]; then
-			ta_f=$(pg_seg_file "$1" "$ta_t" $((0x$(lsn "$ta_at") / sf_size))) || ta_f=""
-			case $ta_f in "$1/pg_wal/"* ) ;; * ) rm -f "$ta_all"; echo commits=unknown; return ;; esac
-			pg_wal_dump "$1" "$ta_t" "$ta_at" -e "${ta_to:-$ta_end}" >>"$ta_all"
-		fi
-		[ "$ta_t" != "$ta_own" ] || break
-		ta_t=$(pg_history "$1" | awk -v t="$ta_t" 'seen { print $1; exit } $1 == t { seen = 1 }'); ta_t=${ta_t:-$ta_own} ta_at=$ta_to
-	done
-	awk '
+	ta_t=$2 ta_at=$3 ta_end=$4
+	sf_size=$(pg_seg_size "$1") && ta_own=$(pg_position "$1" "${5:-}") || { echo commits=unknown; return; }
+	ta_own=${ta_own%% *}
+	{ ta_records "$1" && echo whole; } | awk '
+		$0 == "whole" { whole = 1; next }
+		/^why=/ { why = $0; next }
 		/desc: COMMIT/ { n++; at = $0; sub(/.*desc: COMMIT(_PREPARED)? [^0-9]*/, "", at); at = substr(at, 1, 19); if (n == 1) first = at; last = at }
 		/^rmgr: Heap/ && /desc: (HOT_)?(INSERT|UPDATE|DELETE|MULTI_INSERT|HOT_UPDATE)/ && match($0, /rel [0-9]+\/[0-9]+\/[0-9]+/) {
 			split(substr($0, RSTART + 4, RLENGTH - 4), r, "/"); if (r[2] < 16384 || r[3] < 16384) next
@@ -1069,21 +1102,41 @@ pg_tail() {
 			rows[r[2] "/" r[3]] += many
 		}
 		END {
+			if (!whole) { print "commits=unknown"; if (why) print why; exit }
 			print "commits=" n + 0; if (n) { print "first=" first; print "last=" last }
 			for (k in rows) out = out (out ? "," : "") k ":" rows[k]
 			if (out) print "wrote=" out
-		}' "$ta_all"
-	rm -f "$ta_all"
+		}'
+}
+# ta_records <data directory>: the records that pg_tail counts. Nothing is written to a
+# file on the way: on a full disk pg_waldump loses what it prints, and does not say so.
+ta_records() {
+	while :; do
+		ta_to=""; [ "$ta_t" = "$ta_own" ] || ta_to=$(pg_history "$1" | awk -v t="$ta_t" '$1 == t { print $2 }')
+		[ -n "$ta_to" ] || [ "$ta_t" = "$ta_own" ] || return 1
+		if [ "$(later "$ta_at" "${ta_to:-$ta_end}")" != "$ta_at" ]; then
+			ta_f=$(pg_seg_file "$1" "$ta_t" $((0x$(lsn "$ta_at") / sf_size))) || ta_f=""
+			case $ta_f in "$1/pg_wal/"* ) ;; * ) return 1 ;; esac
+			if ! pg_wal_dump "$1" "$ta_t" "$ta_at" -e "${ta_to:-$ta_end}"; then
+				ta_why="$(printf '%s\n' "$wd_why" | tail -n 1) (pg_waldump, exit $wd_rc)"
+				# A primary that is writing a long record can end in the middle of the first one.
+				case $ta_why in *"could not find a valid record after"* ) ! pg_wal_dump "$1" "$ta_t" "$ta_at" -n 1 >/dev/null || ta_why="" ;; esac
+				[ -z "$ta_why" ] || { echo "why=$ta_why"; return 1; }
+			fi
+		fi
+		[ "$ta_t" != "$ta_own" ] || return 0
+		ta_t=$(pg_history "$1" | awk -v t="$ta_t" 'seen { print $1; exit } $1 == t { seen = 1 }'); ta_t=${ta_t:-$ta_own} ta_at=$ta_to
+	done
 }
 
 # pg_promotable <data directory> [<port, if it is up>]: whether the standby here still has
 # the WAL that it replayed. To promote it, and to start it again, Postgres reads the last of
 # that once more. A primary brought back from an older image sends its own WAL, and the
 # standby writes it over what it had: it goes on answering with all its rows, and neither a
-# promotion nor a restart brings them back.
+# promotion nor a restart brings them back. 0 yes, 1 no, 2 it could not be told.
 pg_promotable() {
-	pr_at=$(pg_position "$1" "${2:-}") || return 1
-	pg_wal_ends_at "$1" "${pr_at%% *}" "${pr_at##* }" any || return 1
+	pr_at=$(pg_position "$1" "${2:-}") || return 2
+	pg_wal_ends_at "$1" "${pr_at%% *}" "${pr_at##* }" || return $?
 	# A record of the other history can end there by chance. Its transactions do not have
 	# the times of the ones replayed.
 	[ -n "${2:-}" ] || return 0
@@ -1091,9 +1144,17 @@ pg_promotable() {
 		SELECT to_char(pg_last_xact_replay_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS.US') || '|' || redo_lsn
 		  FROM pg_control_checkpoint() WHERE pg_last_xact_replay_timestamp() >= checkpoint_time
 	SQL
-	) || pr_time=""
+	) || {
+		# One that is starting has only what its files say. Any other may hold more.
+		case $(su postgres -c "psql -p $2 -Atqc 'SELECT 1'" 2>&1) in
+			*"starting up"* | *"not yet accepting connections"* | *"not accepting connections"* ) return 0 ;;
+		esac
+		return 2
+	}
 	[ -n "$pr_time" ] || return 0 # it replayed no transaction since
-	pg_wal_dump "$1" "${pr_at%% *}" "${pr_time#*|}" -r Transaction | grep -qF " ${pr_time%|*} UTC"
+	pr_seen=$({ pg_wal_dump "$1" "${pr_at%% *}" "${pr_time#*|}" -r Transaction || [ $? = 2 ] || echo "$WAL_UNREAD"; } |
+		grep -F -m 1 -e " ${pr_time%|*} UTC" -e "$WAL_UNREAD") || return 1
+	[ "$pr_seen" != "$WAL_UNREAD" ] || return 2
 }
 
 # pg_startable <data directory> <cluster>: a standby that comes up as one. fo_why says why not.
@@ -1114,29 +1175,33 @@ pg_same_wal() {
 	sw_last=$((0x$(lsn "$3") - 1)) # the last byte of it
 	sw_name() { printf '%08X%08X%08X' "$1" "$(($2 / (4294967296 / sw_size)))" "$(($2 % (4294967296 / sw_size)))"; }
 	sw_file=$(sw_name "$2" $((sw_last / sw_size)))
-	sw_dir=$(mktemp -d)
+	sw_dir=$(mktemp -d) || { sw_why="its WAL could not be compared: no directory could be made in ${TMPDIR:-/tmp}"; return 1; }
 	# pg_receivewal goes on after the last segment it finds, and ends when it has more
 	# than it was asked for.
 	truncate -s "$sw_size" "$sw_dir/$(sw_name "$2" $((sw_last / sw_size - 1)))"
 	chown -R postgres "$sw_dir"
-	sw_tries=${PG_BASEBACKUP_TRIES:-60}
-	while :; do
+	sw_tries=${PG_BASEBACKUP_TRIES:-60} sw_all=yes
+	until
 		su postgres -c "PGPASSFILE=$6 PGCONNECT_TIMEOUT=5 timeout 60 /usr/lib/postgresql/$PG_VERSION/bin/pg_receivewal -D $sw_dir -n --no-sync \
 			-E $(printf '%X/%X' $((sw_last / 4294967296)) $((sw_last % 4294967296))) \
-			-d 'host=$4 port=$5 user=replicator sslmode=verify-full sslrootcert=/etc/xogta/tls/ca.pem'" >"$sw_dir/err" 2>&1 && break
+			-d 'host=$4 port=$5 user=replicator sslmode=verify-full sslrootcert=/etc/xogta/tls/ca.pem'" >"$sw_dir/err" 2>&1
+	do
 		# An install restarts the primary at this moment. WAL that is gone stays gone.
 		sw_tries=$((sw_tries - 1))
-		if [ "$sw_tries" -le 0 ] || grep -q 'already been removed' "$sw_dir/err"; then break; fi
+		if [ "$sw_tries" -le 0 ] || grep -q 'already been removed' "$sw_dir/err"; then sw_all=no; break; fi
 		say "  waiting for $4:$5 to send WAL to compare ($(tail -n 1 "$sw_dir/err" | cut -c1-90))"
 		sleep 5
 	done
 	sw_got=$sw_dir/$sw_file
 	[ -e "$sw_got" ] || sw_got=$sw_got.partial
-	sw_ok=0
-	if [ ! -e "$sw_got" ]; then
+	sw_ok=0 sw_rc=0
+	if grep -q 'already been removed' "$sw_dir/err"; then
 		sw_ok=1 sw_why="that primary no longer has the WAL that would show that this one follows it"
-	elif ! cmp -s -n $((sw_last % sw_size + 1)) "$sw_got" "$1/pg_wal/$sw_file"; then
-		sw_ok=1 sw_why="the two have gone separate ways"
+	elif [ "$sw_all" = no ] || [ ! -e "$sw_got" ]; then
+		sw_ok=1 sw_why="its WAL could not be fetched to compare: $(tail -n 1 "$sw_dir/err" | cut -c1-200)"
+	else
+		sw_said=$(cmp -n $((sw_last % sw_size + 1)) "$sw_got" "$1/pg_wal/$sw_file" 2>&1) || sw_rc=$?
+		case $sw_rc in 0 ) ;; 1 ) sw_ok=1 sw_why="the two have gone separate ways" ;; * ) sw_ok=1 sw_why="the two logs could not be compared: $sw_said" ;; esac
 	fi
 	rm -rf "$sw_dir"
 	return "$sw_ok"
@@ -1192,11 +1257,12 @@ pg_may_replace() {
 	mr_is() { printf '%s\n' "$mr_facts" | grep -qx "$1"; }
 	mr_stop() { [ -z "${lk_pass:-}" ] || rm -f "$lk_pass"; fail "$1 It was not touched. \"estate.sh verify\" says whose vault it is and what to run"; }
 	if mr_is kind=none; then return 0; fi
-	if mr_is kind=away || mr_is kind=unclear; then mr_stop "$1 on this host: $(printf '%s\n' "$mr_facts" | sed -n 's/^why=//p')."; fi
+	if mr_is kind=away || mr_is kind=unclear || mr_is kind=unread; then mr_stop "$1 on this host: $(printf '%s\n' "$mr_facts" | sed -n 's/^why=//p')."; fi
 	if mr_is kind=primary && [ "${PG_REPLACE_PRIMARY:-no}" != yes ]; then
 		mr_stop "$1 on this host is a primary, not a standby: the vault failed over to it."
 	fi
 	if mr_is kind=damaged; then return 0; fi # it is kept beside the copy
+	! mr_is log=unknown || mr_stop "Whether $1 on this host still has the log of all its rows could not be read."
 	pg_look "$1" "$2" "$3" "$4"
 	[ "$lk_there" = "$lk_own" ] || mr_stop "$1 on this host is a copy of database $lk_own, and the primary at $2:$3 is another, $lk_there."
 	[ "$lk_recovering" = off ] || mr_stop "The database at $2:$3 is not a primary (in recovery: ${lk_recovering:-unknown})."
@@ -1237,9 +1303,13 @@ pg_keeps() {
 # pg_set_aside <cluster>: stops it and takes it out of the list. Its files stay beside where
 # they were, as <place>.stale-<time>.
 pg_set_aside() {
-	sa_data=$(pg_data_of "$1")
+	sa_data=$(pg_lsclusters -h) || fail "pg_lsclusters fails, so where the files of $1 are is not known; nothing was removed"
+	sa_data=$(printf '%s\n' "$sa_data" | awk -v v="$PG_VERSION" -v c="$1" '$1 == v && $2 == c { print $6 }')
+	# One that is not listed, having lost its settings, can still have its files.
+	sa_data=$(readlink -m "${sa_data:-/var/lib/postgresql/$PG_VERSION/$1}")
 	pg_ctlcluster "$PG_VERSION" "$1" stop >/dev/null 2>&1 || true
-	if [ -d "$sa_data" ] && [ -n "$(ls -A "$sa_data")" ]; then
+	sa_has=""; [ ! -d "$sa_data" ] || sa_has=$(ls -A "$sa_data") || fail "$sa_data could not be read; nothing was removed"
+	if [ -n "$sa_has" ]; then
 		mv -T "$sa_data" "$sa_data.stale-$(date -u +%Y%m%dT%H%M%SZ)"
 		sync "$(dirname "$sa_data")"
 	fi
@@ -1250,7 +1320,10 @@ pg_set_aside() {
 # pg_copies: the data directories that were set aside on this host, one to a line. A name
 # with .removing- is one whose removal was cut short.
 pg_copies() {
-	find "$(dirname "$(pg_place x)")" "/var/lib/postgresql/$PG_VERSION" -maxdepth 1 -type d \( -name '*.stale-*' -o -name '*.kept-*' -o -name '*.removing-*' \) 2>/dev/null | sort -u
+	cp_all=$(for cp_d in "$(dirname "$(pg_place x)")" "/var/lib/postgresql/$PG_VERSION"; do
+		[ ! -d "$cp_d" ] || find "$cp_d" -maxdepth 1 -type d \( -name '*.stale-*' -o -name '*.kept-*' -o -name '*.removing-*' \) || exit 1
+	done) || return 1
+	[ -z "$cp_all" ] || printf '%s\n' "$cp_all" | sort -u
 }
 # pg_remove_copy <directory>: for good. Only one that was set aside, that no cluster and
 # no process uses, and that has all its files in it.
@@ -1258,8 +1331,10 @@ pg_remove_copy() {
 	rc_n=$(basename "$1")
 	case $rc_n in keyring.* | keyring_standby.* | custody.* | custody_standby.* ) ;; * ) fail "$1 is not a vault's" ;; esac
 	printf '%s\n' "$(pg_copies)" | grep -qxF "$1" && [ ! -L "$1" ] && [ "$(readlink -f "$1")" = "$1" ] || fail "$1 is not a directory that was set aside here"
-	if [ -L "$1/pg_wal" ] || [ -n "$(ls -A "$1/pg_tblspc" 2>/dev/null)" ]; then fail "$1 has files elsewhere"; fi
-	for rc_c in $(pg_lsclusters -h | awk '{ print $6 }'); do [ "$(readlink -f "$rc_c")" != "$1" ] || fail "$1 is a cluster's"; done
+	rc_t=""; [ ! -d "$1/pg_tblspc" ] || rc_t=$(ls -A "$1/pg_tblspc") || fail "$1 could not be read"
+	if [ -L "$1/pg_wal" ] || [ -n "$rc_t" ]; then fail "$1 has files elsewhere"; fi
+	rc_all=$(pg_lsclusters -h) || fail "pg_lsclusters fails, so whether $1 is a cluster's is not known"
+	for rc_c in $(printf '%s\n' "$rc_all" | awk '{ print $6 }'); do [ "$(readlink -f "$rc_c")" != "$1" ] || fail "$1 is a cluster's"; done
 	for rc_p in /proc/[0-9]*; do
 		[ "$(readlink -f "$rc_p/cwd" 2>/dev/null)" != "$1" ] || fail "a process runs in $1"
 	done
@@ -1277,8 +1352,10 @@ pg_remove_copy() {
 # database or table is no data. A cluster that cannot be asked ends the install.
 holds_rows() {
 	hr_db=$3 hr_port=$2
-	command -v pg_lsclusters >/dev/null 2>&1 && pg_lsclusters -h | awk '{print $2}' | grep -qx "$1" || return 1
-	pg_lsclusters -h | awk '{print $1, $2}' | grep -q "^$PG_VERSION $1$" ||
+	command -v pg_lsclusters >/dev/null 2>&1 || return 1
+	hr_l=$(pg_lsclusters -h) || fail "pg_lsclusters fails, so whether this host has rows of $hr_db is not known, and no key was made. Run this again"
+	printf '%s\n' "$hr_l" | awk '{print $2}' | grep -qx "$1" || return 1
+	printf '%s\n' "$hr_l" | awk '{print $1, $2}' | grep -q "^$PG_VERSION $1$" ||
 		fail "$1 on this host is a cluster of another Postgres version than $PG_VERSION, so no key was made. Upgrade it, or set PG_VERSION"
 	pg_ctlcluster "$PG_VERSION" "$1" start >/dev/null 2>&1 || true # it may be up
 	hr_ask() {
@@ -1309,11 +1386,12 @@ pg_create_standby() {
 	cluster=$1 port=$2 primary_host=$3 primary_port=$4 replpass=$5
 	data="/var/lib/postgresql/$PG_VERSION/$cluster"
 	place=$(pg_place "$cluster") clone=$(pg_place "$cluster").cloning
+	cs_l=$(pg_lsclusters -h) || fail "pg_lsclusters fails, so whether this host has $cluster is not known; it was not touched"
 	if [ -d "$clone" ]; then
 		say "an earlier copy into $cluster was cut short; it is made again"
 		pg_dropcluster --stop "$PG_VERSION" "$cluster" >/dev/null 2>&1 || true
 		rm -rf "$data" "/etc/postgresql/${PG_VERSION:?}/$cluster"
-	elif pg_lsclusters -h | awk '{print $1, $2}' | grep -q "^$PG_VERSION $cluster$"; then
+	elif printf '%s\n' "$cs_l" | awk '{print $1, $2}' | grep -q "^$PG_VERSION $cluster$"; then
 		pg_may_replace "$cluster" "$primary_host" "$primary_port" "$replpass"
 		if [ "$mr_keep" = yes ]; then
 			say "$cluster follows $primary_host:$primary_port and stays"

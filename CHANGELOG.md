@@ -27,7 +27,14 @@
     primary and leave both down. It makes the returned one the standby.
   - A vault host brought back from an older image is recognised. If its standby has
     everything, `promote` makes that one the primary. If both took rows, a person
-    decides, and is told what each has.
+    decides, and is told what each has. **Stop its standby before it boots, or take it
+    off the network, and do not start the vault's services on it**: while they run on the
+    older database, a person erased since the image can be read again. `verify` and
+    `promote` say so first, with the command that stops them.
+  - `promote` and `rejoin` stop nothing while the two hosts do not reach each other on the
+    estate's network, and `verify` names that network.
+  - A question that a host did not answer, or a command that failed, is no answer: nothing
+    is decided by it.
   - `promote` shows that the other side can take over before it stops anything, asks the
     old primary again once it is stopped, and puts it back if the promotion fails, unless
     the standby has rows that it lacks.

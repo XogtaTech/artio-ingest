@@ -14,7 +14,7 @@ sed '/^case ${1:-} in$/,$d' "$HERE/../estate.sh" >"$T/estate-part.sh"
 cat >"$T/one.sh" <<'ONE'
 # one.sh <case>: the two sides as that case has them, and what is made of it.
 . "$T/estate-part.sh"
-STATE=$T vault=keyring DB=keyring dsn=localhost:5432 USED=A
+STATE=$T UNITS=xogta-artio-keyringd vault=keyring DB=keyring dsn=localhost:5432 USED=A
 A_NAME=kr A_CL=keyring A_PORT=5432 A_PUB=a B_NAME=kr-sb B_CL=keyring_standby B_PORT=5433 B_PUB=b B_IP=b
 facts_of() { printf 'kind=%s\nup=yes\nsys=1\nseg=16777216\ntl=1\nend=%s\ndid=%s\nhist=%s\nlast=2026-12-25 10:00:00 UTC\nlog=ok\nstartable=yes\nfollows=no\n' "$1" "$2" "$2" "${3:-}"; }
 A_FACTS=$(facts_of primary 0/A123456) B_FACTS=$(facts_of standby 0/A200000) A_IS=primary B_IS=standby
@@ -27,11 +27,20 @@ case $1 in
 	gone ) b_sums='8 aa\n9 bb\n' ;; # a segment is not there
 	order ) B_FACTS=$(facts_of standby 0/A123456 | sed 's/follows=no/follows=streaming/') b_tail='commits=0\n' ;;
 	quiet ) ask_fails=yes ;;
+	# One side fails to answer one of the questions, having said the first of it.
+	*:* ) fails_at=${1#*:} b_sums='8 aa\n9 bb\n10 dd\nmark\n' b_page=other a_tail='commits=2\nfirst=2026-12-25 09:30:00\nlast=2026-12-25 09:30:02\nwrote=16385/16400:20\n' ;;
+	kind* )
+		side() { case $CASE in kind255 ) echo "ssh: connect to host" >&2; return 255 ;; kindnone ) ;; * ) echo kind=primary; echo "no space left" >&2; return "${CASE#kind}" ;; esac; }
+		promote_sides() { :; }; RELEASE_LIB=x CASE=$1 DSN_FILES=x
+		facts() { if [ "$1" = A ]; then f_real A; else printf '%s\n' "$B_WAS"; fi; }
+		eval "$(sed -n '/^facts() {/,/^}/p' "$T/estate-part.sh" | sed '1s/facts/f_real/')"
+		B_WAS=$B_FACTS; pair_state keyring; echo "kind=$A_IS CAN=$CAN LOOK=$LOOK"; echo "$SAY"; echo "$WAY"; exit ;;
 esac
 answer() { # answer <sums> <page> <tail> ACT=... ...
 	[ "${ask_fails:-}" != yes ] || return 255
-	an_s=$1 an_p=$2 an_t=$3; shift 3
+	an_w=$1 an_s=$2 an_p=$3 an_t=$4; shift 4
 	for an_v in "$@"; do case $an_v in ACT=* | OFFSET=* | SIZE=* ) eval "$an_v" ;; esac; done
+	case ${fails_at:-} in "$an_w-$ACT" ) [ $ACT != tail ] || echo commits=0; return 1 ;; esac
 	case $ACT in
 		sums ) printf "$an_s" ;;
 		pieces ) for n in 0 1 2 3; do if [ $n = 2 ] && [ "$an_p" = other ]; then echo "x$n"; else echo "p$n"; fi; done ;; # the third page, and in it the third piece
@@ -39,14 +48,15 @@ answer() { # answer <sums> <page> <tail> ACT=... ...
 		tail ) printf "$an_t"; echo "$*" | sed -n 's/.*\(AT=[^ ]*\).*/\1/p' >"$T/at" ;;
 	esac
 }
-ask_a() { answer "$a_sums" "$a_page" "$a_tail" "$@"; }
-ask_b() { answer "$b_sums" "$b_page" "$b_tail" "$@"; }
+ask_a() { answer a "$a_sums" "$a_page" "$a_tail" "$@"; }
+ask_b() { answer b "$b_sums" "$b_page" "$b_tail" "$@"; }
 ask_side() { shift; case $* in *ACT=names* ) echo "16385/16400 subject" ;; esac; }
 A_ASK=ask_a B_ASK=ask_b
-compare; pair_decides; all_ran
+compare || exit 1; pair_decides; all_ran
 echo "SAME=$SAME A_MORE=$A_MORE B_MORE=$B_MORE V=$V CAN=$CAN AT=$(sed 's/AT=//' "$T/at" 2>/dev/null)"
 echo "$SAY"; echo "$WAY"
 ONE
+older="First, on kr as root: systemctl stop xogta-artio-keyringd. .* what was erased since can be read again"
 # try <what> <case> <first line> <words>
 try() {
 	rm -f "$T/at"
@@ -59,6 +69,10 @@ try "an older image, the standby ahead" behind "SAME=yes A_MORE=0 B_MORE=1 V=B C
 try "  by many segments" far "SAME=yes A_MORE=0 B_MORE=1 V=B CAN=switch AT=0/A123456" "brought back from an older image"
 try "  that wrote log since and no commit: found to the record, and still promote" differs "SAME=no A_MORE=0 B_MORE=1 V=B CAN=switch AT=0/A004010" "Run estate.sh promote keyring"
 try "two histories, each with rows" both "SAME=no A_MORE=2 B_MORE=1 V= CAN= AT=0/A004010" "20 rows in subject"
+for c in behind far differs both; do
+	out=$(${TEST_SH:-sh} "$T/one.sh" $c 2>&1) || true; if printf '%s\n' "$out" | sed -n 2p | grep -q "^$older"; then echo "ok     $c: it says first to stop the services"; else echo "FAIL $c: nothing of the services"; fails=$((fails + 1)); fi
+done
+! ${TEST_SH:-sh} "$T/one.sh" order 2>&1 | grep -q "systemctl stop" || { echo "FAIL a pair in order is told to stop its services"; fails=$((fails + 1)); }
 try "a log that is gone" gone "SAME=unknown A_MORE=unknown B_MORE=unknown V= CAN= AT=" "cannot be compared"
 try "a pair in order" order "SAME=yes A_MORE=0 B_MORE=0 V=A CAN=ok switch AT=0/A123456" "follows it"
 # What could not be asked, or a tool of this machine that fails, is no finding.
@@ -69,10 +83,26 @@ nothing() {
 		echo "FAIL $1 (exit $rc)"; printf '%s\n' "$out" | sed 's/^/     /'; fails=$((fails + 1)); fi
 }
 nothing "a host that does not answer is no difference" "" quiet "a host did not answer"
-mkdir "$T/bin"; real=$(command -v awk)
-# An awk that refuses one of the expressions, whichever it is.
-for n in 1 2 3 4 5 6; do
-	printf '#!/bin/sh\nn=$(($(cat "%s/n") + 1)); echo $n >"%s/n"; [ $n != %s ] || { echo "awk: syntax error at source line 1" >&2; exit 2; }\nexec %s "$@"\n' "$T" "$T" "$n" "$real" >"$T/bin/awk"; chmod +x "$T/bin/awk"; echo 0 >"$T/n"
-	nothing "the $n. awk fails: it says so, and nothing about the hosts" "$T/bin:$PATH" both "awk failed on this machine"
+for w in a-sums b-sums a-pieces b-pieces a-list a-tail b-tail; do nothing "nor one that fails at ${w#*-} (${w%-*})" "" "x:$w" "a host did not answer"; done
+# Only ssh's own 255 is a host that does not answer.
+try "ssh's 255 is a host that does not answer, and why is said" kind255 "kind=unreachable CAN=forced LOOK=no" "kr does not answer, says ssh: (ssh: connect to host)"
+for n in 1 2 127 none; do
+	try "  any other end ($n) is not" kind$n "kind=unread CAN= LOOK=yes" "That says nothing about it"
+	! ${TEST_SH:-sh} "$T/one.sh" kind$n 2>&1 | grep -q "old-primary-is-down" || { echo "FAIL   and it says how to promote without that host"; fails=$((fails + 1)); }
 done
+mkdir "$T/bin"; real=$(command -v awk)
+# Each call of awk in turn refuses its expression, up to the last there is. Some run at the
+# same time, so each takes its number with a mkdir: with a counter in a file two could take
+# the same one, and none failed.
+n=0
+while :; do
+	n=$((n + 1)); rm -rf "$T/n"; mkdir "$T/n"
+	printf '#!/bin/sh\nn=1; until mkdir "%s/n/$n" 2>/dev/null; do n=$((n + 1)); done; [ $n != %s ] || { echo "awk: syntax error at source line 1" >&2; exit 2; }\nexec %s "$@"\n' "$T" "$n" "$real" >"$T/bin/awk"; chmod +x "$T/bin/awk"
+	PATH="$T/bin:$PATH" ${TEST_SH:-sh} "$T/one.sh" both >/dev/null 2>&1 || true
+	[ -e "$T/n/$n" ] || break
+	rm -rf "$T/n"; mkdir "$T/n"; rm -f "$T/.tool-failed"
+	nothing "the $n. awk fails: it says so, and nothing about the hosts" "$T/bin:$PATH" both "awk failed on this machine"
+	[ ! -e "$T/.tool-failed" ] || { echo "FAIL   and leaves its note"; fails=$((fails + 1)); }
+done
+[ "$n" -gt 8 ] || { echo "FAIL only $((n - 1)) calls of awk were made to fail"; fails=$((fails + 1)); }
 [ "$fails" = 0 ]
