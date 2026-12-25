@@ -1236,18 +1236,17 @@ pg_wal_records() {
 		}'
 }
 
-# pg_wal_ends_at <data directory> <timeline> <position>: whether a record of the WAL here
-# ends at that position: 0 yes, 1 no, 2 it could not be read.
-pg_wal_ends_at() {
-	we_size=$(pg_seg_size "$1") || return 2
-	we_at=$((0x$(lsn "$3")))
-	[ $((we_at % we_size)) -ne 0 ] || return 0 # the end of a segment that was full
+# pg_wal_reaches <data directory> <timeline> <from> <to>: whether the records from the one
+# place on lead to the other: 0 yes, 1 no, 2 it could not be read. Each names the one before
+# it, so that the reading ends where the log of another history was written over this one.
+pg_wal_reaches() {
+	we_at=$((0x$(lsn "$4")))
 	# At the start of a page a record begins after the page's header.
 	we_ends=$(for we_o in 0 24 40; do
 		printf '%016X\n' $((we_at + we_o))
 		[ $((we_at % 8192)) -eq 0 ] || break
 	done)
-	we_seen=$(pg_wal_records "$1" "$2" "$(printf '%X/%X' $((we_at / 4294967296)) $((we_at % 4294967296 / we_size * we_size)))" |
+	we_seen=$(pg_wal_records "$1" "$2" "$3" |
 		awk -F/ -v no="$WAL_UNREAD" 'index($0, no) == 1 { print no; exit } { a = sprintf("%8s%8s", $1, substr($2, length($2) > 8 ? length($2) - 7 : 1)); gsub(" ", "0", a); print a }' |
 		grep -xF -m 1 -e "$we_ends" -e "$WAL_UNREAD") || return 1
 	[ "$we_seen" != "$WAL_UNREAD" ] || return 2
@@ -1377,14 +1376,37 @@ ta_records() {
 # standby writes it over what it had: it goes on answering with all its rows, and neither a
 # promotion nor a restart brings them back. 0 yes, 1 no, 2 it could not be told.
 pg_promotable() {
-	pr_at=$(pg_position "$1" "${2:-}") || return 2
-	pg_wal_ends_at "$1" "${pr_at%% *}" "${pr_at##* }" || return $?
-	# A record of the other history can end there by chance. Its transactions do not have
-	# the times of the ones replayed.
+	# Its checkpoint first: one that runs may make another meanwhile, and that would be further
+	# than the place that was asked before.
+	pr_ctl=$(pg_control "$1") && pr_at=$(pg_position "$1" "${2:-}") && sf_size=$(pg_seg_size "$1") || return 2
+	pr_tl=${pr_at%% *} pr_did=${pr_at##* }
+	pr_of() { printf '%s\n' "$pr_ctl" | sed -n "s/^$1: *//p"; }
+	pr_from=$(pr_of 'Latest checkpoint location') pr_redo=$(pr_of "Latest checkpoint's REDO location")
+	[ -n "$pr_from" ] && [ -n "$pr_redo" ] || return 2
+	pr_was=$(pr_of "Latest checkpoint's TimeLineID") pr_cpat=$pr_from
+	if [ "$pr_was" = "$pr_tl" ]; then
+		# From its own last checkpoint. What it reads there has to be that one.
+		pr_rc=0; pr_cp=$(pg_wal_dump "$1" "$pr_tl" "$pr_from" -n 1) || pr_rc=$?
+		pg_seg_file "$1" "$pr_tl" $((0x$(lsn "$pr_from") / sf_size)) >/dev/null || return 2 # it is gone
+		[ "$pr_rc" != 1 ] || return 2
+		pr_cp=$(printf '%s\n' "$pr_cp" | sed -n 's/.*, lsn: \([0-9A-F/]*\), prev .*desc: CHECKPOINT_[A-Z]* redo \([0-9A-F/]*\);.*/\1 \2/p')
+		[ -n "$pr_cp" ] && [ "$(lsn "${pr_cp% *}") $(lsn "${pr_cp#* }")" = "$(lsn "$pr_from") $(lsn "$pr_redo")" ] || return 1
+	else
+		# It went on to another timeline since: from where that has log.
+		pr_from=$(pg_history "$1" | tail -n 1); pr_from=${pr_from#* }; [ -n "$pr_from" ] || return 2
+	fi
+	pr_past() { [ "$(later "$pr_did" "$1")" != "$1" ]; } # it has replayed more than up to there
+	if pr_past "$pr_from"; then pg_wal_reaches "$1" "$pr_tl" "$pr_from" "$pr_did" || return $?
+	elif [ "$pr_was" != "$pr_tl" ] && pr_past "$pr_cpat"; then pg_wal_reaches "$1" "$pr_was" "$pr_cpat" "$pr_did" || return $?; fi
+	# When the other history left this one after that checkpoint, its log leads on from there
+	# too, and a record of it can end at that place by chance. Its transactions do not have the
+	# times of the ones replayed. So the last of these has to be there.
 	[ -n "${2:-}" ] || return 0
 	pr_time=$(su postgres -c "psql -p $2 -Atq" 2>/dev/null <<-'SQL'
-		SELECT to_char(pg_last_xact_replay_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS.US') || '|' || redo_lsn || '|' || (pg_last_xact_replay_timestamp() >= checkpoint_time + interval '2 seconds')
-		  FROM pg_control_checkpoint() WHERE pg_last_xact_replay_timestamp() >= checkpoint_time
+		SELECT to_char(pg_last_xact_replay_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS.US') || '|' ||
+		       CASE WHEN pg_last_xact_replay_timestamp() < checkpoint_time THEN 'before'
+		            WHEN pg_last_xact_replay_timestamp() < checkpoint_time + interval '2 seconds' THEN 'near' ELSE 'after' END
+		  FROM pg_control_checkpoint() WHERE pg_last_xact_replay_timestamp() IS NOT NULL
 	SQL
 	) || {
 		# One that is starting or ending has only what its files say. Any other may hold more.
@@ -1393,20 +1415,23 @@ pg_promotable() {
 		esac
 		return 2
 	}
-	[ -n "$pr_time" ] || return 0 # it replayed no transaction since
-	pr_redo=${pr_time#*|} pr_late=${pr_time##*|}; pr_redo=${pr_redo%|*} pr_time=${pr_time%%|*}
-	pg_wal_has "$1" "${pr_at%% *}" "$pr_redo" && return 0 || [ $? = 1 ] || return 2
-	# The time of a checkpoint is in whole seconds, and taken before its place in the log is. A
-	# commit of the same second can be before that place, on a vault that is idle since for as
-	# long as it is idle; and so can one of before the clock was set back. So all the log
-	# before it is looked at too: one that is whole is never called lost.
-	sf_size=$(pg_seg_size "$1") || return 2
-	pr_n=$((0x$(lsn "$pr_redo") / sf_size)) pr_k=0
-	while [ "$pr_k" -lt 256 ] && [ "$pr_n" -gt 1 ] && pg_seg_file "$1" "${pr_at%% *}" $((pr_n - 1)) >/dev/null; do pr_n=$((pr_n - 1)) pr_k=$((pr_k + 1)); done
+	[ -n "$pr_time" ] || return 0 # it replayed no transaction
+	pr_is=${pr_time#*|} pr_time=${pr_time%|*}
+	pg_wal_has "$1" "$pr_tl" "$pr_from" && return 0 || [ $? = 1 ] || return 2
+	if [ "$pr_was" != "$pr_tl" ]; then
+		# It can be from before the new timeline. If it is in neither, that is not said to be lost.
+		pg_wal_has "$1" "$pr_was" "$pr_cpat" && return 0
+		[ "$pr_is" = before ] || return 2
+		return 0
+	fi
+	# It is older than the checkpoint, which was found here: nothing is missing. Its time tells
+	# that, or, as a checkpoint has whole seconds and clocks are set, the log before it.
+	[ "$pr_is" != before ] || return 0
+	pr_n=$((0x$(lsn "$pr_from") / sf_size)) pr_k=0
+	while [ "$pr_k" -lt 256 ] && [ "$pr_n" -gt 1 ] && pg_seg_file "$1" "$pr_tl" $((pr_n - 1)) >/dev/null; do pr_n=$((pr_n - 1)) pr_k=$((pr_k + 1)); done
 	pr_n=$((pr_n * sf_size))
-	pg_wal_has "$1" "${pr_at%% *}" "$(printf '%X/%X' $((pr_n / 4294967296)) $((pr_n % 4294967296)))" && return 0 || [ $? = 1 ] || return 2
-	# Nowhere: it is lost if it is later than that checkpoint for certain.
-	[ "$pr_late" = true ] || return 2
+	pg_wal_has "$1" "$pr_tl" "$(printf '%X/%X' $((pr_n / 4294967296)) $((pr_n % 4294967296)))" && return 0 || [ $? = 1 ] || return 2
+	[ "$pr_is" = after ] || return 2
 	return 1
 }
 # pg_wal_has <data directory> <timeline> <position>: whether a transaction of pr_time is in the
