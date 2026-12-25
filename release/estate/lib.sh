@@ -605,6 +605,15 @@ EOF
 # alone, Postgres and a 228 GiB extract both land on the boot disk and the
 # install fails hours later, out of space, in the middle of a run.
 #
+# disk_is_spare <device>: whether there is nothing on it: no partition, array or volume,
+# whatever those hold, no mount, and no signature, for which the disk itself is read. lsblk
+# alone has a file system's name from udev, and shows a partition with raw data as empty.
+disk_is_spare() {
+	ds_all=$(lsblk -nro NAME "$1" 2>/dev/null) && [ "$(printf '%s\n' "$ds_all" | grep -c .)" = 1 ] || return 1
+	ds_has=$(lsblk -nro FSTYPE,MOUNTPOINT "$1" 2>/dev/null | tr -d ' \n') && [ -z "$ds_has" ] || return 1
+	ds_has=$(wipefs -n "$1" 2>&1) && [ -z "$ds_has" ]
+}
+
 # storage_prepare <mountpoint> [stripe]
 #   Claims every unmounted, unpartitioned NVMe that is not the boot device,
 #   makes one filesystem and mounts it. With "stripe" and more than one device
@@ -621,6 +630,8 @@ storage_prepare() {
 		say "$mountpoint is already a mount: $(df -h "$mountpoint" | awk 'NR==2 {print $2 " on " $1}')"
 		return 0
 	fi
+	# What a container sees are the disks of the machine it runs on.
+	if systemd-detect-virt -cq; then say "a container: $mountpoint stays where it is"; return 0; fi
 	pkg_install util-linux xfsprogs mdadm
 
 	root_dev=$(findmnt -no SOURCE / | sed 's/p\?[0-9]*$//')
@@ -628,10 +639,7 @@ storage_prepare() {
 	for d in /dev/nvme?n1 /dev/nvme??n1; do
 		[ -b "$d" ] || continue
 		case $d in "$root_dev"* ) continue ;; esac
-		# Anything holding a filesystem, a partition or an array is left alone:
-		# this must never eat a disk that already has something on it.
-		lsblk -no FSTYPE,MOUNTPOINT "$d" 2>/dev/null | tr -d ' \n' | grep -q . && continue
-		devs="$devs $d"
+		if disk_is_spare "$d"; then devs="$devs $d"; fi
 	done
 	# shellcheck disable=SC2086 # $devs holds /dev/nvme*n1 paths from the glob above (no spaces); set -- splits them into one argument each
 	set -- $devs
@@ -641,13 +649,15 @@ storage_prepare() {
 		say "striping $* into /dev/md0"
 		mdadm --create /dev/md0 --run --level=0 --raid-devices=$# "$@" >/dev/null 2>&1
 		target=/dev/md0
+		mkfs.xfs -f -q "$target" >/dev/null # of what the disks were before, it may show a part
 		mdadm --detail --scan >>/etc/mdadm/mdadm.conf 2>/dev/null || true
 	else
 		target=$1
 		[ $# -gt 1 ] && say "using $1 for $mountpoint; $(shift; echo "$*") left unused"
+		# Without -f: it looks once more, itself, and refuses a disk with something on it.
+		mkfs.xfs -q "$target" >/dev/null
 	fi
 
-	mkfs.xfs -f -q "$target" >/dev/null
 	uuid=$(blkid -s UUID -o value "$target")
 	grep -q "$uuid" /etc/fstab 2>/dev/null ||
 		printf 'UUID=%s %s xfs noatime,nodiratime 0 2\n' "$uuid" "$mountpoint" | add_to_file /etc/fstab

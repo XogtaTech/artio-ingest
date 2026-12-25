@@ -68,9 +68,11 @@ must() { estate "$@" || { { grep -n "error\|waiting for\|warning" "$W/out"; tail
 # Every rebuilt cluster leaves the one it replaced beside it.
 tidy_copies() { for b in kr kr-sb cu cu-sb; do on "$b" 'rm -rf /srv/pg/postgresql/*/*.stale-*' 2>/dev/null || true; done; }
 
+# /srv/pg is a volume, so that no install looks for a disk: a privileged container sees
+# those of the machine that the test runs on.
 box() { # box <name> <last octet>
 	docker run -d --name "$N-$1" --hostname "$1" --privileged --cgroupns=private --ulimit memlock=-1 --shm-size=256m \
-		--tmpfs /run --tmpfs /run/lock --network "$N" --ip "$NET.$2" -m 1500m "$N-box" >/dev/null
+		--tmpfs /run --tmpfs /run/lock -v /srv/pg --network "$N" --ip "$NET.$2" -m 1500m "$N-box" >/dev/null
 }
 
 say "four hosts, an operator and a KMS"

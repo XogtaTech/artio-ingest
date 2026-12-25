@@ -313,7 +313,8 @@ Each host claims its spare NVMe devices: one filesystem at `/srv/pg` for a
 vault or a standby, and every spare device striped into `/srv/xogta` on a
 source system, because the extract is read back once at full speed and a lost
 stripe loses a file that is regenerated rather than data that matters. A device
-that already holds a filesystem, a partition or an array is never touched.
+that already holds a filesystem, a partition or an array is never touched. In a container
+no disk is claimed.
 
 Without this everything lands on the boot disk, and a 228 GiB extract on a
 500 GB boot disk fails hours into a run rather than at install time.

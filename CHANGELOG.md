@@ -37,6 +37,12 @@
 - Estate installer: `install` and `up` work on a vault that failed over, which v1.10.8
   refuses. The database stays where the failover put it.
 
+### Fixed
+- Estate installer: a spare NVMe device is one with nothing on it, which is now read from the
+  disk itself. One with partitions whose contents the system did not recognise, as raw
+  partitions of a database are, was taken for empty and formatted, and an install in a
+  privileged container could take a disk of the machine it ran on.
+
 ## v1.10.8 — unreleased
 
 ### Added
