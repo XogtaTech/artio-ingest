@@ -924,6 +924,12 @@ their KMS keeps, and prints what goes into `approver.pub`:
 It also prints a fingerprint. Read it to each other by telephone: it is what the vault
 trusts from then on. One approver for each KMS signs for both vaults, each move by itself.
 
+On Linux the program locks its memory, so that the key reaches no swap, and stops with
+"refusing to hold key material: ... mlockall" when the limit for that is low, as it is for an
+ordinary user. This raises it for the shell it is typed in, and needs `sudo` once:
+
+    sudo prlimit --memlock=unlimited --pid $$
+
 ### From files into a KMS
 
 Install this release first. Then, for each vault:

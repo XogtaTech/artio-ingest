@@ -40,7 +40,7 @@ down() {
 }
 # KEEP=1 leaves the containers, to look at a failure.
 trap '[ -n "${KEEP:-}" ] || down; rm -r "${W:?}"' EXIT
-say() { printf '\n== %s\n' "$*"; }
+say() { printf '\n== %s (%d min)\n' "$*" $((SECONDS / 60)); }
 ok() { echo "ok   $*"; }
 die() { echo "FAIL $*" >&2; exit 1; }
 on() { docker exec -i "$N-$1" bash -c "$2"; }
@@ -143,7 +143,8 @@ new_ones() { # new_ones <n> <when>
 card() { python3 -c "
 b='4%014d' % $1; s=sum((d*2-9 if d>4 else d*2) if i%2==0 else d for i,d in enumerate(map(int, reversed(b)))); print(b+str((10-s%10)%10))"; }
 pids() { on kr 'systemctl show xogta-artio-keyringd -p MainPID --value'; on cu 'systemctl show xogta-tok-vaultsvc xogta-tok-hmacsvc -p MainPID --value'; }
-for _ in $(seq 1 30); do A=$(seal customer:1 first ',"retention_class":"aml"'); [ -z "$A" ] || break; sleep 1; done
+for _ in $(seq 1 30); do A=$(seal customer:1 first ',"retention_class":"aml"') || A=""; [ -z "$A" ] || break; sleep 1; done # it was restarted
+[ -n "$A" ] || die "the keyring takes nobody after its install"
 TOKENS=$(ask cu tokenize "$CARDS" | jq -c .tokens)
 all_there "installed on files"
 P=$(pids); must promote keyring; must promote custody
@@ -209,6 +210,14 @@ for k in a b; do
 	as_written approver-new /approver/$k
 	docker exec "$N-op" cp /approver/$k/approver.pub $D/approver.pub
 done
+# An approver who is not root: with a low limit it says why it stops, and what
+# docs/ESTATE.md has them type is enough.
+grep -q '^    sudo prlimit --memlock=unlimited --pid \$\$$' "$DOC" || die "docs/ESTATE.md has another line for the memory limit"
+on op 'cp -r /approver/a /approver/nobody; chown -R nobody /approver/nobody'
+nobody() { on op "cd /approver/nobody; prlimit --memlock=$1 --pid \$\$; setpriv --reuid nobody --clear-groups --inh-caps=-all --bounding-set=-all tok-keys set approver-prove -kms vault-transit -kms-key transit/approver -identity ./login -approver-key ./approver.key" 2>&1; }
+! nobody 65536 >"$W/out" && grep -q "mlockall" "$W/out" || die "a low memory limit: $(cat "$W/out")"
+nobody unlimited >"$W/out" || die "an ordinary user with the limit raised: $(cat "$W/out")"
+ok "an approver who is not root, on Linux"
 right() { vk "$1" policy write keyring - >/dev/null <<'P'
 path "transit/decrypt/keyring-operational" { capabilities = ["update"] }
 path "transit/decrypt/keyring-restricted" { capabilities = ["update"] }
