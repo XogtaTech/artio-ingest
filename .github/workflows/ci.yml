@@ -493,6 +493,9 @@ jobs:
       # After a restart the tunnel can come up after the database.
       - name: Postgres and a daemon answer on an estate address that comes up late
         run: sudo release/estate/test/boot-address-test.sh
+      # Loop devices with raw data, LUKS, LVM, arrays: none may be formatted.
+      - name: an install formats only the disks it was given, and none with anything on it
+        run: sudo release/estate/test/disks-test.sh
       - name: status and verify name a primary with no standby, or off its address
         run: release/estate/test/pair-check-test.sh
       # An Agent's database role on the bus, with the tables and the grants of
