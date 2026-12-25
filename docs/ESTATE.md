@@ -271,7 +271,12 @@ Back these up the way an HSM partition would be:
 
 An install makes a key only for a vault without rows. When there are rows and the key
 is missing, or the database cannot be asked, it makes none and says what to restore.
-`XOGTA_VAULT_RESET=yes` is refused beside cards for the same reason.
+`XOGTA_VAULT_RESET=yes` is refused beside cards for the same reason. A KEK file that is
+there and empty is what a power cut left on a host installed by v1.10.7 or earlier: the
+install names it, and says how to put a copy back or to begin with an empty vault.
+
+No command makes these copies yet. `install` ends by saying which keys are on one host
+alone. Take the copy as soon as it does.
 
 ## Disks
 

@@ -84,6 +84,7 @@ ensure_user tok
 # deployment that wants both gives each service its own account and a group for
 # the socket.
 install -d -o tok -g tok -m 0750 "$STATE" "$STATE/shards" "$CONF"
+sync /etc/xogta
 install -d -o tok -g tok -m 0750 "$RUN"
 printf 'd %s 0750 tok tok -\n' "$RUN" | put_file /etc/tmpfiles.d/xogta-tokenization.conf 0644
 tls_for "$CONF" tok:tok
@@ -421,14 +422,14 @@ pg_install
 # skip the read entirely: PG_APP_PASS came back empty, a fresh one was
 # generated, and the services were handed a password that the existing tok_app
 # role did not have. Every re-install broke its own database login.
-if [ -r /etc/xogta/custody-pg.env ]; then
+if [ -s /etc/xogta/custody-pg.env ]; then
 	# shellcheck disable=SC1091 # /etc/xogta/custody-pg.env exists only on the host: this script wrote it on an earlier run (write_secret_env below)
 	. /etc/xogta/custody-pg.env
 fi
 if [ -n "${CUSTODY_REPL_PASS:-}" ]; then
 	PG_REPL_PASS=$CUSTODY_REPL_PASS
-	[ -r /etc/xogta/custody-pg.env ] || write_secret_env /etc/xogta/custody-pg.env "PG_REPL_PASS=$PG_REPL_PASS"
-elif [ -r /etc/xogta/custody-pg.env ]; then
+	[ -s /etc/xogta/custody-pg.env ] || write_secret_env /etc/xogta/custody-pg.env "PG_REPL_PASS=$PG_REPL_PASS"
+elif [ -s /etc/xogta/custody-pg.env ]; then
 	:
 else
 	PG_REPL_PASS=$(rand_hex 24)
@@ -750,4 +751,5 @@ for probe in 9464:gateway 9465:vaultsvc 9466:tokenize; do
 	say "$name ready"
 done
 pg_prewarm_all "$PG_PORT" tokenization
+warn "k_index and the DEK are in this host's Vault, /var/lib/vault, and nowhere else. If they are lost, no token can be opened again. Copy that directory, and the unseal key estate.sh keeps, to where you keep such keys (docs/ESTATE.md, \"What each host generates for itself\")"
 say "done: custody. Gateway on https://$THIS_BIND_IP:$GATEWAY_PORT (client certificate required)"

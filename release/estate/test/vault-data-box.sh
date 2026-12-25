@@ -238,6 +238,8 @@ mv /etc/postgresql/$PG_VERSION/keyring/pg_hba.conf /tmp/; echo 'local all all re
 chown postgres /etc/postgresql/$PG_VERSION/keyring/pg_hba.conf; pg_ctlcluster $PG_VERSION keyring reload
 no_kek "keyring: nor when the database cannot be asked" "could not be asked"
 mv /tmp/pg_hba.conf /etc/postgresql/$PG_VERSION/keyring/; pg_ctlcluster $PG_VERSION keyring reload
+printf 'a\n' >/etc/xogta/keyring/kek; : >/etc/xogta/keyring/kek-restricted
+if kek_part; then bad "keyring: an empty KEK file"; else [ ! -s /etc/xogta/keyring/kek-restricted ] && grep -q "is there and empty" /tmp/out && ok "keyring: a KEK that a power cut emptied is named as that, and not replaced" || bad "keyring: an empty KEK file"; fi
 q 5432 'TRUNCATE subject'; rm -f /etc/xogta/keyring/kek* /etc/xogta/keyring.env
 kek_part && [ -s /etc/xogta/keyring/kek ] && ok "keyring: a vault with no rows gets its KEKs" || bad "keyring: a vault with no rows"
 

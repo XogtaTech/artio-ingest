@@ -85,8 +85,8 @@ pg_install
 # host, because both ends must agree and only estate.sh talks to both.
 if [ -n "${KEYRING_REPL_PASS:-}" ]; then
 	PG_REPL_PASS=$KEYRING_REPL_PASS
-	[ -r /etc/xogta/keyring-pg.env ] || write_secret_env /etc/xogta/keyring-pg.env "PG_REPL_PASS=$PG_REPL_PASS"
-elif [ -r /etc/xogta/keyring-pg.env ]; then
+	[ -s /etc/xogta/keyring-pg.env ] || write_secret_env /etc/xogta/keyring-pg.env "PG_REPL_PASS=$PG_REPL_PASS"
+elif [ -s /etc/xogta/keyring-pg.env ]; then
 	# shellcheck disable=SC1091 # /etc/xogta/keyring-pg.env exists only on the host: this script or an earlier run wrote it (write_secret_env)
 	. /etc/xogta/keyring-pg.env
 else
@@ -131,7 +131,7 @@ fi
 say "postgres up: primary $PG_PORT, standby synchronous"
 
 step "database and credentials"
-if [ -r /etc/xogta/keyring-db.env ]; then
+if [ -s /etc/xogta/keyring-db.env ]; then
 	# shellcheck disable=SC1091 # /etc/xogta/keyring-db.env exists only on the host: this script wrote it on an earlier run (write_secret_env below)
 	. /etc/xogta/keyring-db.env
 else
@@ -184,6 +184,15 @@ keyring_put() { printf '%s\n' "$2" | put_file "$SECRETS/$1" 0400 keyvault:keyvau
 # 1. What a new host does not have yet. The KEKs only on a host that has never
 # had any: an env file without them, or one KEK without the other, means
 # something was lost, and generating would hide it. So does a key in the database.
+for k in kek kek-restricted; do
+	# Empty and not missing: a host that lost power while it was being installed by
+	# v1.10.7 or earlier.
+	[ ! -e "$SECRETS/$k" ] || [ -s "$SECRETS/$k" ] || fail "$SECRETS/$k is there and empty, as a power cut can leave a file. No KEK was made.
+  Put back your copy of $SECRETS, if there is one, and run this again.
+  If there is none, nobody can read what was written under that KEK, and no new one changes that. To give it up and begin with an
+  empty vault: pg_dropcluster --stop $PG_VERSION keyring here and pg_dropcluster --stop $PG_VERSION keyring_standby on the
+  standby's host, rm -r $SECRETS $ENVFILE here, and install both again."
+done
 if [ ! -s "$SECRETS/kek" ] || [ ! -s "$SECRETS/kek-restricted" ]; then
 	! holds_rows keyring "$PG_PORT" keyring subject retained_copy ||
 		fail "the database holds keys that the KEKs wrapped, and a KEK is missing from $SECRETS. No KEK was made: a new one would make them unreadable. Restore $SECRETS from your backup."
@@ -200,7 +209,8 @@ fi
 # The pool size is configuration, not a secret, and a box installed with the
 # old default of 72 must not keep it: the DSN is carried, the pool re-applied.
 if [ -s "$SECRETS/dsn" ]; then
-	dsn=$(cat "$SECRETS/dsn")
+	# With the password as the database has it now: the file it was in may be new.
+	dsn=$(sed "s#^postgres://keyvault_app:[^@]*@#postgres://keyvault_app:$PG_APP_PASS@#" "$SECRETS/dsn")
 else
 	dsn="postgres://keyvault_app:$PG_APP_PASS@localhost:$PG_PORT/keyring?sslmode=verify-full&sslrootcert=$TLS/ca.pem"
 fi
@@ -209,7 +219,7 @@ case $dsn in
 	*'?'* ) newdsn="$dsn&pool_max_conns=$KEYRING_POOL_MAX_CONNS" ;;
 	* ) newdsn="$dsn?pool_max_conns=$KEYRING_POOL_MAX_CONNS" ;;
 esac
-[ -s "$SECRETS/dsn" ] && [ "$newdsn" = "$dsn" ] || keyring_put dsn "$newdsn"
+[ -s "$SECRETS/dsn" ] && [ "$newdsn" = "$(cat "$SECRETS/dsn")" ] || keyring_put dsn "$newdsn"
 unset dsn newdsn
 
 # 2. The env file: a *_FILE for each secret file there is, and every other
@@ -354,4 +364,5 @@ else
 	say "erasure, links and rotation are off until $SECRETS/restricted-capability exists (docs/ESTATE.md, \"Erasing a person\")"
 fi
 pg_prewarm_all "$PG_PORT" keyring
+warn "the two KEKs are in $SECRETS on this host and nowhere else. If they are lost, nothing in this vault can be read again. Copy that directory to where you keep such keys (docs/ESTATE.md, \"What each host generates for itself\")"
 say "done: keyring"
