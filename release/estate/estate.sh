@@ -760,13 +760,19 @@ install_one() {
 			(while :; do sleep 5; collect_vault_handoff "$name" "$public" quiet; done) &
 			collector=$!
 		fi
+		# Asked again here, by the shell whose own command line names install.sh: lending makes
+		# its directory and then looks for that, so of the two one always sees the other.
+		beside=""
+		case $role in keyring | custody )
+			beside="if test -d /run/xogta/key-custody-$role; then echo 'error: a key-custody command of $role has begun on this host. Nothing was installed here. When it has ended: estate.sh key-custody $role clear, and install again'; exit 1; fi;" ;;
+		esac
 		# The exit status is written to a file because it would otherwise be
 		# lost to the pipe: sed's status is the pipeline's, so a role that
 		# failed used to leave "estate.sh install" reporting success.
 		{
 			rc=0
 			ssh -o StrictHostKeyChecking=accept-new "$SSH_USER@$public" \
-				"$prelude sh /opt/xogta/release/install.sh --role $role \
+				"$beside $prelude sh /opt/xogta/release/install.sh --role $role \
 				 --archive /opt/xogta/release/$archive \
 				 --checksums /opt/xogta/release/SHA256SUMS; rc=\$?; \
 				 rm -f /run/xogta/vault-operator.env; sync; exit \$rc" <"$opfile" 2>&1 || rc=$?
@@ -3879,7 +3885,7 @@ give() { # give <path>: stdin, as a file of what is lent
 lending() {
 	lock_word=$(openssl rand -hex 8)
 	ln_who=$(printf '%s %s@%s %s' "$lock_word" "${USER:-unknown}" "$(uname -n)" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" | tr -cd 'A-Za-z0-9@._: -')
-	ln_rc=0; ln_said=$(ssh -o ConnectTimeout=10 "$SSH_USER@$A_PUB" "mkdir -p /run/xogta && if pgrep -f '/xogta/release/install[.]sh --role' >/dev/null; then echo xogta-installing; elif mkdir -m 0700 $(lent) 2>/dev/null; then if echo '$ln_who' >$(lent)/owner && $(mine); then echo xogta-ours; else rm -rf $(lent); echo xogta-unwritten; fi; elif test -d $(lent); then echo xogta-taken; cut -d' ' -f2- $(lent)/owner 2>/dev/null; fi" </dev/null) || ln_rc=$?
+	ln_rc=0; ln_said=$(ssh -o ConnectTimeout=10 "$SSH_USER@$A_PUB" "mkdir -p /run/xogta && if mkdir -m 0700 $(lent) 2>/dev/null; then if pgrep -f '/xogta/release/install[.]sh --role' >/dev/null; then rm -rf $(lent); echo xogta-installing; elif echo '$ln_who' >$(lent)/owner && $(mine); then echo xogta-ours; else rm -rf $(lent); echo xogta-unwritten; fi; elif test -d $(lent); then echo xogta-taken; cut -d' ' -f2- $(lent)/owner 2>/dev/null; fi" </dev/null) || ln_rc=$?
 	case "
 $ln_said
 " in
@@ -3915,7 +3921,7 @@ at_work() { echo "/$vault/current/role/key-custody[.]sh (move|request|switch|ret
 # it. Ends with 1 then, and the lock stays. 2 is that it is another one's.
 take_back() {
 	trap - EXIT INT TERM HUP
-	tb=$(ssh -o ConnectTimeout=10 "$SSH_USER@$A_PUB" "if ! { ${1:-$(mine)}; } 2>/dev/null; then echo xogta-not-ours; elif pgrep -f '$(at_work)' >/dev/null; then echo xogta-running; elif test \$? != 1; then :; elif test -n \"\$(grep -lsa 'KEY_CUSTODY_LOCK=$lock_word' /proc/[0-9]*/environ)\"; then echo xogta-running; elif rm -rf $(lent) && ! test -e $(lent); then echo xogta-gone; fi" </dev/null) || tb=""
+	tb=$(ssh -o ConnectTimeout=10 "$SSH_USER@$A_PUB" "if ! { ${1:-$(mine)}; } 2>/dev/null; then echo xogta-not-ours; elif p=\$(pgrep -f '$(at_work)'); then echo xogta-running; echo \$p; elif test \$? != 1; then :; elif p=\$(grep -lsa 'KEY_CUSTODY_LOCK=$lock_word' /proc/[0-9]*/environ | sed 's#.*/\([0-9]*\)/environ#\1#'); test -n \"\$p\"; then echo xogta-running; echo \$p; elif rm -rf $(lent) && ! test -e $(lent); then echo xogta-gone; fi" </dev/null) || tb=""
 	case "
 $tb
 " in
@@ -3927,7 +3933,7 @@ xogta-not-ours
 "* ) warn "$vault: the lock on $A_NAME was cleared, or taken by another command, in the meantime"; return 2 ;;
 		*"
 xogta-running
-"* ) warn "$vault: the command is STILL RUNNING on $A_NAME, and no other one begins until it has ended. Then: estate.sh key-custody $vault clear, and estate.sh status" ;;
+"* ) warn "$vault: the command, or something it started, is STILL RUNNING on $A_NAME (process $(printf '%s\n' "$tb" | awk 'seen { print } $0 == "xogta-running" { seen = 1 }')), and no other one begins until it has ended. Then: estate.sh key-custody $vault clear, and estate.sh status" ;;
 		* ) warn "$vault: $A_NAME does not answer, or could not remove $(lent), and the command may still be running there. No other one begins before: estate.sh key-custody $vault clear, and then estate.sh status" ;;
 	esac
 	return 1
