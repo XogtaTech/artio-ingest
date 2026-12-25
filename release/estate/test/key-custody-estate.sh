@@ -66,12 +66,30 @@ why() {
 limited() { # limited <seconds> <what> <docker exec's arguments up to the container> -- <command>...
 	local most=$1 what=$2 rc=0; shift 2
 	local where=(); while [ "$1" != -- ]; do where+=("$1"); shift; done; shift
-	docker exec -i "${where[@]}" timeout -k 10 "$most" "$@" || rc=$?
+	local at=${where[$((${#where[@]} - 1))]} mark=/run/ended.$RANDOM$RANDOM ended="" n=0
+	docker exec -i "${where[@]}" bash -c 'timeout -k 10 "$@"; rc=$?; echo $rc >"$0"; exit $rc' "$mark" "$most" "$@" || rc=$?
+	# When its stream breaks, docker exec ends at once, and with 0 while the command runs on.
+	# What it ended with is what the command itself wrote down.
+	if [ "$rc" = 0 ]; then
+		until ended=$(docker exec "$at" sh -c 'cat "$0" && rm "$0"' "$mark" 2>/dev/null) && [ -n "$ended" ]; do
+			[ "$n" != 0 ] || echo "docker's connection broke, and this runs on: $what" >&2
+			n=$((n + 1)); [ "$n" -le "$most" ] || break; sleep 1
+		done
+		if [ "$n" = 0 ] || [ -n "${OUTPUT_IS_KEPT:-}" ]; then rc=${ended:-125}; else rc=125; fi
+	fi
 	case $rc in 124 | 137 ) echo "FAIL after $most seconds, the limit: $what" | tee -a "$W/out" >&2 ;; esac
 	return $rc
 }
 on() { limited 600 "on $1: ${2:0:200}" "$N-$1" -- bash -c "$2"; }
-estate() { limited 1200 "estate.sh $*" -e ONLY -w /work "$N-op" -- sh estate.sh "$@" >"$W/out" 2>&1; }
+# long: limited, with what it says kept where it runs until it has ended, and then in $W/out.
+long() {
+	local most=$1 what=$2 rc=0 keep=/tmp/said.$RANDOM$RANDOM; shift 2
+	local where=(); while [ "$1" != -- ]; do where+=("$1"); shift; done; shift
+	OUTPUT_IS_KEPT=yes limited "$most" "$what" "${where[@]}" -- bash -c 'exec "$@" >"$0" 2>&1' "$keep" "$@" || rc=$?
+	docker exec "$N-op" sh -c 'cat "$0"; rm -f "$0"' "$keep" >"$W/out" 2>&1
+	return $rc
+}
+estate() { long 1200 "estate.sh $*" -e ONLY -w /work "$N-op" -- sh estate.sh "$@"; }
 export ONLY
 must() { estate "$@" || { { grep -n "error\|waiting for\|warning" "$W/out"; tail -n 25 "$W/out"; } >&2; die "estate.sh $*"; }
 	case $1 in promote | rejoin | install ) tidy_copies ;; esac
@@ -283,7 +301,7 @@ login() { # login <kms> <name> <directory on op> <encrypt|decrypt>/<key>...
 as_written() {
 	local what; what=$(awk -v m="<!-- steps: $1 -->" '$0 == m { on = 1; next } on && /^    / { print substr($0, 5); n = 1; next } on && n && !/^    / { exit }' "$DOC" | sed -n "${3:-p}")
 	[ -n "$what" ] || die "docs/ESTATE.md has no steps marked $1"
-	limited 1800 "docs/ESTATE.md, the steps marked $1" -w "$2" "$N-op" -- bash -euc "$what" < <(yes yes 2>/dev/null) >"$W/out" 2>&1 || { tail -n 30 "$W/out" >&2; die "docs/ESTATE.md, the steps marked $1"; }
+	long 1800 "docs/ESTATE.md, the steps marked $1" -w "$2" "$N-op" -- bash -euc "$what" < <(yes yes 2>/dev/null) || { tail -n 30 "$W/out" >&2; die "docs/ESTATE.md, the steps marked $1"; }
 	tidy_copies
 }
 for k in a b; do
