@@ -12,9 +12,11 @@ T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 mkdir "$T/bin" "$T/units"
 sed -n '/^unit_flag() {/,/^say "keys in use/p' "$HERE/../roles/custody/setup.sh" | sed "s#/etc/systemd/system#$T/units#" >"$T/part"
 [ "$(wc -l <"$T/part")" -gt 10 ] || { echo "FAIL the part that decides is gone"; exit 1; }
-printf '#!/bin/sh\nfor a in "$@"; do last=$a; done\nprintf %s "{\\"data\\":{\\"current_version\\":$(cat "%s/$(basename "$last")")}}"\n' "'%s'" "$T" | sed "s/printf '%s' /printf '%s' /" >"$T/bin/vault"
+printf '#!/bin/sh\nfor a in "$@"; do last=$a; done\nprintf %s "{\\"data\\":{\\"current_version\\":$(cat "%s/$(basename "$last")"),\\"versions\\":$(cat "%s/versions")}}"\n' "'%s'" "$T" "$T" | sed "s/printf '%s' /printf '%s' /" >"$T/bin/vault"
 printf '#!/bin/sh\ncat "%s/journal" 2>/dev/null\n' "$T" >"$T/bin/journalctl"
 chmod +x "$T/bin/"*
+v() { printf '"%s":{"deletion_time":"%s","destroyed":%s}' "$1" "${3:-}" "${2:-false}"; }
+echo "{$(v 1),$(v 2)}" >"$T/versions"
 fails=0
 # try <what> <k_index versions> <DEK versions> <want, or what the refusal says>
 try() {
@@ -35,6 +37,8 @@ try "an install in a rotation keeps what the units say" 2 1 " -key-version 1 -du
 GIVEN=2; try "an old line in the inventory does not undo what a unit says" 2 1 "refused: xogta-tok-hmacsvc runs with -key-version 1"
 GIVEN=1; try "and one that agrees is no matter" 2 1 " -key-version 1 -dual-write-versions 2||"; GIVEN=""
 try "a second DEK: the cards under the first are opened too" 1 2 "| -dek-versions 1,2|"
+echo "{$(v 1),$(v 2 true),$(v 3)}" >"$T/versions"; try "a third, and the second was destroyed" 1 3 "| -dek-versions 1,3|"
+echo "{$(v 1),$(v 2 false 2026-12-01T00:00:00Z),$(v 10)}" >"$T/versions"; try "and one that was deleted" 1 10 "| -dek-versions 1,10|"
 printf 'ExecStart=/x/tok-vaultsvc -principals p -dek-versions 2 \\\n' >"$T/units/xogta-tok-vaultsvc.service"
 try "and one that was retired stays out" 1 2 "| -dek-versions 2|"
 [ "$fails" = 0 ] || exit 1

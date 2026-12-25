@@ -278,10 +278,29 @@ Some secrets must not come from the operator's machine, and these do not:
 Back these up the way an HSM partition would be:
 
 - keyring host: `/etc/xogta/keyring/` (the KEKs, DSN and API token, one 0400 file
-  each), `/etc/xogta/keyring.env`, `keyring-db.env` and `keyring-pg.env`;
+  each), `/etc/xogta/keyring.env`, `keyring-db.env` and `keyring-pg.env`, and the number after
+  `-kek-version` in `xogta-artio-keyringd`;
 - custody host: `/var/lib/vault`, which holds `k_index` and the DEK, and
   `/etc/xogta/custody-pg.env`;
-- `estate-state/<custody host>/vault-operator.env`, which has the unseal key.
+- `estate-state/<custody host>/vault-operator.env`, which has the unseal key. **It belongs to
+  one `/var/lib/vault`.** An install that makes a new Vault puts its own there and keeps the one
+  before beside it, with the time in its name: keep it as long as you keep a backup of that Vault.
+
+**The keys alone are no backup.** Without the vault's database nobody's key and no card is
+there, and without these files the database opens nothing. Take both, and the database
+first: a key is added before anything is written under it, so the keys then have all that the
+database needs. On the host with the primary, as root:
+
+    umask 077; su postgres -c 'pg_dump -Fc keyring' >/root/keyring.dump             # port 5432
+    umask 077; su postgres -c 'pg_dump -Fc tokenization' >/root/tokenization.dump   # custody
+
+Then the files above. HashiCorp Vault writes to `/var/lib/vault` as it runs; stop its process for the
+seconds that the copy takes, so that it is of one moment:
+
+    systemctl kill -s STOP vault; tar -C / -cpf /root/vault.tar var/lib/vault; systemctl kill -s CONT vault
+
+A backup has whoever was taken in by then, and people erased since: "Erasing a person", below, says
+what that means. Encrypt it, and keep it apart from the keys that open it.
 
 An install makes a key only for a vault without rows. When there are rows and the key
 is missing, or the database cannot be asked, it makes none and says what to restore.
@@ -858,9 +877,82 @@ may hold. Do not name it for removal before you know that you need nothing of it
 
 A rotation gives the KEK a new number, and `-kek-version` in `xogta-artio-keyringd` names it. Change
 it with `systemctl edit --full xogta-artio-keyringd` at the step of the rotation that says so. An
-install keeps what the unit says. Releases before 1.0.0.104 wrote 1 there: if you rotated and
-installed since, put the right number back before anybody new is taken. For a host that lost its
+install keeps what the unit says. Releases before 1.0.0.104 wrote 1 there: see "A vault whose keys
+were rotated on 1.0.0.103", below. For a host that lost its
 unit and not its KEK, give the number as `KEK_VERSION=<number>` on that host's line in the inventory.
+
+### A vault whose keys were rotated on 1.0.0.103
+
+An `install` by 1.0.0.103 or earlier writes the number of the first key again. Upgrade such a vault to
+this release before anything else is installed on it. **See first which case it is.** On the
+keyring's host, as root:
+
+    grep -o -- '-kek-version [0-9]*' /etc/systemd/system/xogta-artio-keyringd.service
+    su postgres -c "psql -d keyring -c 'SELECT dek_version, count(*) FROM subject WHERE dek_ct IS NOT NULL GROUP BY 1 ORDER BY 1'"
+    ls /etc/xogta/keyring
+
+**A. The unit names the highest number in that list.** Nothing is wrong, whether `kek-prior` is there
+or not. An install of 1.0.0.103 stops with "two KEKs claim version 1" and changes nothing. This
+release goes through and keeps the number.
+
+**B. The unit names 1 and the list goes up to 2.** An install wrote that. The keyring runs and is never
+ready, people from before the install cannot be read, and people taken in since are recorded
+under 1 and sealed with KEK 2. Nobody is lost. This release stops and changes nothing. With
+KEK 2 in `/etc/xogta/keyring/kek`, as root on that host:
+
+1. The right number, and KEK 2 also as the one of number 1:
+
+        U=/etc/systemd/system/xogta-artio-keyringd.service; K=/etc/xogta/keyring
+        sed -i 's/-kek-version 1 /-kek-version 2 /' $U; systemctl daemon-reload
+        printf '1:%s\n' "$(cat $K/kek)" >$K/kek-prior
+        chown keyvault:keyvault $K/kek-prior; chmod 0400 $K/kek-prior
+        printf "ARTIO_KEYRING_KEK_PRIOR_FILE='%s'\n" $K/kek-prior >>/etc/xogta/keyring.env
+        systemctl restart xogta-artio-keyringd
+
+   Must be seen: somebody from before the install opens, and somebody taken in since.
+2. Everybody under number 2, with an approved rotation as for any other:
+
+        set -a; . /etc/xogta/keyring-operator.env; set +a
+        artio-keyring rotate -from 1 -authorization approved.json
+
+   Must be seen: the list from above has 2 alone, and `/ready` answers 200.
+3. **Do not leave `kek-prior` like that**: number 1 is KEK 2 only for this repair.
+
+        mv $K/kek-prior /root/; sed -i '/^ARTIO_KEYRING_KEK_PRIOR_FILE=/d' /etc/xogta/keyring.env
+        systemctl restart xogta-artio-keyringd
+
+   Must be seen: both of step 1 still open. Then remove `/root/kek-prior`.
+4. **Copies under a retention class.** `rotate` does not move them, and number 1 of the restricted KEK
+   means two keys by now: the original one, for copies from before the rotation, and KEK 2 for those
+   made since the install. In the database, with the time at which that install wrote the unit:
+
+        su postgres -c "psql -d keyring" <<'SQL'
+        UPDATE retained_copy SET dek_version = 2 WHERE dek_version = 1 AND created_at >= '<time of that install>';
+        SQL
+
+   and the ORIGINAL restricted KEK, from your backup, as the one of number 1:
+
+        printf '1:%s\n' "<the original restricted KEK, hex>" >$K/kek-restricted-prior
+        chown keyvault:keyvault $K/kek-restricted-prior; chmod 0400 $K/kek-restricted-prior
+        printf "ARTIO_KEYRING_KEK_RESTRICTED_PRIOR_FILE='%s'\n" $K/kek-restricted-prior >>/etc/xogta/keyring.env
+        systemctl restart xogta-artio-keyringd
+
+   The time is a poor witness: a copy that was made again for somebody keeps the time of the first.
+   **So the proof is that each copy opens**; open every one. If the original restricted KEK was
+   destroyed, the copies from before the rotation are lost, and were before the install. Loading
+   somebody again makes a new copy and starts its retention time again: that is no repair.
+
+Then install this release.
+
+**C. Custody, with more than one version of the DEK in its Vault.** An install of 1.0.0.103 names none
+in the unit of `xogta-tok-vaultsvc`. The service then loads the newest alone: everything says ready,
+new cards are taken, and no card from before opens. Nothing is lost. An install of this release names
+every version there is. To put it right before that, with your versions in place of 1 and 2:
+
+    sed -i 's/ -require-secret-files$/ -require-secret-files -dek-versions 1,2/' /etc/systemd/system/xogta-tok-vaultsvc.service
+    systemctl daemon-reload; systemctl restart xogta-tok-vaultsvc
+
+Must be seen: a card from before the install opens.
 
 ### Rotating custody's keys on an estate
 
@@ -874,6 +966,11 @@ The steps are in artio-custody's README, "Rotation". On an estate, three things 
 - **Run `sync` on the custody host after a new `k_index` or DEK is written to Vault**, and
   before anything is built or sealed under it. Vault's file storage does not sync what it
   writes, and a power cut could take a key that cards already need.
+- **The DEK cannot be rotated on an estate that keeps its keys in HashiCorp Vault.** That takes a
+  second version of the DEK in Vault. The installer's login there may make a key where there is
+  none and never a second version, so that nothing it does can replace one, and the root token
+  is revoked. An install that finds more than one version, made another way, names all of them,
+  and the cards under each open.
 - An install that finds several versions of `k_index` and no `-key-version` in the unit takes
   the one hmacsvc has logged at each start. If it logged two, the install stops:
   give the right one as `K_INDEX_VERSION=<number>` on that host's line in the inventory.

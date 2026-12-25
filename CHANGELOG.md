@@ -78,9 +78,16 @@
 - Estate installer: an install or an upgrade wrote `-kek-version 1` into the keyring's unit,
   also after its KEK was rotated. With the previous KEK still there the keyring did not start.
   With that one retired it was never ready, opened nobody it had, and still wrapped new
-  people, under a number that is another key's. The install keeps what the unit says.
-  **If you rotated the keyring's KEK and installed since**, look for `-kek-version` in
-  `xogta-artio-keyringd` before you go on.
+  people, under a number that is another key's. The install keeps what the unit says,
+  and stops when the vault has keys of a later number. The same install in the middle of a
+  rotation of custody's DEK left every existing card unopened. **If you rotated a key on
+  1.0.0.103 or earlier**, see "A vault whose keys were rotated on 1.0.0.103" in docs/ESTATE.md.
+- Estate installer: an install on a new custody host replaced `vault-operator.env` with the new
+  Vault's, and with it possibly the only unseal key of a backup. The one before stays beside it.
+  After `/var/lib/vault` is put back from a backup, the install renews the unseal key that the
+  host keeps, once the operator's has opened that Vault.
+- Estate installer: a vault host cut between its first card or person and its services could
+  only be sent from `install` to `promote` or `rejoin` and back. It goes through now.
 - Estate installer: custody's units name the versions of `k_index` and the DEK that are in
   use. Without them, a restart of the host during a rotation gave known cards a second
   token, and cards under an older DEK did not open.

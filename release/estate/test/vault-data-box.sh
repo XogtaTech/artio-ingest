@@ -269,6 +269,28 @@ asked $n >/tmp/busy; [ "$(grep -c "$n LOOK=no CAN=ok switch: " /tmp/busy)" = 1 ]
 asked $n >/tmp/restarts; ! grep -v "LOOK=no CAN=\(ok switch\|settle\|settle switch\): " /tmp/restarts | grep -q . && ok "  and while its standby restarts again and again: each time an answer, and none for a person" || { bad "a standby that restarts, asked $n times"; cat /tmp/restarts; }
 : >/tmp/enough; pkill -f 'psql -p 5432 -d keyring -qc INSERT'; pg_ctlcluster $PG_VERSION keyring stop -m immediate; wait; rm /tmp/enough
 
+echo "-- an install cut after the vault opened, before its services were there"
+# As 1.0.0.103 leaves a host that is cut right after its first card: rows, and no file that
+# names the database, so nothing to point at the other side. Every command that is printed is
+# run, until install goes through.
+walk() { # walk <what>: from install on, what each command prints
+	said=""; next=install
+	for _ in 1 2 3 4 5 6 7; do
+		said="$said, $next"; w_rc=0; estate $next || w_rc=$?
+		[ "$next$w_rc" != install0 ] || break
+		next=$(grep -a 'Run estate.sh\|Run estate' /tmp/out | tail -n 1 | grep -o 'estate.sh [a-z-]* keyring\|estate.sh install' | head -n 1 | sed 's/^estate.sh //'); [ -n "$next" ] || break
+	done
+	[ "$next$w_rc" = install0 ] && [ "$(rows 5432)/$(rows 5433)" = 30/30 ] && [ -s /etc/xogta/keyring/dsn ] && ok "$1: it ends in order with every row$said" || bad "$1$said: rows $(rows 5432)/$(rows 5433)"
+}
+young() { fresh; q 5432 'DELETE FROM subject WHERE id > 30'; sleep 1; rm -f /etc/xogta/keyring/dsn /etc/xogta/keyring.env; (. $E/lib.sh; pg_stop_now keyring); }
+young; walk "the primary only stopped"
+young; find "$P/keyring/" -type f \( -name PG_VERSION -o -name '1*' \) -exec truncate -s 0 {} +; : >"$P/keyring/postgresql.auto.conf"; walk "the primary torn"
+# A cluster minutes old, right after both were killed.
+for i in 1 2 3; do
+	fresh; (. $E/lib.sh; pg_stop_now keyring; pg_stop_now keyring_standby); pg_ctlcluster $PG_VERSION keyring start; [ $i = 1 ] || sleep $i; estate rejoin keyring; e_rc=$?; sleep 1; estate verify
+	[ "$e_rc" = 0 ] && ! grep -q "cannot be compared\|Decide which" /tmp/out && [ "$(rows 5432)/$(rows 5433)" = 100/100 ] && ok "a pair minutes old, both sides killed: rejoin puts it in order ($i)" || bad "a pair minutes old, both sides killed ($i), exit $e_rc"
+done
+
 echo "-- an install of the vault's host alone, whose standby has to be copied again"
 fresh; q 5432 CHECKPOINT; pg_ctlcluster $PG_VERSION keyring stop -m fast; rm -rf /tmp/older; cp -a $P/keyring /tmp/older; pg_ctlcluster $PG_VERSION keyring start; sleep 1
 for i in 1 2 3; do q 5432 CHECKPOINT; here "SELECT pg_logical_emit_message(false, '', repeat('x', 9000))" >/dev/null; done; q 5432 CHECKPOINT; sleep 2; pg_ctlcluster $PG_VERSION keyring_standby stop -m fast; older only
@@ -306,7 +328,7 @@ printf 'disable_mlock = true\nstorage "file" { path = "/var/lib/vault" }\nlisten
 vault_up() { [ ! -s /tmp/vault.pid ] || kill "$(cat /tmp/vault.pid)" 2>/dev/null; sleep 1; vault server -config=/etc/vault.hcl >/tmp/vault.log 2>&1 & echo $! >/tmp/vault.pid; n=0; until vault status >/dev/null 2>&1 || [ $? = 2 ] || [ $n -gt 20 ]; do n=$((n + 1)); sleep 0.5; done; }
 {
 	echo 'set -eu; . /estate/lib.sh; PG_PORT=5434 VAULT_UNSEAL=local VAULT_CACERT=/dev/null'
-	echo 'vault_wait() { sleep 1; }; unseal_key_here() { :; }'
+	echo 'vault_wait() { sleep 1; }; unseal_key_here() { cat /tmp/here-key 2>/dev/null; }'
 	echo 'systemctl() { case "$*" in "stop vault" ) kill "$(cat /tmp/vault.pid)"; sleep 1 ;; "start vault" ) c=$(sed -n "s/.*-config=//p" /run/systemd/system/vault.service.d/*.conf 2>/dev/null) || c=""; echo "${c:-usual}" >>/tmp/configs; vault server -config="${c:-/etc/vault.hcl}" >/tmp/vault.log 2>&1 & echo $! >/tmp/vault.pid; sleep 2 ;; "restart vault" ) systemctl stop vault; systemctl start vault ;; esac; }'
 	echo 'curl() { cat >/dev/null; vault operator unseal "$VAULT_UNSEAL_KEY" >/dev/null; }'
 	part custody '^UNSEAL_CRED=' '^install -d -m 0700 \/run\/xogta'
@@ -334,6 +356,14 @@ VAULT_TOKEN=$ROOT vault kv metadata delete secret/tokenization/dek >/dev/null
 no_keys "custody: no DEK is made beside cards" "holds no dek" "KEY=$KEY" "ROOT=$ROOT"
 no_keys "custody: nor when Vault does not say what it has" "did not say" "KEY=$KEY" ROOT=wrong
 sum() { find /var/lib/vault -type f -exec md5sum {} + | sort | md5sum; }
+# After /var/lib/vault was put back from a backup: one of the two keys is another Vault's.
+vault_up; echo "$KEY" >/tmp/here-key; custody "KEY=$(head -c 32 /dev/urandom | base64)" "ROOT=$ROOT" >/dev/null; grep -q "^KEY=$KEY " /tmp/keys && ok "custody: the operator's unseal key is another Vault's: this host's own opens it" || bad "custody: an operator's key of another Vault"
+vault_up; head -c 32 /dev/urandom | base64 >/tmp/here-key; no_keys "custody: and when neither does, it says where to look" "look beside estate-state" "KEY=$(head -c 32 /dev/urandom | base64)" "ROOT=$ROOT"; rm /tmp/here-key
+sed -n '/^if \[ "$VAULT_UNSEAL" = local \]; then/,/^else$/p' $E/roles/custody/setup.sh | sed 's/^else$/fi/' >/tmp/local.sh; [ "$(wc -l </tmp/local.sh)" -gt 10 ] || bad "custody: what keeps the unseal key here is gone"
+# shellcheck disable=SC2034 # read in local.sh
+keeps() { (. $E/lib.sh; VAULT_UNSEAL=local UNSEAL_CRED=/tmp/none UNSEAL_PLAIN=/tmp/plain VAULT_UNSEAL_KEY=right opened=$1; unseal_key_here() { cat /tmp/plain 2>/dev/null; }; . /tmp/local.sh) >/tmp/out 2>&1; cat /tmp/plain; }
+echo stale >/tmp/plain; [ "$(keeps yes)" = right ] && ok "custody: the key that has just opened this Vault takes the place of another's here" || bad "custody: the key kept here is $(cat /tmp/plain)"
+echo stale >/tmp/plain; [ "$(keeps no)" = stale ] && grep -q "cannot be told while it is open" /tmp/out && ok "custody: and does not while nobody can tell, which it says" || bad "custody: the key kept here was replaced without a proof"; rm /tmp/plain
 vault_up # sealed, and its key gone
 before=$(sum)
 no_keys "custody: XOGTA_VAULT_RESET does not destroy the keys of cards" "Nothing was destroyed" XOGTA_VAULT_RESET=yes
@@ -372,4 +402,12 @@ vault operator generate-root -status >/dev/null 2>&1 && bad "custody: Vault stil
 printf '[Service]\nExecStart=\nExecStart=vault server -config=/run/xogta-vault-open.hcl\n' >/run/systemd/system/vault.service.d/xogta-generate-root.conf
 { cat /etc/vault.hcl; echo 'enable_unauthenticated_access = ["generate-root"]'; } >/run/xogta-vault-open.hcl
 custody "KEY=$KEY" "ROOT=$ROOT"; [ ! -e /run/xogta-vault-open.hcl ] && [ "$(tail -n 1 /tmp/configs)" = usual ] && ok "custody: what a killed install left open is closed by the next" || bad "custody: it is still open"
+# Killed there, and run again at once: the timer of the killed run is still set, and systemd
+# has no second one by that name.
+printf '#!/bin/sh\ncase "$*" in *unit=* ) u=$(echo "$*" | sed "s/.*--unit=\\([^ ]*\\).*/\\1/"); [ ! -e /tmp/timer.$u ] || { echo "Failed to start transient timer unit: Unit $u.timer was already loaded" >&2; exit 1; }; : >/tmp/timer.$u ;; esac\necho "$*" >>/tmp/timers\n' >$B/systemd-run
+sed 's/^	echo .systemctl() {.*/&/' /tmp/custody.sh | sed 's/^systemctl() { case "$\*" in /&"stop xogta-generate-root-close.timer" ) rm -f \/tmp\/timer.xogta-generate-root-close ;; "is-active --quiet xogta-generate-root-close.service" ) return 3 ;; /' >/tmp/custody2.sh; mv /tmp/custody2.sh /tmp/custody.sh
+sed '/^	systemctl restart vault && vault_wait && vault_unseal &&/i exit 9' /tmp/custody.sh >/tmp/killed.sh; rm -f /tmp/timer.*; env "KEY=$KEY" sh /tmp/killed.sh >/dev/null 2>&1
+[ -e /tmp/timer.xogta-generate-root-close ] || bad "the test did not stop it with the timer set"
+custody "KEY=$KEY" && ! grep -q "already loaded" /tmp/out && ok "custody: killed while it was open and run again at once: it goes through" || bad "custody: run again at once after a kill"
+: >/tmp/timer.stays; printf '#!/bin/sh\nexit 1\n' >$B/systemd-run; custody "KEY=$KEY" && bad "custody: it opened Vault with no timer to close it" || { grep -q "could not be made just now: the timer that closes this again could not be set.*Run estate.sh install again" /tmp/out && [ ! -e /run/xogta-vault-open.hcl ] && ok "custody: with no timer it does not open it, and says what to do" || bad "custody: with no timer"; }
 exit "$fails"

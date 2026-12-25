@@ -790,6 +790,13 @@ collect_vault_handoff() {
 	if ! (
 		umask 077
 		ssh "$SSH_USER@$public" "cat $h" >"$kept.handoff" || exit 1
+		# Another unseal key is another Vault's. What is here may be all that opens the one before,
+		# or a backup of it, so it stays, and nothing of it goes into the new file.
+		if [ -r "$kept" ] && [ "$(grep '^VAULT_UNSEAL_KEY=' "$kept")" != "$(grep '^VAULT_UNSEAL_KEY=' "$kept.handoff")" ]; then
+			older="$kept.$(date -u +%Y%m%dT%H%M%SZ)"
+			[ ! -e "$older" ] && mv "$kept" "$older" && on_disk "$older" || exit 1
+			warn "$1: this is another Vault than the one before. What opens that one is in $older. Keep it as long as you have a backup of that Vault: nothing else opens it"
+		fi
 		# A key the handoff names replaces the one kept; the rest stay.
 		{
 			if [ -r "$kept" ]; then
@@ -848,7 +855,7 @@ vaults_in_place() {
 					case $CAN in ok* ) d_first="" ;; * ) d_first="estate.sh rejoin $v, then " ;; esac
 					fail "$v: the vault failed over to $B_NAME. $SAY. Nothing has been installed. Run ${d_first}estate.sh promote $v to fail back, and then this again"
 				fi
-				[ "$B_IS" != primary ] && [ "$USED" = A ] || fail "$v: $SAY. Nothing has been installed. $WAY, and then this again"
+				[ "$B_IS" != primary ] && { [ "$USED" = A ] || [ -z "$dsn" ]; } || fail "$v: $SAY. Nothing has been installed. $WAY, and then this again"
 				! copied_again || in_the_run "$B_NAME" ||
 					fail "$v: $(at B) has other log than $(at A), with no row in it, and has to be copied again. Nothing has been installed: $B_NAME is not in ONLY. Run estate.sh rejoin $v, and then this again" ;;
 			* ) fail "$v: $SAY. Nothing has been installed. $WAY$([ "$LOOK$CAN" != yes ] && [ "$CAN" != forced ] || echo ". To install the rest of the estate without this vault, leave $A_NAME and $B_NAME out with ONLY")" ;;
@@ -2047,7 +2054,9 @@ one_vault() {
 	pair_state "$1"
 	case " ${ONLY:-$A_NAME} " in *" $A_NAME "* | *" $B_NAME "* ) ;; * ) return 0 ;; esac
 	case $CAN in
-		ok* ) echo "  $1: $SAY" ;;
+		ok* )
+			echo "  $1: $SAY"
+			[ -n "$dsn" ] || { echo "  ->  Run estate.sh install$([ "$V" = A ] || echo ", which says to fail back first")"; echo "$1" >>"$STATE/.verify-failed"; } ;;
 		* )
 			echo "  $1: $SAY"; echo "$1" >>"$STATE/.verify-failed"
 			case $(of A kind)$(of B kind) in *unreachable* | *unread* | none* ) ;; * ) v_a=$(apart); [ -z "$v_a" ] || echo "  ->  First: $v_a" ;; esac
@@ -2845,9 +2854,12 @@ pair_in_order() {
 	elif [ "$(of "$2" up)" != yes ]; then SAY="$SAY. $(at "$2"), its standby, is stopped" CAN=settle WAY="Run estate.sh rejoin $vault"
 	elif [ "$(of "$2" follows)" != streaming ]; then
 		SAY="$SAY. $(at "$2") does not follow it$([ "$(of "$2" follows)" != paused ] || echo ": its replay is paused")" CAN=settle WAY="Run estate.sh rejoin $vault"
-	elif [ "$USED" != "$1" ]; then SAY="$SAY, and the services use ${dsn:-no database}" CAN=settle WAY="Run estate.sh rejoin $vault"
+	elif [ -n "$dsn" ] && [ "$USED" != "$1" ]; then SAY="$SAY, and the services use $dsn" CAN=settle WAY="Run estate.sh rejoin $vault"
 	elif ! can_take_over "$2"; then SAY="$SAY. $(at "$2") could not take over: $(of "$2" startwhy)" CAN=settle WAY="Run estate.sh rejoin $vault"
-	else SAY="$SAY, and $(at "$2") follows it" CAN="ok switch"; fi
+	else
+		SAY="$SAY, and $(at "$2") follows it" CAN="ok switch"
+		[ -n "$dsn" ] || SAY="$SAY. $A_NAME has no services of the vault yet, as an install stopped before them"
+	fi
 	host_replaced
 }
 # only_if_able <A|B>: the side that has to take over, and what is in its way.
@@ -2960,6 +2972,11 @@ settle() {
 		cloned=yes
 	fi
 	side "$N" ACT=sync || fail "$vault: the pair did not become synchronous; run estate.sh rejoin $vault again"
+	if [ -z "$dsn" ]; then
+		# An install was cut before it wrote what the services need: there is none to point or start.
+		say "$vault: the pair is in order, and $A_NAME has no services of the vault yet, as an install stopped before them. $([ "$N" = A ] && echo "Run estate.sh install" || echo "Run estate.sh promote $vault, which brings the database back to $A_NAME, and then estate.sh install")"
+		copies_after "$since"; return 0
+	fi
 	if [ "$USED" != "$N" ]; then repoint; fi
 	step "$vault: the services"
 	promote_on "$A_PUB" ACT=start START_VERB="$([ "$cloned$USED" = "no$N" ] && echo start || echo restart)" UNITS="'$START_UNITS'" READY_PORTS="'$READY_PORTS'" || fail "$vault: the services on $A_NAME did not come back"

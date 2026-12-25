@@ -475,6 +475,8 @@ jobs:
           mkdir -p "$RUNNER_TEMP/awk" && ln -s "$(command -v original-awk)" "$RUNNER_TEMP/awk/awk"
           PATH="$RUNNER_TEMP/awk:$PATH" release/estate/test/compare-test.sh
           PATH="$RUNNER_TEMP/awk:$PATH" release/estate/test/pair-check-test.sh
+      - name: a new Vault's unseal key does not take the place of another's
+        run: release/estate/test/operator-file-test.sh
       - name: the keyring's unit keeps the version of its KEK
         run: release/estate/test/keyring-kek-version-test.sh
       - name: custody's units name the key versions in use

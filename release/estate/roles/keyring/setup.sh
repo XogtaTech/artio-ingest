@@ -66,6 +66,26 @@ XOGTA_GOGC=${XOGTA_GOGC:-800}
 # shellcheck disable=SC2034 # read by given_up in lib.sh
 OF_VAULT=keyring
 vault_opening keyring /etc/xogta/keyring/kek
+
+# kek_of_unit: the version of the KEK that the keyring's unit names, or a drop-in of it.
+kek_of_unit() { cat /etc/systemd/system/xogta-artio-keyringd.service /etc/systemd/system/xogta-artio-keyringd.service.d/*.conf 2>/dev/null | sed -n 's/^[^#]*-kek-version[ =]\([0-9][0-9]*\).*/\1/p' | tail -n 1; }
+# kek_fits <version> [must]: ends this when a row is under a newer KEK than that. An install by
+# 1.0.0.103 or earlier wrote 1 into the unit after a rotation, and people taken in since are
+# written under a number that is another key's: which rows those are, a person has to see.
+# With must, a database that does not say ends it too.
+kek_fits() {
+	kf_ask() { su postgres -c "psql -p ${PG_PORT:-5432} -d keyring -qtAc \"$1\"" 2>/dev/null; }
+	kf_max=$(kf_ask "SELECT to_regclass('public.subject') IS NOT NULL AND to_regclass('public.retained_copy') IS NOT NULL") || kf_max=""
+	case $kf_max in
+		t ) kf_max=$(kf_ask 'SELECT coalesce(max(v), 0) FROM (SELECT max(dek_version) v FROM subject WHERE dek_ct IS NOT NULL UNION ALL SELECT max(dek_version) FROM retained_copy) x') || kf_max="" ;;
+		f ) kf_max=0 ;;
+	esac
+	[ -n "$kf_max" ] || [ -z "${2:-}" ] || fail "the database did not say under which version of the KEK its keys are. Nothing was changed. Bring it up, and run this again"
+	[ "${kf_max:-0}" -le "$1" ] ||
+		fail "this vault has keys under version $kf_max of the KEK, and its unit names version $1. An install by 1.0.0.103 or earlier writes that after a rotation, and whoever was taken in since is written under a wrong number. Nothing was changed. What to do is in docs/ESTATE.md, \"A vault whose keys were rotated on 1.0.0.103\""
+}
+# Before anything is touched, where the database answers.
+kek_now=$(kek_of_unit); [ -z "$kek_now" ] || kek_fits "$kek_now"
 tls_prepare
 
 step "packages"
@@ -259,7 +279,7 @@ tls_for "$STATE" keyvault:keyvault
 # wrong number the vault opens nobody it has, and wraps new people so that they do not open
 # once the number is right. So what the unit says stays, and nothing is assumed for a KEK
 # that this install did not make.
-kek_version=$(cat /etc/systemd/system/xogta-artio-keyringd.service /etc/systemd/system/xogta-artio-keyringd.service.d/*.conf 2>/dev/null | sed -n 's/^[^#]*-kek-version[ =]\([0-9][0-9]*\).*/\1/p' | tail -n 1)
+kek_version=$(kek_of_unit)
 if [ -n "${KEK_VERSION:-}" ]; then
 	case $KEK_VERSION in *[!0-9]* | 0* ) fail "KEK_VERSION is the number of a version, 1 or more" ;; esac
 	[ -z "$kek_version" ] || [ "$kek_version" = "$KEK_VERSION" ] ||
@@ -271,6 +291,7 @@ elif [ -z "$kek_version" ]; then
   Say which with KEK_VERSION=<number> on this host's line in the inventory, and install again. It is 1 if no KEK of this vault was ever rotated"
 	kek_version=1
 fi
+kek_fits "$kek_version" must
 say "the KEK in use is version $kek_version"
 
 step "schema and index"
