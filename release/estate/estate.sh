@@ -859,12 +859,21 @@ vaults_in_place() {
 					case $CAN in ok* ) d_first="" ;; * ) d_first="estate.sh rejoin $v, then " ;; esac
 					fail "$v: the vault failed over to $B_CL, which shares its host. Nothing has been installed. Run ${d_first}estate.sh promote $v to fail back, and then this again"
 				elif [ "$V" = B ] || [ "$B_IS" = primary ] || [ "$USED" != A ]; then
-					fail "$v: $SAY. Nothing has been installed. Run estate.sh rejoin $v, and then this again"
-				fi ;;
+					fail "$v: $SAY. Nothing has been installed. $WAY, and then this again"
+				fi
+				! copied_again || in_the_run "$B_NAME" ||
+					fail "$v: $(at B) has other log than $(at A), with no row in it, and has to be copied again. Nothing has been installed: $B_NAME is not in ONLY. Run estate.sh rejoin $v, and then this again" ;;
 			* ) fail "$v: $SAY. Nothing has been installed. $WAY$([ "$LOOK$CAN" != yes ] && [ "$CAN" != forced ] || echo ". To install the rest of the estate without this vault, leave $A_NAME and $B_NAME out with ONLY")" ;;
 		esac
 	done
 }
+# copied_again: whether pair_state found a standby whose log is not the primary's to its
+# end, and that has no commit of its own.
+copied_again() {
+	[ "$V" = A ] && [ "$B_IS" = standby ] && [ "$(more B)" = 0 ] &&
+		{ [ "$SAME" != yes ] || [ "$(later "$(of A end)" "$(of B end)")" != "$(of A end)" ]; }
+}
+in_the_run() { [ -n "$(install_lines | awk -v h="$1" '$1 == h')" ]; }
 # vaults_begin: what an install that never opened a vault left on its standby's host goes.
 vaults_begin() {
 	for v in keyring custody; do
@@ -873,6 +882,12 @@ vaults_begin() {
 		[ -n "$(install_lines | awk -v a="$A_NAME" -v b="$B_NAME" '$1 == a || $1 == b')" ] || continue
 		for h_ in "$A_PUB" "$B_PUB"; do ssh -o StrictHostKeyChecking=accept-new "$SSH_USER@$h_" "rm -f /run/xogta/failed-$v" </dev/null || true; done
 		pair_state "$v"
+		# Shown now: once the primary goes on, the role on that host could not tell any more.
+		if copied_again; then
+			audit "$v: $(at B) has no commit that $(at A) lacks, and other log; it is set aside, and copied again"
+			side B ACT=aside || fail "$v: $(at B) could not be set aside"
+			continue
+		fi
 		[ "$CAN" = new ] && [ "$B_IS" != none ] || continue
 		case $v in keyring ) d_t="subject retained_copy" ;; * ) d_t="vault pan_index" ;; esac
 		side B ACT=clear DB="$DB" TABLES="'$d_t'" || fail "$v: $B_NAME was not cleared"
@@ -883,9 +898,9 @@ cmd_install() {
 	load_inventory
 	known_hosts_prime
 	vaults_in_place
+	began=$(date -u +%Y%m%dT%H%M%SZ)
 	vaults_begin
 	rm -f "$STATE"/.install-rc.* "$STATE"/.install-log.*
-	began=$(date -u +%Y%m%dT%H%M%SZ)
 
 	# A vault primary waits for its standby to attach, and the standby waits
 	# for the primary to be listening. They are installed together, in the
@@ -1986,7 +2001,8 @@ keys_host() {
 PAIR_SCRIPT='
 . /etc/xogta/estate.conf
 bad=0
-for c in $(pg_lsclusters -h 2>/dev/null | awk "\$2 ~ /^(keyring|custody)(_standby)?\$/ { print \$1 \":\" \$2 \":\" \$3 }"); do
+all=$(pg_lsclusters -h 2>/dev/null) || { [ -z "$(command -v pg_lsclusters)" ] || echo "  databases: pg_lsclusters fails  <- WHAT IS HERE IS NOT KNOWN"; exit 1; }
+for c in $(printf "%s\n" "$all" | awk "\$2 ~ /^(keyring|custody)(_standby)?\$/ { print \$1 \":\" \$2 \":\" \$3 }"); do
 	v=${c%%:*} rest=${c#*:}; cl=${rest%%:*} port=${rest#*:} wrong=""
 	unit="postgresql@$v-$cl"
 	got=$(su postgres -c "PGCONNECT_TIMEOUT=5 psql -p $port -d postgres -qtA -F \"|\"" 2>/dev/null <<"SQL"
@@ -2033,17 +2049,23 @@ pair_host() {
 each_vault() {
 	for v in keyring custody; do
 		[ -n "$(role_addr "$v")" ] || continue
-		pair_state "$v"
-		case " ${ONLY:-$A_NAME} " in *" $A_NAME "* | *" $B_NAME "* ) ;; * ) continue ;; esac
-		case $CAN in
-			ok* ) echo "  $v: $SAY" ;;
-			* ) echo "  $v: $SAY"; echo "  ->  ${WAY:-Run estate.sh install}"; echo "$v" >>"$STATE/.verify-failed" ;;
-		esac
-		list_copies
-		[ "$v" != custody ] || [ "$CAN" = new ] || operator_holds
+		# One that cannot be told does not keep the other from being looked at.
+		(one_vault "$v") || echo "$v" >>"$STATE/.verify-failed"
 	done
 }
-
+one_vault() {
+	pair_state "$1"
+	case " ${ONLY:-$A_NAME} " in *" $A_NAME "* | *" $B_NAME "* ) ;; * ) return 0 ;; esac
+	case $CAN in
+		ok* ) echo "  $1: $SAY" ;;
+		* )
+			echo "  $1: $SAY"; echo "$1" >>"$STATE/.verify-failed"
+			case $(of A kind)$(of B kind) in *unreachable* | *unread* | none* ) ;; * ) v_a=$(apart); [ -z "$v_a" ] || echo "  ->  First: $v_a" ;; esac
+			echo "  ->  ${WAY:-Run estate.sh install}" ;;
+	esac
+	list_copies
+	[ "$1" != custody ] || [ "$CAN" = new ] || operator_holds
+}
 # operator_holds: what opens custody's Vault, and what an install works it with, are on
 # this machine. An install that was cut can have left them with nobody, on a host that
 # serves and looks well: until it restarts, with VAULT_UNSEAL=manual, or needs an install.
@@ -2053,8 +2075,11 @@ operator_holds() {
 	grep -q '^VAULT_INSTALLER_SECRET_ID=.' "$o_f" 2>/dev/null || o_no="${o_no:+$o_no and no }installer credential"
 	[ -n "$o_no" ] || return 0
 	echo "  custody: this machine holds no $o_no of the Vault on $A_NAME ($o_f)"
-	if ssh -o ConnectTimeout=10 "$SSH_USER@$A_PUB" "test -s /etc/xogta/vault-unseal.cred || test -s /etc/xogta/vault-unseal.key" </dev/null 2>/dev/null; then
+	o_rc=0; ssh -o ConnectTimeout=10 "$SSH_USER@$A_PUB" "test -s /etc/xogta/vault-unseal.cred || test -s /etc/xogta/vault-unseal.key" </dev/null 2>/dev/null || o_rc=$?
+	if [ "$o_rc" = 0 ]; then
 		echo "  ->  If your secure store has that file, put it back. Else run ONLY=$A_NAME estate.sh install: $A_NAME keeps the unseal key, and the install makes a credential with it and brings both here. Until then the only unseal key is on that host"
+	elif [ "$o_rc" != 1 ]; then
+		echo "  ->  Put that file back from your secure store. $A_NAME did not say whether it keeps the unseal key: do not restart it before it has. Run this again"
 	else
 		echo "  ->  Put that file back from your secure store. $A_NAME does not keep the unseal key: do not restart it, as nobody could open its Vault after that, nor any card"
 	fi
@@ -2154,7 +2179,7 @@ status_one() {
 		[ ! -e /etc/xogta/agent/agent.env ] ||
 			echo "  agent: $(docker inspect -f "{{.State.Status}}, {{.State.Health.Status}}" xogta-orchestra-agent 2>/dev/null || echo "not running")"
 		[ ! -e /etc/xogta/object-store.opened ] ||
-			echo "  object store: its firewall rules had gone, and were loaded again at $(cat /etc/xogta/object-store.opened)  <- INSTALL THIS HOST AGAIN: that looks through the store"
+			echo "  object store: its firewall rules had gone, and were loaded again at $(cat /etc/xogta/object-store.opened)  <- INSTALL THIS HOST NOW: what was put into the store in between works until then"
 		[ "$(readlink /etc/systemd/system/xogta-seaweedfs.service 2>/dev/null)" != /dev/null ] ||
 			echo "  object store: stopped, since the last install could not settle what is in it (/var/log/xogta/object-store.log)  <- NOT RUNNING"
 		df -h /srv/pg /srv/xogta 2>/dev/null | awk "NR>1 {printf \"  disk %s %s used of %s\n\", \$6, \$5, \$2}"
@@ -2257,10 +2282,11 @@ q() { su postgres -c "psql -p $PORT -qtAc \"$1\"" 2>/dev/null; }
 # is still there when it is not.
 pg_down() {
 	WHY=""
-	if pg_lsclusters -h 2>/dev/null | awk -v c="$CL" "\$2 == c && \$4 !~ /^down/" | grep -q .; then
+	all=$(pg_lsclusters -h 2>/dev/null) || { WHY="pg_lsclusters fails, so whether $CL runs is not known"; return 1; }
+	if printf "%s\n" "$all" | awk -v c="$CL" "\$2 == c && \$4 !~ /^down/" | grep -q .; then
 		WHY="pg_lsclusters reports $CL online"; return 1
 	fi
-	data=$(pg_lsclusters -h 2>/dev/null | awk -v c="$CL" "\$2 == c { print \$6 }")
+	data=$(printf "%s\n" "$all" | awk -v c="$CL" "\$2 == c { print \$6 }")
 	if [ -n "$data" ]; then
 		data=$(readlink -f "$data")
 		if [ -s "$data/postmaster.pid" ]; then
@@ -2271,7 +2297,9 @@ pg_down() {
 		fi
 		# A postmaster killed with -9 leaves its backends running, and they
 		# can still commit; each one works in the data directory.
-		for p in $(pgrep -u postgres 2>/dev/null || true); do
+		rc=0; pids=$(pgrep -u postgres 2>/dev/null) || rc=$?
+		[ "$rc" -le 1 ] || { WHY="pgrep fails, so whether a postgres process still runs in $data is not known"; return 1; }
+		for p in $pids; do
 			if [ "$(readlink -f "/proc/$p/cwd" 2>/dev/null)" = "$data" ]; then
 				WHY="postgres process $p still runs in $data"; return 1
 			fi
@@ -2342,13 +2370,18 @@ side_dir() { if [ -n "${DIR:-}" ]; then echo "$DIR"; else pg_data_of "$CL"; fi; 
 case $ACT in
 facts )
 	pg_facts "$CL"
-	set -- $DSN_FILES
+	set -- ${DSN_FILES:-}
 	[ $# = 0 ] || [ ! -s "$1" ] || echo "dsn=$(sed -n "s#.*@\([^/@]*\)/.*#\1#p" "$1" | head -1)" ;;
 copy-facts ) pg_dir_facts "$DIR" ;;
 copies )
-	for d in $(pg_copies); do
+	all=$(pg_copies)
+	for d in $all; do
 		case $(basename "$d") in "$VAULT".* | "$VAULT"_standby.* ) echo "$d $(du -sh "$d" | cut -f1) $(date -u -d "@$(stat -c %Y "$d")" +%Y-%m-%d)" ;; esac
 	done ;;
+reach )
+	# That nothing listens there yet is an answer too: the host is reached.
+	perl -MIO::Socket::INET -e '"'"'my $s = new IO::Socket::INET("PeerAddr", $ARGV[0], "PeerPort", $ARGV[1], "Timeout", 4);
+		print(($s || $!{ECONNREFUSED}) ? "reached\n" : "$!\n")'"'"' "$PEER" "$PEERPORT" ;;
 remove ) pg_remove_copy "$DIR"; echo "removed: $DIR" ;;
 sums ) pg_wal_sums "$(side_dir)" "$TL" "$AT" "$COUNT" ;;
 list ) pg_wal_list "$(side_dir)" "$TL" "$SEGMENT" ;;
@@ -2369,20 +2402,27 @@ fence )
 		for u in $UNITS; do
 			case " $HOLD " in *" $u "* ) if hold "$u"; then held="$held $u"; continue; fi ;; esac
 			systemctl stop "$u" >/dev/null 2>&1 || true
-			if systemctl is-active --quiet "$u"; then fail "$u is still active after systemctl stop"; fi
+			rc=0; systemctl is-active --quiet "$u" || rc=$?
+			case $rc in 3 | 4 ) ;; 0 ) fail "$u is still active after systemctl stop" ;; * ) fail "whether $u is stopped is not known: systemctl is-active fails (exit $rc)" ;; esac
 			stopped="$stopped $u"
 		done
 		[ -z "$stopped" ] || echo "stopped:$stopped"
 		[ -z "$held" ] || echo "held, with the keys they opened at start:$held"
 	fi
 	if [ -n "$CL" ]; then
-		pg_ctlcluster "$PG_VERSION" "$CL" stop -m ${MODE:-fast} >/dev/null 2>&1 ||
-			pg_ctlcluster "$PG_VERSION" "$CL" stop -m immediate >/dev/null 2>&1 || true
+		[ "${MODE:-fast}" = immediate ] || pg_ctlcluster "$PG_VERSION" "$CL" stop >/dev/null 2>&1 || true
+		pg_down || pg_stop_now "$CL"
 		n=0; until pg_down; do
 			n=$((n + 1)); [ $n -lt 15 ] || fail "$CL is not verifiably stopped: $WHY"; sleep 1
 		done
 		echo "fenced: $CL is down (no live postmaster, no postgres process in its data directory, nothing answers on port $PORT)"
 	fi ;;
+aside )
+	pg_ctlcluster "$PG_VERSION" "$CL" stop >/dev/null 2>&1 || true
+	pg_down || pg_stop_now "$CL"
+	pg_down || fail "$CL is not verifiably stopped: $WHY"
+	pg_set_aside "$CL"
+	echo "set aside: $CL" ;;
 clear )
 	# Of an install that never opened this vault: the copy of a database nobody was in.
 	said=$(holds_rows "$CL" "$PORT" "$DB" $TABLES 2>&1) && fail "$CL on this host has rows; nothing was removed"
@@ -2392,15 +2432,21 @@ clear )
 	rm -rf "$(pg_place "$CL").cloning"
 	echo "cleared: $CL" ;;
 up )
-	if [ -z "$(q "SELECT 1")" ]; then
-		pg_heal "$CL"
-		pg_ctlcluster "$PG_VERSION" "$CL" start >/dev/null 2>&1 || true
-		n=0; until [ -n "$(q "SELECT 1")" ]; do
-			n=$((n + 1)); [ $n -lt ${UP_TRIES:-120} ] || { tail -5 "/var/log/postgresql/postgresql-$PG_VERSION-$CL.log" >&2 || true; fail "$CL does not start"; }
-			sleep 1
+	if [ -z "$(q "SELECT 1")" ]; then pg_heal "$CL"; pg_comes_up "$CL"; fi
+	echo "up: $CL" ;;
+cut-off )
+	# This standby is ahead of its primary, whose log would be written over the one that this
+	# one needs to be promoted. From here on it takes nothing from it.
+	auto=$(pg_data_of "$CL")/postgresql.auto.conf
+	cut_off() { grep -v "^primary_conninfo = " "$auto"; echo "primary_conninfo = '"''"'"; }
+	put_output "$auto" 0600 postgres:postgres cut_off
+	if ! pg_down; then # one that is stopped reads it when it starts
+		pg_ctlcluster "$PG_VERSION" "$CL" reload >/dev/null
+		n=0; until [ "$(q "SELECT count(*) FROM pg_stat_wal_receiver")" = 0 ]; do
+			n=$((n + 1)); [ $n -lt 60 ] || fail "$CL is still connected to its primary"; sleep 0.5
 		done
 	fi
-	echo "up: $CL" ;;
+	echo "cut off: $CL takes nothing from its primary" ;;
 promote )
 	[ "$(q "SELECT pg_is_in_recovery()")" = f ] || pg_ctlcluster "$PG_VERSION" "$CL" promote >/dev/null || true
 	n=0; until [ "$(q "SELECT pg_is_in_recovery()")" = f ]; do
@@ -2582,31 +2628,47 @@ at() { echo "$(of "$1" NAME)/$(of "$1" CL)"; }
 other() { if [ "$1" = A ]; then echo B; else echo A; fi; }
 # side <A|B> <env assignments...>: PROMOTE_SCRIPT on that side, about its cluster.
 side() { s_=$1; shift; promote_on "$(of "$s_" PUB)" CL="$(of "$s_" CL)" PORT="$(of "$s_" PORT)" "$@"; }
-ask_side() { side "$@" QUICK=yes 2>/dev/null; }
+ask_side() { side "$@" QUICK=yes 2>"$STATE/.asked"; }
+# why_asked: the last thing that a question which failed said, in brackets, or nothing.
+why_asked() { w_=$(tail -n 1 "$STATE/.asked" 2>/dev/null | cut -c1-200 | tr -d '\r"'); [ -z "$w_" ] || echo " ($w_)"; }
 
+# tool <command>: one of this machine's own, whose failure must not read as an answer: that
+# two logs differ, for one. It says so itself. In a pipe its status is lost, so it leaves a
+# note, and all_ran fails when there is one.
+tool() {
+	"$@" && return 0
+	[ -e "$STATE/.tool-failed" ] || not_compared "$1 failed on this machine (above)" >&2
+	: >"$STATE/.tool-failed"
+	return 1
+}
+all_ran() { [ ! -e "$STATE/.tool-failed" ] || { rm -f "$STATE/.tool-failed"; return 1; }; }
+not_compared() { echo "error: $vault: the logs of the two sides could not be compared: $1. That says nothing about them. If this goes on, it is a fault of estate.sh or of a connection, and nothing to decide between two hosts"; }
+no_comparison() { not_compared "$1" >&2; return 1; }
+no_answer() { no_comparison "a host did not answer, or could not read its log$(why_asked)"; }
 # later <position> <position>: the further one, as in lib.sh.
 later() {
-	printf '%s %s\n' "$1" "$2" | awk '{ split($1, a, "/"); split($2, b, "/")
+	printf '%s %s\n' "$1" "$2" | tool awk '{ split($1, a, "/"); split($2, b, "/")
 		x = sprintf("%8s%8s", a[1], a[2]); y = sprintf("%8s%8s", b[1], b[2]); gsub(" ", "0", x); gsub(" ", "0", y); print (x >= y) ? $1 : $2 }'
 }
 # left <history> <timeline>: where that history left that timeline.
-left() { printf '%s\n' "$1" | tr ',' '\n' | sed -n "s/^$2@//p"; }
+left() { printf '%s\n' "$1" | tool tr ',' '\n' | tool sed -n "s/^$2@//p"; }
 
 # number <position>: a WAL position, 0/3000148, as a number.
-number() { printf '%s\n' "$1" | awk "$HEX"'{ print pos($1) }'; }
+number() { printf '%s\n' "$1" | tool awk "$HEX"'{ print pos($1) }'; }
 HEX='function hex(h, i, n) { n = 0; h = toupper(h); for (i = 1; i <= length(h); i++) n = n * 16 + index("0123456789ABCDEF", substr(h, i, 1)) - 1; return n }
 	function pos(p, a) { split(p, a, "/"); return sprintf("%.0f", hex(a[1]) * 4294967296 + hex(a[2])) }
 	'
 # last_before <number>: of positions, one to a line, the last that is not after it.
-last_before() { awk -v to="$1" "$HEX"'$1 ~ /^[0-9A-F]+\/[0-9A-F]+$/ && pos($1) + 0 <= to + 0 { at = $1 } END { print at }'; }
+last_before() { tool awk -v to="$1" "$HEX"'$1 ~ /^[0-9A-F]+\/[0-9A-F]+$/ && pos($1) + 0 <= to + 0 { at = $1 } END { print at }'; }
 # differs_at <offset> <length> <size>: the first piece of that size in which segment c_s of
 # the two sides differs, counted from the offset.
 differs_at() {
-	c_tmp=$(mktemp)
-	$A_ASK ACT=pieces TL="$c_tl" SEGMENT="$c_s" OFFSET="$1" LENGTH="$2" SIZE="$3" >"$c_tmp" || true
-	$B_ASK ACT=pieces TL="$c_tl" SEGMENT="$c_s" OFFSET="$1" LENGTH="$2" SIZE="$3" | awk 'NR == FNR { a[NR] = $0; next } a[FNR] != $0 { print FNR - 1; exit }' "$c_tmp" -
-	rm -f "$c_tmp"
+	c_one=$($A_ASK ACT=pieces TL="$c_tl" SEGMENT="$c_s" OFFSET="$1" LENGTH="$2" SIZE="$3") &&
+		c_two=$($B_ASK ACT=pieces TL="$c_tl" SEGMENT="$c_s" OFFSET="$1" LENGTH="$2" SIZE="$3") || no_answer || return 1
+	both_of "$c_one" "$c_two" | tool awk '$1 == "a" { a[++n] = $2; next } a[++m] != $2 { print m - 1; exit }'
 }
+# both_of <A's lines> <B's lines>: one list, with whose each is.
+both_of() { printf '%s\n' "$1" | tool sed 's/^/a /'; printf '%s\n' "$2" | tool sed 's/^/b /'; }
 
 # compare: one history or two, by the WAL files of both sides, which may be up or down.
 #   SAME     yes, no, or unknown: what would show it is gone, or says nothing
@@ -2614,53 +2676,66 @@ differs_at() {
 #   FORKED   the side whose timeline left the other's: it was promoted. Or nothing
 #   A_TAIL   what those commits are (pg_tail in lib.sh), and B_TAIL
 # X_ASK is how to ask a side: ask_side A, or something else that takes ACT= (a copy).
+# It fails, and has said so, when a question was not answered: then none of these is set to
+# something, and what called it says what now runs.
 compare() {
+	all_ran || return 1 # what the two sides said was not read whole
 	SAME=unknown A_MORE=unknown B_MORE=unknown FORKED="" A_TAIL="" B_TAIL=""
-	c_atl=$(of A tl) c_btl=$(of B tl) c_from=$(of A end)
-	if [ "$c_atl" = "$c_btl" ]; then c_tl=$c_atl c_bto=$(of B end)
+	c_atl=$(of A tl) c_btl=$(of B tl) c_from=$(of A end) c_bto=$(of B end) c_size=$(of A seg)
+	for c_f in "$(of A kind)" "$(of B kind)"; do case $c_f in primary | standby ) ;; * ) no_comparison "a host did not say what it has (${c_f:-nothing})"; return 1 ;; esac; done
+	[ -n "$c_atl" ] && [ -n "$c_btl" ] && [ -n "$c_from" ] && [ -n "$c_bto" ] && [ -n "$c_size" ] || { no_comparison "a host did not say how far it goes"; return 1; }
+	if [ "$c_atl" = "$c_btl" ]; then c_tl=$c_atl
 	elif c_f=$(left "$(of B hist)" "$c_atl") && [ -n "$c_f" ]; then FORKED=B c_tl=$c_atl c_bto=$c_f
-	elif c_f=$(left "$(of A hist)" "$c_btl") && [ -n "$c_f" ]; then FORKED=A c_tl=$c_btl c_from=$c_f c_bto=$(of B end)
-	else return 0; fi # two promotions of one past: neither has the other's
+	elif c_f=$(left "$(of A hist)" "$c_btl") && [ -n "$c_f" ]; then FORKED=A c_tl=$c_btl c_from=$c_f
+	else all_ran; return; fi # two promotions of one past: neither has the other's
 	c_at=$c_from; [ "$(later "$c_from" "$c_bto")" != "$c_from" ] || c_at=$c_bto
+	c_num=$(number "$c_at"); [ -n "$c_num" ] || { all_ran; return 1; }
 	for c_n in 2 32; do
-		c_a=$($A_ASK ACT=sums TL="$c_tl" AT="$c_at" COUNT="$c_n") && c_b=$($B_ASK ACT=sums TL="$c_tl" AT="$c_at" COUNT="$c_n") || return 0
+		c_a=$($A_ASK ACT=sums TL="$c_tl" AT="$c_at" COUNT="$c_n") && c_b=$($B_ASK ACT=sums TL="$c_tl" AT="$c_at" COUNT="$c_n") || no_answer || return 1
 		case $c_a$c_b in *mark* ) break ;; esac
 	done
 	# Those that both have, in one row up to the last.
-	c_both=$({ printf '%s\n' "$c_a" | sed 's/^/a /'; printf '%s\n' "$c_b" | sed 's/^/b /'; } |
-		awk '$2 == "mark" { next } $1 == "a" { a[$2] = $3 } $1 == "b" && ($2 in a) { print $2, (a[$2] == $3) ? "same" : "differs" }' | sort -n)
-	case $c_a in *mark* ) c_mark=yes ;; * ) case $c_b in *mark* ) c_mark=yes ;; * ) c_mark=no ;; esac ;; esac
-	c_size=$(of A seg); c_want=$((($(number "$c_at") - 1) / c_size))
+	c_both=$(both_of "$c_a" "$c_b" |
+		tool awk '$2 == "mark" { next } $1 == "a" { a[$2] = $3 } $1 == "b" && ($2 in a) { print $2, (a[$2] == $3) ? "same" : "differs" }' | tool sort -n)
+	case $c_a$c_b in *mark* ) c_mark=yes ;; * ) c_mark=no ;; esac
+	c_want=$(((c_num - 1) / c_size))
 	c_least=$((c_want - 1)); [ "$c_least" -ge 1 ] || c_least=1
-	for c_s in $(seq "$c_least" "$c_want"); do printf '%s\n' "$c_both" | grep -q "^$c_s " || return 0; done
+	for c_s in "$c_least" "$c_want"; do case "
+$c_both" in *"
+$c_s "* ) ;; * ) all_ran; return ;; esac; done
 	case $c_both in
 		*differs* )
 			SAME=no
 			# Back to a segment that is the same, and in the next one to the first record that is not.
-			c_a=$($A_ASK ACT=sums TL="$c_tl" AT="$c_at" COUNT=256) && c_b=$($B_ASK ACT=sums TL="$c_tl" AT="$c_at" COUNT=256) || return 0
-			c_s=$({ printf '%s\n' "$c_a" | sed 's/^/a /'; printf '%s\n' "$c_b" | sed 's/^/b /'; } |
-				awk '$2 == "mark" { next } $1 == "a" { a[$2] = $3 } $1 == "b" && ($2 in a) { print $2, a[$2] == $3 }' | sort -rn | awk '$2 == 1 { print last; exit } { last = $1 + 0 }')
-			[ -n "$c_s" ] || return 0
+			c_a=$($A_ASK ACT=sums TL="$c_tl" AT="$c_at" COUNT=256) && c_b=$($B_ASK ACT=sums TL="$c_tl" AT="$c_at" COUNT=256) || no_answer || return 1
+			c_s=$(both_of "$c_a" "$c_b" |
+				tool awk '$2 == "mark" { next } $1 == "a" { a[$2] = $3 } $1 == "b" && ($2 in a) { print $2, (a[$2] == $3) }' | tool sort -rn | tool awk '$2 == 1 { print last; exit } { last = $1 + 0 }')
+			[ -n "$c_s" ] || { all_ran; return; }
 			# In it, to the first page that is not, and there to the first eight bytes: a record
 			# begins on eight, and two with different rows in them can look the same in a list.
-			c_len=$c_size; [ "$c_s" != "$c_want" ] || c_len=$(($(number "$c_at") - c_want * c_size))
-			c_page=$(differs_at 0 "$c_len" 8192); [ -n "$c_page" ] || return 0
-			c_byte=$(differs_at $((c_page * 8192)) 8192 8); [ -n "$c_byte" ] || return 0
-			c_at=$($A_ASK ACT=list TL="$c_tl" SEGMENT="$c_s" | last_before $((c_s * c_size + c_page * 8192 + c_byte * 8)))
-			[ -n "$c_at" ] || return 0 ;;
-		* ) [ "$c_mark" = yes ] || return 0; SAME=yes ;;
+			c_len=$c_size; [ "$c_s" != "$c_want" ] || c_len=$((c_num - c_want * c_size))
+			c_page=$(differs_at 0 "$c_len" 8192) || { all_ran; return 1; }
+			[ -n "$c_page" ] || { ! all_ran || no_comparison "what a host answered has changed meanwhile"; return 1; }
+			c_byte=$(differs_at $((c_page * 8192)) 8192 8) || { all_ran; return 1; }
+			[ -n "$c_byte" ] || { ! all_ran || no_comparison "what a host answered has changed meanwhile"; return 1; }
+			c_list=$($A_ASK ACT=list TL="$c_tl" SEGMENT="$c_s") || no_answer || return 1
+			c_at=$(printf '%s\n' "$c_list" | last_before $((c_s * c_size + c_page * 8192 + c_byte * 8)))
+			[ -n "$c_at" ] || { all_ran; return; } ;;
+		* ) [ "$c_mark" = yes ] || { all_ran; return; }; SAME=yes ;;
 	esac
-	A_TAIL=$($A_ASK ACT=tail TL="$c_tl" AT="$c_at" UPTO="$(of A end)") || A_TAIL=""
-	B_TAIL=$($B_ASK ACT=tail TL="$c_tl" AT="$c_at" UPTO="$(of B end)") || B_TAIL=""
+	A_TAIL=$($A_ASK ACT=tail TL="$c_tl" AT="$c_at" UPTO="$(of A end)") && B_TAIL=$($B_ASK ACT=tail TL="$c_tl" AT="$c_at" UPTO="$(of B end)") || no_answer || return 1
 	A_MORE=$(printf '%s\n' "$A_TAIL" | sed -n 's/^commits=//p'); A_MORE=${A_MORE:-unknown}
 	B_MORE=$(printf '%s\n' "$B_TAIL" | sed -n 's/^commits=//p'); B_MORE=${B_MORE:-unknown}
+	all_ran
 }
 
 # holds <A|B>: what that side has that the other lacks, in words.
 holds() {
 	h_t=$(eval "printf '%s\n' \"\$$1_TAIL\"") h_n=$(eval "echo \"\$$1_MORE\"")
 	case $h_n in
-		unknown ) echo "$(at "$1") may have commits that $(at "$(other "$1")") lacks; its log no longer says. Its last is of $(of "$1" last)"; return ;;
+		unknown )
+			h_w=$(printf '%s\n' "$h_t" | sed -n 's/^why=//p' | plain)
+			echo "$(at "$1") may have commits that $(at "$(other "$1")") lacks; its log $([ -z "$h_w" ] && echo "no longer says" || echo "could not be read to its end: $h_w"). Its last is of $(of "$1" last)"; return ;;
 		0 ) echo "$(at "$1") has nothing that $(at "$(other "$1")") lacks. Its last commit is of $(of "$1" last)"; return ;;
 	esac
 	h_in=""
@@ -2678,11 +2753,15 @@ holds() {
 
 # plain: what a host answers, without anything that could mean more than text on another
 # host's command line, where some of it goes.
-plain() { tr -cd 'A-Za-z0-9 ._:/,@()=\n-' | sed -E '/^(tl|end|did|hist|seg|sys|slot|dsn)=/s/ .*//'; }
-# facts <A|B>: what is on that side now.
+plain() { tool tr -cd 'A-Za-z0-9 ._:/,@()=\n-' | tool sed -E '/^(tl|end|did|hist|seg|sys|slot|dsn)=/s/ .*//'; }
+# facts <A|B>: what is on that side now. Only ssh's own 255 means that its host does not
+# answer. After any other failure nobody knows what is there (unread).
 facts() {
-	f_out=$(side "$1" ACT=facts QUICK=yes DSN_FILES="'$([ "$1" = B ] || echo "$DSN_FILES")'" 2>/dev/null) && [ -n "$f_out" ] || { echo kind=unreachable; return; }
-	printf '%s\n' "$f_out" | plain
+	f_rc=0
+	f_out=$(ask_side "$1" ACT=facts DSN_FILES="'$([ "$1" = B ] || echo "$DSN_FILES")'") || f_rc=$?
+	if [ "$f_rc" = 0 ] && [ -n "$f_out" ]; then printf '%s\n' "$f_out" | plain; return; fi
+	if [ "$f_rc" = 255 ]; then echo kind=unreachable; else echo kind=unread; fi
+	echo "why=ended with $f_rc$(why_asked)" | plain
 }
 
 # both_facts: of a pair that takes rows meanwhile, the standby is asked before the primary,
@@ -2696,12 +2775,14 @@ both_facts() {
 pair_state() {
 	promote_sides "$1"
 	[ -n "$RELEASE_LIB" ] || RELEASE_LIB=$(release_lib) || exit 1
+	rm -f "$STATE/.tool-failed"
 	both_facts
 	A_IS=$(of A kind) B_IS=$(of B kind)
 	A_ASK="ask_side A" B_ASK="ask_side B"
 	SAME="" A_MORE="" B_MORE="" FORKED=""
 	case $A_IS/$B_IS in primary/primary | primary/standby | standby/primary | standby/standby )
-		[ "$(of A sys)" != "$(of B sys)" ] || compare ;;
+		if [ -z "$(of A sys)" ] || [ -z "$(of B sys)" ]; then no_comparison "a host did not say which database it has" || exit 1; fi
+		[ "$(of A sys)" != "$(of B sys)" ] || compare || exit 1 ;;
 	esac
 	dsn=$(of A dsn)
 	USED=""
@@ -2709,6 +2790,7 @@ pair_state() {
 	elif [ "${dsn##*:}" = "$A_PORT" ]; then USED=A
 	elif [ "${dsn##*:}" = "$B_PORT" ]; then USED=B; fi
 	pair_decides
+	all_ran || exit 1
 }
 
 # pair_decides: whose vault it is, and what may be done. test/pair-states.txt has a line for
@@ -2729,9 +2811,15 @@ pair_decides() {
 		case $(of $d_s kind) in
 			away | unclear )
 				LOOK=yes SAY="$(at $d_s): $(of $d_s why)" WAY="Nobody can say what it holds. Bring it up with its disk mounted and one cluster of that name, and run this again"; return ;;
+			unread )
+				LOOK=yes SAY="what $(at $d_s) holds could not be read: $(of $d_s why). That says nothing about it" WAY="Do not power that host off or replace it for this. Run this again, and if it stays, see on $(of $d_s NAME) to what it says"; return ;;
 		esac
-		if [ "$(of $d_s kind)" = standby ] && [ "$(of $d_s log)" = lost ]; then
-			LOOK=yes; lost_log $d_s; return
+		if [ "$(of $d_s kind)" = standby ]; then
+			case $(of $d_s log) in
+				lost ) LOOK=yes; lost_log $d_s; return ;;
+				unknown )
+					LOOK=yes SAY="whether $(at $d_s), a standby, still has the log of all its rows could not be read" WAY="Do not stop or restart it. Run this again, and if it stays, see its log in /var/log/postgresql on $(of $d_s NAME)"; return ;;
+			esac
 		fi
 	done
 	case $A_IS/$B_IS in
@@ -2744,9 +2832,9 @@ pair_decides() {
 		case $d_ot in unreachable | none | damaged ) ;; * ) continue ;; esac
 		case $d_is/$d_ot in
 			primary/unreachable )
-				V=$d_s SAY="$(of $d_o NAME) does not answer. $(at $d_s) is a primary; whether it is the vault's, the other side would have to say" WAY="Bring $(of $d_o NAME) up, and run estate.sh rejoin $vault"; return ;;
+				V=$d_s SAY="$(of $d_o NAME) does not answer$(ssh_said $d_o). $(at $d_s) is a primary; whether it is the vault's, the other side would have to say" WAY="Bring $(of $d_o NAME) up, and run estate.sh rejoin $vault"; return ;;
 			standby/unreachable )
-				V=$d_o CAN=forced SAY="$(of $d_o NAME) does not answer. $(at $d_s) is its standby, and its last row is of $(of $d_s last)"
+				V=$d_o CAN=forced SAY="$(of $d_o NAME) does not answer$(ssh_said $d_o). $(at $d_s) is its standby, and its last row is of $(of $d_s last)"
 				WAY="Bring $(of $d_o NAME) up. If it is lost, or stays down, fence it (power it off, or cut it from the network) and run estate.sh promote $vault --old-primary-is-down=powered-off (or =isolated)"; return ;;
 			primary/damaged )
 				if [ "$USED" = "$d_o" ]; then
@@ -2777,10 +2865,10 @@ pair_decides() {
 			if [ -n "$FORKED" ]; then
 				d_o=$(other "$FORKED")
 				if [ "$(more "$d_o")" = 0 ]; then
-					V=$FORKED CAN=settle SAY="both sides are primaries. $(at "$V") was promoted, and has all that $(at "$d_o") has: it is the vault's" WAY="Run estate.sh rejoin $vault"; return
+					V=$FORKED CAN=settle SAY="$([ "$(more "$V")" = 0 ] || older "$d_o")both sides are primaries. $(at "$V") was promoted, and has all that $(at "$d_o") has: it is the vault's" WAY="Run estate.sh rejoin $vault"; return
 				fi
 				d_slot=$(of "$d_o" slot)
-				SAY="both sides are primaries. $(at "$FORKED") was promoted, and $(at "$d_o") has commits after that$([ -z "$d_slot" ] || [ "$(later "$d_slot" "$(left "$(of "$FORKED" hist)" "$(of "$d_o" tl)")")" != "$d_slot" ] || [ "$d_slot" = "$(left "$(of "$FORKED" hist)" "$(of "$d_o" tl)")" ] || echo ", which a standby had confirmed: $(at "$d_o") may well be the vault's")"
+				SAY="$([ "$(more "$FORKED")" = 0 ] || older "$d_o")both sides are primaries. $(at "$FORKED") was promoted, and $(at "$d_o") has commits after that$([ -z "$d_slot" ] || [ "$(later "$d_slot" "$(left "$(of "$FORKED" hist)" "$(of "$d_o" tl)")")" != "$d_slot" ] || [ "$d_slot" = "$(left "$(of "$FORKED" hist)" "$(of "$d_o" tl)")" ] || echo ", which a standby had confirmed: $(at "$d_o") may well be the vault's")"
 			elif [ "$A_MORE" = 0 ] || [ "$B_MORE" = 0 ]; then CAN=either; fi ;;
 		standby/standby )
 			SAY="there is no primary"
@@ -2790,10 +2878,10 @@ pair_decides() {
 			if [ "$(more $d_s)" = 0 ]; then
 				V=$d_p; pair_in_order $d_p $d_s; return
 			elif [ "$(more $d_p)" = 0 ]; then
-				V=$d_s CAN=switch SAY="$(at $d_s), the standby, has rows that the primary lacks, as when $(of $d_p NAME) was brought back from an older image. $(holds $d_s). $(holds $d_p)"
+				V=$d_s CAN=switch SAY="$(older $d_p)$(at $d_s), the standby, has rows that the primary lacks, as when $(of $d_p NAME) was brought back from an older image. $(holds $d_s). $(holds $d_p)"
 				WAY="Run estate.sh promote $vault"; [ "$(of $d_s up)" = yes ] || WAY="Do not start $(of $d_s CL) by hand. $WAY"; only_if_able $d_s; return
 			fi
-			SAY="$(at $d_p), the primary, and $(at $d_s), its standby, have gone separate ways" ;;
+			SAY="$(older $d_p)$(at $d_p), the primary, and $(at $d_s), its standby, have gone separate ways" ;;
 	esac
 	if [ "$CAN" = either ]; then
 		d_t=""; [ "$B_MORE" != 0 ] || d_t="$A_CL"; [ "$A_MORE" != 0 ] || d_t="${d_t:+$d_t or --to=}$B_CL"
@@ -2803,6 +2891,15 @@ pair_decides() {
 }
 more() { eval "echo \"\$$1_MORE\""; }
 
+# ssh_said <A|B>: why ssh has no answer: a key that was refused is no host that is down.
+ssh_said() { s_w=$(of "$1" why); s_w=${s_w#ended with 255}; [ -z "$s_w" ] || echo ", says ssh:$s_w"; }
+# older <A|B>: what comes first when the services use that side, and it lacks what the other
+# has. The keyring cannot know there that somebody was erased since.
+older() {
+	[ "$USED" = "$1" ] || return 0
+	echo "First, on $A_NAME as root: systemctl stop $UNITS. They use $(at "$1"), which is older than $(at "$(other "$1")"), and until they stop, what was erased since can be read again. "
+}
+
 # pair_in_order <primary> <standby>: one history, and the standby has nothing of its own.
 pair_in_order() {
 	SAY="$(at "$1") is the vault's primary"
@@ -2811,6 +2908,8 @@ pair_in_order() {
 		if [ "$(of "$2" up)" = yes ] && [ "$(more "$1")" = 0 ] && can_take_over "$2"; then
 			CAN="settle switch" WAY="$WAY, or estate.sh promote $vault, which makes $(at "$2") the primary"
 		fi
+	elif [ "$(later "$(of "$1" end)" "$(of "$2" end)")" != "$(of "$1" end)" ]; then
+		SAY="$SAY. $(at "$2"), its standby, has more log than it, with no row in it, and could confirm rows that it does not take" CAN=settle WAY="Run estate.sh rejoin $vault, which copies it again"
 	elif [ "$(of "$2" up)" != yes ]; then SAY="$SAY. $(at "$2"), its standby, is stopped" CAN=settle WAY="Run estate.sh rejoin $vault"
 	elif [ "$(of "$2" follows)" != streaming ]; then
 		SAY="$SAY. $(at "$2") does not follow it$([ "$(of "$2" follows)" != paused ] || echo ": its replay is paused")" CAN=settle WAY="Run estate.sh rejoin $vault"
@@ -2825,13 +2924,25 @@ only_if_able() {
 }
 can_take_over() { [ "$(of "$1" startable)" = yes ] && [ "$(of "$1" follows)" != paused ]; }
 
-# is_up <A|B>: now, and not as it was when the facts were read.
-is_up() { if ask_side "$1" ACT=facts | grep -qx up=yes; then echo yes; else echo no; fi; }
+# is_up <A|B>: yes, no or unknown, now, and not as it was when the facts were read.
+is_up() {
+	u_=$(ask_side "$1" ACT=facts) || u_=""
+	case "
+$u_
+" in *"
+up=yes
+"* ) echo yes ;; *"
+up=no
+"* | *"
+kind=none
+"* ) echo no ;; * ) echo unknown ;; esac
+}
 # dump_of <A|B>: the command that saves that side's rows, as root on its host.
 dump_of() { echo "umask 077; su postgres -c 'pg_dump -Fc -p $(of "$1" PORT) $DB' >/root/$vault-$(of "$1" CL).dump"; }
 # why_not <A|B>, and make_able: why a standby cannot take over, and what changes that.
 why_not() {
-	if [ "$(of "$1" log)" != ok ]; then echo "the log it would need to start again was written over"
+	if [ "$(of "$1" log)" = lost ]; then echo "the log it would need to start again was written over"
+	elif [ "$(of "$1" log)" != ok ]; then echo "whether it still has the log of all its rows could not be read"
 	elif [ "$(of "$1" follows)" = paused ]; then echo "its replay is paused"
 	else of "$1" startwhy; fi
 }
@@ -2857,7 +2968,7 @@ lost_log() {
 	l_p=$(at "$(other "$1")") l_cl=$(of "$1" CL) l_n=$(of "$1" NAME)
 	if [ "$(of "$1" up)" = yes ]; then
 		SAY="URGENT: $(at "$1"), a standby, has rows that $l_p lacks, and has lost the log it would need to start again: $l_p was brought back from an older image and wrote over it. It still answers. Its last row is of $(of "$1" last)"
-		WAY="Do not stop or restart $l_cl, nor $l_n: a restart loses those rows. Now, 1. on $A_NAME: systemctl stop $UNITS  2. on $l_n: $(dump_of "$1")  Then keep that file off $l_n, and ask for help before anything else is run on this vault"
+		WAY="Do not stop or restart $l_cl, nor $l_n: a restart loses those rows. Now, 1. on $A_NAME: systemctl stop $UNITS  (until then, what was erased since that image can be read again)  2. on $l_n: $(dump_of "$1")  Then keep that file off $l_n, and ask for help before anything else is run on this vault"
 	else
 		SAY="$(at "$1"), a standby, is stopped and has lost the log it needs to start with all its rows: $l_p wrote over it"
 		WAY="Do not start $l_cl: it would come up with fewer rows. No command mends it. Keep its data directory as it is, and ask for help"
@@ -2903,7 +3014,8 @@ settle() {
 	fi
 	# A standby that is only stopped, or lost its connection, is started; else it is made again.
 	follows=no
-	if [ "$(of "$O" kind)" = standby ] && [ "$(of "$O" tl)" = "$(of "$N" tl)" ] && [ "$SAME" = yes ] && can_take_over "$O"; then
+	if [ "$(of "$O" kind)" = standby ] && [ "$(of "$O" tl)" = "$(of "$N" tl)" ] && [ "$SAME" = yes ] && can_take_over "$O" &&
+		[ "$(later "$(of "$N" end)" "$(of "$O" end)")" = "$(of "$N" end)" ]; then
 		if [ "$(of "$O" up)" = yes ] && [ "$(of "$O" follows)" = streaming ]; then follows=yes
 		elif [ "$(of "$O" up)" != yes ]; then
 			step "$vault: start $(at "$O"), its standby"
@@ -2934,7 +3046,7 @@ repoint() {
 # switch_to <A|B>: that side, a standby that can take over, becomes the primary. The other
 # is stopped first and, stopped, is asked again whether it has anything more.
 switch_to() {
-	T=$1 O=$(other "$1") t_had=$(more "$1")
+	T=$1 O=$(other "$1") t_had=$(more "$1") o_was=$(of "$(other "$1")" kind)
 	# Before anything is stopped, whatever led here.
 	if [ "$(of "$T" log)" != ok ] || ! can_take_over "$T"; then
 		fail "$vault: $(at "$T") cannot take over: $(why_not "$T"). Nothing has been changed. $(make_able "$T")"
@@ -2943,24 +3055,27 @@ switch_to() {
 	step "$vault: hold or stop the vault services, and fence $(at "$O")"
 	promote_on "$A_PUB" ACT=fence CL="''" UNITS="'$UNITS'" || fail "$vault: the services on $A_NAME did not stop; nothing has been promoted. Run estate.sh rejoin $vault, which starts them"
 	# A clean stop ends with a checkpoint, which goes to the standby. One that is ahead would
-	# write it over its own log, and could not be promoted after that. So this primary, which
-	# has nothing of its own, is stopped without.
+	# write it over its own log, and could not be promoted after that. So such a standby is cut
+	# off first, and this primary, which has nothing of its own, is stopped without. The
+	# standby stays cut off, also when this ends in a refusal: the primary may start again
+	# with its host, and must not reach it.
+	if [ "$t_had" != 0 ] && ! side "$T" ACT=cut-off; then back_to "$O" "$(at "$T") could not be cut off from $(at "$O")"; fi
 	s_mode=fast; [ "$t_had" = 0 ] || s_mode=immediate
 	if [ "$O_GONE" != yes ] && [ "$(of "$O" kind)" != none ] && ! side "$O" ACT=fence MODE="$s_mode" UNITS="''"; then
 		back_to "$O" "$(at "$O") could not be verified stopped"
 	fi
 	if [ "$O_GONE" != yes ]; then
-		t_was=$(of "$O" kind)
 		both_facts
 		# The old primary went on until it was stopped, and can have written over the log of a
 		# standby that was ahead of it.
-		if [ "$(of "$T" kind)" = standby ] && [ "$(of "$T" log)" != ok ]; then
+		if [ "$(of "$T" kind)" = standby ] && [ "$(of "$T" log)" = lost ]; then
 			lost_log "$T"
 			fail "$vault: $SAY. Nothing has been promoted. $(at "$O") and the services on $A_NAME are stopped, and stay so: started, that one would write over more. $WAY"
 		fi
-		if [ "$t_was" = primary ] || [ "$t_was" = standby ]; then
-			compare
-			[ "$(more "$O")" = 0 ] || back_to "$O" "$(at "$O") has something that $(at "$T") lacks. $(holds "$O")"
+		[ "$(of "$T" kind)" = standby ] && [ "$(of "$T" log)" = ok ] || back_to "$O" "what $(at "$T") holds could not be read once $(at "$O") was stopped"
+		if [ "$o_was" = primary ] || [ "$o_was" = standby ]; then
+			compare || back_to "$O" "whether $(at "$O") has more than $(at "$T") could not be read once it was stopped (above)"
+			[ "$(more "$O")" = 0 ] || back_to "$O" "$(holds "$O")"
 		fi
 	fi
 	step "$vault: promote $(at "$T")"
@@ -2968,20 +3083,51 @@ switch_to() {
 		if [ "$O_GONE" != yes ] && [ "$(of "$O" kind)" = primary ] && ask_side "$T" ACT=facts | grep -qx kind=standby; then back_to "$O" "$(at "$T") did not become a primary"; fi
 		fail "$vault: $(at "$T") did not become a primary. Run estate.sh verify, which says how to go on"
 	fi
-	if [ "$O_GONE" != yes ]; then both_facts; compare
+	if [ "$O_GONE" != yes ]; then
+		both_facts
+		# Without it settle would not know what the old primary has.
+		case $o_was in primary | standby ) compare || fail "$vault: $(at "$T") was promoted, and is the primary now. The rest is not done: the services on $A_NAME are stopped, and the vault serves nobody until you run estate.sh rejoin $vault, which goes on from here" ;; esac
 	elif [ "$T" = A ]; then A_FACTS=$(facts A); else B_FACTS=$(facts B); fi
 	settle "$T"
 }
+# apart: when the hosts of the two sides, which both answer here, do not reach each other on
+# the estate's network: between which addresses, and what to do. A promotion would then wait
+# for that network with the vault stopped.
+apart() {
+	[ "$B_IP" != 127.0.0.1 ] || return 0
+	a_l=""
+	for a_s in A B; do
+		a_o=$(other $a_s)
+		a_w=$(ask_side $a_s ACT=reach PEER="$(of $a_o PEER)" PEERPORT="$(of $a_o PORT)") || a_w="it did not say$(why_asked)"
+		[ "$a_w" = reached ] || a_l="${a_l:+$a_l; }from $(of $a_s NAME) to $(of $a_o PEER):$(of $a_o PORT): ${a_w:-no answer}"
+	done
+	[ -n "$a_l" ] || return 0
+	a_p=$(other "${V:-A}") a_first=""
+	if [ "$(of "$a_p" kind)$(of "$a_p" up)" = primaryyes ] && [ "$(of "$V" kind)" = standby ]; then
+		a_first="First stop the older side, on $(of "$a_p" NAME) as root: systemctl stop $UNITS; pg_ctlcluster --skip-systemctl-redirect ${PG_VERSION:-17} $(of "$a_p" CL) stop -m immediate. Then give the network back"
+	fi
+	echo "$A_NAME and $B_NAME do not reach each other on the estate's own network ($a_l). ${a_first:-Give them that network back (its tunnel, VLAN or cable)}, and run this again"
+}
+together() {
+	t_a=$(apart)
+	[ -z "$t_a" ] || fail "$vault: $t_a. Nothing has been changed"
+}
+
 # back_to <A|B> <why>: nothing was promoted, and that side and the services run again. Not
 # when the other side has rows that this one lacks: started, it would write its own log over
 # the one that those rows need.
 back_to() {
 	if [ "$t_had" != 0 ]; then
 		b_t=$(other "$1") b_save=""
-		[ "$(is_up "$b_t")" != yes ] || b_save="save its rows to a file now, on $(of "$b_t" NAME): $(dump_of "$b_t"). Then "
-		fail "$vault: $2. Nothing has been promoted. $(at "$b_t") has rows that $(at "$1") lacks, so $(at "$1") and the services on $A_NAME stay stopped. Do not start $(of "$1" CL): it would write over the log of $(of "$b_t" CL). First ${b_save}see why it was not promoted (above, and in its log), and run estate.sh promote $vault again"
+		[ "$(is_up "$b_t")" = no ] || b_save="save the rows of $(at "$b_t") to a file, on $(of "$b_t" NAME): $(dump_of "$b_t"). Then "
+		b_how="$(at "$b_t") has rows that $(at "$1") lacks, and that one would write over the log they need"
+		b_up=$(is_up "$1")
+		if [ "$b_up" != no ]; then
+			fail "$vault: $2. Nothing has been promoted. $(at "$1") $([ "$b_up" = yes ] && echo "still runs" || echo "may still run, as $(of "$1" NAME) did not say"), and the services on $A_NAME are stopped. $b_how. Stop it now, on $(of "$1" NAME) as root: pg_ctlcluster --skip-systemctl-redirect ${PG_VERSION:-17} $(of "$1" CL) stop -m immediate. Then ${b_save}run estate.sh promote $vault again"
+		fi
+		fail "$vault: $2. Nothing has been promoted. $b_how, so $(at "$1") and the services on $A_NAME stay stopped. Do not start $(of "$1" CL). First ${b_save}see why $(of "$b_t" CL) was not promoted (above, and in its log), and run estate.sh promote $vault again"
 	fi
-	if [ "$(of "$1" kind)" != primary ] || ! side "$1" ACT=up; then fail "$vault: $2. Nothing has been promoted, and the services on $A_NAME are held or stopped. Run estate.sh verify, which says how to go on"; fi
+	if [ "$o_was" != primary ] || ! side "$1" ACT=up; then fail "$vault: $2. Nothing has been promoted, and the services on $A_NAME are held or stopped. Run estate.sh verify, which says how to go on"; fi
 	promote_on "$A_PUB" ACT=start UNITS="'$START_UNITS'" READY_PORTS="'$READY_PORTS'" || warn "the services on $A_NAME did not come back; start them: systemctl start $START_UNITS"
 	fail "$vault: $2. Nothing has been promoted: $(at "$1") is the primary as before, and the services run on it"
 }
@@ -2991,30 +3137,33 @@ back_to() {
 # else there is stays until the operator says so, and is listed.
 KEPT="is not complete while this copy exists: it can hold the key of someone erased since, or a card sealed under a key given up since"
 
-# copies_of: "<side> <directory> <size> <date>" of each copy of this vault.
+# copies_of: "<side> <directory> <size> <date>" of each copy of this vault, and "<side> ?"
+# for a host that did not say.
 copies_of() {
 	for c_s in A B; do
 		[ "$c_s" = A ] || [ "$B_PUB" != "$A_PUB" ] || return 0
-		ask_side $c_s ACT=copies VAULT="$vault" | sed "s/^/$c_s /"
+		if c_l=$(ask_side $c_s ACT=copies VAULT="$vault"); then [ -z "$c_l" ] || printf '%s\n' "$c_l" | sed "s/^/$c_s /"; else echo "$c_s ?"; fi
 	done
 }
+not_asked() { echo "$(of "$1" NAME) did not say whether it has copies of this vault that were set aside. An erasure is not complete while there is one. Ask again: estate.sh discard-copies $vault"; }
 # copy_holds <A|B> <directory>: nothing, or why it may hold something that the vault lacks.
 # The vault's side is N, and its pair is in order.
 copy_holds() {
 	h_a=$A_FACTS h_b=$B_FACTS
-	ask_copy() { promote_on "$(of "$CO_ON" PUB)" DIR="$CO_DIR" QUICK=yes "$@" 2>/dev/null; }
+	ask_copy() { promote_on "$(of "$CO_ON" PUB)" DIR="$CO_DIR" QUICK=yes "$@" 2>"$STATE/.asked"; }
 	ask_n() { ask_side "$CO_N" "$@"; }
 	CO_ON=$1 CO_DIR=$2 CO_N=$N
-	A_FACTS=$(ask_copy ACT=copy-facts | plain) || A_FACTS=""
+	A_FACTS=$(ask_copy ACT=copy-facts) && A_FACTS=$(printf '%s\n' "$A_FACTS" | plain) || A_FACTS=""
 	B_FACTS=$(facts "$N")
 	co_kind=$(of A kind) co_says=""
 	case $co_kind in primary | standby ) ;; * ) co_says="its files cannot be read: ${co_kind:-no answer}" ;; esac
+	[ -n "$co_says" ] || [ -n "$(of B sys)" ] || co_says="$(at "$N") did not say what it has"
 	[ -n "$co_says" ] || [ "$(of A sys)" = "$(of B sys)" ] || co_says="it is of another database"
-	[ -n "$co_says" ] || [ "$(of A log)" != lost ] || co_says="its log was written over"
+	[ -n "$co_says" ] || case $co_kind/$(of A log) in primary/* | standby/ok ) ;; standby/lost ) co_says="its log was written over" ;; * ) co_says="its log could not be read" ;; esac
 	# The end of its log is proved, and not only found: it was shut down, and says so.
 	[ -n "$co_says" ] || case $(of A state) in "shut down" | "shut down in recovery" ) ;; * ) co_says="it was not shut down cleanly" ;; esac
 	if [ -z "$co_says" ]; then
-		A_ASK=ask_copy B_ASK=ask_n; compare; A_ASK="ask_side A" B_ASK="ask_side B"
+		A_ASK=ask_copy B_ASK=ask_n; compare || exit 1; A_ASK="ask_side A" B_ASK="ask_side B"
 		[ "$SAME" = yes ] || co_says="the log that would show whether the vault has all of it is gone"
 		[ -n "$co_says" ] || [ "$A_MORE" = 0 ] || co_says="it has $A_MORE commits of its own"
 	fi
@@ -3024,15 +3173,16 @@ copy_holds() {
 # copies_after <time>: the last step of settle and install. The vault has shown by now that
 # it works, with its standby.
 copies_after() {
-	copies_of >"$STATE/.copies" || true
+	copies_of >"$STATE/.copies"
 	while read -r ca_s ca_d _ <&3; do
 		[ -n "${ca_d:-}" ] || continue
+		[ "$ca_d" != "?" ] || { warn "$vault: $(not_asked "$ca_s")"; continue; }
 		ca_at=${ca_d##*.stale-}
 		case $ca_d in
 			*.removing-* ) ca_why=nothing ;; # it was shown, and its removal cut short
 			*.kept-* ) continue ;;
 			* ) [ "$(printf '%s\n%s\n' "$1" "$ca_at" | sort | head -n 1)" = "$1" ] || continue # of an earlier run
-				ca_why=$(copy_holds "$ca_s" "$ca_d") ;;
+				ca_why=$(copy_holds "$ca_s" "$ca_d") || ca_why="it could not be compared" ;;
 		esac
 		if [ "$ca_why" = nothing ]; then
 			audit "$vault: removing $ca_d on $(of "$ca_s" NAME): $(at "$N") has all that is in it"
@@ -3047,6 +3197,7 @@ copies_after() {
 # list_copies: each copy that is there, with what it means.
 list_copies() {
 	copies_of | while read -r lc_s lc_d lc_size lc_date; do
+		[ "$lc_d" != "?" ] || { echo "  copy     $(not_asked "$lc_s")"; echo "$(of "$lc_s" NAME)" >>"$STATE/.verify-failed"; continue; }
 		echo "  copy     $(of "$lc_s" NAME):$lc_d, $lc_size, last written $lc_date. An erasure $KEPT. estate.sh discard-copies $vault looks whether it can go"
 	done
 }
@@ -3057,12 +3208,13 @@ cmd_discard_copies() {
 	load_inventory
 	pair_state "${1:-}"; shift
 	case $CAN in ok* ) ;; * ) fail "$vault: $SAY. ${WAY:+$WAY. }No copy is removed before the pair is in order" ;; esac
-	N=$V left=0
+	N=$V left=0 silent=""
 	copies_of >"$STATE/.copies"
 	while read -r dc_s dc_d dc_size dc_date <&3; do
 		[ -n "${dc_d:-}" ] || continue
+		[ "$dc_d" != "?" ] || { silent="$silent$(not_asked "$dc_s"). "; continue; }
 		dc_named=no; for dc_a in "$@"; do [ "$dc_a" != "$dc_d" ] || dc_named=yes; done
-		dc_why=$(copy_holds "$dc_s" "$dc_d")
+		dc_why=$(copy_holds "$dc_s" "$dc_d") || dc_why="it could not be compared"
 		# What a person set aside goes when a person names it.
 		case $dc_d in *.kept-* ) [ "$dc_named" = yes ] || dc_why="it was set aside by hand" ;; esac
 		if [ "$dc_why" = nothing ] || [ "$dc_named" = yes ]; then
@@ -3074,6 +3226,7 @@ cmd_discard_copies() {
 		fi
 	done 3<"$STATE/.copies"
 	rm -f "$STATE/.copies"
+	[ -z "$silent" ] || fail "$vault: ${silent%. }"
 	[ "$left" = 0 ] && say "$vault: there is no copy outside the pair" || true
 }
 
@@ -3097,6 +3250,7 @@ cmd_promote() {
 	if [ -n "$to" ]; then
 		case $to in "$A_CL" ) t=A ;; "$B_CL" ) t=B ;; * ) fail "--to is $A_CL (on $A_NAME) or $B_CL (on $B_NAME)" ;; esac
 	else t=""; fi
+	case " $CAN " in "  " | *" forced "* ) ;; * ) together ;; esac
 	[ -z "$down" ] || [ "$CAN" = forced ] || fail "$vault: both hosts answer, or the one that does is no standby; run it without --old-primary-is-down"
 	case " $CAN " in
 		*" forced "* )
@@ -3137,7 +3291,7 @@ cmd_rejoin() {
 	case $CAN in *settle* | ok* ) say "$vault: $SAY" ;; esac
 	case $CAN in
 		ok* ) say "nothing to do"; cmd_replication_on "$(of "$V" PUB)" "$(of "$V" PORT)" ;;
-		*settle* ) settle "$V" ;;
+		*settle* ) together; settle "$V" ;;
 		* ) fail "$vault: $SAY. Nothing has been changed. ${WAY:-Run estate.sh install}" ;;
 	esac
 }

@@ -144,9 +144,12 @@ image() {
 for b in running stopped; do
 	image $b; : >/tmp/no-promote
 	if estate promote keyring; then bad "a promotion without effect, B $b"; else
-		pg_lsclusters -h | grep -q "keyring  *5432 down" && grep -q "Do not start keyring:" /tmp/out && ok "of a standby that is ahead ($b): the older primary stays stopped, and it says why" || bad "an older primary after a failed promotion, B $b: $(pg_lsclusters -h | awk '{ print $2, $4 }' | xargs)"
+		pg_lsclusters -h | grep -q "keyring  *5432 down" && grep -q "Do not start keyring\." /tmp/out && ok "of a standby that is ahead ($b): the older primary stays stopped, and it says why" || bad "an older primary after a failed promotion, B $b: $(pg_lsclusters -h | awk '{ print $2, $4 }' | xargs)"
 	fi
 	rm /tmp/no-promote
+	# As when its host starts again.
+	pg_ctlcluster $PG_VERSION keyring start; sleep 8; (. $E/lib.sh; . /etc/xogta/estate.conf; pg_facts keyring_standby) >/tmp/facts
+	grep -qx log=ok /tmp/facts && grep -qx follows=no /tmp/facts && ok "  started all the same, it does not reach the standby, whose log is whole" || bad "an older primary that starts again, B $b: $(xargs </tmp/facts)"
 	estate promote keyring && [ "$(rows 5432)/$(rows 5433)" = 200/200 ] && ok "  and promote again, as it says, has every row" || bad "promote again, B $b: rows $(rows 5432)/$(rows 5433)"
 done
 image running
@@ -155,6 +158,60 @@ if estate promote keyring; then bad "a log lost before the fence"; else
 	[ "$(rows 5433)" = 200 ] && pg_lsclusters -h | grep -q "keyring  *5432 down" && grep -q "URGENT" /tmp/out && ok "a log that is lost before the primary is stopped: its standby runs on, and how to save its rows is said" || bad "a log lost before the fence: B has $(rows 5433), $(pg_lsclusters -h | awk '{ print $2, $4 }' | xargs)"
 fi
 unset PROMOTE_TRIES
+
+echo "-- a question that fails is no answer"
+lib() { (. $E/lib.sh; . /etc/xogta/estate.conf; set +e; "$@"); }
+fresh; at=$(q 5432 'SELECT pg_current_wal_flush_lsn()'); first=$at; q 5432 'INSERT INTO subject SELECT generate_series(101, 200)'; sleep 1; end=$(q 5432 'SELECT pg_current_wal_flush_lsn()')
+# What the primary wrote of a record that is not whole yet is up to the start of a page.
+part_of() { q 5432 CHECKPOINT; at=$(q 5432 'SELECT pg_current_wal_insert_lsn()'); here "SELECT pg_logical_emit_message(false, '', repeat('x', 30000), true)" >/dev/null; sleep 1; lib pg_tail $P/keyring 1 "$at" "$(here "SELECT '$at'::pg_lsn - ('$at'::pg_lsn - '0/0') % 8192 + 16384")" 5432; }
+[ "$(lib pg_tail $P/keyring 1 "$at" "$end" 5432 | head -n 1)" = commits=1 ] && ok "a log that is read to its end counts its commits" || bad "pg_tail: $(lib pg_tail $P/keyring 1 "$at" "$end" 5432)"
+part=$(part_of); [ "$part" = commits=0 ] && ok "  also when that end is in the middle of a record" || bad "pg_tail up to the middle of a record: $part"
+: >/tmp/no-waldump
+[ "$(lib pg_tail $P/keyring 1 "$at" "$end" 5432 | head -n 1)" = commits=unknown ] && ok "with a pg_waldump that fails, how many commits is unknown" || bad "pg_waldump fails: $(lib pg_tail $P/keyring 1 "$at" "$end" 5432)"
+for c in keyring keyring_standby; do lib pg_facts $c >/tmp/out; grep -qx kind=unread /tmp/out && grep -q "Input/output error" /tmp/out && ok "  and $c is unread, not damaged, and why" || bad "facts of $c with a pg_waldump that fails"; done
+for w in promote rejoin install "discard-copies"; do cmd="$w keyring"; [ $w != install ] || cmd=install; was=$(stat -c %i $P/keyring $P/keyring_standby | xargs); if estate $cmd; then bad "$w went through"; else [ "$(stat -c %i $P/keyring $P/keyring_standby | xargs) $(rows 5432)/$(rows 5433)" = "$was 200/200" ] && grep -q "could not be read" /tmp/out && ! grep -q "powered-off\|kept-" /tmp/out && ok "  $w changes nothing, and says so" || bad "$w with a pg_waldump that fails"; fi; done
+rm /tmp/no-waldump
+# A full disk under the temporary files.
+pg_ctlcluster $PG_VERSION keyring stop; pg_ctlcluster $PG_VERSION keyring_standby stop
+head -c 4G /dev/zero >/dev/shm/full 2>/dev/null; full=$(TMPDIR=/dev/shm lib pg_tail $P/keyring 1 "$first" "$end" 2>/tmp/out | head -n 1); rm /dev/shm/full
+[ "$full" = commits=1 ] && ok "a full disk under the temporary files hides no commit" || bad "a full disk under the temporary files: $full"
+: >/tmp/no-lsclusters
+[ "$(lib pg_facts keyring | head -n 1)" = kind=unread ] && ok "without a list of clusters, what is there is unread, and not nothing" || bad "without a list of clusters: $(lib pg_facts keyring)"
+lib pg_set_aside keyring >/tmp/out 2>&1; [ -s $P/keyring/PG_VERSION ] && [ -z "$(copies)" ] && ok "  nothing is set aside" || bad "without a list of clusters its files went: $(copies)"
+cp -a $P/keyring $P/keyring.stale-20260101T000001Z; lib pg_remove_copy $P/keyring.stale-20260101T000001Z >/tmp/out 2>&1; [ -s $P/keyring.stale-20260101T000001Z/PG_VERSION ] && ok "  and no copy removed" || bad "without a list of clusters a copy went"
+rm /tmp/no-lsclusters; pg_ctlcluster $PG_VERSION keyring start; pg_ctlcluster $PG_VERSION keyring_standby start; sleep 3
+# A copy with a commit of its own, and the log of it cannot be read.
+pg_ctlcluster $PG_VERSION keyring_standby stop; here 'INSERT INTO subject VALUES (900)'; pg_ctlcluster $PG_VERSION keyring stop; rm -rf $P/keyring.stale-20260101T000001Z; cp -a $P/keyring $P/keyring.stale-20260101T000001Z; pg_ctlcluster $PG_VERSION keyring start; pg_ctlcluster $PG_VERSION keyring_standby start; sleep 3
+: >/tmp/no-waldump; estate discard-copies keyring; rm /tmp/no-waldump; [ -d $P/keyring.stale-20260101T000001Z ] && ok "a copy whose log cannot be read stays" || bad "a copy whose log could not be read went"
+echo "127.0.0.3 ACT=copies" >/tmp/quiet
+estate discard-copies keyring && bad "discard-copies ends well though a host did not answer" || { grep -q "kr-sb did not say whether it has copies" /tmp/out && ok "a host that does not say what copies it has is named" || bad "discard-copies with a silent host"; }
+echo "127.0.0.3 ACT=copies" >/tmp/quiet; estate verify && bad "verify passes though a host did not say what copies it has" || { grep -q "kr-sb did not say whether it has copies" /tmp/out && ok "  by verify too" || bad "verify with a silent host"; }
+rm -rf $P/keyring.stale-*
+: >/tmp/no-psql; [ "$(lib pg_facts keyring_standby | grep '^log=')" = log=unknown ] && ok "whether a standby that takes no connection has its log is unknown" || bad "a standby that takes no connection: $(lib pg_facts keyring_standby)"; rm /tmp/no-psql
+# In the middle of a promote, with the services stopped and the old primary fenced.
+fresh; printf 'echo "127.0.0.3 ACT=sums" >/tmp/quiet\n' >/tmp/at-fence
+if estate promote keyring; then bad "a comparison that failed before the promotion"; else
+	[ "$(rows 5432)/$(rows 5433)/$(q 5432 'SELECT pg_is_in_recovery()')" = 100/100/f ] && grep -q "keyring is the primary as before, and the services run on it" /tmp/out && ok "a host silent once before the promotion: the old primary and the services are back" || bad "a host silent before the promotion: rows $(rows 5432)/$(rows 5433)"
+fi
+until_state 5432 "SELECT 1 FROM pg_stat_replication WHERE sync_state = 'sync'" 1; echo "127.0.0.2 ACT=sums" >/tmp/after-promote
+if estate promote keyring; then bad "a comparison that failed after the promotion"; else
+	[ "$(q 5433 'SELECT pg_is_in_recovery()')" = f ] && grep -q "the vault serves nobody until you run estate.sh rejoin keyring" /tmp/out && ok "and once after it: it says that the vault is stopped" || bad "a host silent after the promotion"
+fi
+estate rejoin keyring && [ "$(rows 5432)/$(rows 5433)/$(q 5432 'SELECT pg_is_in_recovery()')" = 100/100/t ] && grep -q "@127.0.0.3:5433" /etc/xogta/keyring/dsn && ok "  and rejoin, as it says, ends in order" || bad "rejoin after that: rows $(rows 5432)/$(rows 5433)"
+
+echo "-- an older image, and the network between the two hosts is cut"
+image stopped; : >/tmp/cut
+for w in "promote keyring" verify; do
+	if estate $w; then bad "$w with the network cut"; else [ "$(rows 5432)/$(rows 5433)" = 100/ ] && grep -q "kr and kr-sb do not reach each other" /tmp/out && ok "$w says so, and changes nothing" || bad "$w with the network cut: rows $(rows 5432)/$(rows 5433)"; fi
+done
+stops=$(sed -n 's/.*First stop the older side, on kr as root: \(systemctl stop .* -m immediate\)\. Then give the network back.*/\1/p' /tmp/out | head -n 1)
+[ -n "$stops" ] && sh -c "$stops" >>/tmp/out 2>&1; rm /tmp/cut
+estate promote keyring && [ "$(rows 5432)/$(rows 5433)" = 200/200 ] && ok "  and after what it says to do, promote has every row" || bad "promote after the network is back: rows $(rows 5432)/$(rows 5433)"
+
+echo "-- an install of the vault's host alone, whose standby has to be copied again"
+fresh; q 5432 CHECKPOINT; pg_ctlcluster $PG_VERSION keyring stop -m fast; rm -rf /tmp/older; cp -a $P/keyring /tmp/older; pg_ctlcluster $PG_VERSION keyring start; sleep 1
+for i in 1 2 3; do q 5432 CHECKPOINT; here "SELECT pg_logical_emit_message(false, '', repeat('x', 9000))" >/dev/null; done; q 5432 CHECKPOINT; sleep 2; pg_ctlcluster $PG_VERSION keyring_standby stop -m fast; older only
+if ONLY=kr estate install; then bad "a standby was set aside that nobody copies"; else [ -e $P/keyring_standby/standby.signal ] && [ ! -s /tmp/installed ] && grep -q "Run estate.sh rejoin keyring" /tmp/out && estate rejoin keyring && ONLY=kr estate install && ok "is refused, and goes through after rejoin" || bad "an install of the vault's host alone"; fi
 
 echo "-- hosts of an earlier release"
 fresh; echo 'fail() { echo "error: $*" >&2; exit 1; }' >/opt/xogta/keyring/current/role/lib.sh

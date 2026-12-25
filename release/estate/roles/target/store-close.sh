@@ -37,13 +37,14 @@ pid=""
 trap '[ -z "$pid" ] || kill "$pid" 2>/dev/null || true; rm -rf -- "$work"' EXIT
 
 cat >"$work/store.py" <<'PY'
-import base64, http.client, json, os, subprocess, sys, time
+import base64, http.client, json, os, re, subprocess, sys, time
 from urllib.parse import quote, urlencode
 
 DIR = 1 << 31                       # Go's os.ModeDir
 KEK = "/etc/s3/sse_kek"
 SIGNING = "/etc/iam/sts_signing_key"
 SHOWN = 50
+MOVING, SETTLED = "moving /etc of the store aside, as ", "moved /etc of the store aside"
 # The exact names the store reads from a bucket (weed 4.57). Its marker
 # Seaweed-X-Amz-Ownership-Deleted says that there is none, and stays.
 SETTINGS = {
@@ -136,6 +137,8 @@ def tell(line):
     print("  " + line, flush=True)
     with open(os.environ["LOG"], "a") as f:
         f.write(time.strftime("%Y-%m-%dT%H:%M:%SZ ", time.gmtime()) + line + "\n")
+        f.flush()
+        os.fsync(f.fileno())
 
 
 def refuse(line):
@@ -171,18 +174,41 @@ def s3(method, bucket, what, out=os.devnull, body=None):
     return subprocess.run(cmd, stdout=subprocess.PIPE, text=True).stdout
 
 
+def cut_off():
+    """The folders of runs that were cut off between moving /etc and putting the
+    key back, by this script's own log. A folder of such a name in the store
+    says nothing: anybody may have made it while the ports were open."""
+    left = []
+    if os.path.exists(os.environ["LOG"]):
+        with open(os.environ["LOG"], errors="replace") as f:
+            for line in f:
+                said = line.rstrip("\n").partition(" ")[2]
+                if re.fullmatch(re.escape(MOVING) + r"/set-aside-\d{8}T\d{6}Z", said):
+                    left.append(said[len(MOVING):])
+                elif said == SETTLED:
+                    left = []
+    return left
+
+
 def settings_aside(folder, keep):
     """The /etc of the filer, whole. True if there was more in it than the installer's."""
-    # One that a run which was cut off had moved, and not yet put back.
-    left = [f"/{e['name']}/s3/sse_kek" for e in listing("/") if e["dir"] and e["name"].startswith("set-aside-")]
+    left = cut_off()
     if has("/etc"):
+        tell(MOVING + folder)
         ask("POST", folder, {204}, mv_from="/etc")
-        left.append(folder + "/s3/sse_kek")
-    for kek in reversed(left):
-        if isfile(kek):
-            ask("POST", KEK, {204}, mv_from=kek)
-            tell(f"kept {KEK}, the key that encrypts objects at rest")
+        left.append(folder)
+    for old in reversed(left):
+        if isfile(old + "/s3/sse_kek"):
+            ask("POST", KEK, {204}, mv_from=old + "/s3/sse_kek")
+            tell(f"kept {KEK}, the key that encrypts objects at rest. Neither the installer nor the store makes one: "
+                 "if nobody here put it there, somebody else knows what new objects are encrypted with")
             break
+    else:
+        for e in listing("/"):
+            if e["dir"] and e["name"].startswith("set-aside-") and isfile(f"/{e['name']}/s3/sse_kek"):
+                tell(f"not taken as the key for objects at rest: /{shown(e['name'])}/s3/sse_kek, which this did not put there")
+    if left:
+        tell(SETTLED)
     if not has(folder):
         return False
     # Every session it signed ends with it, and the next start makes another.

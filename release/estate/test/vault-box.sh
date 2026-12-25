@@ -43,13 +43,21 @@ cat >$B/ssh <<'X'
 #!/bin/sh
 for a in "$@"; do last=$a; case $a in root@*) h=${a#root@} ;; esac; done
 [ "$h" != "$(cat /tmp/unreachable 2>/dev/null)" ] || exit 255
-FAKE_HOST=$h; export FAKE_HOST
+# /tmp/quiet, "<host> <what it is asked>": that host does not answer this once.
+if [ -e /tmp/quiet ]; then
+	read -r qh qa </tmp/quiet
+	case "$h $last" in "$qh "*"$qa"* ) rm /tmp/quiet; cat >/dev/null; exit 255 ;; esac
+fi
+FAKE_HOST=$h PATH=${PATH#/operator:}; export FAKE_HOST PATH
+# /tmp/cut: the two hosts answer the operator, and not each other.
+[ ! -e /tmp/cut ] || last=$(printf '%s\n' "$last" | sed '/ACT=reach/s/PEER=[^ ]*/PEER=240.0.0.1/')
 case $last in *WANT=*) cat >/dev/null; echo ok; exit ;; esac # verify's look at the secrets, which both hosts share here
 exec sh -c "$last"
 X
 printf '#!/bin/sh\necho 200\n' >$B/curl
+# Where the box has a systemd, Postgres is its business, as on a host. The rest is stubs.
 # /tmp/at-fence is run when the services are stopped, for what happens at that moment.
-printf '#!/bin/sh\ncase $1 in is-active ) exit 3 ;; stop ) [ ! -e /tmp/at-fence ] || { sh /tmp/at-fence; rm /tmp/at-fence; } ;; esac\nexit 0\n' >$B/systemctl
+printf '#!/bin/sh\ncase "$*" in *postgresql@* | daemon-reload ) [ ! -d /run/systemd/system ] || exec /usr/bin/systemctl "$@" ;; esac\ncase $1 in is-active ) exit 3 ;; stop ) [ ! -e /tmp/at-fence ] || { sh /tmp/at-fence; rm /tmp/at-fence; } ;; esac\nexit 0\n' >$B/systemctl
 printf '#!/bin/sh\nexit 0\n' >$B/ssh-keyscan
 printf '#!/bin/sh\necho "$*" >>/tmp/journal\n' >$B/logger; printf '#!/bin/sh\necho "$*" >>/tmp/timers\n' >$B/systemd-run
 # Starting a cluster that is up is no error where systemd does it.
@@ -57,9 +65,21 @@ cat >$B/pg_ctlcluster <<'X'
 #!/bin/sh
 [ "$3" != promote ] || [ ! -e /tmp/no-promote ] || exit 0 # one that has no effect
 rc=0; /usr/bin/pg_ctlcluster "$@" || rc=$?
+[ "$3" != promote ] || [ ! -e /tmp/after-promote ] || mv /tmp/after-promote /tmp/quiet
 [ "$rc" != 2 ] || [ "$3" != start ] || rc=0
 exit $rc
 X
+# With /tmp/no-psql, psql has no connection; with /tmp/no-waldump, pg_waldump ends early, and
+# with /tmp/no-lsclusters there is no list.
+cat >$B/su <<'X'
+#!/bin/sh
+case "$*" in *psql* ) [ ! -e /tmp/no-psql ] || { echo "FATAL:  sorry, too many clients already" >&2; exit 2; } ;; esac
+exec /usr/bin/su "$@"
+X
+printf '#!/bin/sh\n[ ! -e /tmp/no-lsclusters ] || { echo "perl: cannot open shared object file" >&2; exit 127; }\nexec /usr/bin/pg_lsclusters "$@"\n' >$B/pg_lsclusters
+W=/usr/lib/postgresql/$PG_VERSION/bin/pg_waldump
+R=/usr/local/lib/pg_waldump; mkdir -p /usr/local/lib; [ -e $R ] || mv $W $R
+printf '#!/bin/sh\n[ ! -e /tmp/no-waldump ] || { %s "$@" 2>/dev/null | head -n 1; echo "pg_waldump: error: could not read file: Input/output error" >&2; exit 1; }\nexec %s "$@"\n' $R $R >$W; chmod 755 $W
 # The primary's role gives a standby ten minutes to attach; here, one that was refused.
 part() { sed -n "/$2/,/$3/p" "$E/roles/$1/setup.sh" | sed -e '$d' -e 's/"$PG_PORT" 300/"$PG_PORT" 20/'; }
 {
@@ -82,7 +102,9 @@ X
 chmod +x $B/*
 q() { su postgres -c "psql -p $1 -d keyring -qtAc \"$2\"" 2>/dev/null; }
 rows() { q "$1" 'SELECT count(*) FROM subject' || true; }
-estate() { : >/tmp/installed; (cd /work && sh $E/estate.sh "$@") >/tmp/out 2>&1; }
+# BWK_AWK=yes: the operator's side with the awk that macOS has. The hosts keep theirs.
+if [ -n "${BWK_AWK:-}" ]; then apt-get install -yq --no-install-recommends original-awk >/dev/null 2>&1; mkdir -p /operator; ln -sf "$(command -v original-awk)" /operator/awk; /operator/awk 'BEGIN { exit 0 }' || exit 1; fi
+estate() { : >/tmp/installed; (cd /work && PATH="${BWK_AWK:+/operator:}$PATH" sh $E/estate.sh "$@") >/tmp/out 2>&1; }
 ok() { echo "ok   $1"; }
 bad() { echo "FAIL $1"; tail -n 8 /tmp/out | sed 's/^/     /'; fails=$((fails + 1)); }
 must() { "$@" || { bad "$*"; exit 1; }; }

@@ -239,9 +239,10 @@ vault_reset() {
 	systemctl stop vault >/dev/null 2>&1 || true
 	# Beside it, not removed: somebody may have put a backup back there.
 	aside=/var/lib/vault.set-aside-$(date -u +%Y%m%dT%H%M%SZ)
-	mv -T /var/lib/vault "$aside"
-	install -d -o vault -g vault -m 0750 /var/lib/vault
-	sync /var/lib
+	# What is in it, and not the directory, which can be a disk of its own.
+	install -d -o vault -g vault -m 0700 "$aside"
+	find /var/lib/vault -mindepth 1 -maxdepth 1 -exec mv -t "$aside" {} +
+	sync
 	warn "what was in /var/lib/vault is in $aside. If you need nothing of it, remove it"
 	systemctl start vault
 	vault_wait || fail "HashiCorp Vault did not come back after the reset"

@@ -585,8 +585,9 @@ volume server, filer) ask nobody who he is, so they are on the target's loopback
 and there only root and the store's own user reach them: the store's unit loads
 that firewall rule before it starts, and does not start without it. It is loaded
 again every minute. If something had taken it away while the store ran (`nft
-flush ruleset`, say), `estate.sh status` says so and when, and the next
-install of the target looks through the store as below. S3's gRPC
+flush ruleset`, say), `estate.sh status` says so and when. Install the target
+at once then: what somebody put into the store in that minute works until an
+install has looked through it, as below. S3's gRPC
 port, 19000, cannot be kept on loopback and answers only a certificate that the
 store itself holds.
 
@@ -603,6 +604,8 @@ To upgrade, pause the loads and run, with this release:
 Before S3 answers again, the install empties the store's own settings (`/etc` in
 its filer), whatever is in them: identities, policies, groups, roles, mounts. Only
 the key that encrypts objects at rest, `/etc/s3/sse_kek`, stays, if there is one.
+Neither the installer nor its SeaweedFS makes one, so the install says when it kept
+one: if nobody of yours put it there, somebody else knows the key.
 Policies, lifecycles, ownership controls and CORS rules on buckets go too, every
 bucket is set to ignore public ACLs, on itself and on its objects, and the store
 gets a new signing key. What the installer did not write is kept, printed by name
@@ -630,6 +633,10 @@ own, because a source that misses it is refused until it has had its install:
     sh estate.sh renew-store-credentials     # prints the next line, with your hosts
     ONLY="<target> <sources>" sh estate.sh push && ONLY="<target> <sources>" sh estate.sh install
     sh estate.sh resume
+
+Until then a presigned URL that somebody made with the old credentials keeps
+working, up to the time it was made for. Neither the upgrade nor the new signing
+key ends it; new credentials do.
 
 **Today, without an upgrade,** on the target as root, close the ports:
 
@@ -771,7 +778,7 @@ erased since, beside the KEKs that open it, or a card under a DEK given up since
 removed as soon as the vault has shown that it works and the copy that it holds nothing the
 vault lacks: it was shut down cleanly, its log is the vault's, and it committed nothing after
 that. If any of that cannot be shown it stays, and `verify` and `status` list it. **An erasure
-is not complete while such a copy exists.**
+is not complete while such a copy exists.** A host that did not say what it has is named too.
 
     sh estate.sh discard-copies keyring                    # those that hold nothing
     sh estate.sh discard-copies keyring <directory>        # this one, whatever it holds
@@ -784,8 +791,28 @@ key is destroyed does.
 
 ### A vault host brought back from an older image
 
-Its database has less than its standby, and may take rows of its own at once. **Take such a
-host off the network, or stop the standby, before it boots.** Then run `verify`:
+Its database has less than its standby, and may take rows of its own at once. **Stop the
+standby before the host boots.** On the standby's host, as root:
+
+    systemctl stop postgresql@17-keyring_standby       # custody: postgresql@17-custody_standby
+
+If you cannot, take the host off the estate's network, but not off the one you reach it by.
+Either way **do not start the vault's services on it**. They start with the host, so stop them
+there as soon as it is up:
+
+    systemctl stop xogta-artio-keyringd                                             # keyring
+    systemctl stop xogta-tok-gateway xogta-tok-tokenize xogta-tok-vaultsvc          # custody
+
+**While they run on the older database, whoever was erased since the image was made can be read
+again**: it still has their key, and nothing on that host knows of the erasure. The same holds
+for a database, a backup or a disk image that is put back in any other way. If you
+cut the network, stop its Postgres too, and only then give the network back: `promote` needs it
+to copy the database, and changes nothing while the two hosts do not reach each other.
+
+    pg_ctlcluster --skip-systemctl-redirect 17 keyring stop -m immediate            # or custody
+
+Then run `verify`, and what it prints. `promote` starts what you stopped, with the services on
+the database that has everything:
 
 - The host has taken nothing since: `promote` makes the standby the primary, and the
   older one a copy of it.
@@ -1208,7 +1235,10 @@ of the first source's table on the target.
 
 An erasure covers the running pair. Copies made before it, such as backups, disk images and
 the data directories that a failover can leave, are covered only when they are gone:
-`estate.sh verify` lists those on the vault's hosts ("Copies that are left", above).
+`estate.sh verify` lists those on the vault's hosts ("Copies that are left", above). **If a vault
+host, a backup or a disk image from before an erasure is put back, the person can be read again
+while the vault's services run on it.** Stop them on that host first, then run `verify` ("A vault
+host brought back from an older image", above).
 
 Erasure, identity links, key rotation and investigations need a capability
 beside the API token, so that a source host, which holds the token, cannot
