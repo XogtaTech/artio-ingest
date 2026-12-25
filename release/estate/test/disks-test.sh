@@ -128,9 +128,9 @@ umount "$M/one"; sed -i "s# $M/one xfs# $M/one/ xfs#" /etc/fstab; systemctl daem
 prepare "$M/one" single "$(names path2)" && [ "$(cat "$M/one/file")" = kept ] && good "also when fstab has it with a slash at its end" || bad "a slash at the end"
 umount "$M/one"; sed -i "\\# $M/one/ xfs#d" /etc/fstab; systemctl daemon-reload; refuses "a new file system of an install that was cut short" "may be its new file system" empty
 u=$(systemd-escape -p --suffix=mount "$M/one")
-printf '[Mount]\nWhat=/dev/disk/by-uuid/%s\nWhere=%s\nType=xfs\n' "$(blkid -s UUID -o value "$(dev empty)")" "$M/one" >"/run/systemd/system/$u"; systemctl daemon-reload; udevadm settle
+printf '[Unit]\nDefaultDependencies=no\n[Mount]\nWhat=%s\nWhere=%s\nType=xfs\n' "$(dev empty)" "$M/one" >"/run/systemd/system/$u"; systemctl daemon-reload; udevadm settle
 prepare "$M/one" single "$(names path2)" && [ "$(cat "$M/one/file")" = kept ] && good "and with a mount unit in place of fstab" || bad "a mount unit"
-umount "$M/one"; rm "/run/systemd/system/$u"; systemctl daemon-reload
+umount "$M/one" || true; rm "/run/systemd/system/$u"; systemctl daemon-reload
 printf 'UUID=%s %s xfs noatime 0 2\n' "$(blkid -s UUID -o value "$(dev empty)")" "$M/one" >>/etc/fstab; systemctl daemon-reload
 losetup -d "$(dev empty)"; disk other; was=$(sum other)
 prepare "$M/one" single "$(names other)" && bad "another disk was taken for the one that is missing" || { [ "$(sum other)" = "$was" ] && grep -q "no other disk was taken" "$T/out" && good "one that is missing: the install stops, and takes no other" || bad "a missing disk"; }
