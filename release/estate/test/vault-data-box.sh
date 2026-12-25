@@ -134,9 +134,12 @@ image() {
 for b in running stopped; do
 	image $b; : >/tmp/no-promote
 	if estate promote keyring; then bad "a promotion without effect, B $b"; else
-		pg_lsclusters -h | grep -q "keyring  *5432 down" && grep -q "Do not start keyring:" /tmp/out && ok "of a standby that is ahead ($b): the older primary stays stopped, and it says why" || bad "an older primary after a failed promotion, B $b: $(pg_lsclusters -h | awk '{ print $2, $4 }' | xargs)"
+		pg_lsclusters -h | grep -q "keyring  *5432 down" && grep -q "Do not start keyring\." /tmp/out && ok "of a standby that is ahead ($b): the older primary stays stopped, and it says why" || bad "an older primary after a failed promotion, B $b: $(pg_lsclusters -h | awk '{ print $2, $4 }' | xargs)"
 	fi
 	rm /tmp/no-promote
+	# As when its host starts again.
+	pg_ctlcluster $PG_VERSION keyring start; sleep 8; (. $E/lib.sh; . /etc/xogta/estate.conf; pg_facts keyring_standby) >/tmp/facts
+	grep -qx log=ok /tmp/facts && grep -qx follows=no /tmp/facts && ok "  started all the same, it does not reach the standby, whose log is whole" || bad "an older primary that starts again, B $b: $(xargs </tmp/facts)"
 	estate promote keyring && [ "$(rows 5432)/$(rows 5433)" = 200/200 ] && ok "  and promote again, as it says, has every row" || bad "promote again, B $b: rows $(rows 5432)/$(rows 5433)"
 done
 image running
@@ -145,6 +148,11 @@ if estate promote keyring; then bad "a log lost before the fence"; else
 	[ "$(rows 5433)" = 200 ] && pg_lsclusters -h | grep -q "keyring  *5432 down" && grep -q "URGENT" /tmp/out && ok "a log that is lost before the primary is stopped: its standby runs on, and how to save its rows is said" || bad "a log lost before the fence: B has $(rows 5433), $(pg_lsclusters -h | awk '{ print $2, $4 }' | xargs)"
 fi
 unset PROMOTE_TRIES
+
+echo "-- an install of the vault's host alone, whose standby has to be copied again"
+fresh; q 5432 CHECKPOINT; pg_ctlcluster $PG_VERSION keyring stop -m fast; rm -rf /tmp/older; cp -a $P/keyring /tmp/older; pg_ctlcluster $PG_VERSION keyring start; sleep 1
+for i in 1 2 3; do q 5432 CHECKPOINT; here "SELECT pg_logical_emit_message(false, '', repeat('x', 9000))" >/dev/null; done; q 5432 CHECKPOINT; sleep 2; pg_ctlcluster $PG_VERSION keyring_standby stop -m fast; older only
+if ONLY=kr estate install; then bad "a standby was set aside that nobody copies"; else [ -e $P/keyring_standby/standby.signal ] && [ ! -s /tmp/installed ] && grep -q "Run estate.sh rejoin keyring" /tmp/out && estate rejoin keyring && ONLY=kr estate install && ok "is refused, and goes through after rejoin" || bad "an install of the vault's host alone"; fi
 
 echo "-- hosts of an earlier release"
 fresh; echo 'fail() { echo "error: $*" >&2; exit 1; }' >/opt/xogta/keyring/current/role/lib.sh

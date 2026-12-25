@@ -835,11 +835,20 @@ vaults_in_place() {
 					case $CAN in ok* ) d_first="" ;; * ) d_first="estate.sh rejoin $v, then " ;; esac
 					fail "$v: the vault failed over to $B_NAME. $SAY. Nothing has been installed. Run ${d_first}estate.sh promote $v to fail back, and then this again"
 				fi
-				[ "$B_IS" != primary ] && [ "$USED" = A ] || fail "$v: $SAY. Nothing has been installed. $WAY, and then this again" ;;
+				[ "$B_IS" != primary ] && [ "$USED" = A ] || fail "$v: $SAY. Nothing has been installed. $WAY, and then this again"
+				! copied_again || in_the_run "$B_NAME" ||
+					fail "$v: $(at B) has other log than $(at A), with no row in it, and has to be copied again. Nothing has been installed: $B_NAME is not in ONLY. Run estate.sh rejoin $v, and then this again" ;;
 			* ) fail "$v: $SAY. Nothing has been installed. $WAY$([ "$LOOK$CAN" != yes ] && [ "$CAN" != forced ] || echo ". To install the rest of the estate without this vault, leave $A_NAME and $B_NAME out with ONLY")" ;;
 		esac
 	done
 }
+# copied_again: whether pair_state found a standby whose log is not the primary's to its
+# end, and that has no commit of its own.
+copied_again() {
+	[ "$V" = A ] && [ "$B_IS" = standby ] && [ "$(more B)" = 0 ] &&
+		{ [ "$SAME" != yes ] || [ "$(later "$(of A end)" "$(of B end)")" != "$(of A end)" ]; }
+}
+in_the_run() { [ -n "$(install_lines | awk -v h="$1" '$1 == h')" ]; }
 # vaults_begin: what an install that never opened a vault left on its standby's host goes.
 vaults_begin() {
 	for v in keyring custody; do
@@ -848,11 +857,8 @@ vaults_begin() {
 		[ -n "$(install_lines | awk -v a="$A_NAME" -v b="$B_NAME" '$1 == a || $1 == b')" ] || continue
 		for h_ in "$A_PUB" "$B_PUB"; do ssh -o StrictHostKeyChecking=accept-new "$SSH_USER@$h_" "rm -f /run/xogta/failed-$v" </dev/null || true; done
 		pair_state "$v"
-		# A standby whose log is not the primary's to its end, and that has no commit of its
-		# own, is copied again. Shown now: once the primary goes on, the role on that host
-		# could not tell any more.
-		if [ "$V" = A ] && [ "$B_IS" = standby ] && [ "$(more B)" = 0 ] &&
-			{ [ "$SAME" != yes ] || [ "$(later "$(of A end)" "$(of B end)")" != "$(of A end)" ]; }; then
+		# Shown now: once the primary goes on, the role on that host could not tell any more.
+		if copied_again; then
 			audit "$v: $(at B) has no commit that $(at A) lacks, and other log; it is set aside, and copied again"
 			side B ACT=aside || fail "$v: $(at B) could not be set aside"
 			continue
@@ -2264,6 +2270,7 @@ fence )
 aside )
 	pg_ctlcluster "$PG_VERSION" "$CL" stop >/dev/null 2>&1 || true
 	pg_down || pg_stop_now "$CL"
+	pg_down || fail "$CL is not verifiably stopped: $WHY"
 	pg_set_aside "$CL"
 	echo "set aside: $CL" ;;
 clear )
@@ -2283,10 +2290,12 @@ cut-off )
 	auto=$(pg_data_of "$CL")/postgresql.auto.conf
 	cut_off() { grep -v "^primary_conninfo = " "$auto"; echo "primary_conninfo = '"''"'"; }
 	put_output "$auto" 0600 postgres:postgres cut_off
-	pg_ctlcluster "$PG_VERSION" "$CL" reload >/dev/null
-	n=0; until [ "$(q "SELECT count(*) FROM pg_stat_wal_receiver")" = 0 ]; do
-		n=$((n + 1)); [ $n -lt 60 ] || fail "$CL is still connected to its primary"; sleep 0.5
-	done
+	if [ -n "$(q "SELECT 1")" ]; then # one that is stopped reads it when it starts
+		pg_ctlcluster "$PG_VERSION" "$CL" reload >/dev/null
+		n=0; until [ "$(q "SELECT count(*) FROM pg_stat_wal_receiver")" = 0 ]; do
+			n=$((n + 1)); [ $n -lt 60 ] || fail "$CL is still connected to its primary"; sleep 0.5
+		done
+	fi
 	echo "cut off: $CL takes nothing from its primary" ;;
 promote )
 	[ "$(q "SELECT pg_is_in_recovery()")" = f ] || pg_ctlcluster "$PG_VERSION" "$CL" promote >/dev/null || true
@@ -2818,9 +2827,7 @@ switch_to() {
 	# off first, and this primary, which has nothing of its own, is stopped without. The
 	# standby stays cut off, also when this ends in a refusal: the primary may start again
 	# with its host, and must not reach it.
-	if [ "$t_had" != 0 ] && [ "$(of "$T" up)" = yes ] && ! side "$T" ACT=cut-off; then
-		back_to "$O" "$(at "$T") could not be cut off from $(at "$O"), which still runs"
-	fi
+	if [ "$t_had" != 0 ] && ! side "$T" ACT=cut-off; then back_to "$O" "$(at "$T") could not be cut off from $(at "$O")"; fi
 	s_mode=fast; [ "$t_had" = 0 ] || s_mode=immediate
 	if [ "$O_GONE" != yes ] && [ "$(of "$O" kind)" != none ] && ! side "$O" ACT=fence MODE="$s_mode" UNITS="''"; then
 		back_to "$O" "$(at "$O") could not be verified stopped"
@@ -2854,8 +2861,12 @@ switch_to() {
 back_to() {
 	if [ "$t_had" != 0 ]; then
 		b_t=$(other "$1") b_save=""
-		[ "$(is_up "$b_t")" != yes ] || b_save="save its rows to a file now, on $(of "$b_t" NAME): $(dump_of "$b_t"). Then "
-		fail "$vault: $2. Nothing has been promoted. $(at "$b_t") has rows that $(at "$1") lacks, so $(at "$1") and the services on $A_NAME stay stopped. Do not start $(of "$1" CL): it would write over the log of $(of "$b_t" CL). First ${b_save}see why it was not promoted (above, and in its log), and run estate.sh promote $vault again"
+		[ "$(is_up "$b_t")" != yes ] || b_save="save the rows of $(at "$b_t") to a file, on $(of "$b_t" NAME): $(dump_of "$b_t"). Then "
+		b_how="$(at "$b_t") has rows that $(at "$1") lacks, and that one would write over the log they need"
+		if [ "$(is_up "$1")" = yes ]; then
+			fail "$vault: $2. Nothing has been promoted. $(at "$1") still runs, and the services on $A_NAME are stopped. $b_how. Stop it now, on $(of "$1" NAME) as root: pg_ctlcluster --skip-systemctl-redirect ${PG_VERSION:-17} $(of "$1" CL) stop -m immediate. Then ${b_save}run estate.sh promote $vault again"
+		fi
+		fail "$vault: $2. Nothing has been promoted. $b_how, so $(at "$1") and the services on $A_NAME stay stopped. Do not start $(of "$1" CL). First ${b_save}see why $(of "$b_t" CL) was not promoted (above, and in its log), and run estate.sh promote $vault again"
 	fi
 	if [ "$(of "$1" kind)" != primary ] || ! side "$1" ACT=up; then fail "$vault: $2. Nothing has been promoted, and the services on $A_NAME are stopped. Run estate.sh verify, which says how to go on"; fi
 	promote_on "$A_PUB" ACT=start UNITS="'$START_UNITS'" READY_PORTS="'$READY_PORTS'" || warn "the services on $A_NAME did not come back; start them: systemctl start $START_UNITS"

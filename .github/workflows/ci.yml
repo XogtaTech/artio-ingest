@@ -580,7 +580,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: release/estate/test/pair-states-test.sh order older_image older_image_standby_stopped older_image_standby_paused standby_log_ahead primary_stopped primary_crashed
+      - run: release/estate/test/pair-states-test.sh order older_image older_image_standby_stopped older_image_standby_paused older_image_cut_off standby_log_ahead primary_stopped primary_crashed
         env:
           SYSTEMD: "yes"
 

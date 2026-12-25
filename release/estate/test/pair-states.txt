@@ -41,6 +41,7 @@ old_primary_back_with_rows | the same, and A committed a row that B never got | 
 standby_log_ahead | A is from an older image, and what B has more is log without a commit | A | 100 | settle | refuse | settle
 older_image_standby_stopped | A is from an older image and was not used, B is stopped | B | 200 | refuse | switch | refuse
 older_image | the same, and B runs | B | 200 | refuse | switch | refuse
+older_image_cut_off | the same after a promotion that failed: B is cut off, and A's host started it again | B | 200 | refuse | switch | refuse
 older_image_standby_paused | the same, and B's replay is paused | - | 200 | hand | hand | hand
 older_image_standby_target | the same, and B has a recovery target | - | 200 | hand | hand | hand
 older_image_used | A is from an older image and was used, B is stopped | - | 200 | hand | hand | hand

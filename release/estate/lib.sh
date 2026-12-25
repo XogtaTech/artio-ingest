@@ -939,15 +939,19 @@ pg_position() {
 	pp_up=""
 	[ -z "${2:-}" ] || pp_up=$(su postgres -c "psql -p $2 -Atqc 'SELECT pg_last_wal_replay_lsn()'" 2>/dev/null) || pp_up=""
 	[ -z "$pp_up" ] || pp_did=$(later "$pp_did" "$pp_up")
+	# A primary that is up says how far it is. What is read from its files can be short: right
+	# after a copy was made of it, its last segment has ended and the next is not there yet.
+	pp_now=""
+	[ -z "${2:-}" ] || pp_now=$(su postgres -c "psql -p $2 -Atqc 'SELECT CASE WHEN NOT pg_is_in_recovery() THEN pg_current_wal_flush_lsn() END'" 2>/dev/null) || pp_now=""
 	# WAL of a newer timeline than the checkpoint's begins where its history says.
 	for pp_h in $(find "$1/pg_wal" -maxdepth 1 -name '*.history' 2>/dev/null | sort -r); do
 		pp_t=$(printf '%d' "0x$(basename "$pp_h" .history)")
 		[ "$pp_t" -gt "$pp_tl" ] || break
 		pp_end=$(pg_wal_records "$1" "$pp_t" "$(awk '$1 ~ /^[0-9]+$/ { at = $2 } END { print at }' "$pp_h")" | tail -n 1)
-		[ -z "$pp_end" ] || { echo "$pp_t $pp_end $pp_did"; return 0; }
+		[ -z "$pp_end" ] || { echo "$pp_t $(later "$pp_end" "${pp_now:-0/0}") $pp_did"; return 0; }
 	done
 	pp_end=$(pg_wal_records "$1" "$pp_tl" "$pp_at" | tail -n 1)
-	echo "$pp_tl $(later "$pp_at" "${pp_end:-0/0}") $pp_did"
+	echo "$pp_tl $(later "$(later "$pp_at" "${pp_end:-0/0}")" "${pp_now:-0/0}") $pp_did"
 }
 
 # pg_wal_dump <data directory> <timeline> <position> [<option>...]: its records from there.

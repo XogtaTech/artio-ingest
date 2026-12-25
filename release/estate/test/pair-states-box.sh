@@ -59,6 +59,7 @@ used() { here 5432 'INSERT INTO subject SELECT generate_series(301, 320)'; here 
 m_older_image_standby_stopped() { newer; stop keyring_standby; older; }
 # Its standby is connected to it, as it is on a host some seconds after the boot.
 m_older_image() { newer; older; n=0; until [ "$(q 5432 'SELECT count(*) FROM pg_stat_replication')" = 1 ] || [ $n -gt 40 ]; do n=$((n + 1)); sleep 0.5; done; }
+m_older_image_cut_off() { newer; stop keyring_standby; older; : >/tmp/no-promote; PROMOTE_TRIES=2 estate promote keyring; rm /tmp/no-promote; start keyring; sleep 7; }
 m_older_image_standby_paused() { m_older_image; q 5433 'SELECT pg_wal_replay_pause()' >/dev/null; sleep 1; }
 m_older_image_standby_target() { m_older_image; echo "recovery_target_action = 'promote'" >>$P/keyring_standby/postgresql.auto.conf; }
 m_older_image_used() { newer; stop keyring_standby; older; used; }
