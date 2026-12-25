@@ -14,6 +14,15 @@
   upgrade, and turn the same ones on again.
 
 ### Fixed
+- Estate installer: **after a restart, a vault's host could come up without its
+  standby, and the vault then did not mint until somebody restarted its
+  Postgres.** Postgres can start before the WireGuard tunnel or the VLAN
+  interface is up; it then listened on 127.0.0.1 alone, for good. Every service
+  may now listen on the estate address before the interface has it. `push` puts
+  this on a host that is already installed, without restarting anything. On
+  1.0.0.103 and earlier, see docs/ESTATE.md, "After a host restarts".
+- `estate.sh status` and `verify` name a primary that has no synchronous standby
+  or does not listen on the estate address, and `verify` fails.
 - Estate installer: `estate.sh job` on a job already registered put back the
   defaults of everything it does not set, among them the `recovery_policy` an
   operator had given it in Orchestra, its time limit, and whether it was

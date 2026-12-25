@@ -522,6 +522,32 @@ artio-keyringd and Vault need. On a machine that also runs Docker, Docker's
 detects that and points the containers at `rehearse-proxy.py`, a forward proxy
 on the bridge address that needs no root. `purge` stops it.
 
+## After a host restarts
+
+Everything the installer sets up comes back by itself, in whatever order the
+network does: a service may listen on the estate address before the tunnel or
+the VLAN interface has it. Ask when the host is up:
+
+    sh estate.sh verify
+
+It fails, and says why, when a vault's primary has no synchronous standby or does
+not listen on the estate address.
+
+**On 1.0.0.103 and earlier** a vault's Postgres that starts before its tunnel
+listens on 127.0.0.1 only and never tries again. No standby can attach, so the
+vault does not mint. On the host with the primary, look for the estate address:
+
+    ss -ltn | grep 5432
+
+If only `127.0.0.1:5432` is there, restart that vault's cluster:
+
+    systemctl restart postgresql@17-keyring     # on the keyring host
+    systemctl restart postgresql@17-custody     # on the custody host
+
+After a failover the primary is on the standby host, as
+`postgresql@17-keyring_standby` or `postgresql@17-custody_standby`. To make it
+last, run this release's `estate.sh init` and `push`. They restart nothing.
+
 ## Failing a vault over
 
 When a vault's Postgres primary is lost, one command moves the vault onto its
@@ -887,7 +913,9 @@ reach them by a route other than the file:
 ## Verifying an installation
 
 `estate.sh status` reports each host's mesh handshakes, its `xogta-*` units and
-its Postgres clusters. On the orchestra host it also lists every pod in
+its Postgres clusters. For a vault's database it says which side it is, whether its
+standby is attached and synchronous, and whether it listens on the estate
+address. On the orchestra host it also lists every pod in
 Orchestra's namespace with its readiness and restarts, marks one that is not
 Ready or is waiting (`CrashLoopBackOff`) as `NOT HEALTHY`, and says whether the
 Master API answers `/health/ready` over https, verified against the estate CA.

@@ -415,8 +415,24 @@ tls_prepare() {
 # TLS listeners at all — and a 10 Gbit private network is worth measuring
 # without a tunnel's CPU cost in the middle of it.
 #
+# address_before_interface: a program may listen on this host's private address
+# before the interface that carries it is up. After a restart the two come up in
+# any order. Postgres binds what is there, warns about the rest and never tries
+# again, so a vault whose tunnel came second had no standby and did not mint.
+# Waiting for the interface instead would keep a host with a broken tunnel from
+# starting its database at all. The kernel reads this before any service
+# starts. estate.sh push writes the same file, so a host that is already
+# installed gets it without an install.
+address_before_interface() {
+	printf '# Written by the Artio estate installer: listen on the estate address before its interface is up.\nnet.ipv4.ip_nonlocal_bind = 1\n' \
+		>"${SYSCTL_DIR:-/etc/sysctl.d}/62-xogta-address.conf"
+	sysctl -q -w net.ipv4.ip_nonlocal_bind=1 >/dev/null ||
+		fail "net.ipv4.ip_nonlocal_bind cannot be set here; after a restart the services would miss the estate address"
+}
+
 # net_setup <transport>: brings the private address up, or checks it is there.
 net_setup() {
+	address_before_interface
 	case ${1:-wireguard} in
 		vlan )
 			# The address is the provider's to hand out; this only refuses to
