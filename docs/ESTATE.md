@@ -560,9 +560,9 @@ Then ask:
 
 `status` may count pods that k3s ended; the next `install` of that host clears
 them. A `push` or `install` that was under way is run again, from the start.
-**Do not restart a custody host, or its Vault, before it has written its key
-ring again.** Vault does so every ten minutes, and says
-`failed to persist keyring` in its journal when it could not:
+Before you restart a custody host, see that its Vault has written its key ring
+again. It does so every ten minutes, keeps the last whole file when it cannot,
+and says `failed to persist keyring` in its journal:
 
     journalctl -u vault --since "1 hour ago" | grep -i keyring
     stat -c %y /var/lib/vault/core/_keyring     # after the disk had room again
