@@ -241,7 +241,13 @@ must push; ONLY="kr cu" must install
 [ "$(grep -c 'does not open its keys now' "$W/out")" = 3 ] || die "an identity for another KMS was taken without a word"
 on kr 'systemctl restart xogta-artio-keyringd'; on cu 'systemctl restart xogta-tok-hmacsvc xogta-tok-vaultsvc xogta-tok-tokenize xogta-tok-gateway'; sleep 5
 all_there "with another KMS in the inventory, and restarted"
-on op 'rm -r /work/estate-kms; mv /root/kms-before /work/estate-kms'; must push; must install
+on op 'rm -r /work/estate-kms; mv /root/kms-before /work/estate-kms'
+# A renewed identity opens them, and is taken.
+for who in keyring custody-hmac custody-vault; do vk write -f -field=secret_id "auth/approle/role/$who/secret-id" | on op "cat >/work/estate-kms/$who/secret-id"; done
+must push; must install
+! grep -q 'does not open its keys now' "$W/out" || die "a renewed identity was not taken"
+[ "$(on kr 'cat /etc/xogta/kms/keyring/secret-id')$(on cu 'cat /etc/xogta/kms/custody-hmac/secret-id /etc/xogta/kms/custody-vault/secret-id')" = "$(on op 'cd /work/estate-kms; cat keyring/secret-id custody-hmac/secret-id custody-vault/secret-id')" ] || die "the hosts do not have the renewed identities"
+all_there "with renewed identities"
 
 say "the KMS down"
 docker pause "$N-kms" >/dev/null

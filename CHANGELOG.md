@@ -50,13 +50,24 @@
   primary out of service. On a vault host replaced by an empty one the standby was
   cloned from the new and empty database, and the install reported success. Both are
   refused before any host is touched, and the clone itself is only made from a primary
-  that is the same database. **Fail a vault back before you upgrade.** What an earlier
+  that is the same database and has all that the standby has; a vault host brought back
+  from an older image does not. A clone that was cut short is finished by the next
+  `install` or `promote`. **Fail a vault back before you upgrade.** What an earlier
   release replaced is still on the standby host, in a directory ending in
   `.stale-<time>`.
 - Estate installer: an install made new keys beside rows that only the lost ones open:
   the KEKs, or `k_index` and the DEK when HashiCorp Vault was empty or
   `XOGTA_VAULT_RESET=yes` was given. It asks the database first, and makes none when
   there are rows or it cannot be asked.
+- Estate installer: **after a restart, a vault's host could come up without its
+  standby, and the vault then did not mint until somebody restarted its
+  Postgres.** Postgres can start before the WireGuard tunnel or the VLAN
+  interface is up; it then listened on 127.0.0.1 alone, for good. Every service
+  may now listen on the estate address before the interface has it. `push` puts
+  this on a host that is already installed, without restarting anything. On
+  1.0.0.103 and earlier, see docs/ESTATE.md, "After a host restarts".
+- `estate.sh status` and `verify` name a primary that has no synchronous standby
+  or does not listen on the estate address, and `verify` fails.
 - Estate installer: `estate.sh job` on a job already registered put back the
   defaults of everything it does not set, among them the `recovery_policy` an
   operator had given it in Orchestra, its time limit, and whether it was

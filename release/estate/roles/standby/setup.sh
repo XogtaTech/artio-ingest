@@ -85,7 +85,7 @@ step "base backup"
 # host follows it. An install leaves it so.
 cl="${STANDBY_OF}_standby"
 here_data=$(pg_lsclusters -h | awk -v v="$PG_VERSION" -v c="$cl" '$1 == v && $2 == c { print $6 }')
-if [ -n "$here_data" ] && [ -e "$here_data/PG_VERSION" ] && [ ! -e "$here_data/standby.signal" ]; then
+if [ -n "$here_data" ] && [ -e "$here_data/PG_VERSION" ] && [ ! -e "$here_data/standby.signal" ] && ! pg_unfinished "$cl"; then
 	pg_ctlcluster "$PG_VERSION" "$cl" start >/dev/null 2>&1 || true # it may be up
 	say "done: $cl was promoted and is the primary of $STANDBY_OF; it stays as it is"
 	exit 0
