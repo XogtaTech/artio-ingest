@@ -318,7 +318,7 @@ tls_for "$STATE" keyvault:keyvault
 # that this install did not make.
 kek_version=$(kek_of_unit)
 # A host that was replaced has no unit yet, and its key set says it.
-[ -n "$kek_version" ] || [ ! -e "$KMS_STATE" ] || kek_version=$(find "$SECRETS/kms/active/current/" -name 'operational.[0-9]*' | sed 's/.*\.//' | sort -n | tail -n 1)
+[ -n "$kek_version" ] || [ ! -e "$KMS_STATE" ] || KEK_VERSION="" kek_version=$(find "$SECRETS/kms/active/current/" -name 'operational.[0-9]*' | sed 's/.*\.//' | sort -n | tail -n 1)
 if [ -n "${KEK_VERSION:-}" ]; then
 	case $KEK_VERSION in *[!0-9]* | 0* ) fail "KEK_VERSION is the number of a version, 1 or more" ;; esac
 	[ -z "$kek_version" ] || [ "$kek_version" = "$KEK_VERSION" ] ||

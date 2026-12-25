@@ -392,6 +392,8 @@ mkdir -p /alone; cp $E/estate.sh /alone/
 if (cd /work && sh /alone/estate.sh promote keyring) >/tmp/out 2>&1; then bad "estate.sh without its functions reports success"; else [ "$(rows 5432)/$(rows 5433)" = 100/100 ] && grep -q "no lib.sh beside" /tmp/out && ok "estate.sh without them does nothing, and says so" || bad "estate.sh without its functions"; fi
 
 echo "-- a vault restored from a backup alone, with the commands of docs/ESTATE.md"
+# The guide, block by block, for the keyring; custody's hosts are stand-ins, but for the block
+# that sets a standby aside. /work is the living estate's directory.
 # steps <name>: the commands under that mark.
 steps() { awk -v m="<!-- steps: $1 -->" '$0 == m { on = 1; next } on && /^    / { print substr($0, 5); had = 1; next } on && had && NF { exit }' /ESTATE.md; }
 mv $B/systemctl $B/systemctl.stub; cat >$B/systemctl <<'X'
@@ -399,46 +401,108 @@ mv $B/systemctl $B/systemctl.stub; cat >$B/systemctl <<'X'
 for a in "$@"; do case $a in postgresql@17-* ) pg_ctlcluster 17 "${a#postgresql@17-}" "$1" ;; esac; done
 exec /usr/local/bin/systemctl.stub "$@"
 X
-printf '#!/bin/sh\nwhile [ $# -gt 1 ]; do cp "$1" /root/; shift; done\n' >$B/scp; chmod +x $B/systemctl $B/scp
-fresh; q 5432 'ALTER TABLE subject ADD dek_ct bytea DEFAULT '"''"', ADD dek_version int DEFAULT 1, ADD shredded_at timestamptz; CREATE TABLE retained_copy (dek_version int); INSERT INTO subject SELECT generate_series(101, 150)'
-for k in kek kek-restricted; do openssl rand -hex 32 >/etc/xogta/keyring/$k; done; was=$(cat /etc/xogta/keyring/kek)
-[ -e /etc/xogta/keyring-pg.env ] || echo 'PG_REPL_PASS=pw' >/etc/xogta/keyring-pg.env
-mkdir -p /work/backup; { echo 'KR=127.0.0.2 KR_DB=127.0.0.2 B=/work/backup'; steps backup | sed -n '/^echo "select .people/,/keyring.sql"$/p'; steps backup | grep 'ssh root@$KR.*keyring'; } >/tmp/take.sh
-(cd /work && sh /tmp/take.sh) >/tmp/out 2>&1; [ "$(grep -c '^ok ' /tmp/out)" = 2 ] && grep -q "people under KEK 1|150" /work/backup/keyring.counts && ok "the backup is taken" || bad "the backup"
-# The backup's estate-state has a copy of what the old host had, and the empty vault gets one too.
-drop keyring keyring_standby; mkdir -p /work/estate-state/kr/copy-keyring; refuses "  the backup's copy of the old host is in the way of an empty vault" "is of one it had" install
-aside_as() { (cd /work && sh -c "$(steps "$1" | grep "name 'copy-")") && [ -d /work/estate-state/kr/$2-copy-keyring ] && [ ! -e /work/estate-state/kr/copy-keyring ]; }
-aside_as restore-software old || bad "the old copy is not set aside"
-fresh; for k in kek kek-restricted; do openssl rand -hex 32 >/etc/xogta/keyring/$k; done; : >/var/lib/keyring/resolve.idx
-mkdir /work/estate-state/kr/copy-keyring; aside_as restore-install empty && [ -d /work/estate-state/kr/old-copy-keyring ] && ok "  and the guide sets both aside" || bad "the empty vault's copy is not set aside"
-rm -r /work/estate-state/kr/*-copy-keyring
-{ echo 'KR=127.0.0.2 KR_SB=127.0.0.3 CU_SB=127.0.0.3 B=/work/backup'; steps restore-keyring; } >/tmp/back.sh; (cd /work && sh /tmp/back.sh) >/tmp/out 2>&1
-[ "$(rows 5432)/$(rows 5433)" = 100/100 ] && [ ! -e $P/keyring.empty ] && grep -q "^STOP: keyring here is not the empty vault.*rows: 100" /tmp/out && ok "  a vault with rows is not set aside for it" || bad "the restore over a vault with rows"
-q 5432 'TRUNCATE subject'
-# Cut after a move, and further on: the same block says STOP, and what puts the empty vault back.
-{ echo 'KR=127.0.0.2'; steps restore-keyring-again; } >/tmp/again.sh; (cd /work && sh /tmp/again.sh) >/tmp/out 2>&1; grep -q "^STOP: nothing was set aside" /tmp/out && [ "$(rows 5432)" = 0 ] && ok "  nothing is put back where nothing was set aside" || bad "the empty vault put back over itself"
-for cut in 'mv keyring keyring.empty' 'tar -C keyring -xf' 'mv .etc.xogta.keyring '; do
-	grep -q "$cut" /tmp/back.sh || bad "the block has no \"$cut\""
-	sed "s#$cut.*#&; exit 9#" /tmp/back.sh >/tmp/cut.sh; (cd /work && sh /tmp/cut.sh) >/tmp/out 2>&1; (cd /work && sh /tmp/back.sh) >/tmp/out 2>&1
-	grep -q "^STOP: keyring here is not the empty vault" /tmp/out && (cd /work && sh /tmp/again.sh) >/tmp/out 2>&1 && [ "$(rows 5432)" = 0 ] && [ ! -e $P/keyring.empty ] && [ -s /etc/xogta/keyring/kek ] && ok "  cut at \"$cut\": STOP, and then the empty vault is back" || bad "cut at \"$cut\""
+printf '#!/bin/sh\nwhile [ $# -gt 1 ]; do cp "$1" /root/; shift; done\n' >$B/scp; printf '#!/bin/sh\nshift 2; exec sha256sum "$@"\n' >$B/shasum; chmod +x $B/systemctl $B/scp $B/shasum
+# What the keyring's own schema has that a restore must not lose, or trip over.
+schema() {
+	q 5432 'DROP TABLE subject'; su postgres -c 'psql -p 5432 -d keyring -q -v ON_ERROR_STOP=1' <<-'X'
+		SET ROLE keyvault_app;
+		CREATE TABLE subject (id int PRIMARY KEY, dek_ct bytea, dek_version int, shredded_at timestamptz);
+		CREATE TABLE retained_copy (id int, dek_ct bytea, dek_version int);
+		CREATE FUNCTION no_resurrection() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
+			IF TG_OP = 'INSERT' AND NEW.shredded_at IS NOT NULL THEN RAISE EXCEPTION 'nobody is taken in as erased'; END IF;
+			IF TG_OP = 'UPDATE' AND OLD.shredded_at IS NOT NULL AND (NEW.shredded_at IS NULL OR NEW.dek_ct IS NOT NULL) THEN RAISE EXCEPTION 'erased is erased'; END IF;
+			RETURN NEW; END $$;
+		CREATE TRIGGER no_resurrection_trg BEFORE INSERT OR UPDATE ON subject FOR EACH ROW EXECUTE FUNCTION no_resurrection();
+	X
+}
+fresh; schema; q 5432 "INSERT INTO subject SELECT i, sha256(('key of ' || i)::bytea), 1 FROM generate_series(1, 150) i; INSERT INTO retained_copy VALUES (3, sha256('kept'), 1)"
+for k in kek kek-restricted; do openssl rand -hex 32 >/etc/xogta/keyring/$k; done; echo "ARTIO_KEYRING_X=of-the-old-host" >/etc/xogta/keyring.env; was=$(cat /etc/xogta/keyring/kek)
+cp $E/estate.sh $E/lib.sh /work/; mkdir -p /work/estate-state/cu; echo living >/work/estate-state/cu/vault-operator.env
+take() { # take <new directory>: the guide's lines for the keyring
+	mkdir "$1"; { echo "KR=127.0.0.2 KR_DB=127.0.0.2 B=$1"; steps backup | sed -n '/^echo "select .people/,/keyring.sql"$/p'; steps backup | sed -n '/^{ printf/,/keyring-dump.sql"$/p'; steps backup | grep 'ssh root@$KR.*keyring'; } >/tmp/take.sh
+	(cd /work && sh /tmp/take.sh) >/tmp/out 2>&1; [ "$(grep -c '^ok ' /tmp/out)" = 2 ]
+}
+plain_dump() { su postgres -c "/usr/lib/postgresql/$PG_VERSION/bin/pg_restore -f -" <"$1/keyring.dump"; }
+key=$(printf 'key of 7' | sha256sum | cut -c1-64)
+take /tmp/before && plain_dump /tmp/before | grep -q "$key" || bad "the key of somebody is not found in a dump before the erasure"
+q 5432 'UPDATE subject SET dek_ct = NULL, dek_version = NULL, shredded_at = now() WHERE id = 7'
+take /work/backup && [ "$(cat /work/backup/keyring.counts)" = "$(printf 'erased|1\npeople under KEK 1|149\nretained copies under KEK 1|1')" ] && ok "the backup is taken, with the counts of that moment" || bad "the backup: $(cat /work/backup/keyring.counts)"
+! plain_dump /work/backup | grep -q "$key" && ok "  somebody erased before it has no key in it" || bad "the key of somebody erased is in the dump"
+D_=/usr/lib/postgresql/$PG_VERSION/bin/pg_dump; mv "$D_" /tmp/pg_dump.real; printf '#!/bin/sh\nhead -c 100 /dev/zero; exit 1\n' >"$D_"; chmod +x "$D_"
+take /tmp/broken; grep -q "^ok 1" /tmp/out && bad "a dump that fails is taken for one" || ok "  a dump that fails is not said to be ok"
+# PostgreSQL 18's dumps the statistics too, which have values of the columns, unless it is told not to.
+printf '#!/bin/sh\ncase "$*" in *--help* ) echo "  --no-statistics   do not dump statistics" ;; *" --no-statistics "* ) echo x >/tmp/asked-without; exec /tmp/pg_dump.real "$(echo "$1")" -p 5432 keyring ;; esac\n' >"$D_"
+chmod +x /tmp/pg_dump.real; take /tmp/newer; [ -e /tmp/asked-without ] && [ -s /tmp/newer/keyring.dump ] && ok "  a pg_dump that knows statistics is asked for none" || bad "a newer pg_dump"; mv /tmp/pg_dump.real "$D_"
+cp /work/estate.inventory /work/backup/; echo 'cards under DEK 1|0' >/work/backup/custody.counts; mkdir -p /work/backup/estate-state; cp -Rp /work/estate-state/. /work/backup/estate-state/; mkdir -p /work/backup/estate-state/kr/copy-keyring; echo x >/work/backup/estate-state/kr/copy-keyring/vault-id; echo backup >/work/backup/estate-state/cu/vault-operator.env
+(cd /work/backup && find . -type f ! -name SHA256SUMS -exec sha256sum {} + >SHA256SUMS)
+# step <block> [<directory>]: that block, as somebody pastes it there.
+{
+	echo 'B=/work/backup KR=127.0.0.2 KR_SB=127.0.0.3 CU=cu CU_SB=cu-sb CU_NAME=cu HOSTS="kr kr-sb"'
+	steps restore-where | sed -n '/^when()/,$p'
+	echo 'sh() { case $2 in install ) command sh "$@" ;; * ) echo "RAN $2 in $PWD" ;; esac; }'
+	echo 'ssh() { case $1 in root@cu* ) echo "RAN ssh $1" ;; * ) command ssh "$@" ;; esac; }; scp() { case "$*" in *root@cu* ) ;; * ) command scp "$@" ;; esac; }'
+} >/tmp/where.sh
+step() { { cat /tmp/where.sh; steps "$1"; } >/tmp/step.sh; (cd "${2:-/work/restore}" && command sh /tmp/step.sh) >/tmp/out 2>&1; }
+says_done() { { cat /tmp/where.sh; echo "did $1"; } >/tmp/step.sh; (cd /work/restore && command sh /tmp/step.sh) >/tmp/out 2>&1; }
+living() { find /work -path /work/restore -prune -o -path /work/backup -prune -o -type f -exec md5sum {} + | sort | md5sum; }
+R=/work/restore/.restoring before=$(living)
+later="restore-pause:pause restore-empty:empty restore-unseal-key:unseal-key restore-keyring:keyring restore-custody:custody restore-standbys:standby restore-install:install restore-check:check restore-erase:erase restore-clean:clean"
+stopped() { grep -q "^STOP: $1" /tmp/out && ! grep -q "^RAN\|== vaults" /tmp/out; }
+wrong=""; for s in $later; do step "${s%:*}" /work; stopped "this is not the directory of a restore" || wrong="$wrong ${s#*:}"; done
+[ -z "$wrong" ] && [ "$(living)" = "$before" ] && [ "$(rows 5432)" = 150 ] && ok "in the living estate's directory no step runs" || bad "in the living estate's directory:$wrong"
+# New hosts, with nothing on them.
+drop keyring keyring_standby; rm -f /etc/xogta/keyring/* /etc/xogta/keyring*.env
+mkdir -p /work/estate-state/kr/copy-keyring; refuses "  the copy of the old host is in the way of an empty vault" "is of one it had" install; rmdir /work/estate-state/kr/copy-keyring; before=$(living)
+cp -p /work/backup/keyring.counts /tmp/counts; echo x >>/work/backup/keyring.counts; step restore-software /work; [ ! -e /work/restore ] && ok "  a backup that is not whole: no directory" || bad "a damaged backup"; cp -p /tmp/counts /work/backup/keyring.counts
+step restore-software /work; [ "$(cat /work/restore/estate-state/cu/vault-operator.env)" = backup ] && [ -d /work/restore/estate-state/kr/old-copy-keyring ] && grep -q "^begun .*of /work/backup$" $R && grep -q "^new done" $R && ok "step 1 makes a new directory with a mark" || bad "step 1"
+mark=$(cat $R); step restore-software /work; stopped "a restore was begun here, begun .*new done.*move it aside" && step restore-software && stopped "this is the directory of a restore already" && [ ! -e /work/restore/restore ] && [ "$(cat $R)" = "$mark" ] && ok "  a second time it stops, there and in the new one" || bad "step 1 a second time"
+wrong=""; for s in ${later#* }; do step "${s%:*}"; stopped "pause comes before ${s#*:}" || wrong="$wrong ${s#*:}"; done; [ -z "$wrong" ] && [ "$(cat $R)" = "$mark" ] && ok "  and no other goes before its turn" || bad "before their turn:$wrong"
+# twice <block> <step>: and after it the one that was done does nothing.
+twice() { step "$1"; stopped "$2 is done already" || bad "$2 a second time"; }
+step restore-pause; grep -q "^RAN pause in /work/restore" /tmp/out && says_done pause || bad "pause"; twice restore-pause pause
+step restore-empty; grep -q "^done: empty" /tmp/out || bad "the empty vault"; twice restore-empty empty; schema; : >/var/lib/keyring/resolve.idx; for k in kek kek-restricted; do openssl rand -hex 32 >/etc/xogta/keyring/$k; done; dsn=$(cat /etc/xogta/keyring/dsn)
+echo empty >/work/restore/estate-state/cu/vault-operator.env; step restore-unseal-key; [ "$(cat /work/restore/estate-state/cu/vault-operator.env)" = backup ] || bad "the old unseal key"; twice restore-unseal-key unseal-key
+# The keyring: what must not go through, and what is cut.
+# The dump is cut in its data: here it went straight to a file, and pg_dump then writes its list
+# of contents a second time behind that. Over a real ssh it does not, and its last byte counts too.
+is_empty() { [ "$(rows 5432)" = 0 ] && ! grep -q "^keyring done" $R; }
+q 5432 "INSERT INTO subject VALUES (1, 'x', 1)"; step restore-keyring; grep -q "^STOP: keyring here is not the empty vault.*rows: 1)" /tmp/out && [ "$(rows 5432)" = 1 ] && ok "a vault with rows is not replaced" || bad "a restore over a vault with rows"; q 5432 'TRUNCATE subject'
+cp -p /work/backup/keyring.dump /tmp/dump; head -c "$(($(stat -c %s /tmp/dump) * 6 / 10))" /tmp/dump >/work/backup/keyring.dump; step restore-keyring; is_empty && ok "  a dump that is cut short: the vault is still the empty one" || bad "a dump that is cut short"; cp -p /tmp/dump /work/backup/keyring.dump
+printf 'erased|2\n' >/work/backup/keyring.counts; step restore-keyring; grep -q "^STOP: what was loaded is not what was dumped" /tmp/out && is_empty && ok "  other counts than the backup's: the same" || bad "other counts"; cp -p /tmp/counts /work/backup/keyring.counts
+q 5432 'ALTER TABLE subject DISABLE TRIGGER no_resurrection_trg'; step restore-keyring; grep -q "^STOP: the triggers" /tmp/out && is_empty && ok "  triggers that are not this release's: the same" || bad "other triggers"; q 5432 'ALTER TABLE subject ENABLE TRIGGER no_resurrection_trg'
+for cut in 'p pg_restore ' 'mv .etc.xogta.keyring ' 'tar -C . ' 'rename to keyring_empty"'; do
+	{ cat /tmp/where.sh; steps restore-keyring | sed "/$cut/s/\$/; kill -9 \$\$/"; } >/tmp/step.sh; grep -q 'kill -9' /tmp/step.sh || bad "the block has no \"$cut\""
+	(cd /work/restore && command sh /tmp/step.sh) >/tmp/out 2>&1; case $cut in rename* ) [ -z "$(rows 5432)" ] && ! grep -q "^keyring done" $R ;; * ) is_empty ;; esac && ok "  killed after \"$cut\": no half vault answers" || bad "killed after \"$cut\": $(rows 5432) rows"
 done
-(cd /work && sh /tmp/back.sh) >/tmp/out 2>&1
-[ "$(rows 5432)" = 150 ] && [ "$(cat /etc/xogta/keyring/kek)" = "$was" ] && ok "the database and the keys are back" || bad "the restore: $(rows 5432) rows"
-estate install && bad "an install replaced the standby of another database" || { grep -q "two different databases" /tmp/out && ok "  an install does not replace the standby, a copy of the empty vault" || bad "an install beside another database"; }
-# The block for the keyring alone. left <what> <words>: it has to leave the standby as it is.
-aside() { (cd /work && sh -c "KR=$KR_IS KR_SB=127.0.0.3; $(steps restore-standbys | sed 's/ && aside "$CU".*//')") >/tmp/out 2>&1; }
+step restore-keyring; grep -q "^done: keyring" /tmp/out && [ "$(rows 5432)" = 150 ] && [ "$(cat /etc/xogta/keyring/kek)" = "$was" ] && [ "$(cat /etc/xogta/keyring/dsn)" = "$dsn" ] && grep -q of-the-old-host /etc/xogta/keyring.env && ok "  and run again it goes through: the rows, the KEKs, and the new host's own address" || bad "the keyring's step: $(rows 5432) rows"
+until_state 5433 'SELECT count(*) FROM subject' 150; [ "$(q 5433 "SELECT count(*) FROM subject WHERE dek_ct = sha256(('key of ' || id)::bytea)")" = 149 ] && ok "  its standby has them, each with its own key" || bad "the standby: $(rows 5433)"
+q 5432 "UPDATE subject SET dek_ct = 'x', dek_version = 1 WHERE id = 7"; q 5432 'UPDATE subject SET shredded_at = NULL WHERE id = 7'; [ "$(q 5432 'SELECT count(*) FROM subject WHERE shredded_at IS NOT NULL AND dek_ct IS NULL')" = 1 ] && ok "  and whoever was erased stays erased" || bad "somebody erased came back"
+twice restore-keyring keyring; [ "$(rows 5432)" = 150 ] || bad "a second time: $(rows 5432)"
+step restore-custody; grep -q "^done: custody" /tmp/out || bad "custody's step"; twice restore-custody custody
+# aside, for the keyring's standby, which is a copy of "$P/keyring.empty" here: nothing else is moved.
+aside() { { cat /tmp/where.sh; steps restore-standbys | sed 's/^may standby.*/aside "$KR" "$KR_SB" keyring/'; } >/tmp/step.sh; (cd /work/restore && command sh /tmp/step.sh) >/tmp/out 2>&1; }
 left() { aside; grep -q "^STOP: keyring_standby on this host $2" /tmp/out && [ -s $P/keyring_standby/PG_VERSION ] && [ ! -e $P/keyring_standby.empty ] && ok "  $1: left alone" || bad "$1"; }
-steps restore-standbys | grep -q '&& aside "$CU" "$CU_SB" custody$' || bad "the block does not end with custody's"
-KR_IS=127.0.0.2; mv $P/keyring.empty $P/keyring.other; left "nothing to compare the standby with" "is no copy of the empty vault"
-mv $P/keyring.other $P/keyring.empty; mkdir $P/keyring_standby.empty; aside; rmdir $P/keyring_standby.empty; grep -q "^STOP.*beside it already" /tmp/out && [ -s $P/keyring_standby/PG_VERSION ] && ok "  one set aside before is in the way: left alone" || bad "a directory in the way"
+steps restore-standbys | grep -qx 'may standby && aside "$CU" "$CU_SB" custody && did standby' || bad "the block does not end with custody's"
+left "nothing to compare the standby with" "is no copy of the empty vault"
+mkdir -p $P/keyring.empty/global; cp $P/keyring/global/pg_control $P/keyring.empty/global/; chown -R postgres:postgres $P/keyring.empty; mkdir $P/keyring_standby.empty; aside; rmdir $P/keyring_standby.empty; grep -q "^STOP.*beside it already" /tmp/out && [ -s $P/keyring_standby/PG_VERSION ] && ok "  one set aside before is in the way: left alone" || bad "a directory in the way"
 mv $B/pg_ctlcluster $B/pg_ctlcluster.off; printf '#!/bin/sh\nexit 1\n' >$B/pg_ctlcluster; chmod +x $B/pg_ctlcluster; aside; mv $B/pg_ctlcluster.off $B/pg_ctlcluster; [ -s $P/keyring_standby/PG_VERSION ] && [ -n "$(q 5433 'SELECT 1')" ] && ok "  a stop that fails: left alone" || bad "a stop that fails"
 printf '#!/bin/sh\ncase "$*" in *keyring_standby* ) exit 1 ;; esac; exec /usr/bin/mv "$@"\n' >$B/mv; chmod +x $B/mv; aside; rm $B/mv; [ -s $P/keyring_standby/PG_VERSION ] && pg_lsclusters -h | grep -q keyring_standby && ok "  a move that fails: nothing is dropped" || bad "a move that fails"
 pg_ctlcluster $PG_VERSION keyring_standby start; until_state 5433 'SELECT pg_is_in_recovery()' t
 pg_ctlcluster $PG_VERSION keyring_standby promote; until_state 5433 'SELECT pg_is_in_recovery()' f; left "it was promoted" "is not a running standby"
 pg_ctlcluster $PG_VERSION keyring_standby stop -m immediate; left "it is stopped" "is not a running standby"; pg_ctlcluster $PG_VERSION keyring_standby start; until_state 5433 'SELECT pg_is_in_recovery()' f
 su postgres -c "touch $P/keyring_standby/standby.signal"; pg_ctlcluster $PG_VERSION keyring_standby restart -m fast; until_state 5433 'SELECT pg_is_in_recovery()' t; aside; grep -q "^set aside: keyring_standby" /tmp/out && [ -d $P/keyring_standby.empty ] || bad "the standby was not set aside"
-estate install && [ "$(rows 5432)/$(rows 5433)" = 150/150 ] && [ "$(q 5432 "SELECT sync_state FROM pg_stat_replication")" = sync ] && [ "$(cat /etc/xogta/keyring/kek)" = "$was" ] && ok "  and with that set aside it goes through, with every row on both sides" || bad "the install over the restored vault: $(rows 5432)/$(rows 5433)"
-mv $B/systemctl.stub $B/systemctl; rm $B/scp; rm -rf $P/*.empty
+step restore-standbys; grep -q "^done: standby" /tmp/out || bad "the standby's step"; twice restore-standbys standby
+mkdir -p /work/restore/estate-state/kr/copy-keyring; echo 7 >/work/restore/custody.empty.id; step restore-install
+grep -q "^done: install" /tmp/out && [ "$(rows 5432)/$(rows 5433)" = 150/150 ] && [ "$(q 5432 "SELECT sync_state FROM pg_stat_replication")" = sync ] && [ "$(cat /etc/xogta/keyring/kek)" = "$was" ] && ok "the install goes through, with every row on both sides and the old KEKs" || bad "the install over the restored vault: $(rows 5432)/$(rows 5433)"
+[ -d /work/restore/estate-state/kr/empty-copy-keyring ] && [ ! -e /work/restore/estate-state/kr/copy-keyring ] && ok "  and the empty vault's copy is set aside" || bad "the empty vault's copy"
+mkdir /work/restore/estate-state/kr/copy-keyring; twice restore-install install; [ -d /work/restore/estate-state/kr/copy-keyring ] || bad "a second time it moved the vault's own copy"
+step restore-check; ! grep -q "^STOP" /tmp/out && says_done check || bad "check"; twice restore-check check
+step restore-clean; stopped "erase comes before clean" || bad "clean before erase"
+step restore-erase; ! grep -q "^STOP" /tmp/out && says_done erase || bad "erase"; twice restore-erase erase
+step restore-clean; grep -q "^done: clean" /tmp/out && [ ! -e $R ] && [ -s /work/restore/restored ] && [ ! -e /root/keyring.dump ] && [ -z "$(su postgres -c "psql -p 5432 -Atqc \"SELECT 1 FROM pg_database WHERE datname = 'keyring_empty'\"")" ] && [ "$(rows 5432)" = 150 ] && ok "the last one leaves no copy of the keys behind, and takes the mark away" || bad "clean"
+step restore-keyring; stopped "this is not the directory of a restore" || bad "a step after the last"
+[ "$(living)" = "$before" ] && ok "every step twice and out of order: the living estate's directory is as it was" || bad "the living estate's directory was changed"
+mv $B/systemctl.stub $B/systemctl; rm $B/scp $B/shasum /work/estate.sh /work/lib.sh; rm -rf "${P:?}"/keyring.empty "${P:?}"/keyring_standby.empty /work/restore /work/backup
 
 echo "-- the KEKs lost, and the rows not"
 fresh

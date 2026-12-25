@@ -159,6 +159,8 @@ echo dek.1 >/f/needed; : >/f/sql; run custody remove dek.1 && bad "removed a DEK
 grep -q 'tok_keys LOGIN' /f/sql && tail -n 1 /f/sql | grep -q 'NOLOGIN PASSWORD NULL' && [ ! -e /run/xogta/database-login ] && ok "the login that may retire one is there for the command alone" || bad "tok_keys: $(cat /f/sql)"
 rm /f/needed; run custody remove dek.1 && [ ! -e $CS/dek.1 ] && restarted && ok "one that no row needs is" || bad "remove"
 run custody rotate verify -k2-version 2 && grep -q 'verify -k2-version 2 -key-set .* -dsn-file /run/xogta/database-login' /f/rotated && ok "a phase of the rotation gets the key set and that login" || bad "rotate"
+echo 'artio_keyring_missing_kek_versions{kind="operational"} 1' >>/f/ready; lend one; run keyring add operational && bad "a KEK beside one that is missing" || { grep -q "could get the number of that one" /f/out && [ ! -e $KS/operational.4 ] && ok "no new KEK while rows need one that is not here" || bad "a KEK beside one that is missing"; }
+sed -i '/missing_kek_versions/d' /f/ready
 lend one; run keyring add operational && [ -s $KS/operational.4 ] && run keyring use && restarted && ok "a new KEK" || bad "add operational"
 exit $fails
 BOX

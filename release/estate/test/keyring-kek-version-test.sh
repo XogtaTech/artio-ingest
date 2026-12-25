@@ -42,6 +42,7 @@ try "the database on another host is the one that is asked" no "refused: this va
 : >"$T/kms.env"; mkdir -p "$T/kms/active/current"; for v in 1 2 10; do : >"$T/kms/active/current/operational.$v"; : >"$T/kms/active/current/restricted.$v"; done
 echo t >"$T/there"; echo 10 >"$T/max"; try "in a KMS and rotated there: the unit stays as it is" no "version 1"
 rm "$U"; try "  and a host that was replaced takes the newest number of its key set" no "version 10"
+GIVEN=1; try "  whatever an old line in the inventory says" no "version 10"; GIVEN=""
 rm -r "$T/kms" "$T/kms.env"
 if grep -n -- '-kek-version [0-9]' "$R"; then echo "FAIL the role writes a number of its own"; fails=$((fails + 1)); else echo "ok   the role writes no number of its own"; fi
 grep -qF -- '-require-secret-files -kek-version "$kek_version"' "$R" && grep -qF -- '-kek-version $kek_version -require-secret-files' "$R" && echo "ok   and names it in the unit and when it asks the program" || { echo "FAIL it is not named where the program runs"; fails=$((fails + 1)); }
