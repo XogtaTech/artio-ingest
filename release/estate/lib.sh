@@ -696,36 +696,161 @@ pg_create_primary() {
 		su postgres -c "psql -p $port -qtAc \"SELECT pg_create_physical_replication_slot('standby1')\"" >/dev/null
 }
 
-# pg_same_primary <cluster> <primary host> <primary port> <password>: ends the
-# install unless the cluster here may be dropped for a copy of that primary. It may
-# when the primary answers, is out of recovery, and is the database this cluster is
-# of: a new and empty one has another system identifier. A cluster here that is not
-# a standby is, after a failover, the vault's only primary, and is dropped only for
-# promote and rejoin (PG_REPLACE_PRIMARY=yes), which have fenced it.
-pg_same_primary() {
-	sp_data=$(readlink -f "$(pg_lsclusters -h | awk -v v="$PG_VERSION" -v c="$1" '$1 == v && $2 == c { print $6 }')")
-	[ -e "$sp_data/PG_VERSION" ] || return 0 # empty: an install that broke off
-	if [ ! -e "$sp_data/standby.signal" ] && [ "${PG_REPLACE_PRIMARY:-no}" != yes ]; then
+# pg_data_of <cluster>: its data directory, by the name the disk has it under.
+pg_data_of() { readlink -f "$(pg_lsclusters -h | awk -v v="$PG_VERSION" -v c="$1" '$1 == v && $2 == c { print $6 }')"; }
+
+# pg_unfinished <cluster>: whether its directory is what a clone of ours left when it
+# was cut short. pg_create_standby writes /etc/xogta/cloning-<cluster> before it makes
+# one and removes it when the copy is whole. The mark alone is not enough, as a crash
+# can leave it beside a finished copy that has since become the vault's primary: a copy
+# that is whole has pg_control, which comes last, and one with a database of anybody's
+# has a directory numbered 16384 or more.
+pg_unfinished() {
+	[ -e "/etc/xogta/cloning-$1" ] || return 1
+	uf_data=$(pg_data_of "$1")
+	[ -e "$uf_data/global/pg_control" ] || return 0
+	for uf_db in "$uf_data"/base/*; do
+		case ${uf_db##*/} in *[!0-9]* ) continue ;; esac
+		[ "${uf_db##*/}" -lt 16384 ] || return 1
+	done
+}
+
+# lsn <position>: a WAL position, 0/3000148, as text that sorts as it counts.
+lsn() { printf '%08X%08X' "0x${1%/*}" "0x${1#*/}"; }
+
+# pg_position <cluster> <data directory>: "<timeline> <received> <replayed>": the end
+# of the last WAL it holds, and how far its data is. They are two questions, as a
+# primary brought back from an older image writes its own WAL over what its standby has
+# replayed: the first can then be behind the second, or be of the other history.
+pg_position() {
+	pp_bin=/usr/lib/postgresql/$PG_VERSION/bin
+	pp_ctl=$(su postgres -c "$pp_bin/pg_controldata '$2'") || return 1
+	pp_of() { printf '%s\n' "$pp_ctl" | sed -n "s/^$1: *//p"; }
+	pp_tl=$(pp_of "Latest checkpoint's TimeLineID") pp_at=$(pp_of 'Latest checkpoint location') pp_did=0/0
+	if [ "$(pp_of "Min recovery ending loc's timeline")" = "$pp_tl" ]; then pp_did=$(pp_of 'Minimum recovery ending location'); fi
+	pp_up=$(su postgres -c "psql -p $(pg_lsclusters -h | awk -v v="$PG_VERSION" -v c="$1" '$1 == v && $2 == c { print $3 }') -Atqc 'SELECT pg_last_wal_replay_lsn()'" 2>/dev/null) || pp_up=""
+	[ -z "$pp_up" ] || pp_did=$(later "$pp_did" "$pp_up")
+	# WAL of a newer timeline than the checkpoint's begins where its history says.
+	for pp_h in $(find "$2/pg_wal" -maxdepth 1 -name '*.history' 2>/dev/null | sort -r); do
+		pp_t=$(printf '%d' "0x$(basename "$pp_h" .history)")
+		[ "$pp_t" -gt "$pp_tl" ] || break
+		pp_end=$(pg_wal_records "$2" "$pp_t" "$(awk '$1 ~ /^[0-9]+$/ { at = $2 } END { print at }' "$pp_h")" | tail -n 1)
+		[ -z "$pp_end" ] || { echo "$pp_t $pp_end $pp_did"; return 0; }
+	done
+	pp_end=$(pg_wal_records "$2" "$pp_tl" "$pp_at" | tail -n 1)
+	echo "$pp_tl $(later "$pp_at" "${pp_end:-0/0}") $pp_did"
+}
+
+# later <position> <position>: the further one.
+later() { if [ "$(printf '%s\n%s\n' "$(lsn "$1")" "$(lsn "$2")" | sort | tail -n 1)" = "$(lsn "$1")" ]; then echo "$1"; else echo "$2"; fi; }
+
+# pg_wal_records <data directory> <timeline> <position>: where each record from there
+# on begins, and last where the WAL ends.
+pg_wal_records() {
+	su postgres -c "/usr/lib/postgresql/$PG_VERSION/bin/pg_waldump -p '$1/pg_wal' -t $2 -s $3" 2>&1 |
+		sed -n -e 's/.*, lsn: \([0-9A-F]*\/[0-9A-F]*\), prev .*/\1/p' -e 's/^pg_waldump: error: .* at \([0-9A-F]*\/[0-9A-F]*\)\(:.*\)*$/\1/p'
+}
+
+# pg_shares_wal <data directory> <timeline> <received> <replayed> <host> <port>
+# <passfile>: whether the primary there has the same history up to that point. It can be
+# past it and have another: brought back from an older image, and used since. The last
+# segment received has to be the primary's, and what was replayed has to end where a
+# record ends in the WAL here, as that may be the primary's own already.
+pg_shares_wal() {
+	sw_size=$(su postgres -c "/usr/lib/postgresql/$PG_VERSION/bin/pg_controldata '$1'" | sed -n 's/^Bytes per WAL segment: *//p')
+	sw_at=$((0x$(lsn "$3") - 1)) sw_did=$((0x$(lsn "$4")))
+	sw_seg=$((sw_at / sw_size)) sw_per=$((4294967296 / sw_size))
+	sw_name() { printf '%08X%08X%08X' "$1" "$(($2 / sw_per))" "$(($2 % sw_per))"; }
+	sw_file=$(sw_name "$2" "$sw_seg")
+	if [ $((sw_did % sw_size)) -ne 0 ]; then
+		# At the start of a page a record begins after the page's header.
+		sw_ends=$(for sw_o in 0 24 40; do
+			printf '%016X\n' $((sw_did + sw_o))
+			[ $((sw_did % 8192)) -eq 0 ] || break
+		done)
+		pg_wal_records "$1" "$2" "$(printf '%X/%X' $((sw_did / 4294967296)) $((sw_did % 4294967296 / sw_size * sw_size)))" |
+			awk -F/ '{ printf "%8s%8s\n", $1, substr($2, length($2) > 8 ? length($2) - 7 : 1) }' | tr ' ' 0 | grep -qxF "$sw_ends" || return 1
+	fi
+	sw_dir=$(mktemp -d)
+	# pg_receivewal goes on after the last segment it finds.
+	truncate -s "$sw_size" "$sw_dir/$(sw_name "$2" $((sw_seg - 1)))"
+	chown -R postgres "$sw_dir"
+	sw_got=$sw_dir/$sw_file sw_tries=${PG_BASEBACKUP_TRIES:-60}
+	while :; do
+		su postgres -c "PGPASSFILE=$7 PGCONNECT_TIMEOUT=5 timeout 120 /usr/lib/postgresql/$PG_VERSION/bin/pg_receivewal -D $sw_dir -n --no-sync -E $3 \
+			-d 'host=$5 port=$6 user=replicator sslmode=verify-full sslrootcert=/etc/xogta/tls/ca.pem'" >"$sw_dir/err" 2>&1 && break
+		# An install restarts the primary at this moment. WAL that is gone stays gone.
+		sw_tries=$((sw_tries - 1))
+		if [ "$sw_tries" -le 0 ] || grep -q 'already been removed' "$sw_dir/err"; then break; fi
+		sleep 5
+	done
+	[ -e "$sw_got" ] || sw_got=$sw_got.partial
+	sw_ok=0
+	cmp -s -n $((sw_at % sw_size + 1)) "$sw_got" "$1/pg_wal/$sw_file" || sw_ok=1
+	rm -rf "$sw_dir"
+	return "$sw_ok"
+}
+
+# pg_may_replace <cluster> <primary host> <primary port> <password>: ends the install
+# unless the cluster here may be dropped for a copy of that primary. It may when the
+# primary answers, is out of recovery, is the database this cluster is of, and has all
+# that this one has. A cluster here that is not a standby is, after a failover, the
+# vault's only primary, and is dropped only for promote and rejoin
+# (PG_REPLACE_PRIMARY=yes), which have fenced it.
+pg_may_replace() {
+	mr_data=$(pg_data_of "$1")
+	[ -d "$mr_data" ] || fail "$1 is listed on this host and its data directory is not there. It was not touched. Mount it, and run this again"
+	if pg_unfinished "$1"; then return 0; fi
+	[ -e "$mr_data/PG_VERSION" ] || fail "$1 on this host has an empty data directory. It was not touched: its disk may not be mounted. If it is of an install that broke off, drop it (pg_dropcluster $PG_VERSION $1), and run this again"
+	if [ ! -e "$mr_data/standby.signal" ] && [ "${PG_REPLACE_PRIMARY:-no}" != yes ]; then
 		fail "$1 on this host is a primary, not a standby: the vault failed over to it. It was not touched. Run estate.sh promote to fail back, and then install"
 	fi
-	sp_own=$(su postgres -c "/usr/lib/postgresql/$PG_VERSION/bin/pg_controldata '$sp_data'" | sed -n 's/^Database system identifier: *//p')
-	[ -n "$sp_own" ] || fail "could not read which database $1 on this host is; it was not touched"
-	sp_pass=$(mktemp)
-	printf '%s:%s:replication:replicator:%s\n' "$2" "$3" "$4" >"$sp_pass"
-	chmod 0600 "$sp_pass"; chown postgres "$sp_pass"
-	sp_ask() {
-		su postgres -c "PGPASSFILE=$sp_pass PGCONNECT_TIMEOUT=5 psql -Atqc '$1' \"host=$sp_host port=$sp_port user=replicator dbname=replication replication=true sslmode=verify-full sslrootcert=/etc/xogta/tls/ca.pem\"" 2>"$sp_pass.err"
+	mr_own=$(su postgres -c "/usr/lib/postgresql/$PG_VERSION/bin/pg_controldata '$mr_data'" | sed -n 's/^Database system identifier: *//p')
+	# Its position first and the primary's after it, or a primary that goes on writing
+	# would look as if it were behind.
+	mr_at=$(pg_position "$1" "$mr_data") || mr_at=""
+	mr_mine=${mr_at%% *} mr_did=${mr_at##* } mr_at=${mr_at#* }
+	mr_at=${mr_at% *}
+	[ -n "$mr_own" ] && [ -n "$mr_at" ] || fail "could not read which database $1 on this host is and how far it goes; it was not touched"
+	mr_pass=$(mktemp)
+	printf '%s:%s:replication:replicator:%s\n' "$2" "$3" "$4" >"$mr_pass"
+	chmod 0600 "$mr_pass"; chown postgres "$mr_pass"
+	mr_host=$2 mr_port=$3 mr_tries=${PG_BASEBACKUP_TRIES:-60}
+	mr_ask() { # retried while it does not answer, as an install restarts it
+		while :; do
+			mr_rc=0
+			su postgres -c "PGPASSFILE=$mr_pass PGCONNECT_TIMEOUT=5 psql -Atqc '$1' \"host=$mr_host port=$mr_port user=replicator dbname=replication replication=true sslmode=verify-full sslrootcert=/etc/xogta/tls/ca.pem\"" 2>"$mr_pass.err" || mr_rc=$?
+			mr_tries=$((mr_tries - 1))
+			[ "$mr_rc" = 2 ] && [ "$mr_tries" -gt 0 ] || return "$mr_rc"
+			sleep 10
+		done
 	}
-	sp_host=$2 sp_port=$3 sp_tries=${PG_BASEBACKUP_TRIES:-60}
-	while sp_there=$(sp_ask IDENTIFY_SYSTEM | cut -d'|' -f1); [ -z "$sp_there" ]; do
-		sp_tries=$((sp_tries - 1))
-		[ "$sp_tries" -gt 0 ] || { why=$(tail -n 1 "$sp_pass.err"); rm -f "$sp_pass" "$sp_pass.err"; fail "$1 holds the vault's data and the primary at $2:$3 does not answer ($why); it was not touched. Bring that primary up, and run this again"; }
-		sleep 10
-	done
-	sp_recovering=$(sp_ask 'SHOW in_hot_standby')
-	rm -f "$sp_pass" "$sp_pass.err"
-	[ "$sp_there" = "$sp_own" ] || fail "$1 on this host is a copy of database $sp_own, and the primary at $2:$3 is another, $sp_there. It was not touched: it may be the only copy of the vault. If that host was replaced, see docs/ESTATE.md, \"Losing a vault host\""
-	[ "$sp_recovering" = off ] || fail "the database at $2:$3 is not a primary (in recovery: ${sp_recovering:-unknown}); $1 on this host was not touched"
+	mr_is=$(mr_ask IDENTIFY_SYSTEM) || {
+		why=$(tail -n 1 "$mr_pass.err"); rm -f "$mr_pass" "$mr_pass.err"
+		fail "$1 holds the vault's data and the primary at $2:$3 does not answer ($why); it was not touched. Bring that primary up, and run this again"
+	}
+	mr_recovering=$(mr_ask 'SHOW in_hot_standby') || mr_recovering=""
+	mr_there=$(printf '%s' "$mr_is" | cut -d'|' -f1) mr_tl=$(printf '%s' "$mr_is" | cut -d'|' -f2) mr_lsn=$(printf '%s' "$mr_is" | cut -d'|' -f3)
+	# Where the primary's history left the timeline this cluster is on.
+	mr_fork=""
+	[ "$mr_tl" = "$mr_mine" ] || mr_fork=$(mr_ask "TIMELINE_HISTORY $mr_tl" | sed 's/^[^|]*|//' | awk -v t="$mr_mine" '$1 == t { print $2 }')
+	mr_ends=$mr_fork mr_shares=yes
+	if [ "$mr_tl" = "$mr_mine" ]; then
+		mr_ends=$mr_lsn
+		if [ "$mr_there" = "$mr_own" ] && ! pg_shares_wal "$mr_data" "$mr_tl" "$mr_at" "$mr_did" "$2" "$3" "$mr_pass"; then mr_shares=no; fi
+	fi
+	rm -f "$mr_pass" "$mr_pass.err"
+	[ "$mr_there" = "$mr_own" ] || fail "$1 on this host is a copy of database $mr_own, and the primary at $2:$3 is another, $mr_there. It was not touched: it may be the only copy of the vault. If that host was replaced, see docs/ESTATE.md, \"Losing a vault host\""
+	[ "$mr_recovering" = off ] || fail "the database at $2:$3 is not a primary (in recovery: ${mr_recovering:-unknown}); $1 on this host was not touched"
+	# On one timeline, it may not go further than the primary. On an older one, it left
+	# it where the primary did; what a fenced primary wrote after that is what the
+	# failover gave up, and promote and rejoin replace it.
+	if [ -n "$mr_ends" ] && [ "$(later "$mr_ends" "$(later "$mr_at" "$mr_did")")" = "$mr_ends" ]; then
+		[ "$mr_shares" = no ] || return 0
+		fail "$1 on this host and the primary at $2:$3 have gone separate ways, or that primary no longer has the WAL that would show they have not. $1 was not touched: it may have rows that primary lacks, as when that host was brought back from an older image and used since. Run estate.sh promote to make this one the primary, or drop it here (pg_dropcluster --stop $PG_VERSION $1) if it holds nothing you need"
+	fi
+	if [ -n "$mr_fork" ] && [ "${PG_REPLACE_PRIMARY:-no}" = yes ]; then return 0; fi
+	fail "$1 on this host is ahead of the primary at $2:$3: timeline and position $mr_mine $(later "$mr_at" "$mr_did") here, $mr_tl $mr_lsn there. It was not touched: it may have rows that primary lacks, as when that host was brought back from an older image. Run estate.sh promote to make this one the primary"
 }
 
 # holds_rows <cluster> <port> <database> <table>...: whether a table has a row, for
@@ -733,7 +858,9 @@ pg_same_primary() {
 # database or table is no data. A cluster that cannot be asked ends the install.
 holds_rows() {
 	hr_db=$3 hr_port=$2
-	command -v pg_lsclusters >/dev/null 2>&1 && pg_lsclusters -h | awk '{print $1, $2}' | grep -q "^$PG_VERSION $1$" || return 1
+	command -v pg_lsclusters >/dev/null 2>&1 && pg_lsclusters -h | awk '{print $2}' | grep -qx "$1" || return 1
+	pg_lsclusters -h | awk '{print $1, $2}' | grep -q "^$PG_VERSION $1$" ||
+		fail "$1 on this host is a cluster of another Postgres version than $PG_VERSION, so no key was made. Upgrade it, or set PG_VERSION"
 	pg_ctlcluster "$PG_VERSION" "$1" start >/dev/null 2>&1 || true # it may be up
 	hr_ask() {
 		printf '%s' "$2" | su postgres -c "psql -p $hr_port -d $1 -qtA -v ON_ERROR_STOP=1" 2>/dev/null ||
@@ -763,10 +890,11 @@ pg_create_standby() {
 	cluster=$1 port=$2 primary_host=$3 primary_port=$4 replpass=$5
 	data="/var/lib/postgresql/$PG_VERSION/$cluster"
 	if pg_lsclusters -h | awk '{print $1, $2}' | grep -q "^$PG_VERSION $cluster$"; then
-		pg_same_primary "$cluster" "$primary_host" "$primary_port" "$replpass"
+		pg_may_replace "$cluster" "$primary_host" "$primary_port" "$replpass"
 		pg_ctlcluster "$PG_VERSION" "$cluster" stop >/dev/null 2>&1 || true
 		pg_dropcluster "$PG_VERSION" "$cluster"
 	fi
+	: >"/etc/xogta/cloning-$cluster" # until the copy is whole (pg_unfinished)
 	pg_createcluster "$PG_VERSION" "$cluster" -p "$port" >/dev/null
 	rm -rf "${data:?}/"*
 
@@ -804,7 +932,7 @@ pg_create_standby() {
 		rm -rf "${data:?}/"*
 		sleep 10
 	done
-	rm -f /tmp/basebackup.err "$passfile"
+	rm -f /tmp/basebackup.err "$passfile" "/etc/xogta/cloning-$cluster"
 
 	pg_tune "$cluster" standby
 	pg_tls_clear_stale "$cluster"

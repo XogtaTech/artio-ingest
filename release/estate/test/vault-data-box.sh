@@ -52,7 +52,8 @@ rc=0; /usr/bin/pg_ctlcluster "$@" || rc=$?
 [ "$rc" != 2 ] || [ "$3" != start ] || rc=0
 exit $rc
 X
-part() { sed -n "/$2/,/$3/p" "$E/roles/$1/setup.sh" | sed '$d'; }
+# The primary's role gives a standby ten minutes to attach; here, one that was refused.
+part() { sed -n "/$2/,/$3/p" "$E/roles/$1/setup.sh" | sed -e '$d' -e 's/"$PG_PORT" 300/"$PG_PORT" 8/'; }
 {
 	echo 'set -eu; . /estate/lib.sh; . /etc/xogta/estate.conf; . /etc/xogta/secrets.env'
 	echo 'TLS=/etc/xogta/tls PG_PORT=5432 PG_STANDBY_PORT=5433 PG_REPL_PASS=pw STATE=/var/lib/keyring ENVFILE=/etc/xogta/keyring.env KEYRING_POOL_MAX_CONNS=8'
@@ -97,6 +98,9 @@ again() { if estate install && [ "$(rows 5432)/$(rows 5433)" = "$1" ]; then ok "
 fresh; ok "a first install, with no cluster on either host"
 again 100/100 "an install over a healthy pair"
 
+kek_part() { (echo 'set -eu; . /estate/lib.sh; . /etc/xogta/secrets.env; PG_PORT=5432 ENVFILE=/etc/xogta/keyring.env'; part keyring '^SECRETS=\/etc' '^if \[ ! -s "\$SECRETS\/api-token"') >/tmp/kek.sh; sh /tmp/kek.sh >/tmp/out 2>&1; }
+unfinished() { sed -i 's/127.0.0.3:5433/localhost:5432/' /etc/xogta/keyring/dsn; } # a promote that stopped before the services moved
+
 echo "-- failed over"
 must estate promote keyring; q 5433 'INSERT INTO subject SELECT generate_series(101, 150)'; sleep 1
 for c in "install" "up"; do refused "$c on a failed-over pair" "Run estate.sh promote keyring to fail back" "$c"; done
@@ -127,9 +131,65 @@ must estate promote keyring
 sed -i 's/127.0.0.3:5433/localhost:5432/' /etc/xogta/keyring/dsn # an unfinished one: promote ends it, and rebuilds
 if estate promote keyring && [ "$(rows 5432)/$(rows 5433)" = 100/100 ] && [ "$(q 5433 'SELECT pg_is_in_recovery()')" = f ]; then ok "promote still rebuilds the side it fenced"; else bad "promote no longer rebuilds"; fi
 
+echo "-- a clone cut short, copies of different age, and a directory that is not there"
+D=/var/lib/postgresql/$PG_VERSION
+cut_short() { # cut_short <cluster> <port> <primary port>: killed during the base backup
+	# What a kill leaves: a directory that has begun, without its last file.
+	(. $E/lib.sh; . /etc/xogta/estate.conf; pg_tune() { :; }
+		su() { case "$*" in *pg_basebackup* ) command su "$@"; rm -f "$D/${CUT:?}/global/pg_control" "$D/${CUT:?}/standby.signal"; kill -KILL "$(sh -c 'echo $PPID')" ;; * ) command su "$@" ;; esac; }
+		CUT=$1; pg_create_standby "$1" "$2" 127.0.0.1 "$3" pw) >/dev/null 2>&1
+}
+fresh; drop keyring_standby; cut_short keyring_standby 5433 5432
+again 100/100 "a first install cut short in its clone is finished by the next"
+must estate promote keyring; q 5433 'INSERT INTO subject SELECT generate_series(101, 150)'; sleep 1
+pg_ctlcluster $PG_VERSION keyring stop -m fast; drop keyring; cut_short keyring 5432 5433
+unfinished keyring_standby
+if estate promote keyring && [ "$(rows 5432)/$(rows 5433)" = 150/150 ]; then ok "a promote cut short in its rebuild is finished by the next"; else bad "a promote cut short in its rebuild: rows $(rows 5432)/$(rows 5433)"; fi
+must estate promote keyring
+
+# The marker of a clone that did finish, left by a crash, and the clone promoted since.
+fresh; must estate promote keyring; q 5433 'INSERT INTO subject SELECT generate_series(101, 150)'; sleep 1
+[ ! -e /etc/xogta/cloning-keyring_standby ] || bad "a finished clone keeps its marker"
+echo "$PG_VERSION" >/etc/xogta/cloning-keyring_standby
+(. $E/lib.sh; . /etc/xogta/estate.conf; pg_tune() { :; }; pg_create_standby keyring_standby 5433 127.0.0.1 5432 pw) >/tmp/out 2>&1
+[ "$(rows 5433)" = 150 ] && [ "$(q 5433 'SELECT pg_is_in_recovery()')" = f ] && ok "a marker left behind does not give up a complete database" || bad "a marker left behind cost a promoted database"
+rm -f /etc/xogta/cloning-keyring_standby; must estate promote keyring
+
+# A vault host brought back from an older image: the same database, and behind. The
+# image is of a pair with 100 rows, and the standby has 200.
+imaged() {
+	fresh; rm -rf /tmp/older; pg_ctlcluster $PG_VERSION keyring stop -m fast; cp -a "$(readlink -f $D/keyring)" /tmp/older; pg_ctlcluster $PG_VERSION keyring start
+	q 5432 'INSERT INTO subject SELECT generate_series(101, 200)'; n=0; until [ "$(rows 5433)" = 200 ] || [ $n -gt 20 ]; do n=$((n + 1)); sleep 0.5; done
+}
+older() { pg_ctlcluster $PG_VERSION keyring stop -m fast; d=$(readlink -f $D/keyring); rm -rf "${d:?}"; mv /tmp/older "$d"; pg_ctlcluster $PG_VERSION keyring start; }
+kept() { # kept <words> <what>: the install refused, and the standby has its rows
+	what=$2; if estate install; then bad "$what: it went through, with rows $(rows 5432)/$(rows 5433)"; return; fi
+	pg_lsclusters -h | grep "keyring_standby.*down" >/dev/null && pg_ctlcluster $PG_VERSION keyring_standby start
+	[ "$(rows 5433)" = 200 ] && grep -q "$1" /tmp/out && ok "$what" || bad "$what: rows $(rows 5433)"
+}
+imaged; older; kept "is ahead of" "a standby that is ahead of a primary from an older image is kept"
+imaged; pg_ctlcluster $PG_VERSION keyring_standby stop -m fast; older; kept "is ahead of" "and one that is down"
+imaged; older; su postgres -c "psql -p 5432 -qc 'SET synchronous_commit = local' -c 'CREATE TABLE more AS SELECT generate_series(1, 20000)'" >/dev/null; sleep 6
+kept "separate ways" "and when that primary was used since, and is past it"
+
+# The fenced old primary has a tail that its standby never received. It is expected.
+fresh
+pg_ctlcluster $PG_VERSION keyring_standby stop -m fast; su postgres -c "psql -p 5432 -qc \"ALTER SYSTEM SET synchronous_standby_names = ''\" -c 'SELECT pg_reload_conf()'" >/dev/null; sleep 1
+q 5432 'INSERT INTO subject SELECT generate_series(901, 950)'; q 5432 'SELECT pg_switch_wal()' >/dev/null
+pg_ctlcluster $PG_VERSION keyring stop -m immediate; pg_ctlcluster $PG_VERSION keyring_standby start
+if estate promote keyring && [ "$(rows 5432)/$(rows 5433)" = 100/100 ]; then ok "a fenced old primary with a tail of its own is rebuilt"; else bad "a fenced old primary with a tail: rows $(rows 5432)/$(rows 5433)"; fi
+
+# Listed, and its files are not there.
+fresh; pg_ctlcluster $PG_VERSION keyring stop -m fast; mv /srv/pg/postgresql/$PG_VERSION/keyring /tmp/unmounted; rm -f /etc/xogta/keyring/kek* /etc/xogta/keyring.env
+if estate install; then bad "a vault host whose data is not mounted: it went through"; else [ -z "$(cat /tmp/installed)" ] && grep -q "kr does not say" /tmp/out && ok "a vault host whose data is not mounted is not an empty one" || bad "a vault host whose data is not mounted"; fi
+kek_part; ls /etc/xogta/keyring/kek* >/dev/null 2>&1 && bad "and a KEK was made for it" || ok "and no KEK is made for it"
+mv /tmp/unmounted /srv/pg/postgresql/$PG_VERSION/keyring
+mkdir -p /etc/postgresql/15/keyring; cp /etc/postgresql/$PG_VERSION/keyring/postgresql.conf /etc/postgresql/15/keyring/; : >/etc/postgresql/15/keyring/pg_hba.conf
+if estate install; then bad "two clusters of one name: it went through"; else grep -q "kr does not say" /tmp/out && ok "two clusters of one name are no answer" || bad "two clusters of one name"; fi
+rm -r /etc/postgresql/15
+
 echo "-- the KEKs lost, and the rows not"
 fresh
-kek_part() { (echo 'set -eu; . /estate/lib.sh; . /etc/xogta/secrets.env; PG_PORT=5432 ENVFILE=/etc/xogta/keyring.env'; part keyring '^SECRETS=\/etc' '^if \[ ! -s "\$SECRETS\/api-token"') >/tmp/kek.sh; sh /tmp/kek.sh >/tmp/out 2>&1; }
 no_kek() { # no_kek <what> <words>
 	rm -f /etc/xogta/keyring/kek* /etc/xogta/keyring.env
 	if kek_part; then bad "$1: a KEK was made"; elif ls /etc/xogta/keyring/kek* >/dev/null 2>&1; then bad "$1: refused, and a KEK was made"; else grep -q "$2" /tmp/out && ok "$1" || bad "$1"; fi

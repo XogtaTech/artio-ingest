@@ -19,7 +19,9 @@
   primary out of service. On a vault host replaced by an empty one the standby was
   cloned from the new and empty database, and the install reported success. Both are
   refused before any host is touched, and the clone itself is only made from a primary
-  that is the same database. **Fail a vault back before you upgrade.** What an earlier
+  that is the same database and has all that the standby has; a vault host brought back
+  from an older image does not. A clone that was cut short is finished by the next
+  `install` or `promote`. **Fail a vault back before you upgrade.** What an earlier
   release replaced is still on the standby host, in a directory ending in
   `.stale-<time>`.
 - Estate installer: an install made new keys beside rows that only the lost ones open:

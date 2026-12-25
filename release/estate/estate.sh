@@ -769,15 +769,29 @@ install_lines() {
 }
 
 # vault_data <public> <cluster>: what a host holds of a vault, by its files, so a
-# database that is down counts: none, primary or standby. Nothing when the host does
-# not say.
+# database that is down counts: none, primary or standby. A clone of ours that was cut
+# short is none (pg_unfinished in lib.sh). Nothing when the host does not say, or
+# cannot: a cluster whose files are not there, one of another Postgres version than the
+# estate's, or two of the name.
+# shellcheck disable=SC2016 # expanded on the host
+VAULT_DATA='
+	command -v pg_lsclusters >/dev/null 2>&1 || { echo none; exit; }
+	PG_VERSION=; [ ! -r /etc/xogta/estate.conf ] || . /etc/xogta/estate.conf
+	list=$(pg_lsclusters -h | awk -v c="$1" "\$2 == c { print \$1, \$6 }")
+	[ -n "$list" ] || { echo none; exit; }
+	[ "$(printf "%s\n" "$list" | wc -l)" -eq 1 ] && [ "${list%% *}" = "${PG_VERSION:-17}" ] || exit 1
+	d=${list#* }
+	[ -d "$d" ] || exit 1
+	if [ -e "/etc/xogta/cloning-$1" ]; then
+		[ -e "$d/global/pg_control" ] || { echo none; exit; }
+		theirs=$(for o in "$d"/base/*; do echo "${o##*/}"; done | awk "/^[0-9]+\$/ && \$1 >= 16384" | head -n 1)
+		[ -n "$theirs" ] || { echo none; exit; }
+	fi
+	[ -e "$d/PG_VERSION" ] || exit 1
+	if [ -e "$d/standby.signal" ]; then echo standby; else echo primary; fi
+'
 vault_data() {
-	ssh -o StrictHostKeyChecking=accept-new -o ConnectTimeout=10 "$SSH_USER@$1" "
-		command -v pg_lsclusters >/dev/null 2>&1 || { echo none; exit; }
-		d=\$(pg_lsclusters -h | awk '\$2 == \"$2\" { print \$6 }')
-		if [ -z \"\$d\" ] || [ ! -e \"\$d/PG_VERSION\" ]; then echo none
-		elif [ -e \"\$d/standby.signal\" ]; then echo standby
-		else echo primary; fi" </dev/null 2>/dev/null
+	printf '%s' "$VAULT_DATA" | ssh -o StrictHostKeyChecking=accept-new -o ConnectTimeout=10 "$SSH_USER@$1" "sh -s $2" 2>/dev/null
 }
 
 # vaults_in_place: ends an install that would put a vault's database at risk, before
@@ -793,7 +807,7 @@ vaults_in_place() {
 		b=$(vault_data "$B_PUB" "$B_CL") || b=""
 		case ${a:-unknown}/${b:-unknown} in
 			none/none | primary/none | primary/standby ) ;;
-			*unknown* ) fail "$v: $([ -n "$a" ] && echo "$B_NAME" || echo "$A_NAME") does not say what it holds of the vault. Nothing has been installed: it may hold the vault's primary. Bring it up, or leave $A_NAME and $B_NAME out with ONLY" ;;
+			*unknown* ) fail "$v: $([ -n "$a" ] && echo "$B_NAME" || echo "$A_NAME") does not say what it holds of the vault. Nothing has been installed: it may hold the vault's primary. Bring it up, with its disks mounted and one cluster of that name, or leave $A_NAME and $B_NAME out with ONLY" ;;
 			none/* ) fail "$v: $A_NAME holds no database and $B_NAME holds the vault's ($b). Nothing has been installed: an install would put an empty vault in its place. See docs/ESTATE.md, \"Losing a vault host\"" ;;
 			* ) fail "$v: the vault failed over: $A_NAME holds a $a and $B_NAME a $b. Nothing has been installed. Run estate.sh promote $v to fail back, and then this again" ;;
 		esac
