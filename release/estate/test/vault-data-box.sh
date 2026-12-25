@@ -22,6 +22,7 @@ rm -r /work/estate-state/kr/copy-keyring.*
 
 kek_part() { (echo 'set -eu; . /estate/lib.sh; . /etc/xogta/secrets.env; PG_PORT=5432 ENVFILE=/etc/xogta/keyring.env primary_at='; part keyring '^SECRETS=\/etc' '^if \[ ! -s "\$SECRETS\/api-token"') >/tmp/kek.sh; sh /tmp/kek.sh >/tmp/out 2>&1; }
 echo "-- what a replaced side leaves"
+fresh # the databases were dropped above
 minting() { for w in 1 2 3 4; do (i=0; while su postgres -c "psql -p 5432 -d keyring -qc 'INSERT INTO subject VALUES ($w$i)'" 2>/dev/null; do i=$((i + 1)); done) & done; }
 q 5432 "CREATE TABLE dek (id int, ct text); INSERT INTO dek VALUES (1, 'WRAPPED-KEY-OF-SOMEBODY')"; q 5432 CHECKPOINT; sleep 1
 minting; sleep 2
@@ -249,7 +250,7 @@ vault_up() { [ ! -s /tmp/vault.pid ] || kill "$(cat /tmp/vault.pid)" 2>/dev/null
 	echo 'curl() { cat >/dev/null; vault operator unseal "$VAULT_UNSEAL_KEY" >/dev/null; }'
 	part custody '^UNSEAL_CRED=' '^install -d -m 0700 \/run\/xogta'
 	echo 'HANDOFF_ENV=/run/xogta/handoff VAULT_UNSEAL_KEY=${KEY:-} VAULT_ROOT_TOKEN=${ROOT:-} VAULT_INSTALLER_SECRET_ID= handoff=no'
-	part custody '^# opens_keys <identity>' '^vault_init() {'
+	part custody '^# opens_keys: whether the key set' '^vault_init() {'
 	part custody '^vault_init() {' '^# ---- An administrative token' | sed 's#/etc/vault.d/vault.hcl#/etc/vault.hcl#'
 	part custody '^	# However this ends, the root token' '^	# Set up with the root token' | sed -e '1i if [ -n "$VAULT_ROOT_TOKEN" ]; then export VAULT_TOKEN=$VAULT_ROOT_TOKEN' -e '/^	trap /d'
 	echo 'fi'
