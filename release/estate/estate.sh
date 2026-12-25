@@ -2509,7 +2509,7 @@ $n_out
 " in *"
 xogta-answer
 "* ) ;; * ) [ "$n_rc" != 0 ] || n_rc=1; return "$n_rc" ;; esac
-	printf '%s\n' "$n_out" | tool sed '1,/^xogta-answer$/d' || return 1
+	printf '%s\n' "$n_out" | tool awk 'seen { print } $0 == "xogta-answer" { seen = 1 }' || return 1
 	return "$n_rc"
 }
 # why_asked: the last thing that a question which failed said, in brackets, or nothing.

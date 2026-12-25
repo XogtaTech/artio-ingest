@@ -10,6 +10,7 @@ copies() { find $P $D -maxdepth 1 \( -name '*.stale-*' -o -name '*.removing-*' -
 fresh; ok "a first install, with no cluster on either host"
 [ ! -e /etc/xogta/opening-keyring ] && grep -q "is on its disk" /tmp/out && ok "everything was on the disk before the vault opened, and it says how long that took" || bad "a first install ended without opening the vault"
 was=$(stat -c %i $P/keyring_standby); again 100/100 "an install over a healthy pair"
+: >/tmp/no-greeting; estate rejoin keyring && grep -q "nothing to do" /tmp/out && ok "  and no host that greets at a login: the pair is in order" || bad "without a greeting"; rm /tmp/no-greeting
 [ "$(stat -c %i $P/keyring_standby)" = "$was" ] && ok "  its standby follows, and is not copied again" || bad "a standby in order was copied again"
 
 echo "-- what a replaced side leaves"
