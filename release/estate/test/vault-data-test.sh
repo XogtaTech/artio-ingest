@@ -14,6 +14,8 @@ set -eu
 HERE=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 box=$(docker run -d --init ubuntu:24.04 sleep 3600)
 trap 'docker rm -f -v "$box" >/dev/null' EXIT
+free=$(docker exec "$box" df -Pk / | awk 'NR == 2 { print int($4 / 1048576) }')
+[ "$free" -ge 4 ] || { echo "Docker has $free GB free; this needs 4"; exit 1; }
 docker cp -q "${1:-$HERE/..}" "$box:/estate"
 docker cp -q "$HERE" "$box:/test"
 # The binary alone; the image is the one the vaults' own tests use.

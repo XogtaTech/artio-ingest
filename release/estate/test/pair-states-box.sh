@@ -8,7 +8,7 @@ start() { pg_ctlcluster $PG_VERSION "$1" start >/dev/null 2>&1; }
 here() { su postgres -c "PGOPTIONS='-c synchronous_commit=local' psql -p $1 -d keyring -qtAc \"$2\"" 2>/dev/null; }
 until_rows() { n=0; until [ "$(rows "$1")" = "$2" ] || [ $n -gt 40 ]; do n=$((n + 1)); sleep 0.25; done; }
 up() { [ "$(q "$1" 'SELECT 1')" = 1 ]; }
-save() { rm -rf "$KEEP/$1"; mkdir -p "$KEEP/$1"; for d in /srv/pg /etc/postgresql /var/lib/postgresql/$PG_VERSION /etc/xogta; do mkdir -p "$KEEP/$1$(dirname "$d")"; cp -a "$d" "$KEEP/$1$d"; done; }
+save() { mkdir -p "$KEEP/$1"; for d in /srv/pg /etc/postgresql /var/lib/postgresql/$PG_VERSION /etc/xogta; do mkdir -p "$KEEP/$1$(dirname "$d")"; cp -a "$d" "$KEEP/$1$d"; done; }
 restore() {
 	pkill -KILL -u postgres postgres 2>/dev/null; while pgrep -u postgres postgres >/dev/null; do sleep 0.1; done
 	rm -f /tmp/unreachable /var/run/postgresql/.s.PGSQL.*; rm -rf /work/estate-state/.[a-z]*
@@ -59,7 +59,7 @@ m_both_used() { promoted; start keyring; sleep 1; here 5432 'INSERT INTO subject
 m_promotion_cut() { pair; stop keyring; stop keyring_standby; rm $P/keyring_standby/standby.signal; start keyring; }
 m_two_standbys() { pair; stop keyring; touch $P/keyring/standby.signal; start keyring; }
 m_two_databases() { pair; drop keyring_standby; pg_createcluster $PG_VERSION keyring_standby -p 5433 -d $P/keyring_standby >/dev/null; touch $P/keyring_standby/standby.signal; }
-m_never_opened() { pair; stop keyring; stop keyring_standby; for p in 5432; do :; done; start keyring; here 5432 'TRUNCATE subject' ; start keyring_standby; sleep 1; stop keyring immediate; tear keyring; : >/etc/xogta/opening-keyring; }
+m_never_opened() { pair; stop keyring; stop keyring_standby; start keyring; here 5432 'TRUNCATE subject' ; start keyring_standby; sleep 1; stop keyring immediate; tear keyring; : >/etc/xogta/opening-keyring; }
 
 # seen: what runs, and with which rows.
 seen() { for p in 5432 5433; do printf '%s ' "$(q $p 'SELECT pg_is_in_recovery()')$(rows $p)"; done; }

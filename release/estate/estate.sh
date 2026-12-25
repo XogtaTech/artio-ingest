@@ -2258,12 +2258,16 @@ promote )
 	pg_keep_fork "$(pg_data_of "$CL")"
 	echo "promoted: $CL" ;;
 serve )
+	# Rarely, a step here failed once right after a promotion, and why is not known. So a
+	# failure says which step it was, and what the cluster was doing.
+	doing="files"
+	trap '"'"'rc=$?; [ $rc = 0 ] || { echo "$CL stopped at \"$doing\" (exit $rc); $(pg_lsclusters -h | awk -v c="$CL" "\$2 == c")"; q "SELECT pg_is_in_recovery(), pg_current_wal_lsn(), now()"; tail -n 8 "/var/log/postgresql/postgresql-$PG_VERSION-$CL.log" 2>/dev/null; } >&2'"'"' EXIT
 	# The vault'"'"'s primary, whichever side it is, serves the estate certificate, answers on
 	# the private address, and admits its standby and (when the services are on another
 	# host) the vault application role, all over TLS. What is so already stays.
 	pg_heal "$CL"
 	pg_tls "$CL"
-	again=no
+	again=no doing="its address"
 	conf=/etc/postgresql/$PG_VERSION/$CL/conf.d/40-xogta-promoted.conf
 	case ",$(q "SHOW listen_addresses" | tr -d " ")," in *",$THIS_BIND_IP,"* | *",*,"* ) ;; * )
 		if [ "$PEER" != 127.0.0.1 ]; then
@@ -2272,6 +2276,7 @@ serve )
 		fi ;;
 	esac
 	[ "$(q "SHOW ssl")" = on ] || again=yes
+	doing="who may connect"
 	hba=/etc/postgresql/$PG_VERSION/$CL/pg_hba.conf
 	promoted_hba() {
 		sed "/# xogta promoted/,\$d" "$hba" || return 1
@@ -2284,13 +2289,16 @@ serve )
 		put_output "$hba" "$(stat -c %a "$hba")" "$(stat -c %U:%G "$hba")" promoted_hba
 		[ "$again" = yes ] || pg_ctlcluster "$PG_VERSION" "$CL" reload >/dev/null
 	fi
+	doing="restart"
 	[ "$again" = no ] || pg_ctlcluster "$PG_VERSION" "$CL" restart >/dev/null || fail "$CL did not start again"
 	# It may still be starting, or finishing its promotion.
-	n=0; until [ "$(q "SELECT count(*) FROM pg_replication_slots WHERE slot_name = '"'"'standby1'"'"'")" = 1 ]; do
+	doing="the slot for its standby" n=0 first=""
+	until [ "$(q "SELECT count(*) FROM pg_replication_slots WHERE slot_name = '"'"'standby1'"'"'")" = 1 ]; do
 		[ $n -lt 60 ] || fail "$CL has no replication slot for its standby: $why"
-		why=$(su postgres -c "psql -p $PORT -qtAc \"SELECT pg_create_physical_replication_slot('"'"'standby1'"'"')\"" 2>&1 >/dev/null) || true
+		why=$(su postgres -c "psql -p $PORT -qtAc \"SELECT pg_create_physical_replication_slot('"'"'standby1'"'"')\"" 2>&1 >/dev/null) || first=${first:-"$(date -u +%H:%M:%S.%N) $why"}
 		n=$((n + 1)); [ $n -lt 2 ] || sleep 1
 	done
+	[ -z "$first" ] || echo "the replication slot took $n tries; the first answer was: $first; now: $(q "SELECT pg_is_in_recovery(), pg_current_wal_lsn(), now()")"
 	echo "serving: $CL on $THIS_BIND_IP:$PORT is the primary" ;;
 rebuild )
 	. /etc/xogta/secrets.env
@@ -2336,9 +2344,11 @@ esac
 # an earlier release lacks what this script calls, and would be left half done.
 promote_on() {
 	h=$1; shift
-	{ echo 'set -eu'; release_lib; printf '%s' "$PROMOTE_SCRIPT"; } | ssh -o StrictHostKeyChecking=accept-new -o ConnectTimeout=10 "$SSH_USER@$h" "env $* sh -s"
+	# Read first: without it nothing may run there, and nothing be reported as done.
+	[ -n "$RELEASE_LIB" ] || RELEASE_LIB=$(release_lib) || return 1
+	printf 'set -eu\n%s\n%s' "$RELEASE_LIB" "$PROMOTE_SCRIPT" | ssh -o StrictHostKeyChecking=accept-new -o ConnectTimeout=10 "$SSH_USER@$h" "env $* sh -s"
 }
-ask_on() { h_=$1; shift; promote_on "$h_" QUICK=yes "$@" 2>/dev/null; }
+RELEASE_LIB=""
 
 # release_lib: lib.sh of this release, which is beside this script, or in its archives.
 release_lib() {
@@ -2504,7 +2514,7 @@ holds() {
 plain() { tr -cd 'A-Za-z0-9 ._:/,@()=\n-' | sed -E '/^(tl|end|did|hist|seg|sys|slot|dsn)=/s/ .*//'; }
 # facts <A|B>: what is on that side now.
 facts() {
-	f_out=$(side "$1" ACT=facts QUICK=yes DSN_FILES="'$([ "$1" = B ] || echo "$DSN_FILES")'" 2>/dev/null) || { echo kind=unreachable; return; }
+	f_out=$(side "$1" ACT=facts QUICK=yes DSN_FILES="'$([ "$1" = B ] || echo "$DSN_FILES")'" 2>/dev/null) && [ -n "$f_out" ] || { echo kind=unreachable; return; }
 	printf '%s\n' "$f_out" | plain
 }
 
@@ -2518,6 +2528,7 @@ both_facts() {
 # pair_state <vault>: everything that pair_decides decides by.
 pair_state() {
 	promote_sides "$1"
+	[ -n "$RELEASE_LIB" ] || RELEASE_LIB=$(release_lib) || exit 1
 	both_facts
 	A_IS=$(of A kind) B_IS=$(of B kind)
 	A_ASK="ask_side A" B_ASK="ask_side B"

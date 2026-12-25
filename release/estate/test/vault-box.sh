@@ -86,7 +86,6 @@ fresh() {
 	drop keyring keyring_standby; rm -f /etc/xogta/keyring/* /etc/xogta/keyring*.env
 	mkdir -p /work/estate-state; must estate install
 	q 5432 'CREATE TABLE subject (id int); INSERT INTO subject SELECT generate_series(1, 100); GRANT ALL ON subject TO keyvault_app'
-	kek=$(cat /etc/xogta/keyring/kek)
 }
 # refused <what> <words> <command>...: with both databases as they were and nothing
 # run on a host.

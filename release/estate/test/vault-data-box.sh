@@ -1,5 +1,6 @@
 #!/bin/sh
 # The inside of vault-data-test.sh.
+# shellcheck disable=SC2154 # what it sets
 . /test/vault-box.sh
 D=/var/lib/postgresql/$PG_VERSION P=/srv/pg/postgresql/$PG_VERSION
 here() { su postgres -c "PGOPTIONS='-c synchronous_commit=local' psql -p ${2:-5432} -d keyring -qtAc \"$1\"" 2>/dev/null; }
@@ -23,7 +24,7 @@ left=$(grep -rl WRAPPED-KEY-OF-SOMEBODY /srv/pg /var/lib/postgresql /var/lib/key
 grep -q "removing $P/keyring" /work/estate-state/fence-audit.log && ok "and what was removed is in the audit log" || bad "the audit log does not name what was removed"
 # Copies with one fault each stay, are listed, and go by name.
 fresh
-copy() { rm -rf "$P/$1"; cp -a "$P/$2" "$P/$1"; }
+copy() { [ ! -e "$P/$1" ] || return 1; cp -a "$P/$2" "$P/$1"; }
 pg_ctlcluster $PG_VERSION keyring stop -m immediate; copy keyring.stale-20260101T000001Z keyring; pg_ctlcluster $PG_VERSION keyring start; sleep 2
 pg_ctlcluster $PG_VERSION keyring_standby stop -m fast; copy keyring_standby.stale-20260101T000002Z keyring_standby; pg_ctlcluster $PG_VERSION keyring_standby start; sleep 2
 copy keyring_standby.stale-20260101T000003Z keyring_standby.stale-20260101T000002Z; mv $P/keyring_standby.stale-20260101T000003Z/pg_wal /tmp/gone; mkdir $P/keyring_standby.stale-20260101T000003Z/pg_wal; chown postgres $P/keyring_standby.stale-20260101T000003Z/pg_wal
@@ -59,6 +60,7 @@ mkdir -p /tmp/deb/DEBIAN; printf 'Package: half-done\nVersion: 1\nArchitecture: 
 (. $E/lib.sh; apt_quiet() { :; }; pkg_install jq) >/tmp/out 2>&1; dpkg -s half-done | grep -q "install ok installed" && ok "a package that was half installed is finished first" || bad "a package that was half installed"
 # The other half of the pair does not wait for one that failed.
 mkdir -p /run/xogta; echo "the keyring role on kr failed" >/run/xogta/failed-keyring
+# shellcheck disable=SC2034 # read in lib.sh
 (. $E/lib.sh; sleep() { :; }; OF_VAULT=keyring; pg_wait_attached 5999 300) >/tmp/out 2>&1 && bad "it waits for one that failed" || { grep -q "role on kr failed" /tmp/out && ok "one half does not wait for the other when that has failed" || bad "the other half failed"; }
 rm /run/xogta/failed-keyring
 
@@ -103,6 +105,8 @@ echo "-- hosts of an earlier release"
 fresh; echo 'fail() { echo "error: $*" >&2; exit 1; }' >/opt/xogta/keyring/current/role/lib.sh
 estate promote keyring && estate promote keyring && [ "$(rows 5432)/$(rows 5433)" = 100/100 ] && ok "promote and back, with this release's functions" || bad "promote on hosts of an earlier release"
 cp $E/lib.sh /opt/xogta/keyring/current/role/
+mkdir -p /alone; cp $E/estate.sh /alone/
+if (cd /work && sh /alone/estate.sh promote keyring) >/tmp/out 2>&1; then bad "estate.sh without its functions reports success"; else [ "$(rows 5432)/$(rows 5433)" = 100/100 ] && grep -q "no lib.sh beside" /tmp/out && ok "estate.sh without them does nothing, and says so" || bad "estate.sh without its functions"; fi
 
 kek_part() { (echo 'set -eu; . /estate/lib.sh; . /etc/xogta/secrets.env; PG_PORT=5432 ENVFILE=/etc/xogta/keyring.env'; part keyring '^SECRETS=\/etc' '^if \[ ! -s "\$SECRETS\/api-token"') >/tmp/kek.sh; sh /tmp/kek.sh >/tmp/out 2>&1; }
 echo "-- the KEKs lost, and the rows not"
@@ -195,4 +199,4 @@ vault operator generate-root -status >/dev/null 2>&1 && bad "custody: Vault stil
 printf '[Service]\nExecStart=\nExecStart=vault server -config=/run/xogta-vault-open.hcl\n' >/run/systemd/system/vault.service.d/xogta-generate-root.conf
 { cat /etc/vault.hcl; echo 'enable_unauthenticated_access = ["generate-root"]'; } >/run/xogta-vault-open.hcl
 custody "KEY=$KEY" "ROOT=$ROOT"; [ ! -e /run/xogta-vault-open.hcl ] && [ "$(tail -n 1 /tmp/configs)" = usual ] && ok "custody: what a killed install left open is closed by the next" || bad "custody: it is still open"
-exit $fails
+exit "$fails"
