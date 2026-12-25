@@ -35,6 +35,15 @@
   may now listen on the estate address before the interface has it. `push` puts
   this on a host that is already installed, without restarting anything. On
   1.0.0.103 and earlier, see docs/ESTATE.md, "After a host restarts".
+- Estate installer: a power cut soon after an install, a `promote` or a `rejoin` could
+  leave a vault host with empty files, and Postgres did not start with an empty
+  certificate. Every file such a host needs is now on the disk before the next step,
+  the KEKs, `k_index` and the DEK before anything is wrapped under them. A copy of the
+  certificate that is empty or damaged is put right by `install`, `promote` and `rejoin`.
+- Estate installer: the keyring's service no longer goes down with the Postgres on its
+  own host, which after a failover is not its database.
+- Estate installer: a step that waits says what for. `verify` names `rejoin` for a
+  standby that does not start.
 - `estate.sh status` and `verify` name a primary that has no synchronous standby
   or does not listen on the estate address, and `verify` fails.
 - Estate installer: `estate.sh job` on a job already registered put back the

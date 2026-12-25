@@ -16,7 +16,7 @@ ESTATE=$HERE/..
 
 fails=0
 # shellcheck disable=SC2016 # the line setup.sh must carry, variables and all, matched as text
-if grep -F 'custody_vault_principals "$TOKENIZE_STORE_CRED" "$GATEWAY_VAULT_CRED" "$REVEAL_FETCH_MAX" >"$CONF/vault-principals.json"' \
+if grep -F 'custody_vault_principals "$TOKENIZE_STORE_CRED" "$GATEWAY_VAULT_CRED" "$REVEAL_FETCH_MAX" | put_file "$CONF/vault-principals.json"' \
 	"$ESTATE/roles/custody/setup.sh" >/dev/null; then
 	echo "ok   roles/custody/setup.sh writes vault-principals.json with custody_vault_principals"
 else

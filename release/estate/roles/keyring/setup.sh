@@ -156,6 +156,7 @@ install -d -o keyvault -g keyvault -m 0750 "$STATE"
 #
 SECRETS=/etc/xogta/keyring
 install -d -o keyvault -g keyvault -m 0700 "$SECRETS"
+sync /etc/xogta
 
 # file:VARIABLE for every secret artio-keyringd reads.
 KEYRING_SECRETS="dsn:ARTIO_KEYRING_DSN
@@ -175,18 +176,10 @@ envfile_get() {
 	sed -n "s/^$2=//p" "$1" | tail -n 1 | sed -e "s/^'\\(.*\\)'\$/\\1/" -e "s/'\\\\''/'/g"
 }
 
-# keyring_put NAME VALUE writes $SECRETS/NAME, 0400, owned by keyvault, through
-# a temporary file and a rename so a reader never sees half of it. printf is a
-# builtin: the value is never on a command line.
-keyring_put() {
-	(
-		umask 077
-		printf '%s\n' "$2" >"$SECRETS/.$1.new"
-	)
-	chown keyvault:keyvault "$SECRETS/.$1.new"
-	chmod 0400 "$SECRETS/.$1.new"
-	mv -f "$SECRETS/.$1.new" "$SECRETS/$1"
-}
+# keyring_put NAME VALUE writes $SECRETS/NAME, 0400, owned by keyvault. It is on the
+# disk when this returns: no row is wrapped under a KEK that a power cut could take.
+# printf is a builtin: the value is never on a command line.
+keyring_put() { printf '%s\n' "$2" | put_file "$SECRETS/$1" 0400 keyvault:keyvault; }
 
 # 1. What a new host does not have yet. The KEKs only on a host that has never
 # had any: an env file without them, or one KEK without the other, means
@@ -241,9 +234,7 @@ unset dsn newdsn
 )
 say "secrets in $SECRETS (0400, keyvault); $ENVFILE names them"
 # artio-keyringd reads the certificate and key as its own user.
-install -o keyvault -g keyvault -m 0640 "$TLS/host.key" "$STATE/tls.key"
-install -o keyvault -g keyvault -m 0644 "$TLS/host.crt" "$STATE/tls.crt"
-install -o keyvault -g keyvault -m 0644 "$TLS/ca.pem" "$STATE/ca.pem"
+tls_for "$STATE" keyvault:keyvault
 
 step "schema and index"
 # The same files and the same strict mode the service runs with. Any secret
@@ -270,8 +261,8 @@ step "reveal"
 # Public keys only: the issuer's signing key is never on a vault host.
 reveal_args=""
 if [ -s /etc/xogta/reveal/policy-keyring.json ]; then
-	install -o keyvault -g keyvault -m 0640 /etc/xogta/reveal/policy-keyring.json "$STATE/reveal-policy.json"
-	install -o keyvault -g keyvault -m 0644 /etc/xogta/reveal/jwks.json "$STATE/jwks.json"
+	copy_file /etc/xogta/reveal/policy-keyring.json "$STATE/reveal-policy.json" 0640 keyvault:keyvault
+	copy_file /etc/xogta/reveal/jwks.json "$STATE/jwks.json" 0644 keyvault:keyvault
 	reveal_args="-reveal-policy $STATE/reveal-policy.json -reveal-audience ${REVEAL_AUDIENCE:-artio-keyring}"
 	say "reveal policy installed: audience ${REVEAL_AUDIENCE:-artio-keyring}"
 else
@@ -285,7 +276,9 @@ install_unit xogta-artio-keyringd.service <<EOF
 Description=xogtatech keyring key vault
 After=network-online.target postgresql@$PG_VERSION-keyring.service
 Wants=network-online.target
-Requires=postgresql@$PG_VERSION-keyring.service
+# After this host's cluster and not dependent on it: once the vault has failed over its
+# database is on the other host, and a cluster here that is down, or is restarted, must
+# not take the vault with it.
 
 [Service]
 Type=simple
@@ -354,8 +347,7 @@ OPERATOR_ENV=/etc/xogta/keyring-operator.env
 	printf 'ARTIO_KEYRING_API_TOKEN_FILE=%s\n' "$SECRETS/api-token"
 	[ ! -s "$SECRETS/restricted-capability" ] ||
 		printf 'ARTIO_KEYRING_RESTRICTED_CAPABILITY_FILE=%s\n' "$SECRETS/restricted-capability"
-} >"$OPERATOR_ENV"
-chmod 0600 "$OPERATOR_ENV"
+} | put_file "$OPERATOR_ENV" 0600
 if [ -s "$SECRETS/restricted-capability" ]; then
 	say "operator: set -a; . $OPERATOR_ENV; set +a; artio-keyring status -subject <type:id>"
 else

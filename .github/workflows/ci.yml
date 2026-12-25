@@ -468,6 +468,9 @@ jobs:
       # A failover that stopped part-way is finished by running it again.
       - name: an interrupted promote is finished, not refused or reversed
         run: release/estate/test/promote-resume-test.sh
+      # A power cut must not leave an empty key or certificate.
+      - name: what a vault host needs is written so that a power cut leaves it whole
+        run: release/estate/test/safe-writes-test.sh
       # Real clusters and a real Vault: what an install may not replace.
       - name: an install keeps a promoted database, a lost host's standby and the keys
         run: release/estate/test/vault-data-test.sh

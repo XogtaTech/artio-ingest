@@ -1,0 +1,66 @@
+#!/bin/sh
+# A power cut leaves a vault host with whole files. A certificate that had been copied
+# and not synced came back empty, and the vault stayed down.
+#
+# 1. put_file syncs a file before it takes the old one's place, and the directory after.
+# 2. Nothing else in lib.sh, the vaults' roles or what promote runs writes a file that
+#    a host needs: a line that does is a failure, unless it is in the list below.
+set -eu
+HERE=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
+T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
+fails=0
+ok() { echo "ok   $1"; }
+bad() { echo "FAIL $1"; fails=$((fails + 1)); }
+
+mkdir "$T/bin"
+printf '#!/bin/sh\necho "sync $*" >>"%s/log"\n' "$T" >"$T/bin/sync"
+printf '#!/bin/sh\necho "mv" >>"%s/log"; exec /bin/mv "$@"\n' "$T" >"$T/bin/mv"
+chmod +x "$T/bin/sync" "$T/bin/mv"
+(PATH=$T/bin:$PATH; . "$HERE/../lib.sh"; echo old >"$T/f"; echo new | put_file "$T/f" 0600)
+want="sync $T/.f.new mv sync $T"
+[ "$(paste -sd' ' "$T/log")" = "$want" ] && [ "$(cat "$T/f")" = new ] && ok "put_file: the file, the rename, the directory" || bad "put_file: $(paste -sd' ' "$T/log")"
+if command -v stat >/dev/null && stat -c %a "$T/f" >/dev/null 2>&1; then
+	(PATH=$T/bin:$PATH; . "$HERE/../lib.sh"; chown() { :; }; echo more | add_to_file "$T/f")
+	[ "$(paste -sd' ' "$T/f")/$(stat -c %a "$T/f")" = "new more/600" ] && ok "add_to_file keeps what was there, and its mode" || bad "add_to_file"
+fi
+
+# What is written in some other way, and why that is no harm.
+cat >"$T/allowed" <<'X'
+lib.sh: /etc/docker/daemon.json
+lib.sh: >"$conf.strip"
+lib.sh: /etc/apt/sources.list.d/
+lib.sh: >"$passfile"
+lib.sh: >"$mr_pass"
+lib.sh: /tmp/basebackup.err
+lib.sh: >"$fo_dir/err"
+lib.sh: /etc/prometheus/prometheus.yml
+lib.sh: /usr/local/bin/prom
+lib.sh: /etc/grafana/
+lib.sh: ln -sfn "$new" "$old"
+lib.sh: mv "$new" "$stale"
+lib.sh: mv "$old" "$new"
+lib.sh: mv -f "$pf_new" "$1"
+lib.sh: cat >"$pf_new"
+lib.sh: /sys/kernel/mm/transparent_hugepage/
+lib.sh: >"$_ks_dir/$_ks_i"
+custody: /etc/apt/sources.list.d/hashicorp.list
+custody: estate-state/<host>/vault-operator.env
+X
+# A daemon's own setting that is made again, a package list, a password file that lives
+# for one command, a kernel switch, a word in a message, a scrape configuration on the control host, and directories that are
+# moved whole and synced before the clone's mark goes.
+scan() { # scan <name> <file>
+	sed -e 's/^[[:space:]]*#.*//' "$2" | grep -nE '(^|[^0-9&>])>>? *"?(\$|/)|(^|[;&|[:space:]])(cp|mv|tee|ln) |install -[om]' |
+		grep -vE '> *"?/dev/null|install -d' | while IFS= read -r l; do
+		known=no
+		while IFS= read -r a; do
+			[ "${a%%: *}" = "$1" ] || continue
+			case $l in *"${a#*: }"* ) known=yes ;; esac
+		done <"$T/allowed"
+		[ "$known" = yes ] || echo "$1:$l"
+	done
+}
+sed -n "/^PROMOTE_SCRIPT='/,/^'/p" "$HERE/../estate.sh" >"$T/promote"
+found=$(scan lib.sh "$HERE/../lib.sh"; for r in keyring custody standby; do scan "$r" "$HERE/../roles/$r/setup.sh"; done; scan promote "$T/promote")
+[ -z "$found" ] && ok "no other line writes a file on a vault's hosts" || { bad "written in another way than with put_file:"; echo "$found"; }
+[ "$fails" = 0 ]

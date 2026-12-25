@@ -12,7 +12,7 @@
 # parts, and systemctl and curl are stand-ins.
 set -eu
 HERE=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
-box=$(docker run -d ubuntu:24.04 sleep 1800)
+box=$(docker run -d ubuntu:24.04 sleep 3600)
 trap 'docker rm -f -v "$box" >/dev/null' EXIT
 docker cp -q "${1:-$HERE/..}" "$box:/estate"
 docker cp -q "$HERE/vault-data-box.sh" "$box:/box.sh"

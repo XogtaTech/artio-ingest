@@ -620,6 +620,7 @@ write_prometheus_config() {
 			printf '      - targets: ["%s:9327"]\n' "$tgt"
 		fi
 	} >"$STATE/prometheus.yml"
+	sync # the keys and certificates made here are the only ones
 }
 
 # ---------------------------------------------------------------------- push
@@ -659,7 +660,7 @@ push_host() {
 		>/etc/sysctl.d/62-xogta-address.conf && sysctl -q -w net.ipv4.ip_nonlocal_bind=1" ||
 		fail "$name: net.ipv4.ip_nonlocal_bind cannot be set; after a restart its services would miss the estate address"
 	ssh "$SSH_USER@$public" "chmod 600 /etc/xogta/secrets.env /etc/xogta/tls/host.key; \
-		[ -f /etc/xogta/wg.key ] && chmod 600 /etc/xogta/wg.key; true"
+		[ -f /etc/xogta/wg.key ] && chmod 600 /etc/xogta/wg.key; sync"
 }
 
 # push_alerts <host> <roles> <public>: the alert channels, on the orchestra host
@@ -715,7 +716,7 @@ install_one() {
 				"$prelude sh /opt/xogta/release/install.sh --role $role \
 				 --archive /opt/xogta/release/$archive \
 				 --checksums /opt/xogta/release/SHA256SUMS; rc=\$?; \
-				 rm -f /run/xogta/vault-operator.env; exit \$rc" <"$opfile" 2>&1 || rc=$?
+				 rm -f /run/xogta/vault-operator.env; sync; exit \$rc" <"$opfile" 2>&1 || rc=$?
 			echo "$rc" >"$STATE/.install-rc.$name.$role"
 		} | sed "s/^/[$name $role] /"
 		# Collected even when the install failed: a Vault initialised by a
@@ -750,8 +751,11 @@ collect_vault_handoff() {
 		warn "$1: could not collect $h; it is still on the host. Copy it to $kept before the host restarts"
 		return 0
 	fi
+	# On this machine's disk before the host's copy goes: there is no other.
+	sync "$kept.new"
 	mv -f "$kept.new" "$kept"
 	rm -f "$kept.handoff"
+	sync "$STATE/$1"
 	ssh "$SSH_USER@$public" "rm -f $h" || true
 	say "[$1 custody] Vault's unseal key and installer credential are in $kept."
 	say "[$1 custody] Move a copy to your secure store: without the key nobody can unseal this vault."
@@ -1859,10 +1863,13 @@ SQL
 $got
 EOF
 	case $standby in
-		"" ) say="does not answer"; wrong="start it: systemctl start $unit"
+		"" ) say="does not answer"; again="run estate.sh rejoin ${cl%_standby}, which makes it again"
 			# After a failover the old primary is down on purpose until it is rebuilt.
-			[ -e "/var/lib/postgresql/$v/$cl/standby.signal" ] ||
-				wrong="unless its standby was promoted, start it: systemctl start $unit; else run estate.sh rejoin ${cl%_standby}" ;;
+			if systemctl is-failed --quiet "$unit"; then
+				if [ -e "/var/lib/postgresql/$v/$cl/standby.signal" ]; then wrong="a standby that does not start: $again"
+				else wrong="it does not start. If its standby was promoted, $again; else see journalctl -u $unit"; fi
+			elif [ -e "/var/lib/postgresql/$v/$cl/standby.signal" ]; then wrong="a standby that is stopped: systemctl start $unit, or $again"
+			else wrong="unless its standby was promoted, start it: systemctl start $unit; else $again"; fi ;;
 		t ) say="standby, ${receiver:-not connected to its primary}"
 			[ "$receiver" = streaming ] || wrong="it does not follow its primary, which cannot mint without it" ;;
 		* ) say="primary, ${attached:-no standby attached}"
@@ -2081,6 +2088,11 @@ pg_down() {
 	done
 }
 start_units() {
+	# A copy of the certificate that a power cut emptied keeps a service down.
+	case $UNITS in
+		*keyringd* ) tls_for /var/lib/keyring keyvault:keyvault ;;
+		* ) tls_for /etc/xogta/custody tok:tok ;;
+	esac
 	systemctl ${START_VERB:-start} $UNITS
 	for p in $READY_PORTS; do
 		wait_http "http://$THIS_BIND_IP:$p/ready" 120 || fail "nothing ready on $THIS_BIND_IP:$p"
@@ -2124,11 +2136,10 @@ promote )
 	pg_tls "$CL"
 	conf=/etc/postgresql/$PG_VERSION/$CL/conf.d/40-xogta-promoted.conf
 	if [ "$PEER" != 127.0.0.1 ]; then
-		printf "listen_addresses = '"'"'localhost,%s'"'"'\n" "$THIS_BIND_IP" >"$conf"
+		printf "listen_addresses = '"'"'localhost,%s'"'"'\n" "$THIS_BIND_IP" | put_file "$conf" 0644
 	else
-		: >"$conf"
+		put_file "$conf" 0644 </dev/null
 	fi
-	chmod 0644 "$conf"
 	hba=/etc/postgresql/$PG_VERSION/$CL/pg_hba.conf
 	sed -i "/# xogta promoted/,\$d" "$hba"
 	{
@@ -2136,7 +2147,7 @@ promote )
 		printf "host replication replicator 127.0.0.1/32 scram-sha-256\n"
 		[ "$PEER" = 127.0.0.1 ] || printf "hostssl replication replicator %s/32 scram-sha-256\n" "$PEER"
 		[ -z "$APP_FROM" ] || printf "hostssl %s %s %s/32 scram-sha-256\n" "$DB" "$APPROLE" "$APP_FROM"
-	} >>"$hba"
+	} | add_to_file "$hba"
 	pg_ctlcluster "$PG_VERSION" "$CL" restart >/dev/null
 	q "SELECT 1 FROM pg_replication_slots WHERE slot_name='"'"'standby1'"'"'" | grep -q 1 ||
 		q "SELECT pg_create_physical_replication_slot('"'"'standby1'"'"')" >/dev/null
@@ -2159,9 +2170,7 @@ sync )
 repoint )
 	for f in $DSN_FILES; do
 		[ -s "$f" ] || fail "no DSN file $f"
-		sed "s#@[^/@]*/#@$DSN_HOST:$DSN_PORT/#" "$f" >"$f.new"
-		chmod --reference="$f" "$f.new"; chown --reference="$f" "$f.new"
-		mv -f "$f.new" "$f"
+		sed "s#@[^/@]*/#@$DSN_HOST:$DSN_PORT/#" "$f" | put_file "$f" "$(stat -c %a "$f")" "$(stat -c %U:%G "$f")"
 	done
 	if [ -n "$READY_PORTS" ]; then
 		start_units
@@ -2181,6 +2190,7 @@ dsn )
 replication )
 	q "SELECT application_name, client_addr, state, sync_state, replay_lag FROM pg_stat_replication" ;;
 esac
+sync # what changed here is on the disk before the next step elsewhere
 '
 
 # promote_on <public> <env assignments...>: run PROMOTE_SCRIPT on a host.
@@ -2247,6 +2257,7 @@ side_state() { promote_on "$1" ACT=state CL="$2" PORT="$3" 2>/dev/null || echo u
 audit() {
 	printf '%s %s %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "${USER:-unknown}" "$*" >>"$STATE/fence-audit.log" ||
 		fail "could not write $STATE/fence-audit.log; nothing has been changed"
+	sync "$STATE/fence-audit.log"
 }
 
 cmd_promote() {

@@ -85,10 +85,8 @@ ensure_user tok
 # the socket.
 install -d -o tok -g tok -m 0750 "$STATE" "$STATE/shards" "$CONF"
 install -d -o tok -g tok -m 0750 "$RUN"
-printf 'd %s 0750 tok tok -\n' "$RUN" >/etc/tmpfiles.d/xogta-tokenization.conf
-install -o tok -g tok -m 0640 "$TLS/host.key" "$CONF/tls.key"
-install -o tok -g tok -m 0644 "$TLS/host.crt" "$CONF/tls.crt"
-install -o tok -g tok -m 0644 "$TLS/ca.pem" "$CONF/ca.pem"
+printf 'd %s 0750 tok tok -\n' "$RUN" | put_file /etc/tmpfiles.d/xogta-tokenization.conf 0644
+tls_for "$CONF" tok:tok
 
 step "hashicorp vault"
 if ! command -v vault >/dev/null 2>&1; then
@@ -102,9 +100,8 @@ if ! command -v vault >/dev/null 2>&1; then
 	pkg_install vault
 fi
 install -d -o vault -g vault -m 0750 /var/lib/vault /etc/vault.d
-install -o vault -g vault -m 0640 "$TLS/host.key" /etc/vault.d/tls.key
-install -o vault -g vault -m 0644 "$TLS/host.crt" /etc/vault.d/tls.crt
-cat >/etc/vault.d/vault.hcl <<EOF
+tls_for "/etc/vault.d" vault:vault
+put_file /etc/vault.d/vault.hcl 0640 vault:vault <<EOF
 # Loopback only: nothing off this host talks to Vault, and the services that do
 # are on this host by design — the key material must not cross a wire at all.
 ui = false
@@ -118,8 +115,6 @@ listener "tcp" {
 }
 api_addr = "https://127.0.0.1:$VAULT_PORT"
 EOF
-chmod 0640 /etc/vault.d/vault.hcl
-chown vault:vault /etc/vault.d/vault.hcl
 systemctl enable --now vault >/dev/null 2>&1 || systemctl restart vault
 
 export VAULT_ADDR="https://127.0.0.1:$VAULT_PORT" VAULT_CACERT="$TLS/ca.pem"
@@ -295,11 +290,11 @@ if [ "$VAULT_UNSEAL" = local ]; then
 		if command -v systemd-creds >/dev/null 2>&1 &&
 			printf '%s' "$VAULT_UNSEAL_KEY" | (umask 077; systemd-creds encrypt --name=vault-unseal - "$UNSEAL_CRED") >/dev/null 2>&1 &&
 			[ "$(systemd-creds decrypt --name=vault-unseal "$UNSEAL_CRED" - 2>/dev/null)" = "$VAULT_UNSEAL_KEY" ]; then
+			sync "$UNSEAL_CRED"; sync "$(dirname "$UNSEAL_CRED")"
 			say "unseal key kept here encrypted to this host ($UNSEAL_CRED)"
 		else
 			rm -f "$UNSEAL_CRED"
-			(umask 077; printf '%s\n' "$VAULT_UNSEAL_KEY" >"$UNSEAL_PLAIN")
-			chmod 0400 "$UNSEAL_PLAIN"
+			printf '%s\n' "$VAULT_UNSEAL_KEY" | put_file "$UNSEAL_PLAIN" 0400
 			warn "systemd-creds cannot encrypt here; unseal key kept as a plain 0400 file, $UNSEAL_PLAIN"
 		fi
 	fi
@@ -319,7 +314,7 @@ fi
 # the vault opens. Through Vault's HTTP API on stdin, so the key is on no
 # command line.
 install -d -m 0755 /usr/local/lib/xogta
-cat >/usr/local/lib/xogta/vault-unseal.sh <<'UNSEAL'
+put_file /usr/local/lib/xogta/vault-unseal.sh 0755 <<'UNSEAL'
 #!/bin/sh
 # Written by the custody role. $1: local or manual.
 set -u
@@ -341,7 +336,6 @@ echo "vault is sealed (VAULT_UNSEAL=manual); waiting for an operator: sh estate.
 while sealed; do sleep 5; done
 echo "vault unsealed"
 UNSEAL
-chmod 0755 /usr/local/lib/xogta/vault-unseal.sh
 unseal_cred_line=""
 if [ "$VAULT_UNSEAL" = local ] && [ -s "$UNSEAL_CRED" ]; then
 	unseal_cred_line="LoadCredentialEncrypted=vault-unseal:$UNSEAL_CRED"
@@ -378,6 +372,9 @@ for key in k_index dek; do
 		fail "the database on this host holds cards, and Vault holds no $key. None was made: a new one would give every card a second token, or open none. Restore /var/lib/vault from your backup."
 	vault kv put "secret/tokenization/$key" key="$(rand_hex 32)" >/dev/null
 done
+# Vault's file storage does not sync what it writes. No card is tokenized under a key
+# that a power cut could take.
+sync
 
 # The capability split, as policy. This is the part the code cannot do for
 # itself: the two services must be unable to hold each other's key, and here
@@ -526,8 +523,8 @@ REVEAL_UPSTREAM_CONCURRENCY=${REVEAL_UPSTREAM_CONCURRENCY:-4}
 	fail "REVEAL_UPSTREAM_BATCH ($REVEAL_UPSTREAM_BATCH) exceeds REVEAL_FETCH_MAX ($REVEAL_FETCH_MAX), the gateway's ceiling at vaultsvc"
 reveal_args=""
 if [ -s /etc/xogta/reveal/policy-custody.json ]; then
-	install -o tok -g tok -m 0640 /etc/xogta/reveal/policy-custody.json "$CONF/reveal-policy.json"
-	install -o tok -g tok -m 0644 /etc/xogta/reveal/jwks.json "$CONF/jwks.json"
+	copy_file /etc/xogta/reveal/policy-custody.json "$CONF/reveal-policy.json" 0640 tok:tok
+	copy_file /etc/xogta/reveal/jwks.json "$CONF/jwks.json" 0644 tok:tok
 	write_secret_env /etc/xogta/custody-reveal.env \
 		"REVEAL_UPSTREAM_BATCH=$REVEAL_UPSTREAM_BATCH" "REVEAL_UPSTREAM_CONCURRENCY=$REVEAL_UPSTREAM_CONCURRENCY"
 	reveal_args="-reveal-policy $CONF/reveal-policy.json -reveal-audience ${REVEAL_AUDIENCE:-artio-custody} \\
@@ -547,8 +544,8 @@ if [ -z "${TOKENIZE_STORE_CRED:-}" ] && [ -s "$CONF/tokenize-vault-credential" ]
 	TOKENIZE_STORE_CRED=$(cat "$CONF/tokenize-vault-credential")
 fi
 TOKENIZE_STORE_CRED=${TOKENIZE_STORE_CRED:-$(rand_hex 16)}
-custody_vault_principals "$TOKENIZE_STORE_CRED" "$GATEWAY_VAULT_CRED" "$REVEAL_FETCH_MAX" >"$CONF/vault-principals.json"
-cat >"$CONF/gw-principals.json" <<EOF
+custody_vault_principals "$TOKENIZE_STORE_CRED" "$GATEWAY_VAULT_CRED" "$REVEAL_FETCH_MAX" | put_file "$CONF/vault-principals.json" 0600 tok:tok
+put_file "$CONF/gw-principals.json" 0600 tok:tok <<EOF
 {
   "$CUSTODY_SOURCE_CREDENTIAL": {
     "name": "source-system", "capabilities": ["api:batch-tokenize", "api:tokenize", "api:lookup"],
@@ -558,7 +555,7 @@ cat >"$CONF/gw-principals.json" <<EOF
   }
 }
 EOF
-cat >"$CONF/gw-upstream.json" <<EOF
+put_file "$CONF/gw-upstream.json" 0600 tok:tok <<EOF
 { "tokenize": "unused", "vault": "$GATEWAY_VAULT_CRED" }
 EOF
 # Each credential lives in the one file the service that uses it reads: the
@@ -574,15 +571,7 @@ step "services"
 # read: a variable can be read back from /proc/<pid>/environ, and a command
 # line by anyone who can list processes. The runtime environment file names
 # the DSN files and holds nothing secret.
-custody_put() {
-	(
-		umask 077
-		printf '%s\n' "$2" >"$CONF/.$1.new"
-	)
-	chown tok:tok "$CONF/.$1.new"
-	chmod 0400 "$CONF/.$1.new"
-	mv -f "$CONF/.$1.new" "$CONF/$1"
-}
+custody_put() { printf '%s\n' "$2" | put_file "$CONF/$1" 0400 tok:tok; }
 custody_put hmac-secret-id "$HMAC_SID"
 custody_put vaultsvc-secret-id "$VAULT_SID"
 custody_put tokenize-vault-credential "$TOKENIZE_STORE_CRED"
