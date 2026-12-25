@@ -50,7 +50,7 @@ PY
 meta=$(mktemp)
 trap 'rm -f "$meta"' EXIT
 printf 'fs.cat /buckets/%s\n' "${loc#s3://}" |
-	timeout 60 weed shell -master "$THIS_BIND_IP:$MASTER_PORT" >"$meta" 2>/dev/null || true
+	timeout 60 weed shell -master "127.0.0.1:$MASTER_PORT" >"$meta" 2>/dev/null || true
 python3 - "$meta" "$table" "$want" <<'PY'
 import json, sys
 raw = open(sys.argv[1]).read()

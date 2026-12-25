@@ -480,6 +480,9 @@ jobs:
       # A bucket an earlier install made is not a failure; none at all is.
       - name: the target's bucket is there, or the install fails
         run: release/estate/test/bucket-ready-test.sh
+      # The real store, asked from another host's address.
+      - name: only S3, with credentials, answers for the object store
+        run: sudo release/estate/test/target-ports-test.sh
       # After a restart the tunnel can come up after the database.
       - name: Postgres and a daemon answer on an estate address that comes up late
         run: sudo release/estate/test/boot-address-test.sh

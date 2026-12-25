@@ -14,6 +14,14 @@
   upgrade, and turn the same ones on again.
 
 ### Fixed
+- **Estate installer, security: any host of an estate could read, change and
+  delete everything in the target's object store without a credential**, past
+  S3 and its TLS, through SeaweedFS's filer, master and volume ports. They now
+  listen on the target's loopback only, S3's gRPC port asks for a certificate
+  that only the store holds, and the S3 credentials reach the landing bucket and
+  no other. Hosts outside the estate could not reach these ports. An installed
+  target needs an `install`; docs/ESTATE.md, "The object store, and who reaches
+  it", also says how to close the ports today.
 - Estate installer: **after a restart, a vault's host could come up without its
   standby, and the vault then did not mint until somebody restarted its
   Postgres.** Postgres can start before the WireGuard tunnel or the VLAN

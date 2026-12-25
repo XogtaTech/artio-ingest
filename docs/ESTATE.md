@@ -522,6 +522,41 @@ artio-keyringd and Vault need. On a machine that also runs Docker, Docker's
 detects that and points the containers at `rehearse-proxy.py`, a forward proxy
 on the bridge address that needs no root. `purge` stops it.
 
+## The object store, and who reaches it
+
+On the target's estate address only S3 answers, on port 9000, with TLS and the
+estate's credentials, and its metrics on 9327. The credentials read and write the
+landing bucket and nothing else. SeaweedFS's own parts (master, volume server,
+filer) ask nobody for a credential, so they listen on the target's loopback;
+S3's gRPC port, 19000, cannot be kept there and answers only a certificate that
+the store itself holds.
+
+**On 1.0.0.103 and earlier** those parts listen on the estate address too. Any
+host of the estate can read, change and delete what is in the store without a
+credential, through ports 8888, 9333 and 8080. Hosts outside the estate cannot
+reach them. To upgrade, pause the loads and run, with this release:
+
+    sh estate.sh init && ONLY=<target host> sh estate.sh push
+    ONLY=<target host> sh estate.sh install
+
+It restarts the store once, and S3 is away for about a minute. What is stored
+stays. No other host changes.
+
+To close the ports today, without an upgrade, on the target as root:
+
+    cat >>/etc/nftables.conf <<'EOF'
+    table inet artio_store {
+      chain input {
+        type filter hook input priority -10;
+        iif != lo tcp dport { 8080, 8181, 8888, 9101, 9333, 18080, 18888, 19000, 19333 } drop
+      }
+    }
+    EOF
+    nft -f /etc/nftables.conf
+
+Nothing restarts, and loads go on. The next `install` writes that file again
+without these lines; by then the ports are closed.
+
 ## After a host restarts
 
 Everything the installer sets up comes back by itself, in whatever order the

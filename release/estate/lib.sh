@@ -1227,6 +1227,44 @@ until_ready() {
 	done
 }
 
+# store_internal_tls <directory> <user>: SeaweedFS's parts talk to each other
+# over gRPC, and with this only a program holding this key pair can. S3's gRPC
+# port listens where S3 does, on the estate address, and answered every host
+# there; from this one, any user could make himself an S3 administrator. The CA
+# is made here, signs one certificate and is thrown away: the estate's would
+# not do, because every host of the estate has a certificate from it. "weed"
+# reads the settings from /etc/seaweedfs, "weed shell" as root among them.
+store_internal_tls() {
+	_si_dir=$1
+	if ! openssl verify -CAfile "$_si_dir/ca.crt" "$_si_dir/tls.crt" >/dev/null 2>&1; then
+		install -d -o "$2" -g "$2" -m 0700 "$_si_dir"
+		(
+			umask 077
+			cd "$_si_dir" || exit 1
+			openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 3650 \
+				-subj "/CN=object store internal CA" -keyout ca.key -out ca.crt 2>/dev/null &&
+				openssl req -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes \
+					-subj "/CN=object store internal" -keyout tls.key -out tls.csr 2>/dev/null &&
+				printf 'subjectAltName = IP:127.0.0.1, DNS:localhost\nextendedKeyUsage = serverAuth, clientAuth\n' >tls.ext &&
+				openssl x509 -req -in tls.csr -CA ca.crt -CAkey ca.key -CAcreateserial -days 3650 \
+					-extfile tls.ext -out tls.crt 2>/dev/null
+			rm -f ca.key ca.srl tls.csr tls.ext
+		)
+		openssl verify -CAfile "$_si_dir/ca.crt" "$_si_dir/tls.crt" >/dev/null 2>&1 ||
+			fail "could not make the object store's internal certificate"
+		chown "$2:$2" "$_si_dir"/*
+	fi
+	mkdir -p "${SEAWEEDFS_CONF_DIR:-/etc/seaweedfs}"
+	{
+		printf '# Written by the Artio estate installer: only this host'"'"'s own parts may call each other.\n'
+		printf '[grpc]\nca = "%s/ca.crt"\n' "$_si_dir"
+		for _si_part in master volume filer s3 client; do
+			printf '[grpc.%s]\ncert = "%s/tls.crt"\nkey = "%s/tls.key"\n' "$_si_part" "$_si_dir" "$_si_dir"
+		done
+	} >"${SEAWEEDFS_CONF_DIR:-/etc/seaweedfs}/security.toml"
+	chmod 0644 "${SEAWEEDFS_CONF_DIR:-/etc/seaweedfs}/security.toml"
+}
+
 # bucket_ready <seaweed master> <bucket>: the bucket is there, made now or by an
 # earlier install. "s3.bucket.create" fails for one that exists, so whether it
 # is there is asked of the list, before and after. Through seaweed's own shell
