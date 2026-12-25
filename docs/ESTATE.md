@@ -160,8 +160,9 @@ Change `VERSION` in the inventory, then:
 `install` and `up` ask both hosts of each vault what they hold before they touch any.
 A vault that failed over is installed as it is, with its database where the failover
 put it (a pair that shares one host has to be failed back first). They refuse when a
-host does not answer, when a promote did not finish, and on a vault host that holds
+host does not answer, when the pair is not in order (`rejoin` first), and on a vault host that holds
 nothing while its standby, or `estate-state`, has a vault: see "Losing a vault host".
+An install keeps a standby that follows, and copies one again that does not.
 
 `install` upgrades the Master before the Agents, which Orchestra needs; keep
 that order if you go host by host with `ONLY`. It restarts the vaults, the
@@ -215,11 +216,19 @@ ends.
 The **unseal key** and the **installer's secret_id** are handed to the
 operator: the role writes them to `/run/xogta/vault-handoff.env` (memory),
 and `estate.sh install` moves them to `estate-state/<host>/vault-operator.env`
-(0600) and deletes them from the host. Move a copy of that file to your secure
+(0600) and deletes them from the host. No key is made in a new Vault, and no
+card taken, before it has: an install that is cut before that begins again by itself.
+Move a copy of that file to your secure
 store: it is the only way to unseal the vault if the host loses its own copy,
 and `estate.sh` needs it for every later custody install, which gets it over
 ssh's stdin into `/run/xogta/vault-operator.env` for the length of the
 install only. Nothing under `/etc/xogta` holds either.
+
+An install of v1.10.7 or earlier that was cut before its end could leave Vault in use and
+`vault-operator.env` nowhere. Run `install` again. With `VAULT_UNSEAL=local` the host has
+the unseal key, and the install makes the operator another credential with it. Without the
+key, nobody can open that Vault once it is sealed: while the custody services still run,
+their cards can be read through them and nowhere else, so do not restart the host.
 
 What happens after a restart is `VAULT_UNSEAL` in the inventory:
 
@@ -283,6 +292,13 @@ needs, and with keys in files the first two cells are yours to back up, the way
 an HSM partition would be. After a key rotation, run `check`, which takes a new one.
 A copy that differs from the last is kept beside it, by the time it was replaced, and
 a copy is never replaced by one of another vault.
+
+An install makes a key only for a vault without rows. When there are rows and the key
+is missing, or the database cannot be asked, it makes none and says what to restore.
+`XOGTA_VAULT_RESET=yes` is refused beside cards for the same reason. A KEK file that is
+there and empty is what a power cut left on a host installed by v1.10.7 or earlier: the
+install names it, and says how to put a copy back or to begin with an empty vault.
+
 
 ## Disks
 
@@ -409,6 +425,10 @@ changing its checksums with it. `release/estate/test/pinned-downloads-test.sh`
 checks that no role pipes a download into a shell and that `fetch_pinned`
 refuses a mismatch; with `--online` it also fetches every pinned file and
 compares it with the committed sha256.
+
+What these programs send home by themselves is off: SeaweedFS's cluster
+statistics, and Grafana's usage reports, update checks and plugin downloads.
+Updates come with a release of this installer or your distribution's.
 
 ## Kafka on a source host
 
@@ -548,6 +568,86 @@ artio-keyringd and Vault need. On a machine that also runs Docker, Docker's
 detects that and points the containers at `rehearse-proxy.py`, a forward proxy
 on the bridge address that needs no root. `purge` stops it.
 
+## The object store, and who reaches it
+
+On the target's estate address S3 answers, on port 9000, with TLS and the
+estate's credentials; they read and write the landing bucket and nothing else.
+Its metrics, on 9327, answer the orchestra host. SeaweedFS's own parts (master,
+volume server, filer) ask nobody who he is, so they are on the target's loopback,
+and there only root and the store's own user reach them: the store's unit loads
+that firewall rule before it starts, and does not start without it. It is loaded
+again every minute. If something had taken it away while the store ran (`nft
+flush ruleset`, say), `estate.sh status` says so and when, and the next
+install of the target looks through the store as below. S3's gRPC
+port, 19000, cannot be kept on loopback and answers only a certificate that the
+store itself holds.
+
+**On 1.0.0.103 and earlier** those parts were open to every host of the estate and
+to every user of the target. Whoever used them could read, change and delete what
+is in the store without a credential, and make an S3 administrator who outlives
+the upgrade. Hosts outside the estate could not reach them.
+
+To upgrade, pause the loads and run, with this release:
+
+    sh estate.sh init && ONLY=<target host> sh estate.sh push
+    ONLY=<target host> sh estate.sh install
+
+Before S3 answers again, the install empties the store's own settings (`/etc` in
+its filer), whatever is in them: identities, policies, groups, roles, mounts. Only
+the key that encrypts objects at rest, `/etc/s3/sse_kek`, stays, if there is one.
+Policies, lifecycles, ownership controls and CORS rules on buckets go too, every
+bucket is set to ignore public ACLs, on itself and on its objects, and the store
+gets a new signing key. What the installer did not write is kept, printed by name
+and logged in `/var/log/xogta/object-store.log` on the target. Then the store has to
+answer that nothing else is left. If it does not, the install fails and the store
+stays stopped, after a restart of the host too, until an install goes through.
+S3 is away for one to two minutes, once. What is stored stays.
+
+If something was set aside that you put there, put it back as root on the target,
+under the path the log gives:
+
+    printf 'fs.mv /set-aside-<time>/iam/identities/<name>.json /etc/iam/identities/<name>.json\n' |
+      weed shell -master 127.0.0.1:9333
+
+A bucket's policy is a file under `/srv/target/conf/set-aside/<time>`, for the S3
+API. Later installs leave what is there alone.
+
+**If your estate ran with these ports open,** treat what is in the store as
+possibly read and possibly changed: load again what you can, from the sources.
+If something was set aside that nobody can explain, somebody had access. Either
+way renew the S3 credentials, which every source host uses. It is a step of its
+own, because a source that misses it is refused until it has had its install:
+
+    sh estate.sh pause
+    sh estate.sh renew-store-credentials     # prints the next line, with your hosts
+    ONLY="<target> <sources>" sh estate.sh push && ONLY="<target> <sources>" sh estate.sh install
+    sh estate.sh resume
+
+**Today, without an upgrade,** on the target as root, close the ports:
+
+    cat >>/etc/nftables.conf <<'EOF'
+    table inet artio_store {
+      chain estate {
+        type filter hook input priority -10;
+        iif != lo tcp dport { 8080, 8181, 8888, 9101, 9333, 18080, 18888, 19000, 19333 } drop
+      }
+      chain local {
+        type filter hook output priority 0;
+        oif lo tcp dport { 8080, 8181, 8888, 9101, 9333, 18080, 18888, 19000, 19333 } meta skuid != { root, seaweed } reject
+      }
+    }
+    EOF
+    nft -f /etc/nftables.conf
+
+Nothing restarts, and loads go on. Then look for what is not the installer's:
+
+    a=$(sed -n 's/^THIS_BIND_IP=//p' /etc/xogta/estate.conf)
+    printf 'fs.tree /etc\n' | weed shell -master "$a:9333"
+    printf 'fs.meta.cat /buckets/landing\n' | weed shell -master "$a:9333" | grep s3-bucket
+
+The first should show `iam` with `sts_signing_key` in it and nothing else; the
+second nothing at all. The upgrade takes away whatever else there is.
+
 ## After a host restarts
 
 Everything the installer sets up comes back by itself, in whatever order the
@@ -574,75 +674,118 @@ After a failover the primary is on the standby host, as
 `postgresql@17-keyring_standby` or `postgresql@17-custody_standby`. To make it
 last, run this release's `estate.sh init` and `push`. They restart nothing.
 
+## After a full disk
+
+Make room, and most of it comes back by itself. On the orchestra host k3s ends
+its pods while the disk is full, and starts them again some minutes after there
+is room; until then jobs are not started and the Master's API does not answer.
+Then ask:
+
+    sh estate.sh status
+    sh estate.sh verify
+
+`status` may count pods that k3s ended; the next `install` of that host clears
+them. A `push` or `install` that was under way is run again, from the start.
+Before you restart a custody host, see that its Vault has written its key ring
+again. It does so every ten minutes, keeps the last whole file when it cannot,
+and says `failed to persist keyring` in its journal:
+
+    journalctl -u vault --since "1 hour ago" | grep -i keyring
+    stat -c %y /var/lib/vault/core/_keyring     # after the disk had room again
+
 ## Failing a vault over
 
-When a vault's Postgres primary is lost, one command moves the vault onto its
-standby:
+A vault's database is a pair: a primary, and a standby that confirms every new person or
+card. When the primary is lost, one command moves the vault onto its standby:
 
     sh estate.sh promote custody      # or keyring
-    sh estate.sh replication custody  # pg_stat_replication on the new primary
+    sh estate.sh replication custody  # pg_stat_replication on the primary
 
-It stops the vault's services that hold no key and holds the ones that do,
-`artio-keyringd` and custody's `vaultsvc`, where they are: frozen, so nothing
-writes while the database changes hands. It fences the old primary, promotes the standby
-(which then serves the estate certificate and admits the vault host's
-application role over TLS), rebuilds the old primary as the new synchronous
-standby from a fresh base backup, points the services' DSN files at the new
-primary and waits for them to be ready. The two held services read their DSN file
-again and go on with the keys they opened at start: a failover asks nothing for a
-key, so it works while the KMS that keeps them, or custody's own Vault, is down. Both vaults refuse to mint without a
-synchronous standby, so minting resumes once the rebuild is synchronous.
-Running the same command again fails back. Just before the standby is promoted,
-the vault host is told which side is becoming the primary
-(`/etc/xogta/promote-<vault>`), and the note is removed when the services have said
-that they moved and are ready. If a promote stops in between (the network goes, or
-the rebuild fails), the vault's services stay held or stopped and the command says
-so. Run it again and it finishes that failover before anything else; it never
-reverses it. A pair that does not match the vault's DSN files with no such note is
-not guessed at: `promote` refuses until told which side is to be the primary, with
-`--to=<cluster>`.
+It shows that the standby can take over, stops the vault's services and the old primary,
+asks that one again whether it has anything more, promotes the standby, makes the old
+primary its synchronous standby, points the services at the new primary, and waits for them
+to be ready. If the promotion fails, the old primary and the services run again. The vault takes
+nobody new until the new standby is synchronous. The same command fails back.
 
-Only a service that has started is held. One that is still starting has no key yet;
-it is stopped, and started on the new primary.
+The two services that hold a key, `artio-keyringd` and custody's `vaultsvc`, are held and not
+stopped: frozen, so nothing writes while the database changes hands. They then read their DSN
+file again and go on with the keys they opened at start. A failover asks nothing for a key, so it
+works while the KMS that keeps them, or custody's own Vault, is down. One that is still starting
+has no key yet; it is stopped, and started on the new primary. A vault installed by v1.10.7 or
+earlier cannot follow its database: there every service is stopped and started, until an install
+of this release.
 
-A vault installed by v1.10.7 or earlier cannot follow its database. There
-`promote` stops and starts every service, as it did; an install of this release
-changes that.
+**`verify` says whose vault it is, and what to run.** `install`, `promote`, `rejoin` and
+`verify` read it from both sides' files, up or down, and from no note of an earlier run. So
+one that was cut short needs nothing special:
 
-**Fencing fails closed.** After stopping the services and the old primary's
-cluster, `promote` checks on that host that the services are inactive and the
-cluster is down: no live postmaster, no postgres process left in its data
-directory, nothing answering on its port. Nothing is promoted until that check
-passes. If it fails and the old primary is still serving, the services are
-started again against it and the vault is as it was; the standby stays a
-standby.
+    sh estate.sh rejoin custody
 
-**An unreachable old primary is refused.** A host that does not answer SSH may
-still be accepting writes, and promoting beside it would leave two primaries.
-`promote` changes nothing and says so. Fence the host by other means — power it
-off, or cut it from the network — and then state which:
+puts a pair in order whatever broke it: it starts what is stopped, copies a standby again
+that does not follow, finishes a promote, and makes a primary that came back after its
+standby was promoted a standby. What each command does in every state is in
+`release/estate/test/pair-states.txt`, which is also what the test runs.
+
+**No row is given up by itself.** If each side has commits that the other lacks, or that
+cannot be told, every command stops before it changes anything and says what each has: how
+many commits, from when to when, how many rows in which table. You decide which is the
+vault's, and set the other's directory aside as the message says. That can happen when the
+primary's host loses power in the middle of a load: it can have commits that it never
+sent. Nobody was told that those were done, unless the synchronous setting had been taken away or
+that host came back from an older image.
+
+**Fencing fails closed.** After stopping the services and the old primary, `promote` checks
+that the services are inactive and the cluster is down: no live postmaster, no postgres
+process left in its data directory, nothing answering on its port. Nothing is promoted
+until that check passes.
+
+**An unreachable old primary is refused.** A host that does not answer SSH may still be
+accepting writes, and promoting beside it would leave two primaries. `promote` changes
+nothing, and says of when the standby's last row is. Fence the host by other means — power
+it off, or cut it from the network — and then state which:
 
     sh estate.sh promote custody --old-primary-is-down=powered-off   # or =isolated
 
 The statement, the time and the operator's user name are appended to
-`estate-state/fence-audit.log` before anything changes. The standby is then
-promoted without a standby of its own, so the vault does not mint (custody's
-tokenizer does not start) until one attaches. When the old host is back — it
-may come up as a primary, and it is the stale one — rebuild it as the standby
-of the side the vault's DSN files name:
+`estate-state/fence-audit.log` before anything changes. The vault then has no standby and
+takes nobody new until the host is back and `rejoin` has run. The services and custody's
+HashiCorp Vault live on the vault host, so while that one is down the vault does not
+answer at all ("Losing a vault host", below).
 
-    sh estate.sh rejoin custody
+**`--to=<cluster>`** says which side becomes the primary when nothing else does: two
+standbys, or two primaries that both have everything. It is refused for a side that lacks something.
 
-`rejoin` fences that side with the same check, rebuilds it, waits for it to be
-synchronous, restarts the services and records itself in the same log. The
-override is only accepted for an old primary that cannot be reached; one that
-answers is fenced by stopping it.
+### Copies that are left
 
-The vault services and custody's HashiCorp Vault live on the vault host, so
-this covers the loss of the vault's database, not of the vault host itself, which
-is the next section.
-The rebuild copies the whole database, and the old primary's data directory
-is kept beside it as `<cluster>.stale-<time>`; budget the disk for both.
+Where a side is copied again, its old data directory is set aside as
+`<cluster>.stale-<time>`; budget the disk for both. It can hold the wrapped key of a person
+erased since, beside the KEKs that open it, or a card under a DEK given up since. So it is
+removed as soon as the vault has shown that it works and the copy that it holds nothing the
+vault lacks: it was shut down cleanly, its log is the vault's, and it committed nothing after
+that. If any of that cannot be shown it stays, and `verify` and `status` list it. **An erasure
+is not complete while such a copy exists.**
+
+    sh estate.sh discard-copies keyring                    # those that hold nothing
+    sh estate.sh discard-copies keyring <directory>        # this one, whatever it holds
+
+After an ordinary promote, `rejoin` or install there is none. After a crash there usually
+is one, as its log does not end cleanly. Releases before 1.0.0.104 never removed any:
+they are listed too, and go only with this command. Each removal is written to `fence-audit.log`
+first. Deleting a file does not prove that an SSD has erased its blocks; an encrypted disk whose
+key is destroyed does.
+
+### A vault host brought back from an older image
+
+Its database has less than its standby, and may take rows of its own at once. **Take such a
+host off the network, or stop the standby, before it boots.** Then run `verify`:
+
+- The host has taken nothing since: `promote` makes the standby the primary, and the
+  older one a copy of it.
+- Both took rows: a person decides, as above.
+- **"URGENT ... has lost the log it would need to start again"**: the older primary wrote
+  over it. The standby still answers with all its rows, and only as long as it runs. Do not
+  stop or restart it, nor its host. The message has the commands to stop the vault's services and
+  to save its rows to a file. Do that first, and ask for help before anything else.
 
 An install over a failed-over estate leaves the database where it is. The
 promoted cluster stays the primary, and is never dropped for a base backup.
@@ -669,15 +812,26 @@ to put back from your own backup before the install: the KEKs into
 restored; the tokenize service reads the index again from the database at its first
 start.
 
-A vault host that comes back from an older image has less than its standby. `install`
-says that the standby is ahead of it, or does not follow it, and leaves the standby as
-it is. `estate.sh promote <vault>` makes the standby the primary, and rebuilds
-the older one from it. What was written to the older one since it came back is then only
-in its `.stale-<time>` directory.
-
 An install by v1.10.7 or earlier did replace such a database. What it replaced is still
-on the standby host, beside the new one, as
-`/srv/pg/postgresql/<version>/<vault>_standby.stale-<time>`. Do not delete it.
+on that host, beside the new one, as
+`/srv/pg/postgresql/<version>/<vault>_standby.stale-<time>`. `discard-copies` says what it
+may hold. Do not name it for removal before you know that you need nothing of it.
+
+### Rotating custody's keys on an estate
+
+The steps are in artio-custody's README, "Rotation". On an estate, three things come with them:
+
+- **The units name the versions in use**, from the first install on: `-key-version` of
+  `xogta-tok-hmacsvc`, `-dek-versions` of `xogta-tok-vaultsvc` when there is more than one. Change them at
+  the step that says so, with `systemctl edit --full <unit>`, and restart that service. An
+  install keeps what they say. `-key-version` stays at the old version until `rotate swap`,
+  and is the new one after it.
+- **Run `sync` on the custody host after a new `k_index` or DEK is written to Vault**, and
+  before anything is built or sealed under it. Vault's file storage does not sync what it
+  writes, and a power cut could take a key that cards already need.
+- An install that finds several versions of `k_index` and no `-key-version` in the unit takes
+  the one hmacsvc has logged at each start. If it logged two, the install stops:
+  give the right one as `K_INDEX_VERSION=<number>` on that host's line in the inventory.
 
 ## Keys in a KMS
 
@@ -873,6 +1027,10 @@ vaultsvc when the batch exceeds it. `rehearse-lxd.sh smoke` ends with a sample r
 of the first source's table on the target.
 
 ## Erasing a person
+
+An erasure covers the running pair. Copies made before it, such as backups, disk images and
+the data directories that a failover can leave, are covered only when they are gone:
+`estate.sh verify` lists those on the vault's hosts ("Copies that are left", above).
 
 Erasure, identity links, key rotation and investigations need a capability
 beside the API token, so that a source host, which holds the token, cannot

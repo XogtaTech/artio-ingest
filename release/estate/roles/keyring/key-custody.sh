@@ -132,8 +132,8 @@ move )
 	id=$(vault_db "$SECRETS/dsn" "SELECT vault_id FROM vault_state")
 	[ -n "$id" ] && [ -n "$version" ] || fail "could not read this vault's id or its KEK version"
 	wrap() { # wrap <kind> <version>: hex on stdin, wrapped on stdout
-		# shellcheck disable=SC2046,SC2086 # one VAR=value, and one flag, to a word
-		env $(kms_env "$CUSTODIAN") "$BIN/artio-keyringd" $args -wrap-kek "$1" -kek-version "$2" -vault-id "$id" ||
+		# shellcheck disable=SC2086 # one flag to a word
+		with_kms "$CUSTODIAN" "$BIN/artio-keyringd" $args -wrap-kek "$1" -kek-version "$2" -vault-id "$id" ||
 			fail "wrapping the $1 KEK version $2"
 	}
 	# What an earlier try left when its host went down under it.
@@ -228,7 +228,7 @@ forget )
 	match || fail "the wrapped KEKs are not proved to be the hex ones; the hex files stay"
 	sync
 	for k in $hex; do shred -u "/etc/xogta/keyring/$k"; done
-	sed -i '/^ARTIO_KEYRING_KEK/d' /etc/xogta/keyring.env # it named them
+	edit_file /etc/xogta/keyring.env '/^ARTIO_KEYRING_KEK/d' # it named them
 	say "destroyed on this host: $hex"
 	warn "a disk or an image that held them may still hold them, and so does every backup of $SECRETS. Destroy those, or rotate the KEKs" ;;
 state )

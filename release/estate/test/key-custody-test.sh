@@ -16,9 +16,15 @@ cat >"$T/bin/ssh" <<'SSH'
 #!/bin/sh
 cat >/dev/null
 for a in "$@"; do last=$a; case $a in root@*) host=${a#root@} ;; esac; done
-act=$(printf '%s\n' "$last" | sed -n 's/^env ACT=\([a-z]*\).*/\1/p')
+act=$(printf '%s\n' "$last" | sed -n 's/^env .*ACT=\([a-z]*\).*/\1/p')
 case $act in
-	state ) cat "$FAKE/state-$host"; exit ;;
+	facts ) # as pg_facts says it, of a pair in order
+		is=$(cat "$FAKE/state-$host"); up=yes; [ "$is" != down ] || { is=standby up=no; }
+		printf 'kind=%s\nup=%s\nsys=1\nseg=16777216\ntl=1\nend=0/3000100\ndid=0/3000100\nhist=\nlast=now\nlog=ok\nstartable=yes\nfollows=streaming\n' "$is" "$up"
+		[ "$host" != vaulthost ] || echo dsn=localhost:5432
+		exit ;;
+	sums ) printf '2 aa\n3 bb\nmark\n'; exit ;;
+	tail ) echo commits=0; exit ;;
 	fingerprint ) cat "$FAKE/rows-$host"; exit ;;
 esac
 case $last in

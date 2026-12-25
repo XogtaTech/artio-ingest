@@ -35,6 +35,9 @@
 #   sh estate.sh resume    let the jobs that pause stopped start again
 #   sh estate.sh api <method> <path> [json file]
 #                          call the Orchestra Master's API (see "agents" below)
+#   sh estate.sh renew-store-credentials
+#                          new S3 credentials for the object store; it names the
+#                          hosts to push and install for them
 #   sh estate.sh signed-bundle <host> <run id>
 #                          one run's signed evidence bundle, on stdout
 #
@@ -365,6 +368,20 @@ role_secret_names() {
 	done | sort -u
 }
 
+# on_disk <path>...: what this machine keeps for the estate, on its disk and not only on
+# its way there. On a Mac sync does not wait for the drive, and F_FULLFSYNC does.
+on_disk() {
+	if [ "$(uname)" = Darwin ] && command -v python3 >/dev/null 2>&1; then
+		python3 -c 'import fcntl, os, sys
+for p in sys.argv[1:]:
+    fd = os.open(p, os.O_RDONLY)
+    fcntl.fcntl(fd, fcntl.F_FULLFSYNC)
+    os.close(fd)' "$@"
+	else
+		sync "$@"
+	fi
+}
+
 # write_host_secrets: $STATE/<name>/secrets.env, the lines of the estate's
 # secrets.env that this host's roles use. Rewritten on every init, so a host
 # whose roles change gets the new set on its next push.
@@ -642,7 +659,8 @@ write_prometheus_config() {
 			printf '      - targets: ["%s:9327"]\n' "$tgt"
 		fi
 	} >"$STATE/prometheus.yml"
-	sync # the keys and certificates made here are the only ones
+	# The keys and certificates made here are the only ones.
+	on_disk "$STATE"/* "$STATE"/*/* "$STATE"
 }
 
 # ---------------------------------------------------------------------- push
@@ -680,7 +698,7 @@ push_host() {
 	# lib.sh's address_before_interface, for a host installed by a release
 	# without it: this restarts nothing, and an install restarts the database.
 	ssh "$SSH_USER@$public" "printf '# Written by the Artio estate installer: listen on the estate address before its interface is up.\nnet.ipv4.ip_nonlocal_bind = 1\n' \
-		>/etc/sysctl.d/62-xogta-address.conf && sysctl -q -w net.ipv4.ip_nonlocal_bind=1" ||
+		>/etc/xogta/.62-xogta-address.new && sync /etc/xogta/.62-xogta-address.new && mv -f /etc/xogta/.62-xogta-address.new /etc/sysctl.d/62-xogta-address.conf && sysctl -q -w net.ipv4.ip_nonlocal_bind=1" ||
 		fail "$name: net.ipv4.ip_nonlocal_bind cannot be set; after a restart its services would miss the estate address"
 	ssh "$SSH_USER@$public" "chmod 600 /etc/xogta/secrets.env /etc/xogta/tls/host.key; \
 		[ -f /etc/xogta/wg.key ] && chmod 600 /etc/xogta/wg.key; sync"
@@ -747,10 +765,13 @@ install_one() {
 		# gone at reboot), and the remote command removes it however the
 		# install ends. Every other role gets nothing on stdin.
 		opfile=/dev/null
-		prelude=""
+		prelude="" collector=""
 		if [ "$role" = custody ]; then
 			[ -r "$STATE/$name/vault-operator.env" ] && opfile="$STATE/$name/vault-operator.env"
 			prelude="install -d -m 0700 /run/xogta && (umask 077; cat >/run/xogta/vault-operator.env) &&"
+			# A Vault made in this install waits for its key to be taken before it is used.
+			(while :; do sleep 5; collect_vault_handoff "$name" "$public" quiet; done) &
+			collector=$!
 		fi
 		# The exit status is written to a file because it would otherwise be
 		# lost to the pipe: sed's status is the pipeline's, so a role that
@@ -763,10 +784,29 @@ install_one() {
 				 --checksums /opt/xogta/release/SHA256SUMS; rc=\$?; \
 				 rm -f /run/xogta/vault-operator.env; sync; exit \$rc" <"$opfile" 2>&1 || rc=$?
 			echo "$rc" >"$STATE/.install-rc.$name.$role"
-		} | sed "s/^/[$name $role] /"
+		} | tee "$STATE/.install-log.$name.$role" | sed "s/^/[$name $role] /"
 		# Collected even when the install failed: a Vault initialised by a
 		# run that then stopped has its only unseal key in the handoff.
-		if [ "$role" = custody ]; then collect_vault_handoff "$name" "$public"; fi
+		if [ -n "$collector" ]; then
+			kill "$collector" 2>/dev/null || true
+			wait "$collector" 2>/dev/null || true
+			# What opens a Vault that is in use is with nobody else: not a warning.
+			collect_vault_handoff "$name" "$public" || echo 1 >"$STATE/.install-rc.$name.$role"
+		fi
+		[ "$(cat "$STATE/.install-rc.$name.$role")" = 0 ] || tell_other "$name" "$role"
+	done
+}
+
+# tell_other <name> <role>: the two halves of a vault wait for each other. When one has
+# failed, the other is told, and does not wait its ten minutes for it.
+tell_other() {
+	for v in keyring custody; do
+		[ -n "$(role_addr "$v")" ] || continue
+		(
+			promote_sides "$v"
+			case $2 in "$v" ) [ "$A_NAME" = "$1" ] && to=$B_PUB ;; standby ) [ "$B_NAME" = "$1" ] && to=$A_PUB ;; * ) false ;; esac || exit 0
+			ssh "$SSH_USER@$to" "mkdir -p /run/xogta && echo 'the $2 role on $1 failed, and this one waits for it; see its output' >/run/xogta/failed-$v" </dev/null
+		) || true
 	done
 }
 
@@ -776,7 +816,8 @@ install_one() {
 # $STATE/<name>/vault-operator.env, and removed from the host.
 collect_vault_handoff() {
 	h=/run/xogta/vault-handoff.env
-	ssh "$SSH_USER@$public" "test -s $h" 2>/dev/null || return 0
+	# It is whole when it has the installer's credential, which comes last.
+	ssh "$SSH_USER@$public" "test -s $h && { [ -z '${3:-}' ] || grep -q VAULT_INSTALLER_SECRET_ID $h; }" 2>/dev/null || return 0
 	kept="$STATE/$1/vault-operator.env"
 	if ! (
 		umask 077
@@ -793,14 +834,14 @@ collect_vault_handoff() {
 		grep -q '^VAULT_UNSEAL_KEY=' "$kept.new" && grep -q '^VAULT_INSTALLER_SECRET_ID=' "$kept.new"
 	); then
 		rm -f "$kept.handoff" "$kept.new"
-		warn "$1: could not collect $h; it is still on the host. Copy it to $kept before the host restarts"
-		return 0
+		warn "$1: could not collect $h, which has the only unseal key of its Vault and is in memory there. Do not restart that host. Copy the file to $kept, and run the install again"
+		return 1
 	fi
 	# On this machine's disk before the host's copy goes: there is no other.
-	sync "$kept.new"
+	on_disk "$kept.new"
 	mv -f "$kept.new" "$kept"
 	rm -f "$kept.handoff"
-	sync "$STATE/$1"
+	on_disk "$STATE/$1"
 	ssh "$SSH_USER@$public" "rm -f $h" || true
 	say "[$1 custody] Vault's unseal key and installer credential are in $kept."
 	say "[$1 custody] Move a copy to your secure store: without the key nobody can unseal this vault."
@@ -822,65 +863,48 @@ install_lines() {
 	hosts_lines | awk -v only=" $ONLY " 'index(only, " " $1 " ")'
 }
 
-# vault_data <public> <cluster>: what a host holds of a vault, by its files, so a
-# database that is down counts: none, primary or standby. A clone of ours that was cut
-# short is none (pg_unfinished in lib.sh). Nothing when the host does not say, or
-# cannot: a cluster whose files are not there, one of another Postgres version than the
-# estate's, or two of the name.
-# shellcheck disable=SC2016 # expanded on the host
-VAULT_DATA='
-	command -v pg_lsclusters >/dev/null 2>&1 || { echo none; exit; }
-	PG_VERSION=; [ ! -r /etc/xogta/estate.conf ] || . /etc/xogta/estate.conf
-	list=$(pg_lsclusters -h | awk -v c="$1" "\$2 == c { print \$1, \$6 }")
-	[ -n "$list" ] || { echo none; exit; }
-	[ "$(printf "%s\n" "$list" | wc -l)" -eq 1 ] && [ "${list%% *}" = "${PG_VERSION:-17}" ] || exit 1
-	d=${list#* }
-	[ -d "$d" ] || exit 1
-	if [ -e "/etc/xogta/cloning-$1" ]; then
-		[ -e "$d/global/pg_control" ] || { echo none; exit; }
-		theirs=$(for o in "$d"/base/*; do echo "${o##*/}"; done | awk "/^[0-9]+\$/ && \$1 >= 16384" | head -n 1)
-		[ -n "$theirs" ] || { echo none; exit; }
-	fi
-	[ -e "$d/PG_VERSION" ] || exit 1
-	if [ -e "$d/standby.signal" ]; then echo standby; else echo primary; fi
-'
-vault_data() {
-	printf '%s' "$VAULT_DATA" | ssh -o StrictHostKeyChecking=accept-new -o ConnectTimeout=10 "$SSH_USER@$1" "sh -s $2" 2>/dev/null
-}
-
 # vaults_in_place: ends an install that would put a vault's database at risk, before
-# any host is touched. An install makes the vault host's cluster the primary and
-# clones the standby from it, so it is for a pair that is that way round, for hosts
-# that hold nothing yet, and for a vault host that says its database is on the other
-# one: after a failover, or a restore. Those go in $following: there the vault host's
-# cluster is the standby, and it is the other side that waits for it.
+# any host is touched. An install makes the vault host's cluster the primary and its
+# standby a copy of it, so it is for a pair that is that way round, or for hosts that hold
+# nothing yet. And for a vault whose services use a primary on the other host, after a
+# failover or a restore. Those go in $following: there the vault host's cluster is the
+# standby, and it is the other side that waits for it.
 vaults_in_place() {
 	following=""
 	for v in keyring custody; do
 		[ -n "$(role_addr "$v")" ] || continue
 		promote_sides "$v"
 		[ -n "$(install_lines | awk -v a="$A_NAME" -v b="$B_NAME" '$1 == a || $1 == b')" ] || continue
-		a=$(vault_data "$A_PUB" "$A_CL") || a=""
-		b=$(vault_data "$B_PUB" "$B_CL") || b=""
-		there=$(ssh "$SSH_USER@$A_PUB" "sed -n 's#.*@\([^/@]*\)/.*#\1#p' ${DSN_FILES%% *} 2>/dev/null" </dev/null 2>/dev/null) || there=""
-		[ "$B_PUB" = "$A_PUB" ] || [ "$there" != "$B_IP:$B_PORT" ] || there=B
-		case ${a:-unknown}/${b:-unknown} in
-			none/none )
+		pair_state "$v"
+		case $CAN in
+			new )
 				kept=$(find "$STATE/$A_NAME" -maxdepth 1 -name "copy-$v*" 2>/dev/null | sort | tail -n 1)
-				[ -z "$kept" ] ||
+				[ -z "$kept" ] || [ "$(of A opened)" = no ] ||
 					fail "$v: $A_NAME holds no vault, and $kept is of one it had. Nothing has been installed. If that vault is to come back, its database has to: bring $B_NAME back, or see docs/ESTATE.md. For a new vault, move every $STATE/$A_NAME/copy-$v* away" ;;
-			primary/none | primary/standby ) ;;
-			standby/primary | none/primary )
-				if [ "$there" = B ]; then following="$following $v"
-				elif [ "$a" = none ]; then
-					fail "$v: $A_NAME holds no vault and $B_NAME is the primary of one. Nothing has been installed: an install would put an empty vault in its place. Run estate.sh restore $v, and then this again"
-				else
-					fail "$v: $B_NAME is the primary, and the vault on $A_NAME uses ${there:-no database}. Nothing has been installed. Run estate.sh promote $v first"
+			*settle* | ok* )
+				if [ "$V" = B ] && [ "$USED" = B ] && [ "$A_IS" != primary ] && [ "$(of B up)" = yes ] && [ "$B_PUB" != "$A_PUB" ]; then
+					following="$following $v"
+				elif [ "$V" = B ] && [ "$B_PUB" = "$A_PUB" ]; then
+					case $CAN in ok* ) d_first="" ;; * ) d_first="estate.sh rejoin $v, then " ;; esac
+					fail "$v: the vault failed over to $B_CL, which shares its host. Nothing has been installed. Run ${d_first}estate.sh promote $v to fail back, and then this again"
+				elif [ "$V" = B ] || [ "$B_IS" = primary ] || [ "$USED" != A ]; then
+					fail "$v: $SAY. Nothing has been installed. Run estate.sh rejoin $v, and then this again"
 				fi ;;
-			*unknown* ) fail "$v: $([ -n "$a" ] && echo "$B_NAME" || echo "$A_NAME") does not say what it holds of the vault. Nothing has been installed: it may hold the vault's primary. Bring it up, with its disks mounted and one cluster of that name, or leave $A_NAME and $B_NAME out with ONLY" ;;
-			none/standby ) fail "$v: $A_NAME holds no vault and $B_NAME is the standby of one. Nothing has been installed: an install would put an empty vault in its place. Run estate.sh promote $v --old-primary-is-down=powered-off, then estate.sh restore $v, and then this again" ;;
-			* ) fail "$v: $A_NAME holds a $a and $B_NAME a $b. Nothing has been installed. Run estate.sh promote $v, or rejoin, first" ;;
+			* ) fail "$v: $SAY. Nothing has been installed. $WAY$([ "$LOOK$CAN" != yes ] && [ "$CAN" != forced ] || echo ". To install the rest of the estate without this vault, leave $A_NAME and $B_NAME out with ONLY")" ;;
 		esac
+	done
+}
+# vaults_begin: what an install that never opened a vault left on its standby's host goes.
+vaults_begin() {
+	for v in keyring custody; do
+		[ -n "$(role_addr "$v")" ] || continue
+		promote_sides "$v"
+		[ -n "$(install_lines | awk -v a="$A_NAME" -v b="$B_NAME" '$1 == a || $1 == b')" ] || continue
+		for h_ in "$A_PUB" "$B_PUB"; do ssh -o StrictHostKeyChecking=accept-new "$SSH_USER@$h_" "rm -f /run/xogta/failed-$v" </dev/null || true; done
+		pair_state "$v"
+		[ "$CAN" = new ] && [ "$B_IS" != none ] || continue
+		case $v in keyring ) d_t="subject retained_copy" ;; * ) d_t="vault pan_index" ;; esac
+		side B ACT=clear DB="$DB" TABLES="'$d_t'" || fail "$v: $B_NAME was not cleared"
 	done
 }
 
@@ -888,7 +912,9 @@ cmd_install() {
 	load_inventory
 	known_hosts_prime
 	vaults_in_place
-	rm -f "$STATE"/.install-rc.*
+	vaults_begin
+	rm -f "$STATE"/.install-rc.* "$STATE"/.install-log.*
+	began=$(date -u +%Y%m%dT%H%M%SZ)
 
 	# A vault primary waits for its standby to attach, and the standby waits
 	# for the primary to be listening. They are installed together, in the
@@ -975,8 +1001,27 @@ cmd_install() {
 	rm -f "$STATE/.install.pids"
 	failed=$(install_failed)
 	rm -f "$STATE"/.install-rc.*
+	# What replaced standbys left goes, or is named, once the vaults have shown they work.
+	if [ -z "$failed" ]; then
+		for v in keyring custody; do
+			[ -n "$(role_addr "$v")" ] || continue
+			promote_sides "$v"
+			[ -n "$(install_lines | awk -v a="$A_NAME" -v b="$B_NAME" '$1 == a || $1 == b')" ] || continue
+			pair_state "$v"
+			case $CAN in ok* ) N=$V; copies_after "$began" ;; * ) warn "$v: $SAY. $WAY" ;; esac
+		done
+	fi
 	if [ -z "$failed" ] && [ -n "$(install_lines | awk '$2 ~ /(^|,)(agent|orchestra)(,|$)/')" ]; then register_agents; fi
-	[ -z "$failed" ] || fail "install failed on:$failed (host.role; see the output above)"
+	if [ -n "$failed" ]; then
+		# The last thing said is why: what each of them ended with.
+		for f in $failed; do
+			printf '\n== %s failed\n' "$f" >&2
+			grep -v '^[[:space:]]*$' "$STATE/.install-log.$f" | tail -n 4 | sed 's/^/   /' >&2
+		done
+		rm -f "$STATE"/.install-log.*
+		fail "install failed on:$failed (host.role; above is how each of them ended)"
+	fi
+	rm -f "$STATE"/.install-log.*
 	say "every role installed"
 }
 
@@ -1246,6 +1291,26 @@ cmd_pause() {
 	[ -n "$cp_names" ] || fail "$1: no host here has the agent role"
 	# shellcheck disable=SC2086 # host names, one argument each
 	orchestra_jobs "$1" $cp_names || fail "$1 did not finish; run it again"
+}
+
+# cmd_renew_store: new S3 credentials, here. Every host that uses them, the
+# target and the sources, gets them with a push and an install, and one that
+# has not had its install yet is refused by the store. So it is not part of an
+# upgrade: a source that is down that day would come back to loads that fail.
+cmd_renew_store() {
+	load_inventory
+	[ -n "$(role_addr target)" ] || fail "no host has the target role: there is no object store"
+	[ -r "$STATE/secrets.env" ] || fail "no $STATE/secrets.env; run: sh estate.sh init"
+	(
+		umask 077
+		grep -v '^S3_ACCESS_KEY=\|^S3_SECRET_KEY=' "$STATE/secrets.env"
+		printf 'S3_ACCESS_KEY=%s\nS3_SECRET_KEY=%s\n' "$(openssl rand -hex 10)" "$(openssl rand -hex 24)"
+	) >"$STATE/secrets.env.new"
+	chmod 600 "$STATE/secrets.env.new"; mv -f "$STATE/secrets.env.new" "$STATE/secrets.env"
+	hosts_each write_host_secrets
+	rs_hosts=$(hosts_lines | awk '$2 ~ /(^|,)(target|source)(,|$)/ { print $1 }' | paste -sd' ' -)
+	say "new S3 credentials are in $STATE. They work once these hosts have them; pause the loads until then:"
+	say "  ONLY=\"$rs_hosts\" sh estate.sh push && ONLY=\"$rs_hosts\" sh estate.sh install"
 }
 
 # cmd_signed_bundle <host> <run id>: artio-orchestra's own export, run where
@@ -1952,13 +2017,7 @@ SQL
 $got
 EOF
 	case $standby in
-		"" ) say="does not answer"; again="run estate.sh rejoin ${cl%_standby}, which makes it again"
-			# After a failover the old primary is down on purpose until it is rebuilt.
-			if systemctl is-failed --quiet "$unit"; then
-				if [ -e "/var/lib/postgresql/$v/$cl/standby.signal" ]; then wrong="a standby that does not start: $again"
-				else wrong="it does not start. If its standby was promoted, $again; else see journalctl -u $unit"; fi
-			elif [ -e "/var/lib/postgresql/$v/$cl/standby.signal" ]; then wrong="a standby that is stopped: systemctl start $unit, or $again"
-			else wrong="unless its standby was promoted, start it: systemctl start $unit; else $again"; fi ;;
+		"" ) say="does not answer"; wrong="it is stopped, or does not start: journalctl -u $unit" ;;
 		t ) say="standby, ${receiver:-not connected to its primary}"
 			[ "$receiver" = streaming ] || wrong="it does not follow its primary, which cannot mint without it" ;;
 		* ) say="primary, ${attached:-no standby attached}"
@@ -1986,24 +2045,40 @@ pair_host() {
 	[ "$rc" = 0 ] || echo "$name" >>"$STATE/.verify-failed"
 }
 
+# each_vault: whose each vault is, what to run when it is not in order, and the copies of
+# it that are left.
+each_vault() {
+	for v in keyring custody; do
+		[ -n "$(role_addr "$v")" ] || continue
+		pair_state "$v"
+		case " ${ONLY:-$A_NAME} " in *" $A_NAME "* | *" $B_NAME "* ) ;; * ) continue ;; esac
+		case $CAN in
+			ok* ) echo "  $v: $SAY" ;;
+			* ) echo "  $v: $SAY"; echo "  ->  ${WAY:-Run estate.sh install}"; echo "$v" >>"$STATE/.verify-failed" ;;
+		esac
+		list_copies
+	done
+}
+
 cmd_verify() {
 	load_inventory
 	step "each host holds only its roles' secrets"
 	rm -f "$STATE/.verify-failed"
 	hosts_each verify_host
+	secrets_bad=""
 	if [ -s "$STATE/.verify-failed" ]; then
-		failed=$(paste -sd' ' - <"$STATE/.verify-failed")
+		secrets_bad=$(paste -sd' ' - <"$STATE/.verify-failed")
 		rm -f "$STATE/.verify-failed"
-		fail "secrets check failed on: $failed"
-	fi
-	say "every host holds only its roles' secrets"
+	else say "every host holds only its roles' secrets"; fi
 	step "each vault's database has its standby and listens on its address"
 	hosts_each pair_host
+	each_vault
 	if [ -s "$STATE/.verify-failed" ]; then
 		failed=$(paste -sd' ' - <"$STATE/.verify-failed")
 		rm -f "$STATE/.verify-failed"
-		fail "a vault's database is not as it should be on: $failed (above, after the arrow)"
+		fail "a vault's database is not as it should be: $failed (above, after the arrow)${secrets_bad:+. The secrets check failed on: $secrets_bad}"
 	fi
+	[ -z "$secrets_bad" ] || fail "secrets check failed on: $secrets_bad"
 	verify_alerts
 }
 
@@ -2069,6 +2144,10 @@ status_one() {
 		done
 		[ ! -e /etc/xogta/agent/agent.env ] ||
 			echo "  agent: $(docker inspect -f "{{.State.Status}}, {{.State.Health.Status}}" xogta-orchestra-agent 2>/dev/null || echo "not running")"
+		[ ! -e /etc/xogta/object-store.opened ] ||
+			echo "  object store: its firewall rules had gone, and were loaded again at $(cat /etc/xogta/object-store.opened)  <- INSTALL THIS HOST AGAIN: that looks through the store"
+		[ "$(readlink /etc/systemd/system/xogta-seaweedfs.service 2>/dev/null)" != /dev/null ] ||
+			echo "  object store: stopped, since the last install could not settle what is in it (/var/log/xogta/object-store.log)  <- NOT RUNNING"
 		df -h /srv/pg /srv/xogta 2>/dev/null | awk "NR>1 {printf \"  disk %s %s used of %s\n\", \$6, \$5, \$2}"
 		true
 	' 2>/dev/null || say "  unreachable"
@@ -2091,15 +2170,24 @@ orchestra_status() {
 	ssh -o ConnectTimeout=10 "$SSH_USER@$1" "
 		command -v k3s >/dev/null 2>&1 || { echo '  orchestra: k3s not installed'; exit 0; }
 		k3s kubectl -n $ns get pods -o jsonpath='{range .items[*]}{.metadata.name}{\" \"}{.status.phase}{\" \"}{range .status.conditions[?(@.type==\"Ready\")]}{.status}{end}{\" \"}{range .status.containerStatuses[*]}{.restartCount}{\",\"}{.state.waiting.reason}{\" \"}{end}{\"\\n\"}{end}' 2>/dev/null |
-			awk '{ r = 0; why = \"\"; for (i = 4; i <= NF; i++) { split(\$i, c, \",\"); r += c[1]; if (c[2] != \"\") why = c[2] }
+			awk '\$2 == \"Failed\" { gone++; next }
+			     { up++; r = 0; why = \"\"; for (i = 4; i <= NF; i++) { split(\$i, c, \",\"); r += c[1]; if (c[2] != \"\") why = c[2] }
 			       bad = (\$3 != \"True\" && \$2 != \"Succeeded\") || why != \"\"
-			       printf \"  pod %s %s ready=%s restarts=%d%s%s\\n\", \$1, \$2, \$3, r, (why != \"\" ? \" \" why : \"\"), (bad ? \"  <- NOT HEALTHY\" : \"\") }'
+			       printf \"  pod %s %s ready=%s restarts=%d%s%s\\n\", \$1, \$2, \$3, r, (why != \"\" ? \" \" why : \"\"), (bad ? \"  <- NOT HEALTHY\" : \"\") }
+			     END { if (gone) printf \"  %d pod(s) that k3s ended earlier (evicted, for a full disk say) and keeps listed; the next install clears them\\n\", gone
+			           if (!up) print \"  no pod is running or starting  <- NOT HEALTHY\" }'
 		code=\$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 --cacert /etc/xogta/tls/ca.pem --cert /etc/xogta/tls/host.crt --key /etc/xogta/tls/host.key https://$2:$port/health/ready 2>/dev/null || true)
 		echo \"  orchestra api https://$2:$port/health/ready: \${code:-no answer}\"
 	" 2>/dev/null || say "  orchestra: unreachable"
 }
 
-cmd_status() { load_inventory; hosts_each status_one; }
+cmd_status() {
+	load_inventory
+	hosts_each status_one
+	step "vaults"
+	each_vault
+	rm -f "$STATE/.verify-failed"
+}
 
 # -------------------------------------------------------------------- promote
 #
@@ -2107,56 +2195,53 @@ cmd_status() { load_inventory; hosts_each status_one; }
 #
 # The vault services (artio-keyringd; custody's vaultsvc and tokenize) run on
 # the vault host and reach Postgres through a DSN file. Each pair has two
-# sides: the vault host's own cluster (<vault>, on <VAULT>_PG_PORT) and the
+# sides: A, the vault host's own cluster (<vault>, on <VAULT>_PG_PORT), and B, the
 # standby's (<vault>_standby, on the standby host, or beside the primary on
 # <VAULT>_PG_STANDBY_PORT when the inventory gives the vault no standby host).
-# Whichever side is in recovery is promoted; the other is fenced, rebuilt as
-# its synchronous standby, and the DSN files are pointed at the new primary.
-# Run it again to fail back: the sides have simply swapped. Which side is being
-# made the primary is written on the vault host just before it is, and removed
-# when the services are confirmed on it. A run that stopped in between is finished
-# by running it again, and never reversed. Nothing is concluded from the DSN files:
-# a pair that does not agree with them, with no such record, is refused until the
-# operator says which side is to be the primary (--to).
+# The services that hold a key are frozen while the database changes hands, not stopped,
+# and then read their DSN file again (hold and follow, below): stopped, they would have to
+# be given the key again by whatever keeps it, which may be down as well.
 #
-# The services that hold a key are frozen meanwhile, not stopped, and then read
-# their DSN file again (hold and follow, below): stopped, they would have to be
-# given the key again by whatever keeps it, which may be down as well.
 #
-# The rebuilt side gets a fresh base backup. That is the whole database over
-# the network: minutes for a rehearsal, longer for a vault holding hundreds of
-# millions of keys, and the vault does not mint until it is done, because both
-# vaults refuse to mint without a synchronous standby. A side that cannot be
-# reached is not rebuilt; the vault then serves lookups and refuses to mint
-# until a standby attaches, which is the guarantee working, not a fault.
+# pair_state reads what each side is from its files, and pair_decides says from that,
+# and from nothing else, whose vault it is and what may be done: no note of an earlier
+# run, and the DSN file only says what the services use now. So a command that was cut
+# short leaves a state like any other, and rejoin goes on from it. The states are in
+# test/pair-states.txt.
+#
+# Two things are done. settle makes one side the primary the vault uses and the other its
+# synchronous standby. switch_to lets the other side take over, after both are shown to be
+# one history and the old primary, stopped, to have nothing more; when that fails the old
+# primary goes on. rejoin settles, promote switches, and install settles where the vault
+# is on its own host. No side with a commit that the other lacks is given up by any of
+# them: it is said what each has, and a person decides.
+#
+# A new copy is the whole database over the network: minutes for a rehearsal, longer for a
+# vault holding hundreds of millions of keys, and the vault does not mint until it is done,
+# because both vaults refuse to mint without a synchronous standby. That is the guarantee
+# working, not a fault.
 #
 # Fencing fails closed. The old primary is stopped and then checked: no
 # postmaster, no postgres process left in its data directory, nothing
-# answering on its port. Until that check passes nothing is promoted, and when
-# it fails with the old primary still serving, the services go back to it.
+# answering on its port.
 # An old primary that cannot be reached cannot be checked, and an SSH timeout
 # says nothing about whether its Postgres still takes writes, so promote
 # refuses. The operator may fence it some other way (power it off, cut it from
 # the network) and say so with --old-primary-is-down=powered-off|isolated; that
 # statement is appended to $STATE/fence-audit.log before anything changes. The
 # new primary then has no standby, so the vault does not mint until
-# "estate.sh rejoin <vault>" rebuilds the returned host as its standby.
+# "estate.sh rejoin <vault>" has run with the host back.
 #
 # What it does not cover: losing the vault host itself. The services and
 # custody's HashiCorp Vault live there only, so a dead vault host is restored
 # (estate.sh restore) and installed against the promoted database.
 
 # PROMOTE_SCRIPT runs on one side, as root, with ACT and the side's settings
-# in the environment. lib.sh comes from whichever role installed this host.
+# in the environment.
 # shellcheck disable=SC2016 # PROMOTE_SCRIPT runs on the remote host, so its $ expansions must happen there; the single quotes are the point
 PROMOTE_SCRIPT='
-set -eu
 HOLD=${HOLD:-}
-for r in custody keyring standby; do
-	if [ -r /opt/xogta/$r/current/role/lib.sh ]; then . /opt/xogta/$r/current/role/lib.sh; break; fi
-done
-command -v pg_create_standby >/dev/null 2>&1 || { echo "no installed role carries lib.sh" >&2; exit 1; }
-. /etc/xogta/estate.conf
+[ ! -r /etc/xogta/estate.conf ] || . /etc/xogta/estate.conf
 : "${PG_VERSION:=17}"
 q() { su postgres -c "psql -p $PORT -qtAc \"$1\"" 2>/dev/null; }
 # pg_down: true only when cluster CL is verifiably not running. WHY says what
@@ -2243,13 +2328,29 @@ start_units() {
 		wait_http "http://$THIS_BIND_IP:$p/ready" 120 || fail "nothing ready on $THIS_BIND_IP:$p"
 	done
 }
+# side_dir: the data directory that is asked about: a cluster, or a copy.
+side_dir() { if [ -n "${DIR:-}" ]; then echo "$DIR"; else pg_data_of "$CL"; fi; }
 case $ACT in
-state )
-	if pg_lsclusters -h 2>/dev/null | awk -v c="$CL" "\$2 == c && \$4 ~ /^online/" | grep -q .; then
-		case $(q "SELECT pg_is_in_recovery()") in t ) echo standby ;; f ) echo primary ;; * ) echo down ;; esac
-	else
-		echo down
-	fi ;;
+facts )
+	pg_facts "$CL"
+	set -- $DSN_FILES
+	[ $# = 0 ] || [ ! -s "$1" ] || echo "dsn=$(sed -n "s#.*@\([^/@]*\)/.*#\1#p" "$1" | head -1)" ;;
+copy-facts ) pg_dir_facts "$DIR" ;;
+copies )
+	for d in $(pg_copies); do
+		case $(basename "$d") in "$VAULT".* | "$VAULT"_standby.* ) echo "$d $(du -sh "$d" | cut -f1) $(date -u -d "@$(stat -c %Y "$d")" +%Y-%m-%d)" ;; esac
+	done ;;
+remove ) pg_remove_copy "$DIR"; echo "removed: $DIR" ;;
+sums ) pg_wal_sums "$(side_dir)" "$TL" "$AT" "$COUNT" ;;
+list ) pg_wal_list "$(side_dir)" "$TL" "$SEGMENT" ;;
+pieces ) pg_wal_pieces "$(side_dir)" "$TL" "$SEGMENT" "$OFFSET" "$LENGTH" "$SIZE" ;;
+tail ) pg_tail "$(side_dir)" "$TL" "$AT" "$UPTO" "$([ -z "${CL:-}" ] || [ -z "$(q "SELECT 1")" ] || echo "$PORT")" ;;
+names )
+	# The tables that these files are, by a database that answers.
+	for r in $FILES; do
+		n=$(su postgres -c "psql -p $PORT -d $DB -qtAc \"SELECT pg_filenode_relation(0, ${r#*/}) FROM pg_database WHERE datname = current_database() AND oid = ${r%/*}\"" 2>/dev/null) || n=""
+		echo "$r ${n:--}"
+	done ;;
 fence )
 	# The services first, so nothing writes while the database changes hands.
 	# Neither half reports success it has not checked: the exit status of a
@@ -2273,34 +2374,72 @@ fence )
 		done
 		echo "fenced: $CL is down (no live postmaster, no postgres process in its data directory, nothing answers on port $PORT)"
 	fi ;;
+clear )
+	# Of an install that never opened this vault: the copy of a database nobody was in.
+	! (holds_rows "$CL" "$PORT" "$DB" $TABLES) || fail "$CL on this host has rows; nothing was removed"
+	pg_dropcluster --stop "$PG_VERSION" "$CL" >/dev/null 2>&1 || true
+	rm -rf "/var/lib/postgresql/$PG_VERSION/$CL" "/etc/postgresql/$PG_VERSION/$CL" "$(pg_place "$CL")" "$(pg_place "$CL").cloning"
+	echo "cleared: $CL" ;;
+up )
+	if [ -z "$(q "SELECT 1")" ]; then
+		pg_heal "$CL"
+		pg_ctlcluster "$PG_VERSION" "$CL" start >/dev/null 2>&1 || true
+		n=0; until [ -n "$(q "SELECT 1")" ]; do
+			n=$((n + 1)); [ $n -lt ${UP_TRIES:-120} ] || { tail -5 "/var/log/postgresql/postgresql-$PG_VERSION-$CL.log" >&2 || true; fail "$CL does not start"; }
+			sleep 1
+		done
+	fi
+	echo "up: $CL" ;;
 promote )
-	# Already the primary when an interrupted promote is being finished.
-	[ "$(q "SELECT pg_is_in_recovery()")" = f ] || pg_ctlcluster "$PG_VERSION" "$CL" promote >/dev/null
+	[ "$(q "SELECT pg_is_in_recovery()")" = f ] || pg_ctlcluster "$PG_VERSION" "$CL" promote >/dev/null || true
 	n=0; until [ "$(q "SELECT pg_is_in_recovery()")" = f ]; do
 		n=$((n + 1)); [ $n -lt 60 ] || fail "$CL did not leave recovery"; sleep 1
 	done
-	# A promoted standby serves the estate certificate, answers on the
-	# private address, and admits its new standby and (when the services are
-	# on another host) the vault application role, all over TLS.
+	pg_keep_fork "$(pg_data_of "$CL")"
+	echo "promoted: $CL" ;;
+serve )
+	# Rarely, a step here failed once right after a promotion, and why is not known. So a
+	# failure says which step it was, and what the cluster was doing.
+	doing="files"
+	trap '"'"'rc=$?; [ $rc = 0 ] || { echo "$CL stopped at \"$doing\" (exit $rc); $(pg_lsclusters -h | awk -v c="$CL" "\$2 == c")"; q "SELECT pg_is_in_recovery(), pg_current_wal_lsn(), now()"; tail -n 8 "/var/log/postgresql/postgresql-$PG_VERSION-$CL.log" 2>/dev/null; } >&2'"'"' EXIT
+	# The vault'"'"'s primary, whichever side it is, serves the estate certificate, answers on
+	# the private address, and admits its standby and (when the services are on another
+	# host) the vault application role, all over TLS. What is so already stays.
+	pg_heal "$CL"
 	pg_tls "$CL"
+	again=no doing="its address"
 	conf=/etc/postgresql/$PG_VERSION/$CL/conf.d/40-xogta-promoted.conf
-	if [ "$PEER" != 127.0.0.1 ]; then
-		printf "listen_addresses = '"'"'localhost,%s'"'"'\n" "$THIS_BIND_IP" | put_file "$conf" 0644
-	else
-		put_file "$conf" 0644 </dev/null
-	fi
+	case ",$(q "SHOW listen_addresses" | tr -d " ")," in *",$THIS_BIND_IP,"* | *",*,"* ) ;; * )
+		if [ "$PEER" != 127.0.0.1 ]; then
+			printf "listen_addresses = '"'"'localhost,%s'"'"'\n" "$THIS_BIND_IP" | put_file "$conf" 0644
+			again=yes
+		fi ;;
+	esac
+	[ "$(q "SHOW ssl")" = on ] || again=yes
+	doing="who may connect"
 	hba=/etc/postgresql/$PG_VERSION/$CL/pg_hba.conf
-	sed -i "/# xogta promoted/,\$d" "$hba"
-	{
+	promoted_hba() {
+		sed "/# xogta promoted/,\$d" "$hba" || return 1
 		printf "# xogta promoted\n"
 		printf "host replication replicator 127.0.0.1/32 scram-sha-256\n"
 		[ "$PEER" = 127.0.0.1 ] || printf "hostssl replication replicator %s/32 scram-sha-256\n" "$PEER"
 		[ -z "$APP_FROM" ] || printf "hostssl %s %s %s/32 scram-sha-256\n" "$DB" "$APPROLE" "$APP_FROM"
-	} | add_to_file "$hba"
-	pg_ctlcluster "$PG_VERSION" "$CL" restart >/dev/null
-	q "SELECT 1 FROM pg_replication_slots WHERE slot_name='"'"'standby1'"'"'" | grep -q 1 ||
-		q "SELECT pg_create_physical_replication_slot('"'"'standby1'"'"')" >/dev/null
-	echo "promoted: $CL on $THIS_BIND_IP:$PORT is the primary" ;;
+	}
+	if ! grep -qF "replication replicator $PEER/32" "$hba" || { [ -n "$APP_FROM" ] && ! grep -qF " $APP_FROM/32" "$hba"; }; then
+		put_output "$hba" "$(stat -c %a "$hba")" "$(stat -c %U:%G "$hba")" promoted_hba
+		[ "$again" = yes ] || pg_ctlcluster "$PG_VERSION" "$CL" reload >/dev/null
+	fi
+	doing="restart"
+	[ "$again" = no ] || pg_ctlcluster "$PG_VERSION" "$CL" restart >/dev/null || fail "$CL did not start again"
+	# It may still be starting, or finishing its promotion.
+	doing="the slot for its standby" n=0 first=""
+	until [ "$(q "SELECT count(*) FROM pg_replication_slots WHERE slot_name = '"'"'standby1'"'"'")" = 1 ]; do
+		[ $n -lt 60 ] || fail "$CL has no replication slot for its standby: $why"
+		why=$(su postgres -c "psql -p $PORT -qtAc \"SELECT pg_create_physical_replication_slot('"'"'standby1'"'"')\"" 2>&1 >/dev/null) || first=${first:-"$(date -u +%H:%M:%S.%N) $why"}
+		n=$((n + 1)); [ $n -lt 2 ] || sleep 1
+	done
+	[ -z "$first" ] || echo "the replication slot took $n tries; the first answer was: $first; now: $(q "SELECT pg_is_in_recovery(), pg_current_wal_lsn(), now()")"
+	echo "serving: $CL on $THIS_BIND_IP:$PORT is the primary" ;;
 rebuild )
 	. /etc/xogta/secrets.env
 	eval "pass=\${${REPL_VAR}:-}"
@@ -2310,44 +2449,34 @@ rebuild )
 	# TLS too, so the local exporter (and an operator) can still read it.
 	pg_tls "$CL"
 	pg_ctlcluster "$PG_VERSION" "$CL" restart >/dev/null
-	echo "rebuilt: $CL on $THIS_BIND_IP:$PORT follows $PEER:$PEERPORT" ;;
+	echo "following: $CL on $THIS_BIND_IP:$PORT follows $PEER:$PEERPORT" ;;
+attached ) pg_wait_attached "$PORT" "$COUNT" ;;
 sync )
-	pg_wait_attached "$PORT" 150 || fail "the rebuilt standby never attached"
+	pg_wait_attached "$PORT" 150 || fail "the standby never attached"
 	pg_enable_sync "$CL" "$PORT"
-	pg_wait_sync "$PORT" 120 || fail "the rebuilt standby attached but is not synchronous"
+	pg_wait_sync "$PORT" 120 || fail "the standby attached but is not synchronous"
 	echo "synchronous: standby1 on $CL" ;;
 repoint )
 	for f in $DSN_FILES; do
 		[ -s "$f" ] || fail "no DSN file $f"
-		sed "s#@[^/@]*/#@$DSN_HOST:$DSN_PORT/#" "$f" | put_file "$f" "$(stat -c %a "$f")" "$(stat -c %U:%G "$f")"
+		put_output "$f" "$(stat -c %a "$f")" "$(stat -c %U:%G "$f")" sed "s#@[^/@]*/#@$DSN_HOST:$DSN_PORT/#" "$f"
 	done
 	# Held, or already going after a try that stopped here: either way it has to
 	# say that it moved. One that is not running reads the file when it starts.
 	for u in $HOLD; do
 		if frozen "$u" || holds "$u"; then follow "$u" || fail "$u did not follow the database; it says why in its journal"; fi
 	done
+	echo "repointed: the vault uses $DSN_HOST:$DSN_PORT" ;;
+start )
 	if [ -n "$READY_PORTS" ]; then
 		start_units
-		echo "repointed: the vault uses $DSN_HOST:$DSN_PORT and is ready"
+		echo "started and ready: $UNITS"
 	else
 		# No standby: custody refuses to start and the keyring to mint until
 		# one is synchronous, so readiness is not waited for here.
 		systemctl start $UNITS || true
-		echo "repointed: the vault uses $DSN_HOST:$DSN_PORT; it has no standby yet"
+		echo "started: $UNITS; there is no standby yet, so it takes nobody new"
 	fi ;;
-start )
-	start_units
-	echo "started: $UNITS" ;;
-record )
-	cat "/etc/xogta/promote-$VAULT" 2>/dev/null || true ;;
-begin )
-	# On disk before anything is promoted.
-	printf "%s\n" "$TO" | put_file "/etc/xogta/promote-$VAULT" 0644
-	sync ;;
-finish )
-	rm -f "/etc/xogta/promote-$VAULT" ;;
-attached )
-	pg_wait_attached "$PORT" 5 ;;
 fingerprint )
 	# What the keys are checked by, read from this side: the vault id and the
 	# first rows each key opens. The same on both sides, or the side that differs
@@ -2359,19 +2488,32 @@ fingerprint )
 	* )
 		q "SELECT md5(string_agg(x, chr(10) ORDER BY x)) FROM (SELECT vault_id::text AS x FROM custody_vault UNION ALL SELECT generation::text || md5(check_hmac) FROM index_key_check UNION ALL (SELECT dek_version || md5(token) || md5(pan_ct) FROM vault ORDER BY token LIMIT 5)) s" ;;
 	esac ;;
-dsn )
-	set -- $DSN_FILES
-	sed -n "s#.*@\([^/@]*\)/.*#\1#p" "$1" | head -1 ;;
 replication )
 	q "SELECT application_name, client_addr, state, sync_state, replay_lag FROM pg_stat_replication" ;;
 esac
-sync # what changed here is on the disk before the next step elsewhere
+[ -n "${QUICK:-}" ] || sync # what changed here is on the disk before the next step elsewhere
 '
 
 # promote_on <public> <env assignments...>: run PROMOTE_SCRIPT on a host.
+#
+# With the lib.sh of this estate.sh, and not the one that was installed there: a host of
+# an earlier release lacks what this script calls, and would be left half done.
 promote_on() {
 	h=$1; shift
-	printf '%s' "$PROMOTE_SCRIPT" | ssh -o ConnectTimeout=10 "$SSH_USER@$h" "env $* HOLD='$HOLD' sh -s"
+	# Read first: without it nothing may run there, and nothing be reported as done.
+	[ -n "$RELEASE_LIB" ] || RELEASE_LIB=$(release_lib) || return 1
+	printf 'set -eu\n%s\n%s' "$RELEASE_LIB" "$PROMOTE_SCRIPT" | ssh -o StrictHostKeyChecking=accept-new -o ConnectTimeout=10 "$SSH_USER@$h" "env $* HOLD='${HOLD:-}' sh -s"
+}
+RELEASE_LIB=""
+
+# release_lib: lib.sh of this release, which is beside this script, or in its archives.
+release_lib() {
+	if [ -r "$(dirname "$0")/lib.sh" ]; then cat "$(dirname "$0")/lib.sh"; return; fi
+	for r in keyring custody standby; do
+		a=xogta-$r-$VERSION-linux-$ARCH
+		if [ -r "$DIST/$VERSION/$a.tar.gz" ]; then tar -xOzf "$DIST/$VERSION/$a.tar.gz" "$a/role/lib.sh"; return; fi
+	done
+	fail "no lib.sh beside $0, and no archive of $VERSION in $DIST that has it"
 }
 
 # promote_sides <vault>: sets the two sides and what the vault host runs.
@@ -2379,13 +2521,13 @@ promote_sides() {
 	vault=$1
 	case $vault in
 		custody )
-			DB=tokenization APPROLE=tok_app REPL_VAR=CUSTODY_REPL_PASS
+			DB=tokenization APPROLE=tok_app REPL_VAR=CUSTODY_REPL_PASS TAKES=cards
 			UNITS="xogta-tok-gateway xogta-tok-tokenize xogta-tok-vaultsvc" HOLD=xogta-tok-vaultsvc
 			START_UNITS="xogta-tok-vaultsvc xogta-tok-tokenize xogta-tok-gateway"
 			DSN_FILES="/etc/xogta/custody/tokenize-dsn /etc/xogta/custody/vaultsvc-dsn"
 			READY_PORTS="9465 9466 9464" ;;
 		keyring )
-			DB=keyring APPROLE=keyvault_app REPL_VAR=KEYRING_REPL_PASS
+			DB=keyring APPROLE=keyvault_app REPL_VAR=KEYRING_REPL_PASS TAKES=people
 			UNITS="xogta-artio-keyringd" START_UNITS=$UNITS HOLD=$UNITS
 			DSN_FILES=/etc/xogta/keyring/dsn
 			READY_PORTS=${KEYRING_ADMIN_PORT:-18091} ;;
@@ -2410,223 +2552,546 @@ promote_sides() {
 	fi
 	B_CL=${vault}_standby
 	# Seen from the other side: a local pair talks over loopback.
-	if [ "$B_IP" = 127.0.0.1 ]; then A_PEER_IP=127.0.0.1; else A_PEER_IP=$A_IP; fi
+	# shellcheck disable=SC2034 # read through of()
+	if [ "$B_IP" = 127.0.0.1 ]; then A_PEER=127.0.0.1; else A_PEER=$A_IP; fi
+	# shellcheck disable=SC2034 # read through of()
+	B_PEER=$B_IP
 }
 
-# dsn_side: which side the vault's DSN files name, A or B; empty when neither.
-# dsn is left holding what they say.
-dsn_side() {
-	dsn=$(promote_on "$A_PUB" ACT=dsn DSN_FILES="'$DSN_FILES'") || fail "could not read the vault's DSN on $A_NAME"
-	host=${dsn%:*} port=${dsn##*:}
-	SIDE=""
-	if [ "$B_IP" != 127.0.0.1 ] && [ "$host" = "$B_IP" ]; then SIDE=B
-	elif [ "$port" = "$A_PORT" ]; then SIDE=A
-	elif [ "$port" = "$B_PORT" ]; then SIDE=B
+# of <A|B> <name>: a side's NAME, PUB, CL, PORT or PEER (its address for the other side),
+# or, in small letters, one of its facts (pg_facts in lib.sh).
+of() {
+	case $1$2 in
+		ANAME | APUB | ACL | APORT | APEER | BNAME | BPUB | BCL | BPORT | BPEER ) eval "printf '%s\n' \"\$$1_$2\"" ;;
+		A* ) printf '%s\n' "$A_FACTS" | sed -n "s/^$2=//p" | tail -n 1 ;;
+		B* ) printf '%s\n' "$B_FACTS" | sed -n "s/^$2=//p" | tail -n 1 ;;
+	esac
+}
+at() { echo "$(of "$1" NAME)/$(of "$1" CL)"; }
+other() { if [ "$1" = A ]; then echo B; else echo A; fi; }
+# side <A|B> <env assignments...>: PROMOTE_SCRIPT on that side, about its cluster.
+side() { s_=$1; shift; promote_on "$(of "$s_" PUB)" CL="$(of "$s_" CL)" PORT="$(of "$s_" PORT)" "$@"; }
+ask_side() { side "$@" QUICK=yes 2>/dev/null; }
+
+# later <position> <position>: the further one, as in lib.sh.
+later() {
+	printf '%s %s\n' "$1" "$2" | awk '{ split($1, a, "/"); split($2, b, "/")
+		x = sprintf("%8s%8s", a[1], a[2]); y = sprintf("%8s%8s", b[1], b[2]); gsub(" ", "0", x); gsub(" ", "0", y); print (x >= y) ? $1 : $2 }'
+}
+# left <history> <timeline>: where that history left that timeline.
+left() { printf '%s\n' "$1" | tr ',' '\n' | sed -n "s/^$2@//p"; }
+
+# number <position>: a WAL position, 0/3000148, as a number.
+number() { printf '%s\n' "$1" | awk "$HEX"'{ print pos($1) }'; }
+HEX='function hex(h, i, n) { n = 0; h = toupper(h); for (i = 1; i <= length(h); i++) n = n * 16 + index("0123456789ABCDEF", substr(h, i, 1)) - 1; return n }
+	function pos(p, a) { split(p, a, "/"); return sprintf("%.0f", hex(a[1]) * 4294967296 + hex(a[2])) }
+	'
+# last_before <number>: of positions, one to a line, the last that is not after it.
+last_before() { awk -v to="$1" "$HEX"'$1 ~ /^[0-9A-F]+\/[0-9A-F]+$/ && pos($1) + 0 <= to + 0 { at = $1 } END { print at }'; }
+# differs_at <offset> <length> <size>: the first piece of that size in which segment c_s of
+# the two sides differs, counted from the offset.
+differs_at() {
+	c_tmp=$(mktemp)
+	$A_ASK ACT=pieces TL="$c_tl" SEGMENT="$c_s" OFFSET="$1" LENGTH="$2" SIZE="$3" >"$c_tmp" || true
+	$B_ASK ACT=pieces TL="$c_tl" SEGMENT="$c_s" OFFSET="$1" LENGTH="$2" SIZE="$3" | awk 'NR == FNR { a[NR] = $0; next } a[FNR] != $0 { print FNR - 1; exit }' "$c_tmp" -
+	rm -f "$c_tmp"
+}
+
+# compare: one history or two, by the WAL files of both sides, which may be up or down.
+#   SAME     yes, no, or unknown: what would show it is gone, or says nothing
+#   A_MORE   how many commits A has that B lacks, or unknown; B_MORE the other way round
+#   FORKED   the side whose timeline left the other's: it was promoted. Or nothing
+#   A_TAIL   what those commits are (pg_tail in lib.sh), and B_TAIL
+# X_ASK is how to ask a side: ask_side A, or something else that takes ACT= (a copy).
+compare() {
+	SAME=unknown A_MORE=unknown B_MORE=unknown FORKED="" A_TAIL="" B_TAIL=""
+	c_atl=$(of A tl) c_btl=$(of B tl) c_from=$(of A end)
+	if [ "$c_atl" = "$c_btl" ]; then c_tl=$c_atl c_bto=$(of B end)
+	elif c_f=$(left "$(of B hist)" "$c_atl") && [ -n "$c_f" ]; then FORKED=B c_tl=$c_atl c_bto=$c_f
+	elif c_f=$(left "$(of A hist)" "$c_btl") && [ -n "$c_f" ]; then FORKED=A c_tl=$c_btl c_from=$c_f c_bto=$(of B end)
+	else return 0; fi # two promotions of one past: neither has the other's
+	c_at=$c_from; [ "$(later "$c_from" "$c_bto")" != "$c_from" ] || c_at=$c_bto
+	for c_n in 2 32; do
+		c_a=$($A_ASK ACT=sums TL="$c_tl" AT="$c_at" COUNT="$c_n") && c_b=$($B_ASK ACT=sums TL="$c_tl" AT="$c_at" COUNT="$c_n") || return 0
+		case $c_a$c_b in *mark* ) break ;; esac
+	done
+	# Those that both have, in one row up to the last.
+	c_both=$({ printf '%s\n' "$c_a" | sed 's/^/a /'; printf '%s\n' "$c_b" | sed 's/^/b /'; } |
+		awk '$2 == "mark" { next } $1 == "a" { a[$2] = $3 } $1 == "b" && ($2 in a) { print $2, (a[$2] == $3) ? "same" : "differs" }' | sort -n)
+	case $c_a in *mark* ) c_mark=yes ;; * ) case $c_b in *mark* ) c_mark=yes ;; * ) c_mark=no ;; esac ;; esac
+	c_size=$(of A seg); c_want=$((($(number "$c_at") - 1) / c_size))
+	c_least=$((c_want - 1)); [ "$c_least" -ge 1 ] || c_least=1
+	for c_s in $(seq "$c_least" "$c_want"); do printf '%s\n' "$c_both" | grep -q "^$c_s " || return 0; done
+	case $c_both in
+		*differs* )
+			SAME=no
+			# Back to a segment that is the same, and in the next one to the first record that is not.
+			c_a=$($A_ASK ACT=sums TL="$c_tl" AT="$c_at" COUNT=256) && c_b=$($B_ASK ACT=sums TL="$c_tl" AT="$c_at" COUNT=256) || return 0
+			c_s=$({ printf '%s\n' "$c_a" | sed 's/^/a /'; printf '%s\n' "$c_b" | sed 's/^/b /'; } |
+				awk '$2 == "mark" { next } $1 == "a" { a[$2] = $3 } $1 == "b" && ($2 in a) { print $2, a[$2] == $3 }' | sort -rn | awk '$2 == 1 { print last; exit } { last = $1 + 0 }')
+			[ -n "$c_s" ] || return 0
+			# In it, to the first page that is not, and there to the first eight bytes: a record
+			# begins on eight, and two with different rows in them can look the same in a list.
+			c_len=$c_size; [ "$c_s" != "$c_want" ] || c_len=$(($(number "$c_at") - c_want * c_size))
+			c_page=$(differs_at 0 "$c_len" 8192); [ -n "$c_page" ] || return 0
+			c_byte=$(differs_at $((c_page * 8192)) 8192 8); [ -n "$c_byte" ] || return 0
+			c_at=$($A_ASK ACT=list TL="$c_tl" SEGMENT="$c_s" | last_before $((c_s * c_size + c_page * 8192 + c_byte * 8)))
+			[ -n "$c_at" ] || return 0 ;;
+		* ) [ "$c_mark" = yes ] || return 0; SAME=yes ;;
+	esac
+	A_TAIL=$($A_ASK ACT=tail TL="$c_tl" AT="$c_at" UPTO="$(of A end)") || A_TAIL=""
+	B_TAIL=$($B_ASK ACT=tail TL="$c_tl" AT="$c_at" UPTO="$(of B end)") || B_TAIL=""
+	A_MORE=$(printf '%s\n' "$A_TAIL" | sed -n 's/^commits=//p'); A_MORE=${A_MORE:-unknown}
+	B_MORE=$(printf '%s\n' "$B_TAIL" | sed -n 's/^commits=//p'); B_MORE=${B_MORE:-unknown}
+}
+
+# holds <A|B>: what that side has that the other lacks, in words.
+holds() {
+	h_t=$(eval "printf '%s\n' \"\$$1_TAIL\"") h_n=$(eval "echo \"\$$1_MORE\"")
+	case $h_n in
+		unknown ) echo "$(at "$1") may have commits that $(at "$(other "$1")") lacks; its log no longer says. Its last is of $(of "$1" last)"; return ;;
+		0 ) echo "$(at "$1") has nothing that $(at "$(other "$1")") lacks. Its last commit is of $(of "$1" last)"; return ;;
+	esac
+	h_in=""
+	h_w=$(printf '%s\n' "$h_t" | sed -n 's/^wrote=//p')
+	if [ -n "$h_w" ]; then
+		h_f=$(printf '%s\n' "$h_w" | tr ',' '\n' | cut -d: -f1 | tr -cd '0-9/\n' | paste -sd' ' -) h_up=$1
+		[ "$(of "$1" up)" = yes ] || h_up=$(other "$1")
+		h_names=$(ask_side "$h_up" ACT=names FILES="'$h_f'" DB="$DB") || h_names=""
+		h_in=$(printf '%s\n' "$h_w" | tr ',' '\n' | while IFS=: read -r f_ n_; do
+			w_=$(printf '%s\n' "$h_names" | sed -n "s#^$f_ ##p"); echo "$n_ rows in $([ -n "$w_" ] && [ "$w_" != - ] && echo "$w_" || echo "a table that $(at "$h_up") does not name")"
+		done | paste -sd';' - | sed 's/;/, /g')
+	fi
+	echo "$(at "$1") has $h_n $([ "$h_n" = 1 ] && echo commit || echo commits) that $(at "$(other "$1")") lacks, from $(printf '%s\n' "$h_t" | sed -n 's/^first=//p') to $(printf '%s\n' "$h_t" | sed -n 's/^last=//p') UTC: ${h_in:-none of them wrote a row of the vault}"
+}
+
+# plain: what a host answers, without anything that could mean more than text on another
+# host's command line, where some of it goes.
+plain() { tr -cd 'A-Za-z0-9 ._:/,@()=\n-' | sed -E '/^(tl|end|did|hist|seg|sys|slot|dsn)=/s/ .*//'; }
+# facts <A|B>: what is on that side now.
+facts() {
+	f_out=$(side "$1" ACT=facts QUICK=yes DSN_FILES="'$([ "$1" = B ] || echo "$DSN_FILES")'" 2>/dev/null) && [ -n "$f_out" ] || { echo kind=unreachable; return; }
+	printf '%s\n' "$f_out" | plain
+}
+
+# both_facts: of a pair that takes rows meanwhile, the standby is asked before the primary,
+# or it would seem to have some of its own.
+both_facts() {
+	A_FACTS=$(facts A) B_FACTS=$(facts B)
+	[ "$(of A kind)$(of B kind)" != primarystandby ] || A_FACTS=$(facts A)
+}
+
+# pair_state <vault>: everything that pair_decides decides by.
+pair_state() {
+	promote_sides "$1"
+	[ -n "$RELEASE_LIB" ] || RELEASE_LIB=$(release_lib) || exit 1
+	both_facts
+	A_IS=$(of A kind) B_IS=$(of B kind)
+	A_ASK="ask_side A" B_ASK="ask_side B"
+	SAME="" A_MORE="" B_MORE="" FORKED=""
+	case $A_IS/$B_IS in primary/primary | primary/standby | standby/primary | standby/standby )
+		[ "$(of A sys)" != "$(of B sys)" ] || compare ;;
+	esac
+	dsn=$(of A dsn)
+	USED=""
+	if [ "$B_IP" != 127.0.0.1 ] && [ "${dsn%:*}" = "$B_IP" ]; then USED=B
+	elif [ "${dsn##*:}" = "$A_PORT" ]; then USED=A
+	elif [ "${dsn##*:}" = "$B_PORT" ]; then USED=B; fi
+	pair_decides
+}
+
+# pair_decides: whose vault it is, and what may be done. test/pair-states.txt has a line for
+# each state, and vault-data-test.sh makes each of them.
+#   V       the side that is the vault's: its primary, or the one to become it. Or nothing
+#   CAN     what may be done now: settle (make V the primary that the vault uses, and the
+#           other its synchronous standby), switch (the other side takes over), either (the
+#           operator says which, with --to=), new (nothing is there), and ok
+#   SAY     the state, and WAY what the operator is told to run or do
+#   LOOK    yes when a person has to act by hand: verify fails, and nothing is touched
+pair_decides() {
+	V="" CAN="" SAY="" WAY="" LOOK=no
+	# Before anything is made of its files: whatever they are, nobody is in them.
+	if [ "$(of A opened)" = no ] && { [ "$B_IS" = none ] || [ "$B_IS" = standby ] || [ "$B_IS" = damaged ]; }; then
+		CAN=new SAY="an install stopped before this vault was opened, so nobody was taken into it" WAY="Run estate.sh install, which begins it again"; return
+	fi
+	for d_s in A B; do
+		case $(of $d_s kind) in
+			away | unclear )
+				LOOK=yes SAY="$(at $d_s): $(of $d_s why)" WAY="Nobody can say what it holds. Bring it up with its disk mounted and one cluster of that name, and run this again"; return ;;
+		esac
+		if [ "$(of $d_s kind)" = standby ] && [ "$(of $d_s log)" = lost ]; then
+			LOOK=yes; lost_log $d_s; return
+		fi
+	done
+	case $A_IS/$B_IS in
+		none/none ) CAN=new SAY="there is no vault yet"; return ;;
+		unreachable/unreachable ) LOOK=yes SAY="neither $A_NAME nor $B_NAME answers" WAY="Bring them up"; return ;;
+	esac
+	for d_s in A B; do
+		d_o=$(other $d_s)
+		d_is=$(of $d_s kind) d_ot=$(of $d_o kind)
+		case $d_ot in unreachable | none | damaged ) ;; * ) continue ;; esac
+		case $d_is/$d_ot in
+			primary/unreachable )
+				V=$d_s SAY="$(of $d_o NAME) does not answer. $(at $d_s) is a primary; whether it is the vault's, the other side would have to say" WAY="Bring $(of $d_o NAME) up, and run estate.sh rejoin $vault"; return ;;
+			standby/unreachable )
+				V=$d_o CAN=forced SAY="$(of $d_o NAME) does not answer. $(at $d_s) is its standby, and its last row is of $(of $d_s last)"
+				WAY="Bring $(of $d_o NAME) up. If it is lost, or stays down, fence it (power it off, or cut it from the network) and run estate.sh promote $vault --old-primary-is-down=powered-off (or =isolated)"; return ;;
+			primary/* )
+				V=$d_s CAN=settle SAY="$(at $d_s) is the vault's primary. $(at $d_o) $([ "$d_ot" = none ] && echo "has no copy of it" || of $d_o why)" WAY="Run estate.sh rejoin $vault, which makes it again"
+				host_replaced; return ;;
+			standby/* )
+				# A vault takes rows only while its one standby confirms them.
+				V=$d_o CAN=switch SAY="$(at $d_o) $([ "$d_ot" = none ] && echo "has no database" || of $d_o why). $(at $d_s) holds the vault's data: it is the standby that confirmed every row. Its last is of $(of $d_s last)"
+				WAY="Run estate.sh promote $vault"; host_replaced; return ;;
+			* )
+				LOOK=yes SAY="$(at $d_s) $(of $d_s why), and $(at $d_o) has no copy of it" WAY="Restore it from your backup. What is there was not touched"; return ;;
+		esac
+	done
+	if [ "$(of A sys)" != "$(of B sys)" ]; then
+		LOOK=yes SAY="$(at A) and $(at B) are two different databases" WAY="Neither was touched. See docs/ESTATE.md, \"Losing a vault host\", for a vault host that was replaced"; return
+	fi
+	if [ "$SAME" = unknown ] && { [ "$A_MORE" = unknown ] || [ "$B_MORE" = unknown ]; }; then
+		LOOK=yes SAY="$(at A) ($A_IS) and $(at B) ($B_IS) cannot be compared: the log that would show whether one has all that the other has is gone"
+		by_hand; return
+	fi
+	case $A_IS/$B_IS in
+		primary/primary )
+			SAY="both sides are primaries"
+			if [ -n "$FORKED" ]; then
+				d_o=$(other "$FORKED")
+				if [ "$(more "$d_o")" = 0 ]; then
+					V=$FORKED CAN=settle SAY="both sides are primaries. $(at "$V") was promoted, and has all that $(at "$d_o") has: it is the vault's" WAY="Run estate.sh rejoin $vault"; return
+				fi
+				d_slot=$(of "$d_o" slot)
+				SAY="both sides are primaries. $(at "$FORKED") was promoted, and $(at "$d_o") has commits after that$([ -z "$d_slot" ] || [ "$(later "$d_slot" "$(left "$(of "$FORKED" hist)" "$(of "$d_o" tl)")")" != "$d_slot" ] || [ "$d_slot" = "$(left "$(of "$FORKED" hist)" "$(of "$d_o" tl)")" ] || echo ", which a standby had confirmed: $(at "$d_o") may well be the vault's")"
+			elif [ "$A_MORE" = 0 ] || [ "$B_MORE" = 0 ]; then CAN=either; fi ;;
+		standby/standby )
+			SAY="there is no primary"
+			if [ "$A_MORE" = 0 ] || [ "$B_MORE" = 0 ]; then CAN=either; fi ;;
+		* )
+			if [ "$A_IS" = primary ]; then d_p=A d_s=B; else d_p=B d_s=A; fi
+			if [ "$(more $d_s)" = 0 ]; then
+				V=$d_p; pair_in_order $d_p $d_s; return
+			elif [ "$(more $d_p)" = 0 ]; then
+				V=$d_s CAN=switch SAY="$(at $d_s), the standby, has rows that the primary lacks, as when $(of $d_p NAME) was brought back from an older image. $(holds $d_s). $(holds $d_p)"
+				WAY="Run estate.sh promote $vault"; [ "$(of $d_s up)" = yes ] || WAY="Do not start $(of $d_s CL) by hand. $WAY"; return
+			fi
+			SAY="$(at $d_p), the primary, and $(at $d_s), its standby, have gone separate ways" ;;
+	esac
+	if [ "$CAN" = either ]; then
+		d_t=""; [ "$B_MORE" != 0 ] || d_t="$A_CL"; [ "$A_MORE" != 0 ] || d_t="${d_t:+$d_t or --to=}$B_CL"
+		WAY="Run estate.sh promote $vault --to=$d_t. $(holds A). $(holds B)"; return
+	fi
+	LOOK=yes SAY="$SAY. $(holds A). $(holds B)"; by_hand
+}
+more() { eval "echo \"\$$1_MORE\""; }
+
+# pair_in_order <primary> <standby>: one history, and the standby has nothing of its own.
+pair_in_order() {
+	SAY="$(at "$1") is the vault's primary"
+	if [ "$(of "$1" up)" != yes ]; then
+		SAY="$SAY, and is stopped" CAN=settle WAY="Run estate.sh rejoin $vault, which starts it"
+		if [ "$(of "$2" up)" = yes ] && [ "$(more "$1")" = 0 ] && can_take_over "$2"; then
+			CAN="settle switch" WAY="$WAY, or estate.sh promote $vault, which makes $(at "$2") the primary"
+		fi
+	elif [ "$(of "$2" up)" != yes ]; then SAY="$SAY. $(at "$2"), its standby, is stopped" CAN=settle WAY="Run estate.sh rejoin $vault"
+	elif [ "$(of "$2" follows)" != streaming ]; then
+		SAY="$SAY. $(at "$2") does not follow it$([ "$(of "$2" follows)" != paused ] || echo ": its replay is paused")" CAN=settle WAY="Run estate.sh rejoin $vault"
+	elif [ "$USED" != "$1" ]; then SAY="$SAY, and the services use ${dsn:-no database}" CAN=settle WAY="Run estate.sh rejoin $vault"
+	elif ! can_take_over "$2"; then SAY="$SAY. $(at "$2") could not take over: $(of "$2" startwhy)" CAN=settle WAY="Run estate.sh rejoin $vault"
+	else SAY="$SAY, and $(at "$2") follows it" CAN="ok switch"; fi
+	host_replaced
+}
+can_take_over() { [ "$(of "$1" startable)" = yes ] && [ "$(of "$1" follows)" != paused ]; }
+
+# host_replaced: the services and their keys are on the vault host alone. One without the
+# file that names the database is a new one, which restore gives back what it needs. A
+# standby is promoted first: the lost host cannot be a primary any more.
+host_replaced() {
+	[ "$V" = B ] || [ "$CAN" = switch ] || return 0
+	[ "$A_IS" = none ] && [ -z "$dsn" ] || return 0
+	WAY="$A_NAME has none of the vault's keys: it was replaced. Run estate.sh restore $vault, and then ONLY=$A_NAME estate.sh install"
+	if [ "$CAN" = switch ]; then WAY="$A_NAME has none of the vault's keys: it was replaced. Run estate.sh promote $vault, then estate.sh restore $vault, and then ONLY=$A_NAME estate.sh install"
+	else CAN=restore; fi
+}
+
+# lost_log <A|B>: the first aid for a standby whose own log was written over.
+lost_log() {
+	l_p=$(at "$(other "$1")") l_cl=$(of "$1" CL) l_n=$(of "$1" NAME)
+	if [ "$(of "$1" up)" = yes ]; then
+		SAY="URGENT: $(at "$1"), a standby, has rows that $l_p lacks, and has lost the log it would need to start again: $l_p was brought back from an older image and wrote over it. It still answers. Its last row is of $(of "$1" last)"
+		WAY="Do not stop or restart $l_cl, nor $l_n: a restart loses those rows. Now, 1. on $A_NAME: systemctl stop $UNITS  2. on $l_n: umask 077; su postgres -c 'pg_dump -Fc -p $(of "$1" PORT) $DB' >/root/$vault-$l_cl.dump  Then keep that file off $l_n, and ask for help before anything else is run on this vault"
+	else
+		SAY="$(at "$1"), a standby, is stopped and has lost the log it needs to start with all its rows: $l_p wrote over it"
+		WAY="Do not start $l_cl: it would come up with fewer rows. No command mends it. Keep its data directory as it is, and ask for help"
 	fi
 }
 
-side_state() { promote_on "$1" ACT=state CL="$2" PORT="$3" 2>/dev/null || echo unreachable; }
+# by_hand: what a person does when each side may have rows that the other lacks.
+by_hand() {
+	WAY="No command here may drop either. Decide which is the vault's. Then, on the OTHER host, as root, with its cluster (${A_CL} on $A_NAME, ${B_CL} on $B_NAME): pg_ctlcluster ${PG_VERSION:-17} CLUSTER stop; d=\$(readlink -f /var/lib/postgresql/${PG_VERSION:-17}/CLUSTER); mv \"\$d\" \"\$d.kept\"; pg_dropcluster ${PG_VERSION:-17} CLUSTER. After that estate.sh verify says how to go on. Keep that directory: it has the only copy of those rows"
+}
 
 # A note in $STATE/fence-audit.log, made before the action it records, so a
 # forced promotion is on file even when what follows fails.
 audit() {
 	printf '%s %s %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "${USER:-unknown}" "$*" >>"$STATE/fence-audit.log" ||
 		fail "could not write $STATE/fence-audit.log; nothing has been changed"
-	sync "$STATE/fence-audit.log"
+	on_disk "$STATE/fence-audit.log"
+}
+
+# settle <A|B>: that side is the primary the vault uses, the other its synchronous standby,
+# and the services run. What is so already stays.
+settle() {
+	N=$1 O=$(other "$1") cloned=no
+	since=$(date -u +%Y%m%dT%H%M%SZ)
+	if [ "$(of "$N" up)" != yes ]; then
+		step "$vault: start $(at "$N")"
+		side "$N" ACT=up || fail "$vault: $(at "$N") does not start (its log is above). Nothing else was changed. If $(at "$O") is its standby and has all its rows, estate.sh promote $vault makes that one the primary"
+	fi
+	if [ "$USED" != "$N" ]; then
+		step "$vault: hold or stop the vault services"
+		promote_on "$A_PUB" ACT=fence CL="''" UNITS="'$UNITS'" || fail "$vault: the services on $A_NAME did not stop; run estate.sh rejoin $vault again"
+	fi
+	APP_FROM=""; [ "$N" = A ] || [ "$B_IP" = 127.0.0.1 ] || APP_FROM=$A_IP
+	side "$N" ACT=serve PEER="$(of "$O" PEER)" DB="$DB" APPROLE="$APPROLE" APP_FROM="'$APP_FROM'" || fail "$vault: $(at "$N") could not be set up as the primary; run estate.sh rejoin $vault again"
+	if [ "$O_GONE" = yes ]; then
+		if [ "$(of "$O" PUB)" = "$A_PUB" ]; then
+			warn "$vault: the services are on $A_NAME, which is down. When it is back, run estate.sh rejoin $vault. When it is replaced: estate.sh push, estate.sh restore $vault, and ONLY=$A_NAME estate.sh install"
+			return 0
+		fi
+		repoint; promote_on "$A_PUB" ACT=start UNITS="'$START_UNITS'" READY_PORTS="''"
+		warn "$vault has no standby: it takes no new $TAKES until $(of "$O" NAME) is back and estate.sh rejoin $vault has run"
+		return 0
+	fi
+	# A standby that is only stopped, or lost its connection, is started; else it is made again.
+	follows=no
+	if [ "$(of "$O" kind)" = standby ] && [ "$(of "$O" tl)" = "$(of "$N" tl)" ] && [ "$SAME" = yes ] && can_take_over "$O"; then
+		if [ "$(of "$O" up)" = yes ] && [ "$(of "$O" follows)" = streaming ]; then follows=yes
+		elif [ "$(of "$O" up)" != yes ]; then
+			step "$vault: start $(at "$O"), its standby"
+			if side "$O" ACT=up UP_TRIES=30 && side "$N" ACT=attached COUNT=15; then follows=yes; fi
+		fi
+	fi
+	if [ "$follows" = no ]; then
+		step "$vault: $(at "$O") becomes a new copy of $(at "$N")"
+		audit "$vault: $(at "$O") ($(of "$O" kind)) is replaced by a copy of $(at "$N")"
+		side "$O" ACT=fence UNITS="''" || fail "$vault: $(at "$O") could not be verified stopped, and stays as it is; run estate.sh rejoin $vault again"
+		side "$O" ACT=rebuild PEER="$(of "$N" PEER)" PEERPORT="$(of "$N" PORT)" REPL_VAR="$REPL_VAR" ||
+			fail "$vault: the copy of $(at "$N") into $(at "$O") failed; run estate.sh rejoin $vault again"
+		cloned=yes
+	fi
+	side "$N" ACT=sync || fail "$vault: the pair did not become synchronous; run estate.sh rejoin $vault again"
+	if [ "$USED" != "$N" ]; then repoint; fi
+	step "$vault: the services"
+	promote_on "$A_PUB" ACT=start START_VERB="$([ "$cloned$USED" = "no$N" ] && echo start || echo restart)" UNITS="'$START_UNITS'" READY_PORTS="'$READY_PORTS'" || fail "$vault: the services on $A_NAME did not come back"
+	copies_after "$since"
+	cmd_replication_on "$(of "$N" PUB)" "$(of "$N" PORT)"
+}
+repoint() {
+	step "$vault: the services use $(at "$N")"
+	d_h=localhost; [ "$N" = A ] || [ "$B_IP" = 127.0.0.1 ] || d_h=$B_IP
+	promote_on "$A_PUB" ACT=repoint DSN_FILES="'$DSN_FILES'" DSN_HOST="$d_h" DSN_PORT="$(of "$N" PORT)" || fail "$vault: the services could not be pointed at $(at "$N"); run estate.sh rejoin $vault again"
+}
+
+# switch_to <A|B>: that side, a standby that can take over, becomes the primary. The other
+# is stopped first and, stopped, is asked again whether it has anything more.
+switch_to() {
+	T=$1 O=$(other "$1")
+	say "$vault: $SAY"
+	step "$vault: hold or stop the vault services, and fence $(at "$O")"
+	promote_on "$A_PUB" ACT=fence CL="''" UNITS="'$UNITS'" || fail "$vault: the services on $A_NAME did not stop; nothing has been promoted. Run estate.sh rejoin $vault, which starts them"
+	if [ "$O_GONE" != yes ] && [ "$(of "$O" kind)" != none ] && ! side "$O" ACT=fence UNITS="''"; then
+		back_to "$O" "$(at "$O") could not be verified stopped"
+	fi
+	if [ "$O_GONE" != yes ]; then
+		t_was=$(of "$O" kind)
+		both_facts
+		if [ "$t_was" = primary ] || [ "$t_was" = standby ]; then
+			compare
+			[ "$(more "$O")" = 0 ] || back_to "$O" "$(at "$O") has something that $(at "$T") lacks. $(holds "$O")"
+		fi
+	fi
+	step "$vault: promote $(at "$T")"
+	if ! side "$T" ACT=up || ! side "$T" ACT=promote; then
+		if [ "$O_GONE" != yes ] && [ "$(of "$O" kind)" = primary ] && ask_side "$T" ACT=facts | grep -qx kind=standby; then back_to "$O" "$(at "$T") did not become a primary"; fi
+		fail "$vault: $(at "$T") did not become a primary. Run estate.sh verify, which says how to go on"
+	fi
+	if [ "$O_GONE" != yes ]; then both_facts; compare
+	elif [ "$T" = A ]; then A_FACTS=$(facts A); else B_FACTS=$(facts B); fi
+	settle "$T"
+}
+# back_to <A|B> <why>: nothing was promoted, and that side and the services run again.
+back_to() {
+	if [ "$(of "$1" kind)" != primary ] || ! side "$1" ACT=up; then fail "$vault: $2. Nothing has been promoted, and the services on $A_NAME are held or stopped. Run estate.sh verify, which says how to go on"; fi
+	promote_on "$A_PUB" ACT=start UNITS="'$START_UNITS'" READY_PORTS="'$READY_PORTS'" || warn "the services on $A_NAME did not come back; start them: systemctl start $START_UNITS"
+	fail "$vault: $2. Nothing has been promoted: $(at "$1") is the primary as before, and the services run on it"
+}
+
+# A data directory that was replaced can hold the key of a person erased since. One that
+# this run replaced goes as soon as it is shown to hold nothing the vault lacks. Whatever
+# else there is stays until the operator says so, and is listed.
+KEPT="is not complete while this copy exists: it can hold the key of someone erased since, or a card sealed under a key given up since"
+
+# copies_of: "<side> <directory> <size> <date>" of each copy of this vault.
+copies_of() {
+	for c_s in A B; do
+		[ "$c_s" = A ] || [ "$B_PUB" != "$A_PUB" ] || return 0
+		ask_side $c_s ACT=copies VAULT="$vault" | sed "s/^/$c_s /"
+	done
+}
+# copy_holds <A|B> <directory>: nothing, or why it may hold something that the vault lacks.
+# The vault's side is N, and its pair is in order.
+copy_holds() {
+	h_a=$A_FACTS h_b=$B_FACTS
+	ask_copy() { promote_on "$(of "$CO_ON" PUB)" DIR="$CO_DIR" QUICK=yes "$@" 2>/dev/null; }
+	ask_n() { ask_side "$CO_N" "$@"; }
+	CO_ON=$1 CO_DIR=$2 CO_N=$N
+	A_FACTS=$(ask_copy ACT=copy-facts | plain) || A_FACTS=""
+	B_FACTS=$(facts "$N")
+	co_kind=$(of A kind) co_says=""
+	case $co_kind in primary | standby ) ;; * ) co_says="its files cannot be read: ${co_kind:-no answer}" ;; esac
+	[ -n "$co_says" ] || [ "$(of A sys)" = "$(of B sys)" ] || co_says="it is of another database"
+	[ -n "$co_says" ] || [ "$(of A log)" != lost ] || co_says="its log was written over"
+	# The end of its log is proved, and not only found: it was shut down, and says so.
+	[ -n "$co_says" ] || case $(of A state) in "shut down" | "shut down in recovery" ) ;; * ) co_says="it was not shut down cleanly" ;; esac
+	if [ -z "$co_says" ]; then
+		A_ASK=ask_copy B_ASK=ask_n; compare; A_ASK="ask_side A" B_ASK="ask_side B"
+		[ "$SAME" = yes ] || co_says="the log that would show whether the vault has all of it is gone"
+		[ -n "$co_says" ] || [ "$A_MORE" = 0 ] || co_says="it has $A_MORE commits of its own"
+	fi
+	A_FACTS=$h_a B_FACTS=$h_b
+	echo "${co_says:-nothing}"
+}
+# copies_after <time>: the last step of settle and install. The vault has shown by now that
+# it works, with its standby.
+copies_after() {
+	copies_of >"$STATE/.copies" || true
+	while read -r ca_s ca_d _ <&3; do
+		[ -n "${ca_d:-}" ] || continue
+		ca_at=${ca_d##*.stale-}
+		case $ca_d in
+			*.removing-* ) ca_why=nothing ;; # it was shown, and its removal cut short
+			* ) [ "$(printf '%s\n%s\n' "$1" "$ca_at" | sort | head -n 1)" = "$1" ] || continue # of an earlier run
+				ca_why=$(copy_holds "$ca_s" "$ca_d") ;;
+		esac
+		if [ "$ca_why" = nothing ]; then
+			audit "$vault: removing $ca_d on $(of "$ca_s" NAME): $(at "$N") has all that is in it"
+			promote_on "$(of "$ca_s" PUB)" ACT=remove DIR="$ca_d" ||
+				warn "$ca_d on $(of "$ca_s" NAME) was not removed"
+		else
+			warn "$vault: $ca_d on $(of "$ca_s" NAME) was kept: $ca_why. An erasure $KEPT. To remove it: estate.sh discard-copies $vault $ca_d"
+		fi
+	done 3<"$STATE/.copies"
+	rm -f "$STATE/.copies"
+}
+# list_copies: each copy that is there, with what it means.
+list_copies() {
+	copies_of | while read -r lc_s lc_d lc_size lc_date; do
+		echo "  copy     $(of "$lc_s" NAME):$lc_d, $lc_size, last written $lc_date. An erasure $KEPT. estate.sh discard-copies $vault looks whether it can go"
+	done
+}
+
+# cmd_discard_copies <vault> [<directory>...]: removes the copies that hold nothing the
+# vault lacks, and the ones that are named.
+cmd_discard_copies() {
+	load_inventory
+	pair_state "${1:-}"; shift
+	case $CAN in ok* ) ;; * ) fail "$vault: $SAY. ${WAY:+$WAY. }No copy is removed before the pair is in order" ;; esac
+	N=$V left=0
+	copies_of >"$STATE/.copies"
+	while read -r dc_s dc_d dc_size dc_date <&3; do
+		[ -n "${dc_d:-}" ] || continue
+		dc_named=no; for dc_a in "$@"; do [ "$dc_a" != "$dc_d" ] || dc_named=yes; done
+		dc_why=$(copy_holds "$dc_s" "$dc_d")
+		if [ "$dc_why" = nothing ] || [ "$dc_named" = yes ]; then
+			audit "$vault: removing $dc_d on $(of "$dc_s" NAME) ($dc_size, $dc_date): $([ "$dc_why" = nothing ] && echo "the vault has all that is in it" || echo "named by the operator; $dc_why")"
+			promote_on "$(of "$dc_s" PUB)" ACT=remove DIR="$dc_d" || left=1
+		else
+			say "$(of "$dc_s" NAME):$dc_d ($dc_size, $dc_date) stays: $dc_why. If you need nothing of it, name it: estate.sh discard-copies $vault $dc_d"
+			left=1
+		fi
+	done 3<"$STATE/.copies"
+	rm -f "$STATE/.copies"
+	[ "$left" = 0 ] && say "$vault: there is no copy outside the pair" || true
 }
 
 cmd_promote() {
 	load_inventory
 	want="" down="" to=""
-	usage="usage: estate.sh promote custody|keyring [--old-primary-is-down=powered-off|isolated] [--to=<cluster>]"
 	for arg in "$@"; do
 		case $arg in
-			--to=* ) to=${arg#*=} ;;
 			--old-primary-is-down=* ) down=${arg#*=} ;;
-			-* ) fail "$usage" ;;
-			* ) [ -z "$want" ] || fail "$usage"; want=$arg ;;
+			--to=* ) to=${arg#*=} ;;
+			-* ) fail "usage: estate.sh promote custody|keyring [--to=<cluster>] [--old-primary-is-down=powered-off|isolated]" ;;
+			* ) [ -z "$want" ] || fail "usage: estate.sh promote custody|keyring"; want=$arg ;;
 		esac
 	done
 	case $down in
 		"" | powered-off | isolated ) ;;
 		* ) fail "--old-primary-is-down takes powered-off or isolated: how the old primary was fenced" ;;
 	esac
-	promote_sides "$want"
-	a=$(side_state "$A_PUB" "$A_CL" "$A_PORT")
-	b=$(side_state "$B_PUB" "$B_CL" "$B_PORT")
-	say "$vault: $A_NAME/$A_CL is $a, $B_NAME/$B_CL is $b"
-	# An earlier promote that did not finish says where it was going. It is finished
-	# first: taking the pair at face value would fail back to a half-built side.
-	resume=""
-	rec=$(promote_on "$A_PUB" ACT=record VAULT="$vault" 2>/dev/null) || rec=""
-	case $rec in
-		"" ) ;;
-		"$A_CL" ) resume=A ;;
-		"$B_CL" ) resume=B ;;
-		* ) fail "$vault: /etc/xogta/promote-$vault on $A_NAME names '$rec', which is neither side" ;;
+	O_GONE=no
+	pair_state "$want"
+	if [ -n "$to" ]; then
+		case $to in "$A_CL" ) t=A ;; "$B_CL" ) t=B ;; * ) fail "--to is $A_CL (on $A_NAME) or $B_CL (on $B_NAME)" ;; esac
+	else t=""; fi
+	[ -z "$down" ] || [ "$CAN" = forced ] || fail "$vault: both hosts answer, or the one that does is no standby; run it without --old-primary-is-down"
+	case " $CAN " in
+		*" forced "* )
+			[ -n "$down" ] || fail "$vault: $SAY. An unreachable host may still be taking writes, so nothing has been changed. $WAY. The statement is recorded in $STATE/fence-audit.log"
+			t=$(other "$V") O_GONE=yes
+			can_take_over "$t" || fail "$vault: $(at "$t") cannot take over ($(of "$t" startwhy)$([ "$(of "$t" follows)" != paused ] || echo "its replay is paused")); nothing has been changed"
+			audit "promote $vault: $(at "$V") unreachable, operator states it is $down; promoting $(at "$t"), whose last row is of $(of "$t" last), without fencing it"
+			warn "$(at "$V") is unreachable; promoting on your statement that it is $down (recorded in $STATE/fence-audit.log)"
+			if [ "$V" = A ]; then
+				# Its host has the services, and does not answer either.
+				step "$vault: promote $(at "$t")"
+				side "$t" ACT=up && side "$t" ACT=promote || fail "$vault: $(at "$t") did not become a primary. Run estate.sh verify"
+				B_FACTS=$(facts B); USED=B; settle B
+			else switch_to "$t"; fi ;;
+		*" either "* )
+			[ -n "$t" ] || fail "$vault: $SAY. $WAY"
+			[ "$(more "$(other "$t")")" = 0 ] || fail "$vault: $(holds "$(other "$t")"). Nothing has been changed. $WAY"
+			if [ "$(of "$t" kind)" = primary ]; then settle "$t"; else switch_to "$t"; fi ;;
+		*" switch "* )
+			[ "$V" != A ] || [ "$A_IS" != none ] || [ -n "$dsn" ] || O_GONE=yes # a new host, with nothing of the vault yet
+			case $CAN in ok* ) t_=$(other "$V") ;; *settle* ) t_=$(other "$V") ;; * ) t_=$V; [ "$(of "$V" kind)" = standby ] || t_=$(other "$V") ;; esac
+			[ -z "$t" ] || [ "$t" = "$t_" ] || fail "$vault: $(at "$t") is the primary already"
+			switch_to "$t_" ;;
+		*" settle "* )
+			if [ "$USED" != "$V" ] || [ "$(of "$(other "$V")" kind)" = primary ]; then
+				say "$vault: an earlier promote stopped part-way, or its old primary is back; finishing it"
+				settle "$V"
+			else fail "$vault: $SAY, so it cannot take over as it is. Nothing has been changed. $WAY"; fi ;;
+		* ) fail "$vault: $SAY. Nothing has been changed. ${WAY:-Run estate.sh install}" ;;
 	esac
-	if [ -n "$resume" ]; then
-		[ -z "$to" ] || [ "$to" = "$rec" ] || fail "$vault: an earlier promote to $rec did not finish. Finish it (run without --to), and then promote again"
-		say "$vault: an earlier promote to $rec stopped part-way; finishing it"
-	elif [ -n "$to" ]; then
-		case $to in
-			"$A_CL" ) resume=A ;; "$B_CL" ) resume=B ;;
-			* ) fail "$vault: --to is $A_CL (on $A_NAME) or $B_CL (on $B_NAME)" ;;
-		esac
-	elif [ "$a" != unreachable ]; then
-		dsn_side
-		case $a/$b in
-			primary/standby | primary/down | primary/unreachable | down/standby ) uses=A ;;
-			standby/primary | down/primary | standby/down | standby/unreachable ) uses=B ;;
-			* ) uses=$SIDE ;; # refused below, for what it is
-		esac
-		if [ "$SIDE" != "$uses" ]; then
-			fail "$vault: the vault's DSN names $dsn, which is not the primary, and no unfinished promote is recorded. Nothing has been changed.
-  Say which side is to be the primary: estate.sh promote $vault --to=$A_CL (on $A_NAME) or --to=$B_CL (on $B_NAME)"
-		fi
-		if { [ "$a" = primary ] && [ "$b" = down ]; } || { [ "$b" = primary ] && [ "$a" = down ]; }; then
-			fail "$vault: the primary has no standby to promote; run estate.sh rejoin $vault to rebuild the side that is down"
-		fi
-	fi
-	if [ "$resume" = B ] || { [ -z "$resume" ] && [ "$b" = standby ]; }; then
-		# Fail over: the standby side becomes the primary.
-		N_NAME=$B_NAME N_PUB=$B_PUB N_CL=$B_CL N_PORT=$B_PORT N_IP=$B_IP
-		O_NAME=$A_NAME O_PUB=$A_PUB O_CL=$A_CL O_PORT=$A_PORT O_STATE=$a O_PEER=$A_PEER_IP
-		DSN_HOST=$B_IP; [ "$B_IP" = 127.0.0.1 ] && DSN_HOST=localhost
-		APP_FROM=$A_IP; [ "$B_IP" = 127.0.0.1 ] && APP_FROM=""
-	elif [ "$resume" = A ] || [ "$a" = standby ]; then
-		# Fail back: the vault host's own cluster becomes the primary again.
-		N_NAME=$A_NAME N_PUB=$A_PUB N_CL=$A_CL N_PORT=$A_PORT N_IP=$A_PEER_IP
-		O_NAME=$B_NAME O_PUB=$B_PUB O_CL=$B_CL O_PORT=$B_PORT O_STATE=$b O_PEER=$B_IP
-		DSN_HOST=localhost APP_FROM=""
-	elif [ "$a" = primary ] && [ "$b" = primary ]; then
-		fail "$vault: both sides are primaries; run estate.sh rejoin $vault to rebuild the one the vault does not use"
-	else
-		fail "$vault: neither side is a standby ($A_NAME $a, $B_NAME $b); nothing to promote"
-	fi
-	DSN_PORT=$N_PORT
-	# The vault host is the old primary's host on a fail-over; on a fail-back
-	# it is the new primary's and was reachable a moment ago.
-	if [ "$O_STATE" = unreachable ]; then
-		[ -n "$down" ] || fail "$vault: the old primary $O_NAME/$O_CL cannot be reached, so it cannot be stopped or checked.
-  An unreachable host may still be taking writes; promoting now risks two primaries.
-  Nothing has been changed. Fence $O_NAME yourself (power it off, or cut it from
-  the network), then state how and run again:
-    estate.sh promote $vault --old-primary-is-down=powered-off   # or =isolated
-  The statement is recorded in $STATE/fence-audit.log."
-		audit "promote $vault: $O_NAME/$O_CL unreachable, operator states it is $down; promoting $N_NAME/$N_CL without fencing it"
-		warn "$O_NAME/$O_CL is unreachable; promoting on your statement that it is $down (recorded in $STATE/fence-audit.log)"
-		if [ "$O_PUB" != "$A_PUB" ]; then
-			step "$vault: hold or stop the vault services"
-			promote_on "$A_PUB" ACT=fence CL="''" UNITS="'$UNITS'" ||
-				fail "$vault: the services on $A_NAME did not stop; nothing has been promoted"
-		fi
-	else
-		[ -z "$down" ] || fail "$vault: $O_NAME/$O_CL answers ($O_STATE), so it is fenced by stopping it, not by --old-primary-is-down; run without it"
-		step "$vault: hold or stop the vault services, and fence the old primary"
-		promote_on "$A_PUB" ACT=fence CL="''" UNITS="'$UNITS'" ||
-			fail "$vault: the services on $A_NAME did not stop; nothing has been promoted"
-		if ! promote_on "$O_PUB" ACT=fence CL="$O_CL" PORT="$O_PORT" UNITS="''"; then
-			if [ "$(side_state "$O_PUB" "$O_CL" "$O_PORT")" = primary ]; then
-				promote_on "$A_PUB" ACT=start UNITS="'$START_UNITS'" READY_PORTS="'$READY_PORTS'" ||
-					warn "the services on $A_NAME did not come back; start them by hand"
-				fail "$vault: $O_NAME/$O_CL could not be fenced and is still the primary; the services are back on it and nothing has been promoted"
-			fi
-			fail "$vault: $O_NAME/$O_CL could not be verified stopped; nothing has been promoted and the services on $A_NAME are held or stopped. Stop it, or power the host off and use --old-primary-is-down"
-		fi
-	fi
-	if [ "$a" != unreachable ]; then
-		promote_on "$A_PUB" ACT=begin VAULT="$vault" TO="$N_CL" || fail "$vault: could not record the promotion on $A_NAME; nothing has been promoted. The services are held or stopped; run estate.sh promote $vault again"
-	fi
-	step "$vault: promote $N_CL"
-	promote_on "$N_PUB" ACT=promote CL="$N_CL" PORT="$N_PORT" PEER="$O_PEER" \
-		DB="$DB" APPROLE="$APPROLE" APP_FROM="'$APP_FROM'" || fail "the promotion failed"
-	if [ "$O_STATE" = unreachable ]; then
-		if [ "$O_PUB" = "$A_PUB" ]; then
-			warn "$vault: the vault host $A_NAME is the one that is down: when it is replaced, estate.sh push, estate.sh restore $vault and estate.sh install bring it back on $N_NAME/$N_CL"
-			return 0
-		fi
-		step "$vault: point the services at the new primary"
-		promote_on "$A_PUB" ACT=repoint DSN_FILES="'$DSN_FILES'" DSN_HOST="$DSN_HOST" DSN_PORT="$DSN_PORT" \
-			UNITS="'$START_UNITS'" READY_PORTS="''" || fail "the services could not be repointed. Run estate.sh promote $vault again to finish"
-		promote_on "$A_PUB" ACT=finish VAULT="$vault"
-		warn "$vault has no standby: it does not mint until $O_NAME is back and estate.sh rejoin $vault has run"
-		return 0
-	fi
-	step "$vault: rebuild $O_CL as the synchronous standby"
-	if [ "$O_STATE" = standby ] && promote_on "$N_PUB" ACT=attached PORT="$N_PORT"; then
-		say "$O_CL follows $N_CL already"
-	else
-		promote_on "$O_PUB" ACT=rebuild CL="$O_CL" PORT="$O_PORT" PEER="$N_IP" PEERPORT="$N_PORT" \
-			REPL_VAR="$REPL_VAR" || fail "the rebuild of $O_CL failed; the vault's services are held or stopped. Run estate.sh promote $vault again to finish"
-	fi
-	promote_on "$N_PUB" ACT=sync CL="$N_CL" PORT="$N_PORT" || fail "the pair did not become synchronous; the vault's services are held or stopped. Run estate.sh promote $vault again to finish"
-	step "$vault: point the services at the new primary"
-	promote_on "$A_PUB" ACT=repoint DSN_FILES="'$DSN_FILES'" DSN_HOST="$DSN_HOST" DSN_PORT="$DSN_PORT" \
-		UNITS="'$START_UNITS'" READY_PORTS="'$READY_PORTS'" || fail "the services are not confirmed on the new primary. Run estate.sh promote $vault again to finish"
-	promote_on "$A_PUB" ACT=finish VAULT="$vault"
-	cmd_replication_on "$N_PUB" "$N_PORT"
 }
 
-# cmd_rejoin <vault>: after a promote that could not fence the old primary,
-# rebuild that side as the standby of the one the vault's DSN files name. The
-# DSN files decide, not the database: a host that comes back after a forced
-# promote may well start as a primary too, and it is the stale one.
+# cmd_rejoin <vault>: puts the pair in order, whatever broke it.
 cmd_rejoin() {
 	load_inventory
-	promote_sides "${1:-}"
-	dsn_side
-	if [ "$SIDE" = A ]; then
-		N_NAME=$A_NAME N_PUB=$A_PUB N_CL=$A_CL N_PORT=$A_PORT N_IP=$A_PEER_IP
-		O_NAME=$B_NAME O_PUB=$B_PUB O_CL=$B_CL O_PORT=$B_PORT
-	elif [ "$SIDE" = B ]; then
-		N_NAME=$B_NAME N_PUB=$B_PUB N_CL=$B_CL N_PORT=$B_PORT N_IP=$B_IP
-		O_NAME=$A_NAME O_PUB=$A_PUB O_CL=$A_CL O_PORT=$A_PORT
-	else
-		fail "$vault: the DSN names $dsn, which is neither side"
-	fi
-	n=$(side_state "$N_PUB" "$N_CL" "$N_PORT")
-	o=$(side_state "$O_PUB" "$O_CL" "$O_PORT")
-	say "$vault: the vault uses $N_NAME/$N_CL ($n); $O_NAME/$O_CL is $o"
-	rec=$(promote_on "$A_PUB" ACT=record VAULT="$vault") || fail "$vault: could not ask $A_NAME whether a promote is unfinished"
-	if [ -n "$rec" ] || { [ "$n" != primary ] && [ "$o" = primary ]; }; then
-		fail "$vault: an earlier promote stopped part-way; run estate.sh promote $vault again to finish it"
-	fi
-	[ "$n" = primary ] || fail "$vault: $N_NAME/$N_CL is $n, not a primary; nothing to rejoin to"
-	[ "$o" != unreachable ] || fail "$vault: $O_NAME is still unreachable"
-	if [ "$o" = standby ]; then
-		promote_on "$N_PUB" ACT=sync CL="$N_CL" PORT="$N_PORT" || fail "$vault: $O_NAME/$O_CL is a standby and not synchronous"
-		say "$vault: $O_NAME/$O_CL is a synchronous standby already"
-		cmd_replication_on "$N_PUB" "$N_PORT"
-		return 0
-	fi
-	audit "rejoin $vault: rebuilding $O_NAME/$O_CL ($o) as the standby of $N_NAME/$N_CL"
-	step "$vault: fence $O_CL"
-	promote_on "$O_PUB" ACT=fence CL="$O_CL" PORT="$O_PORT" UNITS="''" ||
-		fail "$vault: $O_NAME/$O_CL could not be verified stopped; nothing has been rebuilt"
-	step "$vault: rebuild $O_CL as the synchronous standby"
-	promote_on "$O_PUB" ACT=rebuild CL="$O_CL" PORT="$O_PORT" PEER="$N_IP" PEERPORT="$N_PORT" \
-		REPL_VAR="$REPL_VAR" || fail "the rebuild of $O_CL failed"
-	promote_on "$N_PUB" ACT=sync CL="$N_CL" PORT="$N_PORT" || fail "the pair did not become synchronous"
-	step "$vault: restart the services"
-	promote_on "$A_PUB" ACT=start START_VERB=restart UNITS="'$START_UNITS'" READY_PORTS="'$READY_PORTS'" ||
-		fail "the services did not come back"
-	cmd_replication_on "$N_PUB" "$N_PORT"
+	O_GONE=no
+	pair_state "${1:-}"
+	case $CAN in *settle* | ok* ) say "$vault: $SAY" ;; esac
+	case $CAN in
+		ok* ) say "nothing to do"; cmd_replication_on "$(of "$V" PUB)" "$(of "$V" PORT)" ;;
+		*settle* ) settle "$V" ;;
+		* ) fail "$vault: $SAY. Nothing has been changed. ${WAY:-Run estate.sh install}" ;;
+	esac
 }
 
 cmd_replication_on() {
 	step "pg_stat_replication on the primary (port $2)"
-	promote_on "$1" ACT=replication CL=- PORT="$2"
+	promote_on "$1" ACT=replication CL=- PORT="$2" QUICK=yes
 }
 
 cmd_replication() {
 	load_inventory
-	promote_sides "${1:-}"
-	if [ "$(side_state "$A_PUB" "$A_CL" "$A_PORT")" = primary ]; then
-		cmd_replication_on "$A_PUB" "$A_PORT"
-	else
-		cmd_replication_on "$B_PUB" "$B_PORT"
-	fi
+	pair_state "${1:-}"
+	say "$vault: $SAY"
+	[ -z "$V" ] || [ "$(of "$V" up)" != yes ] || cmd_replication_on "$(of "$V" PUB)" "$(of "$V" PORT)"
 }
 
 # --------------------------------------------------------------- key custody
@@ -2657,10 +3122,12 @@ cmd_replication() {
 #   forget   check, on both sides, and then destroys the old copies on the host.
 #   back     returns to the old copies while there are any.
 
-# custody_sides <vault>: promote_sides, and which side is which now.
+# is_now <A|B>: primary or standby when it is up, or why it is neither.
+is_now() { if [ "$(of "$1" up)" = yes ]; then of "$1" kind; else echo "$(of "$1" kind), not up"; fi; }
+# custody_sides <vault>: which side is which now.
 custody_sides() {
-	promote_sides "$1"
-	pside=$(side_state "$A_PUB" "$A_CL" "$A_PORT") sside=$(side_state "$B_PUB" "$B_CL" "$B_PORT")
+	pair_state "$1"
+	pside=$(is_now A) sside=$(is_now B)
 }
 
 # standby_has_the_rows: both sides give the same fingerprint, one of them a
@@ -2741,12 +3208,26 @@ cmd_restore() {
 	[ -n "$(ls "$copy" 2>/dev/null)" ] || fail "$vault: there is no copy in $copy. Restore the files docs/ESTATE.md names from your own backup"
 	first=${DSN_FILES%% *}
 	ssh "$SSH_USER@$A_PUB" "test -d /etc/xogta/tls" </dev/null || fail "$A_NAME has nothing of the estate yet: run ONLY=$A_NAME sh estate.sh push first"
-	! ssh "$SSH_USER@$A_PUB" "test -s $first || ls -d /etc/postgresql/*/$A_CL >/dev/null 2>&1" </dev/null ||
+	! ssh "$SSH_USER@$A_PUB" "! test -e /etc/xogta/restoring-$vault && { test -s $first || ls -d /etc/postgresql/*/$A_CL >/dev/null 2>&1; }" </dev/null ||
 		fail "$A_NAME has a $vault already ($first or its cluster). Nothing has been changed; restore is for a host that has none"
-	[ "$(side_state "$B_PUB" "$B_CL" "$B_PORT")" = primary ] || fail "$vault: $B_NAME/$B_CL is not the primary. If $A_NAME was lost, promote first: estate.sh promote $vault --old-primary-is-down=powered-off"
+	pair_state "$vault"
+	[ "$(is_now B)" = primary ] || fail "$vault: $B_NAME/$B_CL is $(is_now B), and restore needs it as the primary. $WAY"
 	step "$vault: what $A_NAME had, from $copy"
-	COPYFILE_DISABLE=1 tar -C "$copy" --exclude='._*' -cf - etc | ssh "$SSH_USER@$A_PUB" "umask 077 && tar -C / --no-same-owner --no-overwrite-dir -xf - &&
-		for f in $DSN_FILES; do sed -i 's#@[^/@]*/#@$B_IP:$B_PORT/#' \"\$f\" || exit 1; done; sync" || fail "$vault: could not restore to $A_NAME"
+	# Beside where it goes, first, with the database's new address in it. Then into place,
+	# what names the database last. The mark is there until all of it is: one that was cut
+	# short is run again, and no vault starts on half of it.
+	COPYFILE_DISABLE=1 tar -C "$copy" --exclude='._*' -cf - etc | ssh "$SSH_USER@$A_PUB" "set -eu; umask 077
+		d=/etc/xogta/restoring-$vault; mkdir -p \"\$d\"; find \"\$d\" -mindepth 1 -delete
+		tar -C \"\$d\" --no-same-owner -xf -
+		for f in $DSN_FILES; do
+			sed 's#@[^/@]*/#@$B_IP:$B_PORT/#' \"\$d\$f\" >\"\$d\$f.new\"; grep -q '@$B_IP:$B_PORT/' \"\$d\$f.new\"
+			chmod --reference=\"\$d\$f\" \"\$d\$f.new\"; mv \"\$d\$f.new\" \"\$d\$f\"
+		done
+		sync
+		tar -C \"\$d\" $(for f in $DSN_FILES; do printf " --exclude=%s" "${f#/}"; done) -cf - etc | tar -C / --no-same-owner --no-overwrite-dir -xf -
+		sync
+		for f in $DSN_FILES; do mkdir -p \"\$(dirname \"\$f\")\"; mv \"\$d\$f\" \"\$f\"; done
+		sync; find \"\$d\" -delete; sync /etc/xogta" || fail "$vault: could not restore to $A_NAME. Run this again: it begins from the copy"
 	audit "restore $vault: $A_NAME from $copy, on the database of $B_NAME/$B_CL"
 	say "$vault: restored, on the database at $B_IP:$B_PORT"
 	if [ -e "$copy/etc/xogta/keyring-kms.env" ] || [ -e "$copy/etc/xogta/custody-kms-hmac.env" ]; then
@@ -2827,6 +3308,7 @@ case ${1:-} in
 	watch )   shift; cmd_watch "$@" ;;
 	promote ) shift; cmd_promote "$@" ;;
 	rejoin )  shift; cmd_rejoin "$@" ;;
+	discard-copies ) shift; cmd_discard_copies "$@" ;;
 	replication ) shift; cmd_replication "$@" ;;
 	key-custody ) shift; cmd_key_custody "$@" ;;
 	restore ) shift; cmd_restore "$@" ;;
@@ -2837,5 +3319,6 @@ case ${1:-} in
 	resume )  shift; cmd_pause resume ;;
 	api )     shift; cmd_api "$@" ;;
 	signed-bundle ) shift; cmd_signed_bundle "$@" ;;
-	* ) sed -n '2,61p' "$0"; exit 2 ;;
+	renew-store-credentials ) shift; cmd_renew_store ;;
+	* ) sed -n '2,57p' "$0"; exit 2 ;;
 esac

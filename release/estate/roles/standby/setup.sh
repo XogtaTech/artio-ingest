@@ -58,6 +58,8 @@ esac
 [ -n "$REPL_PASS" ] ||
 	fail "secrets.env has no replication password for $STANDBY_OF; estate.sh issues it"
 
+# shellcheck disable=SC2034 # read by given_up in lib.sh
+OF_VAULT=$STANDBY_OF
 tls_prepare
 
 step "packages"
@@ -80,6 +82,14 @@ pg_install
 PG_ONE_CLUSTER_PER_HOST=yes
 export PG_ONE_CLUSTER_PER_HOST
 
+# Before the copy: the vault opens as soon as this standby follows, and may take rows then.
+step "metrics"
+metrics_node
+metrics_postgres "postgresql://postgres@localhost:$PORT/postgres?sslmode=disable"
+
+step "firewall"
+fw_apply "$TRANSPORT" "$PRIVATE_CIDR" "${SSH_PORT:-22}" "${MESH_PORT:-51820}"
+
 step "base backup"
 # After a failover this cluster is the vault's primary, and the one on the vault's
 # host follows it. An install leaves it so.
@@ -96,13 +106,7 @@ say "attaching to $STANDBY_PRIMARY_IP:$PRIMARY_PORT (retries while the primary f
 pg_numa_interleave "${STANDBY_OF}_standby"
 pg_create_standby "${STANDBY_OF}_standby" "$PORT" "$STANDBY_PRIMARY_IP" "$PRIMARY_PORT" "$REPL_PASS"
 pg_ctlcluster "$PG_VERSION" "${STANDBY_OF}_standby" restart >/dev/null 2>&1 || true
-
-step "metrics"
-metrics_node
-metrics_postgres "postgresql://postgres@localhost:$PORT/postgres?sslmode=disable"
-
-step "firewall"
-fw_apply "$TRANSPORT" "$PRIVATE_CIDR" "${SSH_PORT:-22}" "${MESH_PORT:-51820}"
+sync
 
 step "ready"
 # Asked of this host, about this host. The obvious check — connect to the

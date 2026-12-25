@@ -114,8 +114,8 @@ match() {
 		}
 		flags=$(sed -n "s/^[A-Z]*_CUSTODY_ARGS='\(.*\)'\$/\1/p" "$state" | sed -e 's/ -vault-id .*//' -e "s#-wrapped-keys [^ ]*#-wrapped-keys $in#")
 		for v in $live; do
-			# shellcheck disable=SC2046,SC2086 # one VAR=value, and one flag, to a word
-			said=$(env $(kms_env "/etc/xogta/kms/$kmsas") "$BIN/tok-keys" match -key "$key" -version "$v" -vault-id "$id" $flags \
+			# shellcheck disable=SC2086 # one flag to a word
+			said=$(with_kms "/etc/xogta/kms/$kmsas" "$BIN/tok-keys" match -key "$key" -version "$v" -vault-id "$id" $flags \
 				-from-vault-addr "$(runtime VAULT_ADDR)" -from-vault-ca-cert "$(runtime VAULT_CACERT)" \
 				-from-vault-role-id "$(runtime $rid)" -from-vault-secret-id-file "$CONF/$as-secret-id" 2>&1) || {
 				printf '%s\n' "$said" | sed -n 's/.*"msg":"tok-keys failed","error":"\(.*\)"}$/  \1/p' >&2
@@ -132,7 +132,7 @@ back() {
 	sync /etc/xogta
 	for u in hmacsvc vaultsvc; do
 		grep -q '^Requires=xogta-vault-unseal.service$' "$UNITS/xogta-tok-$u.service" ||
-			sed -i '/^After=.*xogta-vault-unseal.service/a Requires=xogta-vault-unseal.service' "$UNITS/xogta-tok-$u.service"
+			edit_file "$UNITS/xogta-tok-$u.service" '/^After=.*xogta-vault-unseal.service/a Requires=xogta-vault-unseal.service'
 	done
 	systemctl daemon-reload
 	if ! services_up; then
@@ -191,8 +191,8 @@ move )
 		esac
 		versions=$(kv_versions "$key" live) && [ -n "$versions" ] || fail "the KV holds no version of $key"
 		for v in $versions; do
-			# shellcheck disable=SC2046,SC2086 # one VAR=value, and one flag, to a word
-			env $(kms_env "$CUSTODIAN") "$BIN/tok-keys" move -key "$key" -version "$v" -vault-id "$id" \
+			# shellcheck disable=SC2086 # one flag to a word
+			with_kms "$CUSTODIAN" "$BIN/tok-keys" move -key "$key" -version "$v" -vault-id "$id" \
 				-key-custody "$KEY_CUSTODY" -wrapped-keys "$new" $kmskey \
 				-from-vault-addr "$(runtime VAULT_ADDR)" -from-vault-ca-cert "$(runtime VAULT_CACERT)" \
 				-from-vault-role-id "$(runtime $rid)" -from-vault-secret-id-file "$CONF/$as-secret-id" >/dev/null ||
@@ -217,7 +217,7 @@ move )
 	sync /etc/xogta
 	step "restart on the wrapped keys"
 	# They no longer wait for this host's Vault to be unsealed.
-	for u in hmacsvc vaultsvc; do sed -i '/^Requires=xogta-vault-unseal.service$/d' "$UNITS/xogta-tok-$u.service"; done
+	for u in hmacsvc vaultsvc; do edit_file "$UNITS/xogta-tok-$u.service" '/^Requires=xogta-vault-unseal.service$/d'; done
 	systemctl daemon-reload
 	if ! services_up; then
 		for u in hmacsvc vaultsvc tokenize; do unit_log "xogta-tok-$u.service" | tail -n 8 >&2; done
@@ -230,8 +230,8 @@ move )
 	if [ -s "$ROTATE/kms.env" ]; then
 		# Both keys against stored cards, as after a rotation. rotate is the one
 		# program that may open both, with an identity that is not kept here.
-		# shellcheck disable=SC2046,SC2086
-		env $(kms_env "$ROTATE") "$BIN/tok-rotate" smoke -k2-version "$newest_index" -dsn-file "$CONF/vaultsvc-dsn" \
+		# shellcheck disable=SC2086 # one flag to a word
+		with_kms "$ROTATE" "$BIN/tok-rotate" smoke -k2-version "$newest_index" -dsn-file "$CONF/vaultsvc-dsn" \
 			$common -kms-key-index "$KMS_KEY_CUSTODY_INDEX" -kms-key-dek "$KMS_KEY_CUSTODY_DEK" ||
 			{ warn "custody runs on the wrapped keys, and rotate smoke did not read stored cards back under both"; exit 3; }
 	else

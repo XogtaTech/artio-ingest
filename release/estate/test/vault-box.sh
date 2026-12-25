@@ -1,0 +1,100 @@
+#!/bin/sh
+# The box that vault-data-test.sh and pair-states-test.sh work in: sourced by both.
+set -u
+export DEBIAN_FRONTEND=noninteractive HOME=/root PG_VERSION=16 PG_BASEBACKUP_TRIES=3
+E=/estate B=/usr/local/bin fails=0
+(apt-get update -q; apt-get install -yq --no-install-recommends postgresql-common; sed -i 's/^#*create_main_cluster.*/create_main_cluster = false/' /etc/postgresql-common/createcluster.conf
+	apt-get install -yq --no-install-recommends postgresql-16 openssl jq curl python3) >/tmp/apt.log 2>&1 || { tail -5 /tmp/apt.log; exit 1; }
+useradd -r keyvault 2>/dev/null; mkdir -p /var/lib/keyring /etc/xogta/tls /etc/xogta/keyring /srv/pg /work /opt/xogta/release /opt/xogta/keyring/current/role
+cp $E/lib.sh /opt/xogta/keyring/current/role/
+(
+	cd /etc/xogta/tls || exit
+	openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj /CN=ca -keyout ca.key -out ca.pem
+	openssl req -newkey rsa:2048 -nodes -subj /CN=h -keyout host.key -out h.csr
+	printf 'subjectAltName=IP:127.0.0.1,IP:127.0.0.2,IP:127.0.0.3,DNS:localhost\n' >x
+	openssl x509 -req -in h.csr -CA ca.pem -CAkey ca.key -CAcreateserial -days 2 -extfile x -out host.crt
+) 2>/dev/null
+# Which of the two hosts this is, ssh says. Neither is 127.0.0.1, which to estate.sh
+# means a pair that shares a host.
+cat >/etc/xogta/estate.conf <<'X'
+THIS_BIND_IP=${FAKE_HOST:-127.0.0.2}
+KEYRING_STANDBY_IP=127.0.0.3
+STANDBY_OF=keyring STANDBY_PRIMARY_IP=127.0.0.2 STANDBY_PG_PORT=5433
+PG_VERSION=16
+X
+printf 'KEYRING_REPL_PASS=pw\nARTIO_KEYRING_API_TOKEN=t\n' >/etc/xogta/secrets.env
+cat >/work/estate.inventory <<'X'
+ESTATE_NAME=t
+VERSION=1
+ARCH=arm64
+SSH_USER=root
+TRANSPORT=vlan
+PRIVATE_CIDR=127.0.0.0/24
+HOSTS="
+kr    keyring 127.0.0.2 127.0.0.2
+kr-sb standby 127.0.0.3 127.0.0.3 STANDBY_OF=keyring STANDBY_PG_PORT=5433
+"
+X
+cat >$B/ssh <<'X'
+#!/bin/sh
+for a in "$@"; do last=$a; case $a in root@*) h=${a#root@} ;; esac; done
+[ "$h" != "$(cat /tmp/unreachable 2>/dev/null)" ] || exit 255
+FAKE_HOST=$h; export FAKE_HOST
+case $last in *WANT=*) cat >/dev/null; echo ok; exit ;; esac # verify's look at the secrets, which both hosts share here
+exec sh -c "$last"
+X
+printf '#!/bin/sh\necho 200\n' >$B/curl
+printf '#!/bin/sh\ncase $1 in is-active ) exit 3 ;; esac\nexit 0\n' >$B/systemctl
+printf '#!/bin/sh\nexit 0\n' >$B/ssh-keyscan
+printf '#!/bin/sh\necho "$*" >>/tmp/journal\n' >$B/logger; printf '#!/bin/sh\necho "$*" >>/tmp/timers\n' >$B/systemd-run
+# Starting a cluster that is up is no error where systemd does it.
+cat >$B/pg_ctlcluster <<'X'
+#!/bin/sh
+rc=0; /usr/bin/pg_ctlcluster "$@" || rc=$?
+[ "$rc" != 2 ] || [ "$3" != start ] || rc=0
+exit $rc
+X
+# The primary's role gives a standby ten minutes to attach; here, one that was refused.
+part() { sed -n "/$2/,/$3/p" "$E/roles/$1/setup.sh" | sed -e '$d' -e 's/"$PG_PORT" 300/"$PG_PORT" 20/'; }
+{
+	echo 'set -eu; . /estate/lib.sh; . /etc/xogta/estate.conf; . /etc/xogta/secrets.env'
+	echo 'TLS=/etc/xogta/tls PG_PORT=5432 PG_STANDBY_PORT=5433 PG_REPL_PASS=pw STATE=/var/lib/keyring ENVFILE=/etc/xogta/keyring.env KEYRING_POOL_MAX_CONNS=8'
+	echo 'pg_numa_interleave() { :; }; . /test/pg-tune-stub.sh'
+	grep '^vault_opening keyring' $E/roles/keyring/setup.sh
+	part keyring '^primary_at=' '^# 2. The env file'
+	echo 'echo >"$ENVFILE"'
+	grep '^vault_opens keyring' $E/roles/keyring/setup.sh
+} >/tmp/keyring.sh
+{
+	echo 'set -eu; . /estate/lib.sh; . /etc/xogta/estate.conf; REPL_PASS=pw PRIMARY_PORT=5432 PORT=5433; pg_numa_interleave() { :; }; . /test/pg-tune-stub.sh'
+	part standby '^step "base backup"' '^step "metrics"'
+} >/tmp/standby.sh
+cat >/opt/xogta/release/install.sh <<'X'
+echo "$2" >>/tmp/installed
+sh "/tmp/$2.sh"
+X
+chmod +x $B/*
+q() { su postgres -c "psql -p $1 -d keyring -qtAc \"$2\"" 2>/dev/null; }
+rows() { q "$1" 'SELECT count(*) FROM subject' || true; }
+estate() { : >/tmp/installed; (cd /work && sh $E/estate.sh "$@") >/tmp/out 2>&1; }
+ok() { echo "ok   $1"; }
+bad() { echo "FAIL $1"; tail -n 8 /tmp/out | sed 's/^/     /'; fails=$((fails + 1)); }
+must() { "$@" || { bad "$*"; exit 1; }; }
+drop() { for c in "$@"; do pg_ctlcluster $PG_VERSION "$c" stop -m immediate >/dev/null 2>&1; pg_dropcluster --stop $PG_VERSION "$c" 2>/dev/null; rm -rf /srv/pg/postgresql/*/"$c" /srv/pg/postgresql/*/"$c".stale-* "/etc/postgresql/$PG_VERSION/$c"; done; }
+# A pair with 100 rows, by the installer itself.
+fresh() {
+	drop keyring keyring_standby; rm -f /etc/xogta/keyring/* /etc/xogta/keyring*.env
+	mkdir -p /work/estate-state; must estate install
+	q 5432 'CREATE TABLE subject (id int); INSERT INTO subject SELECT generate_series(1, 100); GRANT ALL ON subject TO keyvault_app'
+}
+# refused <what> <words> <command>...: with both databases as they were and nothing
+# run on a host.
+refused() {
+	what=$1 words=$2 was="$(rows 5432)/$(rows 5433)"; shift 2
+	if estate "$@"; then bad "$what: it went through, with rows $was before and $(rows 5432)/$(rows 5433) after"; return; fi
+	[ "$(rows 5432)/$(rows 5433)" = "$was" ] || { bad "$what: rows were $was and are $(rows 5432)/$(rows 5433)"; return; }
+	[ ! -s /tmp/installed ] || { bad "$what: roles were run: $(xargs </tmp/installed)"; return; }
+	grep -q -- "$words" /tmp/out && ok "$what" || bad "$what: refused without saying '$words'"
+}
+again() { if estate install && [ "$(rows 5432)/$(rows 5433)" = "$1" ]; then ok "$2"; else bad "$2: rows $(rows 5432)/$(rows 5433)"; fi; }
+

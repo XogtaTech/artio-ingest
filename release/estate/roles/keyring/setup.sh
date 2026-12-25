@@ -63,6 +63,9 @@ KEYRING_POOL_MAX_CONNS=${KEYRING_POOL_MAX_CONNS:-256}
 # session ran with.
 XOGTA_GOGC=${XOGTA_GOGC:-800}
 
+# shellcheck disable=SC2034 # read by given_up in lib.sh
+OF_VAULT=keyring
+vault_opening keyring /etc/xogta/keyring/kek
 tls_prepare
 
 step "packages"
@@ -85,8 +88,8 @@ pg_install
 # host, because both ends must agree and only estate.sh talks to both.
 if [ -n "${KEYRING_REPL_PASS:-}" ]; then
 	PG_REPL_PASS=$KEYRING_REPL_PASS
-	[ -r /etc/xogta/keyring-pg.env ] || write_secret_env /etc/xogta/keyring-pg.env "PG_REPL_PASS=$PG_REPL_PASS"
-elif [ -r /etc/xogta/keyring-pg.env ]; then
+	[ -s /etc/xogta/keyring-pg.env ] || write_secret_env /etc/xogta/keyring-pg.env "PG_REPL_PASS=$PG_REPL_PASS"
+elif [ -s /etc/xogta/keyring-pg.env ]; then
 	# shellcheck disable=SC1091 # /etc/xogta/keyring-pg.env exists only on the host: this script or an earlier run wrote it (write_secret_env)
 	. /etc/xogta/keyring-pg.env
 else
@@ -138,7 +141,7 @@ fi
 [ -n "$primary_at" ] || say "postgres up: primary $PG_PORT, standby synchronous"
 
 step "database and credentials"
-if [ -r /etc/xogta/keyring-db.env ]; then
+if [ -s /etc/xogta/keyring-db.env ]; then
 	# shellcheck disable=SC1091 # /etc/xogta/keyring-db.env exists only on the host: this script wrote it on an earlier run (write_secret_env below)
 	. /etc/xogta/keyring-db.env
 elif [ -n "$primary_at" ]; then
@@ -212,22 +215,32 @@ if [ -e "$KMS_STATE" ]; then
 			# shellcheck disable=SC1090 # written by key-custody.sh
 			. "$KMS_STATE"
 			set +a
-			# shellcheck disable=SC2046,SC2086 # one VAR=value, and one flag, to a word
-			exec env $(kms_env "$1") "$XOGTA_INSTALL_DIR/current/bin/artio-keyringd" -check-keks -require-secret-files $KEYRING_CUSTODY_ARGS
+			# shellcheck disable=SC2086 # one flag to a word
+			with_kms "$1" "$XOGTA_INSTALL_DIR/current/bin/artio-keyringd" -check-keks -require-secret-files $KEYRING_CUSTODY_ARGS
 		) >/dev/null 2>&1
 	}
 	kms_identity keyring keyvault opens_keks
 	say "the KEKs are kept in a KMS; the wrapped ones stay as they are"
 elif [ ! -s "$SECRETS/kek" ] || [ ! -s "$SECRETS/kek-restricted" ]; then
+	for k in kek kek-restricted; do
+		# Empty and not missing: a host that lost power while it was being installed by
+		# v1.10.7 or earlier.
+		[ ! -e "$SECRETS/$k" ] || [ -s "$SECRETS/$k" ] || [ -e /etc/xogta/opening-keyring ] || fail "$SECRETS/$k is there and empty, as a power cut can leave a file. No KEK was made.
+  Put back your copy of $SECRETS, if there is one, and run this again.
+  If there is none, nobody can read what was written under that KEK, and no new one changes that. To give it up and begin with an
+  empty vault: pg_dropcluster --stop $PG_VERSION keyring here and pg_dropcluster --stop $PG_VERSION keyring_standby on the
+  standby's host, rm -r $SECRETS $ENVFILE here, and install both again."
+	done
 	[ -z "$(ls "$SECRETS/kms" 2>/dev/null)" ] ||
 		fail "$SECRETS/kms holds wrapped KEKs, and $KMS_STATE, which says what opens them, is missing. Restore it (estate.sh restore keyring, or your backup). No KEK was made."
 	# A database on another host is of a vault that was: failed over, or restored.
 	{ [ -z "$primary_at" ] && ! holds_rows keyring "$PG_PORT" keyring subject retained_copy; } ||
 		fail "the database holds keys that the KEKs wrapped, and a KEK is missing from $SECRETS. No KEK was made: a new one would make them unreadable. Restore $SECRETS from your backup."
-	[ ! -e "$SECRETS/kek" ] && [ ! -e "$SECRETS/kek-restricted" ] && [ ! -e "$ENVFILE" ] ||
+	[ -e /etc/xogta/opening-keyring ] || { [ ! -e "$SECRETS/kek" ] && [ ! -e "$SECRETS/kek-restricted" ] && [ ! -e "$ENVFILE" ]; } ||
 		fail "a KEK is missing from $SECRETS (and $ENVFILE does not hold it). Restore it from backup; generating a new one would make every wrapped key in the database unreadable."
-	keyring_put kek "$(rand_hex 32)"
-	keyring_put kek-restricted "$(rand_hex 32)"
+	# An install that was cut before this vault was ever opened may have left one of them.
+	[ -s "$SECRETS/kek" ] || keyring_put kek "$(rand_hex 32)"
+	[ -s "$SECRETS/kek-restricted" ] || keyring_put kek-restricted "$(rand_hex 32)"
 	say "generated the two KEKs in $SECRETS (back the directory up)"
 fi
 if [ ! -s "$SECRETS/api-token" ]; then
@@ -237,7 +250,8 @@ fi
 # The pool size is configuration, not a secret, and a box installed with the
 # old default of 72 must not keep it: the DSN is carried, the pool re-applied.
 if [ -s "$SECRETS/dsn" ]; then
-	dsn=$(cat "$SECRETS/dsn")
+	# With the password as the database has it now: the file it was in may be new.
+	dsn=$(sed "s#^postgres://keyvault_app:[^@]*@#postgres://keyvault_app:$PG_APP_PASS@#" "$SECRETS/dsn")
 else
 	dsn="postgres://keyvault_app:$PG_APP_PASS@localhost:$PG_PORT/keyring?sslmode=verify-full&sslrootcert=$TLS/ca.pem"
 fi
@@ -246,7 +260,7 @@ case $dsn in
 	*'?'* ) newdsn="$dsn&pool_max_conns=$KEYRING_POOL_MAX_CONNS" ;;
 	* ) newdsn="$dsn?pool_max_conns=$KEYRING_POOL_MAX_CONNS" ;;
 esac
-[ -s "$SECRETS/dsn" ] && [ "$newdsn" = "$dsn" ] || keyring_put dsn "$newdsn"
+[ -s "$SECRETS/dsn" ] && [ "$newdsn" = "$(cat "$SECRETS/dsn")" ] || keyring_put dsn "$newdsn"
 unset dsn newdsn
 
 # 2. The env file: a *_FILE for each secret file there is, and every other
@@ -368,14 +382,17 @@ LockPersonality=true
 [Install]
 WantedBy=multi-user.target
 EOF
-systemctl restart xogta-artio-keyringd.service
-
+# Before the vault opens: nothing after that installs a package or moves what it needs.
 step "metrics"
 metrics_node
 metrics_postgres "postgresql://keyvault_app:$PG_APP_PASS@localhost:$PG_PORT/keyring?sslmode=verify-full&sslrootcert=$TLS/ca.pem"
 
 step "firewall"
 fw_apply "$TRANSPORT" "$PRIVATE_CIDR" "${SSH_PORT:-22}" "$MESH_PORT"
+
+step "open"
+vault_opens keyring
+systemctl restart xogta-artio-keyringd.service
 
 step "ready"
 # The admin listener is loopback-only, so readiness is asked for here rather
@@ -404,4 +421,5 @@ else
 	say "erasure, links and rotation are off until $SECRETS/restricted-capability exists (docs/ESTATE.md, \"Erasing a person\")"
 fi
 [ -n "$primary_at" ] || pg_prewarm_all "$PG_PORT" keyring
+if [ ! -e "$KMS_STATE" ]; then warn "the two KEKs are in $SECRETS on this host and nowhere else. If they are lost, nothing in this vault can be read again. Copy that directory to where you keep such keys (docs/ESTATE.md, \"What each host generates for itself\")"; fi
 say "done: keyring"
