@@ -65,6 +65,9 @@ XOGTA_GOGC=${XOGTA_GOGC:-800}
 
 # shellcheck disable=SC2034 # read by given_up in lib.sh
 OF_VAULT=keyring
+# The version's own directory, in the unit too: an install of another release that stops
+# half-way has changed "current" and not the unit, and that needs its own program.
+BIN=$(readlink -f "$XOGTA_INSTALL_DIR/current")/bin
 vault_opening keyring /etc/xogta/keyring/kek
 tls_prepare
 
@@ -289,7 +292,7 @@ keyringd_once() {
 		[ ! -e "$KMS_STATE" ] || . "$KMS_STATE"
 		set +a
 		# shellcheck disable=SC2086 # KEYRING_CUSTODY_ARGS is flags, one to a word, or nothing
-		exec "$XOGTA_INSTALL_DIR/current/bin/artio-keyringd" -require-secret-files ${KEYRING_CUSTODY_ARGS:-} "$@"
+		exec "$BIN/artio-keyringd" -require-secret-files ${KEYRING_CUSTODY_ARGS:-} "$@"
 	)
 }
 keyringd_once -migrate
@@ -335,7 +338,7 @@ Environment=GOGC=$XOGTA_GOGC
 # Its reveal audit lines, one per request, are the record of who opened what;
 # journald's default rate limit would drop them under a bulk reveal.
 LogRateLimitIntervalSec=0
-ExecStart=$XOGTA_INSTALL_DIR/current/bin/artio-keyringd \\
+ExecStart=$BIN/artio-keyringd \\
   -addr $THIS_BIND_IP:$KEYRING_PORT \\
   -admin-addr $THIS_BIND_IP:$KEYRING_ADMIN_PORT \\
   -index $STATE/resolve.idx \\

@@ -34,7 +34,7 @@ refuses() { # refuses <what> <words> [<digest>]
 }
 moved keyring
 [ "$(ls $KS | grep -c '^operational')" = 3 ] && ok "every prior KEK is in the set, the last one too" || bad "a prior KEK was lost: $(ls $KS)"
-[ ! -e /run/xogta/key-custody ] && ok "the custodian's login is gone from the host" || bad "the login stayed"
+[ -z "$(ls /run/xogta/key-custody-keyring)" ] && ok "the custodian's login is gone from the host" || bad "the login stayed"
 rm $KS/operational.3; refuses "a KEK that is gone from the set" "operational.3 is not in the key set"
 run keyring check && bad "a check is clean without a KEK that the vault holds" || ok "nor is a check clean then"
 moved keyring; rm $KS/restricted.*; run keyring check && bad "a check is clean without a kind of key" || ok "nor without any restricted KEK"
@@ -51,6 +51,31 @@ forgotten keyring
 [ -z "$(ls $K | grep '^kek')" ] && [ -s $KS/operational.3 ] && ! grep -q KEK /etc/xogta/keyring.env && ok "forget, when all of it is proved" || bad "forget"
 run keyring back && bad "went back to files that are gone" || { grep -q "nothing to go back to" /f/out && ok "and there is no way back to them" || bad "back after forget"; }
 
+# The part of 1.0.0.103's keyring role that makes KEKs, as it stands in it.
+rand_hex() { echo ab; }
+old_keyring() {
+	(
+		SECRETS=$K ENVFILE=/etc/xogta/keyring.env
+		fail() { echo "$*"; exit 1; }; say() { :; }; keyring_put() { echo "$2" >"$SECRETS/$1"; }
+		if [ ! -s "$SECRETS/kek" ] || [ ! -s "$SECRETS/kek-restricted" ]; then
+			[ ! -e "$SECRETS/kek" ] && [ ! -e "$SECRETS/kek-restricted" ] && [ ! -e "$ENVFILE" ] ||
+				fail "a KEK is missing from $SECRETS (and $ENVFILE does not hold it). Restore it from backup; generating a new one would make every wrapped key in the database unreadable."
+			keyring_put kek "$(rand_hex 32)"
+			keyring_put kek-restricted "$(rand_hex 32)"
+			say "generated the two KEKs in $SECRETS (back the directory up)"
+		fi
+	) >/f/out
+}
+old_keyring && bad "1.0.0.103 made KEKs after forget" || { [ -z "$(ls $K | grep '^kek')" ] && ok "an install of 1.0.0.103 makes no KEK after it, and stops" || bad "1.0.0.103 left $(ls $K)"; }
+
+# A forget that is killed after the first file.
+moved keyring; run keyring digest; d=$(cat /f/out); echo kek-restricted >/f/cut-at
+run keyring forget "$d"; rm /f/cut-at
+[ ! -e $K/kek ] && [ -s $K/kek-restricted ] && [ ! -e $K/kms/forgotten ] && ok "a forget that is cut between two files is not recorded as done" || bad "a forget that is cut: $(ls $K)"
+old_keyring && bad "1.0.0.103 made KEKs after a forget that was cut" || ok "nor does 1.0.0.103 make a KEK then"
+run keyring back && bad "went back with a KEK gone" || ok "there is no way back"
+run keyring digest; run keyring forget "$(cat /f/out)" && [ -z "$(ls $K | grep '^kek')" ] && [ -e $K/kms/forgotten ] && [ ! -e $K/kms/forgetting ] && ok "and run again it ends" || bad "forget, run again"
+
 moved custody; echo other >/f/kv/dek.1; run custody digest
 run custody forget "$(cat /f/out)" && bad "custody: deleted a DEK that is not the one in the set" || { [ -e /f/kv/dek.1 ] && ok "custody: a DEK that is another in the KV is not deleted" || bad "custody: the DEK is gone"; }
 echo newer >/f/kv/k_index.2; echo dek1 >/f/kv/dek.1; run custody digest
@@ -58,7 +83,6 @@ run custody forget "$(cat /f/out)" && bad "custody: deleted a k_index that is on
 forgotten custody
 [ -z "$(ls /f/kv)" ] && [ -e /etc/xogta/custody/kms/forgotten ] && ok "custody: forget destroys both keys, and records it" || bad "custody: forget"
 # The two lines of 1.0.0.103's custody role that make keys, as they stand in it.
-rand_hex() { echo ab; }
 vault kv metadata get secret/tokenization/k_index >/dev/null 2>&1 ||
 	vault kv put secret/tokenization/k_index key="$(rand_hex 32)" >/dev/null
 vault kv metadata get secret/tokenization/dek >/dev/null 2>&1 ||
@@ -84,6 +108,8 @@ moved keyring custody
 : >/f/down-one; run keyring check && bad "a KMS that is down passes a check" || ok "check asks now"
 rm /f/down-one; run keyring asked && bad "a check that failed is forgotten" || { grep -q "does not open" /f/out && ok "and what came of it is said for that hour, without asking again" || bad "asked, after a failure"; }
 : >/f/asked; rm -f /etc/xogta/key-custody-keyring.proved; run keyring asked && grep -q "opens all" /f/out && [ "$(wc -l </f/asked)" -eq 1 ] && ok "one that nobody asked yet is asked" || bad "the first question"
+run keyring check; : >/f/asked; edit=$(($(date +%s) + 7200)); sed -i "s/^asked=.*/asked=$edit/" /etc/xogta/key-custody-keyring.proved
+run keyring asked; [ "$(wc -l </f/asked)" -eq 1 ] && ok "an answer from a clock that was set back since is not believed" || bad "an answer from the future"
 run keyring check; run keyring state
 grep -q 'in the KMS one, last proved 2' /f/out && grep -q 'hex files as well' /f/out && ok "status says where the keys are and when that was proved" || bad "state"
 touch /f/ca-ends; run keyring state two; rm /f/ca-ends
@@ -92,7 +118,7 @@ grep -q 'CA certificate ends' /f/out && grep -q 'the inventory has KMS=two' /f/o
 # The services' logins.
 moved keyring custody
 lend one; touch /f/down-one; run keyring identity && bad "a login that opens nothing was taken" || ok "a login that does not open the keys is not taken"
-rm /f/down-one; lend one; echo 'NEW=1' >>/run/xogta/key-custody/to/identity/kms.env
+rm /f/down-one; lend one; echo 'NEW=1' >>/run/xogta/key-custody-keyring/to/identity/kms.env
 run keyring identity && grep -q NEW $KS/identity/kms.env && [ "$(on keyring)" = one ] && ok "a renewed one is" || bad "a renewed login"
 
 # A rotation.
@@ -102,9 +128,9 @@ run custody asked; [ "$(wc -l </f/asked)" -gt 0 ] && ok "a changed key set is as
 run custody use && restarted && grep -q -- '-current-dek 2' /etc/xogta/custody-kms.env && ok "then it is" || bad "use"
 run custody remove dek.2 && bad "removed the DEK that new cards get" || ok "the DEK that new cards get is not removed"
 echo dek.1 >/f/needed; : >/f/sql; run custody remove dek.1 && bad "removed a DEK that rows need" || { [ -s $CS/dek.1 ] && ok "nor one that rows need" || bad "dek.1 is gone"; }
-grep -q 'tok_keys LOGIN' /f/sql && tail -n 1 /f/sql | grep -q 'NOLOGIN PASSWORD NULL' && [ ! -e /run/xogta/key-custody-dsn ] && ok "the login that may retire one is there for the command alone" || bad "tok_keys: $(cat /f/sql)"
+grep -q 'tok_keys LOGIN' /f/sql && tail -n 1 /f/sql | grep -q 'NOLOGIN PASSWORD NULL' && [ ! -e /run/xogta/database-login ] && ok "the login that may retire one is there for the command alone" || bad "tok_keys: $(cat /f/sql)"
 rm /f/needed; run custody remove dek.1 && [ ! -e $CS/dek.1 ] && restarted && ok "one that no row needs is" || bad "remove"
-run custody rotate verify -k2-version 2 && grep -q 'verify -k2-version 2 -key-set .* -dsn-file /run/xogta/key-custody-dsn' /f/rotated && ok "a phase of the rotation gets the key set and that login" || bad "rotate"
+run custody rotate verify -k2-version 2 && grep -q 'verify -k2-version 2 -key-set .* -dsn-file /run/xogta/database-login' /f/rotated && ok "a phase of the rotation gets the key set and that login" || bad "rotate"
 lend one; run keyring add operational && [ -s $KS/operational.4 ] && run keyring use && restarted && ok "a new KEK" || bad "add operational"
 exit $fails
 BOX

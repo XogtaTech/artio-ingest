@@ -56,6 +56,12 @@ case "$*" in
 	* ) echo '{"msg":"key check: k_index","kind":"k_index","version":1,"index":"pan_index","result":"matches"}' ;;
 esac
 X
+# One that can be killed between two files.
+cat >$S/shred <<'X'
+#!/bin/sh
+case $2 in *"$(cat /f/cut-at 2>/dev/null || echo none)" ) kill -9 $PPID; exit 1 ;; esac
+rm "$2"
+X
 cat >$S/vault <<'X'
 #!/bin/sh
 for a in "$@"; do last=$a; done
@@ -172,8 +178,11 @@ ok() { echo "ok   $1"; }
 bad() { echo "FAIL $1"; sed 's/^/     /' /f/out | tail -n 8; fails=1; }
 # lend <kms> [<approver>] [<previous kms>]: what estate.sh puts in the host's memory.
 lend() {
-	L=/run/xogta/key-custody; rm -rf /run/xogta/key-custody
-	mkdir -p $L/to/identity/k_index $L/to/identity/dek $L/to/custodian
+	for l_v in keyring custody; do lend_to "$l_v" "$@"; done
+}
+lend_to() {
+	L=/run/xogta/key-custody-$1; shift
+	rm -rf "${L:?}"; mkdir -p $L/to/identity/k_index $L/to/identity/dek $L/to/custodian
 	printf 'KMS=vault-transit\nNAME=%s\nKEY_OPERATIONAL=o\nKEY_RESTRICTED=r\nKEY_K_INDEX=i\nKEY_DEK=d\n' "$1" >$L/to/kms.conf
 	echo "approver-of-$1" >$L/to/approver.pub
 	for l in identity identity/k_index identity/dek custodian; do echo "WHO=$1" >$L/to/$l/kms.env; done

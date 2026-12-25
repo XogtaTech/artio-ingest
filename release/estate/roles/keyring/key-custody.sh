@@ -29,7 +29,7 @@
 #   key-custody.sh state    how the keys are kept, for estate.sh status
 #
 # What logs in to the KMS, and the custodian's login, which may wrap, is lent by
-# estate.sh in /run/xogta/key-custody (memory) for one command. No hex KEK is printed,
+# estate.sh in /run/xogta/key-custody-<vault> (memory) for one command. No hex KEK is printed,
 # put on a command line or sent anywhere.
 set -eu
 here=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
@@ -99,7 +99,7 @@ move )
 	# Whatever happens to the operator's side of this. Until the vault runs on the set,
 	# what is made here is beside what it uses, and goes when this ends.
 	finished=no
-	trap 'rm -rf /run/xogta/key-custody; [ "$finished" = yes ] || [ -e "$KMS_STATE" ] || clear_sets; rm -f "$KMS_STATE.undone"' EXIT
+	trap 'unlend; [ "$finished" = yes ] || [ -e "$KMS_STATE" ] || clear_sets; rm -f "$KMS_STATE.undone"' EXIT
 	trap 'exit 130' INT TERM HUP
 	[ ! -e "$KMS_STATE" ] || fail "this vault's KEKs are in a KMS already ($(kms_name_of current))"
 	grep -q KEYRING_CUSTODY_ARGS "/etc/systemd/system/$UNIT" || fail "this host's keyring was installed by an earlier release; install this one first"
@@ -108,7 +108,7 @@ move )
 	name=$(kms_conf NAME)
 	step "make the vault's key set, in $name"
 	install -d -o keyvault -g keyvault -m 0700 "$KEYS"
-	with_target change_set init -kek-version "$(kek_version)" -custodian "$KMS_LENT/to/custodian" ||
+	with_target change_set init -kek-version "$(kek_version)" -custodian "$(lent)/to/custodian" ||
 		fail "no key set was made (above); the vault was not touched and stays on its files"
 	match || fail "the vault cannot open every KEK in the set, or one is not its hex twin (above); it was not touched and stays on its files"
 	sync
@@ -127,27 +127,27 @@ move )
 	say "the KEKs are opened by $name; the hex files are still in $SECRETS" ;;
 request )
 	on_kms
-	trap 'rm -rf /run/xogta/key-custody' EXIT
+	trap unlend EXIT
 	the_request "${2:-}" ;;
 switch )
 	on_kms
-	trap 'rm -rf /run/xogta/key-custody' EXIT
+	trap unlend EXIT
 	trap 'exit 130' INT TERM HUP
 	set_switch ;;
 retire )
 	on_kms
-	trap 'rm -rf /run/xogta/key-custody' EXIT
+	trap unlend EXIT
 	gone=$(kms_name_of previous)
-	change_set retire -approval "$KMS_LENT/to/approval" || fail "nothing was retired (above)"
+	change_set retire -approval "$(lent)/to/approval" || fail "nothing was retired (above)"
 	tidy_sets
 	say "${gone:-the previous KMS} is given up: the vault does not go back to it, and nothing here logs in to it. Revoke the vault's logins there" ;;
 add | rewrap )
 	on_kms
-	trap 'rm -rf /run/xogta/key-custody' EXIT
+	trap unlend EXIT
 	trap 'exit 130' INT TERM HUP
 	what=$1 kind=${2:-}
-	set -- "$what" -custodian "$KMS_LENT/to/custodian"
-	[ ! -d "$KMS_LENT/previous/custodian" ] || set -- "$@" -previous-custodian "$KMS_LENT/previous/custodian"
+	set -- "$what" -custodian "$(lent)/to/custodian"
+	[ ! -d "$(lent)/previous/custodian" ] || set -- "$@" -previous-custodian "$(lent)/previous/custodian"
 	[ "$what" != add ] || set -- "$@" -kind "$kind"
 	change_set "$@" || fail "$VAULT is as it was (above)"
 	[ "$what" != rewrap ] || tidy_sets
@@ -166,7 +166,7 @@ remove )
 back )
 	on_kms
 	if [ -d "$KEYS/active/previous" ]; then set_back; exit 0; fi
-	[ ! -e "$KEYS/forgotten" ] && [ -n "$(hex_here)" ] || fail "the hex files were destroyed (forget); there is nothing to go back to"
+	[ ! -e "$KEYS/forgotten" ] && [ ! -e "$KEYS/forgetting" ] && [ -n "$(hex_here)" ] || fail "the hex files were destroyed (forget); there is nothing to go back to"
 	all_in_set || fail "what the key set holds could not be read, so it cannot be told whether the hex files have it all"
 	for kind in operational restricted; do
 		for v in $(set_versions "$kind"); do
@@ -193,21 +193,27 @@ forget )
 		mine=$(set_digest) && [ "${#mine}" = 64 ] && [ "${2:-}" = "$mine" ] || fail "the copy kept elsewhere is not of the key set as it is here; the hex files stay"
 		wait_http "$READY" 5 || fail "the vault is not ready"
 		started && check_set || fail "a KEK was not checked; the hex files stay"
-		match || fail "the KEKs in the set are not proved to be the hex ones; the hex files stay"
+		# Once they are proved it can be cut between two files, and is then finished as it is:
+		# what is left to compare would never be all of them again.
+		if [ ! -e "$KEYS/forgetting" ]; then
+			match || fail "the KEKs in the set are not proved to be the hex ones; the hex files stay"
+			date -u +%Y-%m-%dT%H:%MZ | put_file "$KEYS/forgetting" 0600
+		fi
 		sync
 		for k in $hex; do shred -u "/etc/xogta/keyring/$k"; done
 		say "destroyed on this host: $hex"
 	fi
 	edit_file /etc/xogta/keyring.env '/^ARTIO_KEYRING_KEK/d' # it named them
 	key_set forgotten 2>/dev/null || fail "the hex files are gone, and it was not recorded. Run this again"
+	rm -f "$KEYS/forgetting"
 	warn "a disk or an image that held them may still hold them, and so does every backup of $SECRETS. Destroy those, or rotate the KEKs" ;;
 identity )
 	on_kms
-	trap 'rm -rf /run/xogta/key-custody' EXIT
+	trap unlend EXIT
 	trap 'exit 130' INT TERM HUP
 	if [ "${2:-}" = previous ]; then set -- -previous; else set --; fi
-	kms_conf NAME | put_file "$KMS_LENT/to/identity/name" 0400
-	change_set identity -identity "$KMS_LENT/to/identity" "$@" || fail "the login does not open the KEKs now (above); the one there was stays"
+	kms_conf NAME | put_file "$(lent)/to/identity/name" 0400
+	change_set identity -identity "$(lent)/to/identity" "$@" || fail "the login does not open the KEKs now (above); the one there was stays"
 	tidy_sets
 	say "taken; the vault uses it at its next start" ;;
 kms ) kms_name_of "${2:-current}" ;;

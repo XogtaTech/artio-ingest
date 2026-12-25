@@ -32,7 +32,7 @@
 #   key-custody.sh state    how the keys are kept, for estate.sh status
 #
 # What logs in to the KMS, and the custodian's login, which may wrap, is lent by
-# estate.sh in /run/xogta/key-custody (memory) for one command. move and forget read the
+# estate.sh in /run/xogta/key-custody-<vault> (memory) for one command. move and forget read the
 # KV, which no identity on the estate may do for both keys: the installer's AppRole, which
 # only the operator keeps, comes on stdin (role_id, then secret_id) and makes one for that
 # moment. No key is printed or written in the clear.
@@ -65,19 +65,19 @@ database_login() {
 	dl_port=$(sed -n 's#.*@localhost:\([0-9]*\)/.*#\1#p' "$CONF/vaultsvc-dsn")
 	[ -n "$dl_port" ] || fail "custody's database is on another host. Bring it back to this one first (estate.sh promote custody): this needs a login that is made on the database's own host"
 	dl_pass=$(rand_hex 24)
-	trap 'database_logout; rm -rf /run/xogta/key-custody' EXIT
+	trap 'database_logout; unlend' EXIT
 	trap 'exit 130' INT TERM HUP
 	local_db "$dl_port" tokenization "DO \$\$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'tok_keys') THEN CREATE ROLE tok_keys NOLOGIN; END IF; END \$\$;
 GRANT postgres TO tok_keys WITH INHERIT TRUE, SET FALSE;
 GRANT pg_read_all_stats TO tok_keys;
 SELECT format('ALTER ROLE tok_keys LOGIN PASSWORD %L VALID UNTIL %L', '$dl_pass', now() + interval '12 hours') \\gexec
 " >/dev/null || fail "could not make the login that this needs in custody's database"
-	DSN=/run/xogta/key-custody-dsn
+	DSN=/run/xogta/database-login
 	(umask 077; mkdir -p /run/xogta; sed "s#^postgres://[^@]*@#postgres://tok_keys:$dl_pass@#" "$CONF/vaultsvc-dsn" >"$DSN")
 	unset dl_pass
 }
 database_logout() {
-	rm -f /run/xogta/key-custody-dsn
+	rm -f /run/xogta/database-login
 	local_db "$dl_port" tokenization "ALTER ROLE tok_keys NOLOGIN PASSWORD NULL; REVOKE postgres FROM tok_keys" >/dev/null ||
 		warn "the login tok_keys may still be good for some hours in custody's database. As postgres: ALTER ROLE tok_keys NOLOGIN"
 }
@@ -218,7 +218,7 @@ move )
 	# Whatever happens to the operator's side of this. Until the services run on the set,
 	# what is made here is beside what they use, and goes when this ends.
 	finished=no INSTALLER=""
-	trap 'rm -rf /run/xogta/key-custody /run/xogta/kv-reader; [ -z "$INSTALLER" ] || { no_more tok-reader; VAULT_TOKEN=$INSTALLER vault token revoke -self >/dev/null 2>&1 || true; }
+	trap 'unlend; rm -f /run/xogta/kv-reader; [ -z "$INSTALLER" ] || { no_more tok-reader; VAULT_TOKEN=$INSTALLER vault token revoke -self >/dev/null 2>&1 || true; }
 		[ "$finished" = yes ] || [ -e "$KMS_STATE" ] || clear_sets; rm -f "$KMS_STATE.undone"' EXIT
 	trap 'exit 130' INT TERM HUP
 	[ ! -e "$KMS_STATE" ] || fail "custody's keys are in a KMS already ($(kms_name_of current))"
@@ -233,7 +233,7 @@ move )
 	step "make the key set of vault $id, in $name"
 	install -d -o tok -g tok -m 0700 "$KEYS"
 	# shellcheck disable=SC2086 # one flag to a word
-	with_target change_set init -vault-id "$id" $FROM -custodian "$KMS_LENT/to/custodian" ||
+	with_target change_set init -vault-id "$id" $FROM -custodian "$(lent)/to/custodian" ||
 		fail "no key set was made (above); custody was not touched and stays on the KV"
 	match || fail "the services cannot open every key in the set, or one is not the KV's, or a card needs another (above); custody was not touched and stays on the KV"
 	# The DEK that new cards are sealed under stays the one it is.
@@ -257,27 +257,27 @@ move )
 	say "k_index and the DEK are opened by $name; the KV still holds them" ;;
 request )
 	on_kms
-	trap 'rm -rf /run/xogta/key-custody' EXIT
+	trap unlend EXIT
 	the_request "${2:-}" ;;
 switch )
 	on_kms
-	trap 'rm -rf /run/xogta/key-custody' EXIT
+	trap unlend EXIT
 	trap 'exit 130' INT TERM HUP
 	set_switch ;;
 retire )
 	on_kms
-	trap 'rm -rf /run/xogta/key-custody' EXIT
+	trap unlend EXIT
 	gone=$(kms_name_of previous)
-	change_set retire -approval "$KMS_LENT/to/approval" || fail "nothing was retired (above)"
+	change_set retire -approval "$(lent)/to/approval" || fail "nothing was retired (above)"
 	tidy_sets
 	say "${gone:-the previous KMS} is given up: the vault does not go back to it, and nothing here logs in to it. Revoke the vault's logins there" ;;
 add | rewrap )
 	on_kms
-	trap 'rm -rf /run/xogta/key-custody' EXIT
+	trap unlend EXIT
 	trap 'exit 130' INT TERM HUP
 	what=$1 kind=${2:-}
-	set -- "$what" -custodian "$KMS_LENT/to/custodian"
-	[ ! -d "$KMS_LENT/previous/custodian" ] || set -- "$@" -previous-custodian "$KMS_LENT/previous/custodian"
+	set -- "$what" -custodian "$(lent)/to/custodian"
+	[ ! -d "$(lent)/previous/custodian" ] || set -- "$@" -previous-custodian "$(lent)/previous/custodian"
 	[ "$what" != add ] || set -- "$@" -kind "$kind"
 	change_set "$@" || fail "$VAULT is as it was (above)"
 	[ "$what" != rewrap ] || tidy_sets
@@ -376,11 +376,11 @@ path "secret/destroy/tokenization/dek" { capabilities = ["update"] }'
 	warn "every snapshot of /var/lib/vault still holds them, for whoever has the unseal key. Destroy those, or rotate both keys" ;;
 identity )
 	on_kms
-	trap 'rm -rf /run/xogta/key-custody' EXIT
+	trap unlend EXIT
 	trap 'exit 130' INT TERM HUP
 	if [ "${2:-}" = previous ]; then set -- -previous; else set --; fi
-	kms_conf NAME | put_file "$KMS_LENT/to/identity/name" 0400
-	change_set identity -identity "$KMS_LENT/to/identity" "$@" || fail "the logins do not open both keys now (above); the ones there were stay"
+	kms_conf NAME | put_file "$(lent)/to/identity/name" 0400
+	change_set identity -identity "$(lent)/to/identity" "$@" || fail "the logins do not open both keys now (above); the ones there were stay"
 	tidy_sets
 	say "taken; the services use them at their next start" ;;
 kms ) kms_name_of "${2:-current}" ;;

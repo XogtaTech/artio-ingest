@@ -227,10 +227,14 @@ env_lines() {
 # Here a KMS has the name the operator gives it, that of its directory in KMS_DIR. It is
 # in the file "name" beside the login, so it goes where the set goes.
 
-KMS_LENT=/run/xogta/key-custody # what estate.sh lends for one command, in memory
+# lent: what estate.sh lends for one command, in memory. The directory of a vault is there
+# while a command of it runs, so that there is never a second one, and estate.sh makes and
+# removes it. What is in it goes as soon as the command here ends.
+lent() { echo "/run/xogta/key-custody-$VAULT"; }
+unlend() { rm -rf "/run/xogta/key-custody-${VAULT:?}/to" "/run/xogta/key-custody-${VAULT:?}/previous"; }
 
 kms_name_of() { cat "$KEYS/active/$1/identity/name" 2>/dev/null || true; } # kms_name_of <current|previous>
-kms_conf() { sed -n "s/^$1=//p" "$KMS_LENT/to/kms.conf" | tail -n 1; }
+kms_conf() { sed -n "s/^$1=//p" "$(lent)/to/kms.conf" | tail -n 1; }
 
 # with_target <command>...: runs it with the flags that name the KMS that was lent. Its
 # keys are KEY_<KIND> in kms.conf.
@@ -240,8 +244,8 @@ with_target() {
 		[ -n "$wt_key" ] || fail "kms.conf of $(kms_conf NAME) does not name its key for $wt_k (KEY_$(printf %s "$wt_k" | tr a-z A-Z))"
 		set -- "$@" -kms-key "$wt_k=$wt_key"
 	done
-	kms_conf NAME | put_file "$KMS_LENT/to/identity/name" 0400
-	"$@" -kms "$(kms_conf KMS)" -identity "$KMS_LENT/to/identity" -approver "$(cat "$KMS_LENT/to/approver.pub")"
+	kms_conf NAME | put_file "$(lent)/to/identity/name" 0400
+	"$@" -kms "$(kms_conf KMS)" -identity "$(lent)/to/identity" -approver "$(cat "$(lent)/to/approver.pub")"
 }
 
 # set_versions <kind>: the versions in the set in use, oldest first.
@@ -273,7 +277,7 @@ tidy_sets() {
 set_switch() {
 	sw_from=$(kms_name_of current)
 	step "wrap every key in $(kms_conf NAME), and open them again"
-	with_target change_set switch -approval "$KMS_LENT/to/approval" -custodian "$KMS_LENT/to/custodian" ||
+	with_target change_set switch -approval "$(lent)/to/approval" -custodian "$(lent)/to/custodian" ||
 		fail "nothing was moved (above); the vault was not touched and stays on $sw_from"
 	step "restart on it"
 	services_up || { step "it did not come up: go back to $sw_from"; set_back; exit 1; }
@@ -328,7 +332,8 @@ all_in_set() {
 check_set() {
 	ck_file=/etc/xogta/key-custody-$VAULT.proved ck_now=$(date +%s)
 	ck_was=$(sed -n 's/^asked=//p' "$ck_file" 2>/dev/null) || ck_was="" # nobody asked yet
-	if [ "${1:-}" = recently ] && [ $((ck_now - ${ck_was:-0})) -lt 3600 ]; then
+	ck_age=$((ck_now - ${ck_was:-0})) # a clock that was set back makes it less than nothing
+	if [ "${1:-}" = recently ] && [ "$ck_age" -ge 0 ] && [ "$ck_age" -lt 3600 ]; then
 		sed -n 's/^said=//p' "$ck_file"
 		say "  (asked $(((ck_now - ck_was) / 60)) minutes ago; estate.sh key-custody $VAULT check asks again)"
 		ck_rc=$(sed -n 's/^rc=//p' "$ck_file")

@@ -59,7 +59,9 @@ PG_STANDBY_PORT=${CUSTODY_PG_STANDBY_PORT:-5433}
 CONF=/etc/xogta/custody
 STATE=/var/lib/tokenization
 RUN=/run/tokenization
-BIN=$XOGTA_INSTALL_DIR/current/bin
+# The version's own directory, in the units too: an install of another release that stops
+# half-way has changed "current" and not the units, and they need their own programs.
+BIN=$(readlink -f "$XOGTA_INSTALL_DIR/current")/bin
 
 # shellcheck disable=SC2034 # read by given_up in lib.sh
 OF_VAULT=custody
