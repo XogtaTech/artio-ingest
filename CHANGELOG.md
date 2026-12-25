@@ -13,6 +13,11 @@
 - `estate.sh pause` and `resume` turn off the jobs of the estate's Agents for an
   upgrade, and turn the same ones on again.
 
+- `estate.sh backup-keys keyring --for <certificate>` makes a copy of the keyring's keys,
+  encrypted on its host for whoever keeps it. They open it offline with `--verify`, and
+  `--opened` records that. `verify` warns until a copy with every key of the vault has been
+  opened. Until now the two KEKs were on one host and no command copied them.
+
 ### Fixed
 - Estate installer: `install`, `up` and an upgrade could replace a vault's database.
   After a failover the standby's host was cloned again, which took the promoted

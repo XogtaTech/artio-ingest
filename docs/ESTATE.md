@@ -289,8 +289,49 @@ is missing, or the database cannot be asked, it makes none and says what to rest
 there and empty is what a power cut left on a host installed by v1.10.7 or earlier: the
 install names it, and says how to put a copy back or to begin with an empty vault.
 
-No command makes these copies yet. `install` ends by saying which keys are on one host
-alone. Take the copy as soon as it does.
+`install` ends by saying which keys are on one host alone. Take the copy as soon as it does.
+For the keyring one command makes it, as follows. For custody it is by hand.
+
+### A copy of the keyring's keys
+
+Decide who keeps it: somebody other than the person who runs the estate, on a machine that is
+not part of it, or in a safe. They make a key pair for this and send you the certificate alone:
+
+    openssl req -x509 -newkey rsa:3072 -days 3650 -subj "/CN=keyring key copies" \
+      -addext keyUsage=critical,keyEncipherment -keyout holder.key -out holder.pem
+
+Then, on the operator's machine:
+
+    sh estate.sh backup-keys keyring --for holder.pem
+
+The keyring's host packs the KEKs, the other files of `/etc/xogta/keyring` and the vault's
+database settings, and encrypts them for that certificate. The operator's machine gets the encrypted file
+only, in `estate-state/<host>/keys-keyring-<time>.cms`, and a fingerprint of what is in it. Where
+the installed release can, the host first checks that these keys open the vault's rows, and
+makes no copy if they do not.
+
+**A copy that nobody has opened is no copy to count on.** Send the file and `estate.sh` to the
+holder, who runs this on their own machine. It needs no network, writes nothing and shows no key:
+
+    sh estate.sh backup-keys --verify keys-keyring-<time>.cms --key holder.key
+
+It needs OpenSSL 3 or later and python3. The `openssl` that comes with macOS cannot open such
+a file: name another with `OPENSSL=/opt/homebrew/bin/openssl`. When the holder has read you the same
+fingerprint:
+
+    sh estate.sh backup-keys keyring --opened <fingerprint>
+
+Until then, and again when the vault has a new KEK, `verify` warns and does not fail. Each copy, and
+that it was opened, is written to `estate-state/fence-audit.log`. A file made here says what the host
+had then. Make a new one after each change of a KEK.
+
+To put the keys back, on the keyring's host as root, with the key and the file there for as long
+as it takes:
+
+    openssl cms -decrypt -binary -inform DER -in keys-keyring-<time>.cms -inkey holder.key | tar -xpf - -C / etc
+
+With the KEKs in a KMS there is nothing to copy with this: the host has them only as that KMS
+wrapped them, and the command says so.
 
 ## Disks
 

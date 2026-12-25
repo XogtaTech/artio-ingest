@@ -371,5 +371,5 @@ else
 	say "erasure, links and rotation are off until $SECRETS/restricted-capability exists (docs/ESTATE.md, \"Erasing a person\")"
 fi
 pg_prewarm_all "$PG_PORT" keyring
-warn "the two KEKs are in $SECRETS on this host and nowhere else. If they are lost, nothing in this vault can be read again. Copy that directory to where you keep such keys (docs/ESTATE.md, \"What each host generates for itself\")"
+warn "the two KEKs are in $SECRETS on this host and nowhere else. If they are lost, nothing in this vault can be read again. Make a copy for whoever keeps such keys: estate.sh backup-keys keyring --for <certificate> (docs/ESTATE.md, \"A copy of the keyring's keys\")"
 say "done: keyring"

@@ -475,6 +475,8 @@ jobs:
           mkdir -p "$RUNNER_TEMP/awk" && ln -s "$(command -v original-awk)" "$RUNNER_TEMP/awk/awk"
           PATH="$RUNNER_TEMP/awk:$PATH" release/estate/test/compare-test.sh
           PATH="$RUNNER_TEMP/awk:$PATH" release/estate/test/pair-check-test.sh
+      - name: the keyring's keys leave their host only encrypted, and a copy is opened
+        run: release/estate/test/backup-keys-test.sh
       - name: custody's units name the key versions in use
         run: release/estate/test/custody-key-versions-test.sh
       # Real clusters and a real Vault: what an install may not replace.

@@ -14,6 +14,9 @@
 #   sh estate.sh rejoin custody|keyring
 #                          rebuild the side the vault does not use as its
 #                          synchronous standby (after a forced promote)
+#   sh estate.sh backup-keys keyring --for <certificate>
+#                          a copy of the keyring's keys, encrypted on its host for
+#                          the holder of that certificate (see "backup-keys" below)
 #   sh estate.sh replication custody|keyring
 #                          pg_stat_replication as the vault's primary sees it
 #   sh estate.sh reveal <host> <namespace.table> <label> [both|card|subject|none]
@@ -2000,6 +2003,7 @@ one_vault() {
 			echo "  ->  ${WAY:-Run estate.sh install}" ;;
 	esac
 	list_copies
+	[ "$1" != keyring ] || [ "$CAN" = new ] || keys_backed_up
 	[ "$1" != custody ] || [ "$CAN" = new ] || operator_holds
 }
 # operator_holds: what opens custody's Vault, and what an install works it with, are on
@@ -3172,6 +3176,178 @@ cmd_replication() {
 	[ -z "$V" ] || [ "$(of "$V" up)" != yes ] || cmd_replication_on "$(of "$V" PUB)" "$(of "$V" PORT)"
 }
 
+# ----------------------------------------------------------------- backup-keys --
+#
+# The two KEKs are made on the keyring's host and are nowhere else. Without them nothing in
+# that vault can be read again. The host packs them itself, encrypted for the certificate of
+# whoever keeps them, and this machine only ever has that file. A copy that nobody has opened
+# does not count: the holder opens it with --verify, on a machine of their own, and says its
+# fingerprint; --opened records that, and verify is quiet about it from then on.
+
+# KEYS_SCRIPT, on the keyring's host after lib.sh. DO=which prints a mark of each KEK there
+# is, by which a copy is known to have it. DO=pack prints the copy, in base64, and on the other
+# stream what is said of it.
+KEYS_SCRIPT='
+echo xogta-answer
+K=/etc/xogta/keyring
+[ ! -e /etc/xogta/keyring-kms.env ] || { echo kms; exit 0; }
+marks() {
+	for f in kek kek-restricted kek-prior kek-restricted-prior; do
+		[ -e "$K/$f" ] || continue
+		m=$(sha256sum "$K/$f") || return 1
+		echo "$f=$(printf %s "${m%% *}" | sha256sum | cut -c1-16)"
+	done
+}
+[ -s "$K/kek" ] && [ -s "$K/kek-restricted" ] || fail "$K does not have both KEKs"
+if [ "$DO" = which ]; then marks; exit 0; fi
+
+# Would a start now have its keys, and do they open the rows? A release that cannot say is
+# asked no more.
+bin=/opt/xogta/keyring/current/bin/artio-keyringd rows="not checked: this release of the keyring cannot"
+usage=$("$bin" -h 2>&1) || true
+case $usage in *-migrate* ) ;; * ) fail "$bin does not run, so whether these keys open the rows is not known" ;; esac
+case $usage in *-check-keks* )
+	version=$(sed -n "s/.*-kek-version \([0-9][0-9]*\).*/\1/p" /etc/systemd/system/xogta-artio-keyringd.service | tail -n 1)
+	(set -a; . /etc/xogta/keyring.env; set +a; exec "$bin" -require-secret-files -kek-version "${version:-1}" -check-keks) >&2 ||
+		fail "the keys in $K do not open this vault (above). No copy was made"
+	rows=checked ;;
+esac
+dsn=$(cat "$K/dsn") rest=${dsn#*://}
+id=$(PGUSER=${rest%%:*} rest=${rest#*:}; PGPASSWORD=${rest%%@*} rest=${rest#*@}; at=${rest%%/*} rest=${rest#*/}
+	PGHOST=${at%:*} PGPORT=${at##*:} PGDATABASE=${rest%%\?*} PGSSLMODE=verify-full PGSSLROOTCERT=/etc/xogta/tls/ca.pem
+	export PGUSER PGPASSWORD PGHOST PGPORT PGDATABASE PGSSLMODE PGSSLROOTCERT
+	psql -qtAc "SELECT vault_id FROM vault_state") && [ -n "$id" ] || fail "the database did not say which vault this is; no copy was made"
+
+# In memory, and gone when this ends.
+umask 077; d=$(mktemp -d /run/xogta-keys.XXXXXX); trap "rm -rf $d" EXIT
+mkdir "$d/c"
+for f in "$K"/* /etc/xogta/keyring.env /etc/xogta/keyring-db.env /etc/xogta/keyring-pg.env; do
+	[ -f "$f" ] || continue
+	mkdir -p "$d/c$(dirname "$f")"; cp -p "$f" "$d/c$f"
+done
+(
+	cd "$d/c"
+	printf "vault %s\nhost %s\nmade %s\nrows %s\n" "$id" "$HOST_NAME" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$rows"
+	marks | sed "s/^/key /"
+	find etc -type f | LC_ALL=C sort | xargs sha256sum
+) >"$d/LIST" && mv "$d/LIST" "$d/c/LIST"
+tar -C "$d/c" -cf "$d/tar" LIST etc
+printf "%s\n" "$CERT" >"$d/for.pem"
+openssl cms -encrypt -binary -aes-256-gcm -outform DER -in "$d/tar" -out "$d/cms" "$d/for.pem" || fail "it could not be encrypted for that certificate"
+{ sed "/^[0-9a-f]\{64\} /d" "$d/c/LIST"; echo "fingerprint $(sha256sum <"$d/c/LIST" | cut -c1-32)"; echo "file $(sha256sum <"$d/cms" | cut -d" " -f1)"; } | sed "s/^/copy: /" >&2
+openssl base64 -in "$d/cms"
+'
+# keys_ask <DO>: KEYS_SCRIPT on the keyring's host. Through answer.
+keys_ask() {
+	[ -n "$RELEASE_LIB" ] || RELEASE_LIB=$(release_lib) || return 1
+	printf "set -eu\n%s\nDO=%s HOST_NAME=%s CERT='%s'\n%s" "$RELEASE_LIB" "$1" "$A_NAME" "${for_pem:-}" "$KEYS_SCRIPT" |
+		ssh -o StrictHostKeyChecking=accept-new -o ConnectTimeout=10 "$SSH_USER@$A_PUB" "sh -s"
+}
+
+# keys_backed_up: for verify and status: what the vault has that no opened copy has.
+keys_backed_up() {
+	k_now=$(answer keys_ask which) && [ -n "$k_now" ] || { echo "  keyring: $A_NAME did not say which keys it has, so whether there is a copy of them is not known"; return 0; }
+	[ "$k_now" != kms ] || return 0
+	k_d="$STATE/$A_NAME" k_all=yes
+	for k_m in $k_now; do grep -qs -- " ${k_m#*=}\( \|\$\)" "$k_d/keys-keyring.opened" || k_all=no; done
+	[ "$k_all" = no ] || return 0
+	if [ -s "$k_d/keys-keyring.copies" ]; then
+		echo "  keyring: warning: no copy that has all of its keys has been opened by whoever keeps it. A copy that nobody has opened is no copy to count on"
+		echo "  ->  Make one with estate.sh backup-keys keyring --for <certificate>, or have the last one opened: see docs/ESTATE.md, \"A copy of the keyring's keys\""
+	else
+		echo "  keyring: warning: its two KEKs are on $A_NAME and nowhere else. If they are lost, nothing in this vault can be read again"
+		echo "  ->  Run estate.sh backup-keys keyring --for <the certificate of whoever keeps the copy>"
+	fi
+}
+
+# cert_for <file>: a certificate that a copy may be encrypted for, as one block, or why not.
+cert_for() {
+	cf=$(openssl x509 -in "$1") || fail "$1 is no certificate (PEM)"
+	printf '%s\n' "$cf" | openssl x509 -noout -checkend 0 >/dev/null || fail "$1 has expired"
+	openssl x509 -noout -in "$STATE/ca.pem" >/dev/null || fail "$STATE/ca.pem could not be read, so whether $1 is one of this estate's own is not known"
+	! printf '%s\n' "$cf" | openssl verify -CAfile "$STATE/ca.pem" >/dev/null 2>&1 || fail "$1 is one of this estate's own. The copy is for when the estate is lost: take a certificate whose key is kept elsewhere"
+	cf_use=$(printf '%s\n' "$cf" | openssl x509 -noout -text | grep -A1 'X509v3 Key Usage' | tail -n 1)
+	case $cf_use in "" | *"Key Encipherment"* | *"Key Agreement"* ) ;; * ) fail "$1 is not for encryption; its use is:$(printf '%s' "$cf_use" | sed 's/  */ /')" ;; esac
+	printf '%s\n' "$cf"
+}
+
+# cmd_backup_keys keyring --for <certificate>, keyring --opened <fingerprint>, or, on the
+# machine of whoever keeps the copy, --verify <file> --key <private key>.
+cmd_backup_keys() {
+	bk_usage="usage: estate.sh backup-keys keyring --for <certificate> | keyring --opened <fingerprint> | --verify <file> --key <private key>"
+	if [ "${1:-}" = --verify ]; then
+		[ $# = 4 ] && [ "$3" = --key ] || fail "$bk_usage"
+		keys_open "$2" "$4"; return
+	fi
+	[ "${1:-}" != custody ] || fail "custody's keys are in its HashiCorp Vault, and this does not copy them yet. See docs/ESTATE.md, \"What each host generates for itself\""
+	[ $# = 3 ] && [ "$1" = keyring ] || fail "$bk_usage"
+	load_inventory
+	promote_sides keyring
+	bk_d="$STATE/$A_NAME"
+	case $2 in
+		--opened )
+			bk_l=$(grep -s "^$3 " "$bk_d/keys-keyring.copies" | tail -n 1); [ -n "$bk_l" ] || fail "no copy with the fingerprint $3 was made from this machine ($bk_d/keys-keyring.copies)"
+			audit "keyring: the copy $3 was opened, says the operator"
+			printf '%s\n' "$bk_l" >>"$bk_d/keys-keyring.opened"; on_disk "$bk_d/keys-keyring.opened"
+			say "recorded: that copy opens" ;;
+		--for )
+			for_pem=$(cert_for "$3") || exit 1
+			mkdir -p "$bk_d"
+			bk_f="$bk_d/keys-keyring-$(date -u +%Y%m%dT%H%M%SZ).cms"
+			bk_b=$(answer keys_ask pack) || { cat "$STATE/.asked" >&2; fail "keyring: $A_NAME made no copy"; }
+			if [ "$bk_b" = kms ]; then
+				say "keyring: its keys are in a KMS, so there is nothing to copy here: $A_NAME has them only as that KMS wrapped them, and none opens without it. Whoever runs the KMS backs it up"; return
+			fi
+			grep '^opened: ' "$STATE/.asked" || true # of -check-keks
+			bk_says() { sed -n "s/^copy: $1 //p" "$STATE/.asked"; }
+			(umask 077; printf '%s\n' "$bk_b" | openssl base64 -d >"$bk_f.new") || true
+			bk_sum=$(openssl dgst -sha256 -r <"$bk_f.new" | cut -d' ' -f1) bk_id=$(bk_says fingerprint)
+			[ -n "$bk_id" ] && [ "$bk_sum" = "$(bk_says file)" ] || { rm -f "$bk_f.new"; fail "keyring: the copy did not arrive whole. Run this again"; }
+			mv "$bk_f.new" "$bk_f"; on_disk "$bk_f"
+			printf '%s %s %s\n' "$bk_id" "$(basename "$bk_f")" "$(bk_says key | sed 's/.*=//' | paste -sd' ' -)" >>"$bk_d/keys-keyring.copies"; on_disk "$bk_d/keys-keyring.copies"
+			audit "keyring: a copy of its keys, $(basename "$bk_f"), fingerprint $bk_id, for $(printf '%s\n' "$for_pem" | openssl x509 -noout -subject)"
+			say "keyring: $bk_f"
+			say "  vault $(bk_says vault), $(bk_says key | wc -l | tr -d ' ') keys, against the vault's rows: $(bk_says rows)"
+			say "  fingerprint $bk_id"
+			say "Send that file and estate.sh to whoever has the private key. There: sh estate.sh backup-keys --verify $(basename "$bk_f") --key <private key>"
+			say "When they read you the same fingerprint: estate.sh backup-keys keyring --opened $bk_id" ;;
+		* ) fail "$bk_usage" ;;
+	esac
+}
+
+# keys_open <file> <private key>: whether a copy opens and is whole. It is opened in memory,
+# nothing is written, and no key is shown.
+keys_open() {
+	bk_o=${OPENSSL:-openssl}
+	case $("$bk_o" version) in "OpenSSL "[3-9]* ) ;; * ) fail "this needs OpenSSL 3 or later, and $bk_o is $("$bk_o" version). macOS's own cannot open such a file. Name another: OPENSSL=/opt/homebrew/bin/openssl sh estate.sh backup-keys --verify ..." ;; esac
+	command -v python3 >/dev/null 2>&1 || fail "this needs python3"
+	python3 -I -c '
+import hashlib, io, subprocess, sys, tarfile
+tool, file, key = sys.argv[1:]
+def no(why): sys.exit("error: " + why + ". This copy does not count")
+run = subprocess.run([tool, "cms", "-decrypt", "-binary", "-inform", "DER", "-in", file, "-inkey", key], stdout=subprocess.PIPE)
+if run.returncode: no("it does not open with that key, or was changed or cut short")
+held = {m.name: (tar.extractfile(m).read() if m.isfile() else None) for tar in [tarfile.open(fileobj=io.BytesIO(run.stdout))] for m in tar.getmembers() if not m.isdir()}
+listing = held.pop("LIST", None)
+if listing is None: no("it has no list of what is in it")
+lines = listing.decode().splitlines()
+sums = {l[66:]: l[:64] for l in lines if len(l) > 66 and l[64:66] == "  "}
+if set(sums) != set(held): no("it does not have the files that its list names")
+for name, data in held.items():
+    if data is None or hashlib.sha256(data).hexdigest() != sums[name]: no(name + " is not what the list says")
+for name in ("kek", "kek-restricted"):
+    k = held.get("etc/xogta/keyring/" + name, b"").strip()
+    try: whole = len(bytes.fromhex(k.decode())) == 32
+    except ValueError: whole = False
+    if not whole: no(name + " is no key")
+for l in lines:
+    if l.split(" ")[0] in ("vault", "host", "made", "rows"): print("  " + l)
+print("  keys " + ", ".join(sorted(n.rsplit("/", 1)[1] for n in held if "/kek" in n)))
+print("  fingerprint " + hashlib.sha256(listing).hexdigest()[:32])
+print("It opens, and is whole. Read that fingerprint to whoever made the copy.")
+' "$bk_o" "$1" "$2"
+}
+
 case ${1:-} in
 	init )    shift; cmd_init "$@" ;;
 	push )    shift; cmd_push "$@" ;;
@@ -3184,6 +3360,7 @@ case ${1:-} in
 	watch )   shift; cmd_watch "$@" ;;
 	promote ) shift; cmd_promote "$@" ;;
 	rejoin )  shift; cmd_rejoin "$@" ;;
+	backup-keys ) shift; cmd_backup_keys "$@" ;;
 	discard-copies ) shift; cmd_discard_copies "$@" ;;
 	replication ) shift; cmd_replication "$@" ;;
 	reveal )  shift; cmd_reveal "$@" ;;
@@ -3194,5 +3371,5 @@ case ${1:-} in
 	api )     shift; cmd_api "$@" ;;
 	signed-bundle ) shift; cmd_signed_bundle "$@" ;;
 	renew-store-credentials ) shift; cmd_renew_store ;;
-	* ) sed -n '2,57p' "$0"; exit 2 ;;
+	* ) sed -n '2,60p' "$0"; exit 2 ;;
 esac
