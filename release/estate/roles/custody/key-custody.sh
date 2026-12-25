@@ -159,6 +159,7 @@ path "secret/data/tokenization/dek" { capabilities = ["read"] }') || fail "could
 	FROM="$FROM -from-vault-addr $VAULT_ADDR -from-vault-ca-cert $VAULT_CACERT -from-vault-role-id $(printf '%s\n' "$got" | head -n 1) -from-vault-secret-id-file $READER"
 }
 
+unit_says() { sed -n "s/.* -$1 \([0-9,]*\).*/\1/p" "$UNITS/xogta-tok-vaultsvc.service" | head -n 1; }
 services_up() { took restarted; }
 restarted() {
 	for u in hmacsvc vaultsvc tokenize gateway; do systemctl restart "xogta-tok-$u.service" || return 1; done
@@ -236,9 +237,13 @@ move )
 	with_target change_set init -vault-id "$id" $FROM -custodian "$(lent)/to/custodian" ||
 		fail "no key set was made (above); custody was not touched and stays on the KV"
 	match || fail "the services cannot open every key in the set, or one is not the KV's, or a card needs another (above); custody was not touched and stays on the KV"
-	# The DEK that new cards are sealed under stays the one it is.
-	in_use=$(vault_db "$CONF/vaultsvc-dsn" "SELECT coalesce((SELECT max(version) FROM key_version WHERE kind = 'dek' AND used AND NOT retired), 0)")
-	case $in_use in 0 ) in_use=$(set_versions dek | tail -n 1) ;; "" | *[!0-9]* ) fail "the database did not say which DEK is in use ('$in_use'); custody was not touched and stays on the KV" ;; esac
+	# The DEK that new cards are sealed under stays the one it is, also when a rotation has only
+	# begun: the one that vaultsvc's unit names, or the newest that it loads.
+	in_use=$(unit_says current-dek)
+	[ -n "$in_use" ] || in_use=$(unit_says dek-versions | tr ',' '\n' | sort -n | tail -n 1)
+	[ -n "$in_use" ] || in_use=$(printf '%s\n' $FROM | sed -n 's/^dek\.//p' | sort -n | tail -n 1)
+	case $in_use in "" | *[!0-9]* ) fail "it cannot be told which DEK new cards are sealed under ('$in_use'); custody was not touched and stays on the KV" ;; esac
+	[ -s "$KEYS/active/current/dek.$in_use" ] || fail "new cards are sealed under dek.$in_use, and the KV does not have it; custody was not touched and stays on the KV"
 	sync
 	pin_dek "$in_use"
 	step "restart on it"

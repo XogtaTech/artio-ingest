@@ -121,6 +121,13 @@ lend one; touch /f/down-one; run keyring identity && bad "a login that opens not
 rm /f/down-one; lend one; echo 'NEW=1' >>/run/xogta/key-custody-keyring/to/identity/kms.env
 run keyring identity && grep -q NEW $KS/identity/kms.env && [ "$(on keyring)" = one ] && ok "a renewed one is" || bad "a renewed login"
 
+# A rotation of the DEK that had begun when the keys move: new cards stay under the new one,
+# though none has been sealed yet, and the old one comes along.
+fresh; echo dek2 >/f/kv/dek.2; sed -i 's/^x /x -dek-versions 1,2 /' /etc/systemd/system/xogta-tok-vaultsvc.service; lend one
+run custody move && grep -q -- '-current-dek 2' /etc/xogta/custody-kms.env && [ -s $CS/dek.1 ] && [ -s $CS/dek.2 ] && ok "a DEK rotation under way goes on after the move" || bad "a rotation under way"
+fresh; echo dek2 >/f/kv/dek.2; sed -i 's/^x /x -dek-versions 1,2 -current-dek 1 /' /etc/systemd/system/xogta-tok-vaultsvc.service; lend one
+run custody move && grep -q -- '-current-dek 1' /etc/xogta/custody-kms.env && ok "and the DEK that the unit names stays" || bad "the DEK that the unit names"
+
 # A rotation.
 forgotten keyring custody
 lend one; run custody asked; : >/f/asked; run custody add dek && ! restarted && [ -s $CS/dek.2 ] && grep -q -- '-current-dek 1' /etc/xogta/custody-kms.env && ok "a new DEK is made, and not used before there is a copy" || bad "add dek"
