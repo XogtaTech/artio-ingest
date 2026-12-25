@@ -20,7 +20,7 @@ cleanup() {
 	vgchange -qan artiotest >/dev/null 2>&1; dmsetup remove artiotest-held >/dev/null 2>&1
 	for a in $arrays /sys/block/md*; do a=${a##*/}; find "/sys/block/$a/slaves" -mindepth 1 -printf '%f\n' 2>/dev/null | grep -qxf "$T/loops" && mdadm -q --stop "/dev/$a"; done
 	cat "$T/fstab.was" >/etc/fstab; cat "$T/mdadm.was" >/etc/mdadm/mdadm.conf
-	while read -r l; do losetup -d "/dev/$l"; done <"$T/loops"
+	while read -r l; do losetup -d "/dev/$l"; done <"$T/loops" 2>/dev/null
 	rm -f "${ID:?}"-*; rm -rf "${T:?}" "${M:?}"
 }
 trap cleanup EXIT
@@ -128,8 +128,9 @@ umount "$M/one"; sed -i "s# $M/one xfs# $M/one/ xfs#" /etc/fstab; systemctl daem
 prepare "$M/one" single "$(names path2)" && [ "$(cat "$M/one/file")" = kept ] && good "also when fstab has it with a slash at its end" || bad "a slash at the end"
 umount "$M/one"; sed -i "\\# $M/one/ xfs#d" /etc/fstab; systemctl daemon-reload; refuses "a new file system of an install that was cut short" "may be its new file system" empty
 u=$(systemd-escape -p --suffix=mount "$M/one")
-printf '[Unit]\nDefaultDependencies=no\n[Mount]\nWhat=%s\nWhere=%s\nType=xfs\n' "$(dev empty)" "$M/one" >"/run/systemd/system/$u"; systemctl daemon-reload; udevadm settle
-prepare "$M/one" single "$(names path2)" && [ "$(cat "$M/one/file")" = kept ] && good "and with a mount unit in place of fstab" || bad "a mount unit"
+# It needs no disk here: systemd does not follow loop devices everywhere.
+printf '[Unit]\nDefaultDependencies=no\n[Mount]\nWhat=tmpfs\nWhere=%s\nType=tmpfs\n' "$M/one" >"/run/systemd/system/$u"; systemctl daemon-reload; was=$(sum path2)
+prepare "$M/one" single "$(names path2)" && mountpoint -q "$M/one" && [ "$(sum path2)" = "$was" ] && good "and with a mount unit in place of fstab" || bad "a mount unit"
 umount "$M/one" || true; rm "/run/systemd/system/$u"; systemctl daemon-reload
 printf 'UUID=%s %s xfs noatime 0 2\n' "$(blkid -s UUID -o value "$(dev empty)")" "$M/one" >>/etc/fstab; systemctl daemon-reload
 losetup -d "$(dev empty)"; disk other; was=$(sum other)
@@ -138,13 +139,15 @@ disk s1; disk s2
 prepare "$M/two" stripe "$(names s1 s2)" && [ "$(lsblk -nro TYPE "$(findmnt -nro SOURCE "$M/two")" | head -n 1)" = raid0 ] && good "two are striped" || bad "a stripe"
 arrays=$(findmnt -nro SOURCE "$M/two")
 # Data further in, where neither end of the disks shows it, and the stripe would begin.
-disk d1 4096; disk d2 4096; mdadm -q --create /dev/md/artiotest2 --level=0 --metadata=1.2 --raid-devices=2 "$(dev d1)" "$(dev d2)" </dev/null >/dev/null 2>&1; udevadm settle
+# On large disks: on small ones that is in the first 16 MiB. They are empty files of 300 GiB.
+disk d1 307200; disk d2 307200; mdadm -q --create /dev/md/artiotest2 --level=0 --metadata=1.2 --raid-devices=2 "$(dev d1)" "$(dev d2)" </dev/null >/dev/null 2>&1; udevadm settle
 off=$(mdadm --examine "$(dev d1)" | sed -n 's/.*Data Offset : \([0-9]*\) sectors/\1/p'); mdadm -q --stop /dev/md/artiotest2 2>/dev/null || mdadm -q --stop "$(readlink -f /dev/md/artiotest2)"; mdadm -q --zero-superblock "$(dev d1)" "$(dev d2)"
-if [ "$off" -lt 32768 ]; then echo "ok   (the stripe begins in the first 16 MiB here, which are looked at)"; else
-	# Between two of the places where each disk is looked at, which are 1 MiB apart here.
-	head -c 4096 /dev/urandom | dd of="$(dev d1)" bs=4096 seek=$((off / 8 + 192)) conv=fsync status=none; was=$(sum d1)
-	prepare "$M/deep" stripe "$(names d1 d2)" && bad "a stripe over data further in" || { [ "$(sum d1)" = "$was" ] && grep -q "where they would be the stripe" "$T/out" && ! grep -q "$(basename "$(dev d1)")" /proc/mdstat && good "data further in, where the stripe would begin: refused, and the array taken apart" || bad "data further in"; }
-fi
+[ "$off" -gt 32768 ] || bad "the stripe begins at sector $off, in the first 16 MiB: this shows nothing"
+# Between two of the places where the disk itself is looked at.
+head -c 4096 /dev/urandom >"$T/piece"; dd if="$T/piece" of="$(dev d1)" bs=4096 seek=$((off / 8 + 48)) conv=fsync status=none
+prepare "$M/deep" stripe "$(names d1 d2)" && bad "a stripe over data further in" || {
+	dd if="$(dev d1)" bs=4096 skip=$((off / 8 + 48)) count=1 status=none | cmp -s - "$T/piece" && grep -q "where they would be the stripe" "$T/out" && ! grep -q "$(basename "$(dev d1)")" /proc/mdstat &&
+		! mdadm --examine "$(dev d1)" >/dev/null 2>&1 && good "data further in, where the stripe would begin: refused, and the array taken apart" || bad "data further in"; }
 
 # docs/ESTATE.md, "Disks": what to do before an install of 1.0.0.103, against its code.
 steps=$(awk '$0 == "<!-- steps: before-1.0.0.103 -->" { on = 1; next } on && /^    / { print substr($0, 5); n = 1; next } on && n && !/^    / { exit }' "$HERE/../../../docs/ESTATE.md" | sed "s#/srv/#$M/srv/#g")
