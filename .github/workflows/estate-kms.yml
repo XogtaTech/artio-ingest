@@ -1,0 +1,70 @@
+# The estate's vaults with their keys in a KMS, installed for real: containers that run
+# systemd, two HashiCorp Vaults as KMSs, and the steps of docs/ESTATE.md run as they stand
+# there (release/estate/test/key-custody-estate.sh). About an hour. So it runs when what it
+# tests changes, weekly, and by hand; a release needs it green on the commit it is made of.
+name: estate-kms
+
+on:
+  pull_request:
+    paths:
+      - .github/workflows/estate-kms.yml
+      - docs/ESTATE.md
+      - release/estate/estate.sh
+      - release/estate/lib.sh
+      - release/estate/install.sh
+      - release/estate/package-estate.sh
+      - release/estate/kms-examples/**
+      - release/estate/roles/custody/**
+      - release/estate/roles/keyring/**
+      - release/estate/roles/standby/**
+      - release/estate/test/key-custody-estate.sh
+  schedule:
+    - cron: "17 3 * * 6"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # The products the vault roles are built from. Moved with the release that needs them.
+  KEYRING_REF: f2d67485d62a9b2c685e517386ad1b7ba81d3c75
+  CUSTODY_REF: 55c1e2f70dbe6940f7717896ca1d1687b0f26c72
+
+jobs:
+  estate-kms:
+    name: the vaults' keys in a KMS, on installed hosts
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: artio-ingest
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: XogtaTech/artio-keyring
+          ref: ${{ env.KEYRING_REF }}
+          path: artio-keyring
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: XogtaTech/artio-custody
+          ref: ${{ env.CUSTODY_REF }}
+          path: artio-custody
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: artio-custody/keycustody/go.mod
+          cache: false
+      - name: build the vault roles
+        # The packager wants every sibling there; these roles take nothing from the two.
+        run: |
+          mkdir artio-etl mainframego
+          XOGTA_VERSION=0.0.1 XOGTA_ROLES="keyring custody standby" XOGTA_APPROVER_TARGETS=linux/amd64 \
+            sh artio-ingest/release/estate/package-estate.sh "$RUNNER_TEMP/dist"
+      - name: install, move, switch, lose hosts and KMSs
+        run: artio-ingest/release/estate/test/key-custody-estate.sh "$RUNNER_TEMP/dist" 0.0.1
