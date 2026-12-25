@@ -38,8 +38,11 @@
   `rejoin` and `install` set aside**, beside the keys that open them. One goes now as soon
   as it is shown to hold nothing the vault lacks. The others, and those of earlier
   releases, are listed by `verify` and `status`; `estate.sh discard-copies` removes them.
-- Estate installer: a power cut during a first install could leave a vault that takes
-  people or cards with files that were never on the disk. Everything is written out once
+- Estate installer: a power cut during a first install, **or in the first minutes after it
+  had reported success**, could leave a vault that takes people or cards with files that
+  were never on the disk, its keys among them. **On 1.0.0.103 and earlier, run `sync` on
+  every vault host after a first install and copy the keys away before the first real
+  person or card.** Everything is written out once
   before the vault opens, and an install that was cut goes on from any point. A package
   that was being installed is finished first. No Postgres here starts on the
   distribution's own certificate, which such a cut could leave empty for good.

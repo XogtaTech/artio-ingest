@@ -28,6 +28,22 @@ if command -v stat >/dev/null && stat -c %a "$T/f" >/dev/null 2>&1; then
 	[ ! -L "$T/link" ] && [ "$(cat "$T/link")" = mine ] && ! grep -q mine "$T/f" && ok "copy_file writes to no file that a link names" || bad "copy_file followed a link"
 fi
 
+# A vault opens after one sync of the whole host, which no package step stands in for: on a
+# host that has all packages already, nothing else flushes what the install wrote.
+: >"$T/log"; mkdir -p "$T/etc"; : >"$T/etc/opening-keyring"
+sed "s#/etc/xogta#$T/etc#g" "$HERE/../lib.sh" >"$T/lib.sh"
+printf '#!/bin/sh\necho "sync $* $([ -e "%s/etc/opening-keyring" ] && echo marked)" >>"%s/log"\n' "$T" "$T" >"$T/bin/sync"
+(PATH=$T/bin:$PATH; . "$T/lib.sh"; pkg_install() { echo package >>"$T/log"; }; vault_opens keyring) >/dev/null
+[ "$(paste -sd, "$T/log")" = "sync  marked,sync $T/etc " ] && [ ! -e "$T/etc/opening-keyring" ] && ok "vault_opens: the whole host is synced, then the mark goes, and no package is involved" || bad "vault_opens did: $(paste -sd, "$T/log")"
+for r in keyring:xogta-artio-keyringd custody:xogta-tok-; do
+	n=$(sed 's/^[[:space:]]*#.*//' "$HERE/../roles/${r%%:*}/setup.sh" | awk -v unit="${r#*:}" '
+		/^vault_opens / { opened = NR; next }
+		!opened && /systemctl (re)?start/ && index($0, unit) { print "starts before it: " $0 }
+		opened && /pkg_install|metrics_|fw_apply|pg_move_datadir|pg_create|keyring_put|custody_put|install_unit|put_file "?\/etc\/(postgresql|systemd)/ { print "after it: " $0 }
+		END { if (!opened) print "never opens" }')
+	[ -z "$n" ] && ok "${r%%:*}: nothing starts before the sync, and nothing the vault needs is written after it" || bad "${r%%:*}: $n"
+done
+
 # What is written in some other way, and why that is no harm.
 cat >"$T/allowed" <<'X'
 lib.sh: /etc/docker/daemon.json

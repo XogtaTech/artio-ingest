@@ -258,6 +258,13 @@ API answering 200 on https `/health/ready`, verified against the estate CA.
 
 ## What each host generates for itself
 
+**On 1.0.0.103 and earlier**, an install could report success with the vault's keys not yet on
+the disk. A power cut in the first minutes after it could leave the key files empty, and what
+was taken in meanwhile unreadable. After a first install with such a release, before the
+first real person or card: run `sync` on every vault host, check that the key files below are
+not empty, and copy the keys away. Do not cut the power in the first minutes. From 1.0.0.104
+on the install does the first by itself before a vault opens.
+
 Some secrets must not come from the operator's machine, and these do not:
 
 | secret | where it is made | what happens if it is lost |
