@@ -2092,7 +2092,7 @@ status_one() {
 		[ ! -e /etc/xogta/agent/agent.env ] ||
 			echo "  agent: $(docker inspect -f "{{.State.Status}}, {{.State.Health.Status}}" xogta-orchestra-agent 2>/dev/null || echo "not running")"
 		[ ! -e /etc/xogta/object-store.opened ] ||
-			echo "  object store: its firewall rules had gone, and were loaded again at $(cat /etc/xogta/object-store.opened)  <- INSTALL THIS HOST AGAIN: that looks through the store"
+			echo "  object store: its firewall rules had gone, and were loaded again at $(cat /etc/xogta/object-store.opened)  <- INSTALL THIS HOST NOW: what was put into the store in between works until then"
 		[ "$(readlink /etc/systemd/system/xogta-seaweedfs.service 2>/dev/null)" != /dev/null ] ||
 			echo "  object store: stopped, since the last install could not settle what is in it (/var/log/xogta/object-store.log)  <- NOT RUNNING"
 		df -h /srv/pg /srv/xogta 2>/dev/null | awk "NR>1 {printf \"  disk %s %s used of %s\n\", \$6, \$5, \$2}"

@@ -56,14 +56,14 @@ as() { other curl -sk -o /dev/null -w '%{http_code}' --max-time 10 --aws-sigv4 a
 somebody() { runuser -u $SOMEBODY -- "$@"; } # an ordinary user of the target
 weed_shell() { printf '%s\n' "$2" | timeout 30 "$WEED" shell -master "$1:9333" 2>/dev/null; }
 writes() { for _ in $(seq 1 45); do [ "$(as ESTATE:estate-secret PUT /landing/w "$T/x")" = 200 ] && return 0; sleep 2; done; tail -5 "$T/out" >&2; return 1; }
-stop() { kill "$run_pid"; while pgrep -f "$T/store/data" >/dev/null; do sleep 1; done; }
+stop() { pkill -f "$T/store/data" || true; while pgrep -f "$T/store/data" >/dev/null; do sleep 1; done; }
 # An identity as the store keeps it.
 echo '{"name":"intruder","credentials":[{"access_key":"INTRUDER","secret_key":"intruder-secret","status":"Active"}],"actions":["Admin"]}' >"$T/x"; chmod 644 "$T/x"
 
-# As 1.0.0.103 ran it.
-runuser -u $STORE_USER -- "$WEED" -logdir="$DATA/logs" server -dir="$DATA/data" -ip=$THIS_BIND_IP -master.port=9333 -volume.max=0 \
+# As 1.0.0.103 ran it, with small volumes: a second bucket needs some of its own.
+runuser -u $STORE_USER -- "$WEED" -logdir="$DATA/logs" server -dir="$DATA/data" -ip=$THIS_BIND_IP -master.port=9333 -volume.max=200 -master.volumeSizeLimitMB=30 \
 	-volume.port=8080 -s3 -s3.port=9000 -s3.config="$DATA/conf/s3-old.json" -s3.cert.file="$DATA/conf/tls.crt" \
-	-s3.key.file="$DATA/conf/tls.key" -metricsPort=9327 >"$T/out" 2>&1 & run_pid=$!
+	-s3.key.file="$DATA/conf/tls.key" -metricsPort=9327 >"$T/out" 2>&1 &
 for _ in $(seq 1 30); do weed_shell $THIS_BIND_IP "s3.bucket.create -name landing" >/dev/null || true; weed_shell $THIS_BIND_IP s3.bucket.list | grep -q landing && break; sleep 2; done
 writes
 echo '{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Principal":"*","Action":["s3:*"],"Resource":["arn:aws:s3:::landing","arn:aws:s3:::landing/*"]}]}' >"$T/policy"
@@ -83,15 +83,29 @@ c = http.client.HTTPConnection(sys.argv[1], 8888)
 for i in range(1200):
     c.request("PUT", "/etc/many/%04d" % i, body=b"x"); c.getresponse().read()' $THIS_BIND_IP
 printf '%064d' 7 >"$T/kek"; chmod 644 "$T/kek"; put "$T/kek" /etc/s3/sse_kek; put "$T/kek" /etc/s3/sse_kek_his
+# And one in folders that look like the ones store-close.sh makes.
+put "$T/kek" /set-aside-zz/s3/sse_kek; put "$T/kek" /set-aside-20200101T000000Z/s3/sse_kek
 # A bucket that had ownership controls once, and an object anybody may read.
 echo '<OwnershipControls xmlns="http://s3.amazonaws.com/doc/2006-03-01/"><Rule><ObjectOwnership>ObjectWriter</ObjectOwnership></Rule></OwnershipControls>' >"$T/own"; chmod 644 "$T/own"
 as ESTATE:estate-secret PUT '/landing?ownershipControls' "$T/own" >/dev/null; as ESTATE:estate-secret DELETE '/landing?ownershipControls' >/dev/null
 other curl -sk -o /dev/null --aws-sigv4 aws:amz:us-east-1:s3 --user "$S3_ACCESS_KEY:$S3_SECRET_KEY" -H 'x-amz-acl: public-read' -T "$T/x" "https://$THIS_BIND_IP:9000/landing/public"
+# An old version anybody may read, and a policy for a single object.
+echo '<VersioningConfiguration xmlns="http://s3.amazonaws.com/doc/2006-03-01/"><Status>Enabled</Status></VersioningConfiguration>' >"$T/versioning"
+echo '{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Principal":"*","Action":["s3:GetObject"],"Resource":["arn:aws:s3:::versions/one"]}]}' >"$T/policy-one"
+chmod 644 "$T/versioning" "$T/policy-one"
+as ESTATE:estate-secret PUT /versions >/dev/null; as ESTATE:estate-secret PUT '/versions?versioning' "$T/versioning" >/dev/null
+version=$(other curl -sk -o /dev/null -D - --aws-sigv4 aws:amz:us-east-1:s3 --user "$S3_ACCESS_KEY:$S3_SECRET_KEY" -H 'x-amz-acl: public-read' -T "$T/x" "https://$THIS_BIND_IP:9000/versions/old" |
+	tr -d '\r' | sed -n 's/^[Xx]-[Aa]mz-[Vv]ersion-[Ii]d: //p')
+as ESTATE:estate-secret PUT /versions/old "$T/x" >/dev/null; as ESTATE:estate-secret PUT /versions/one "$T/x" >/dev/null
+as ESTATE:estate-secret PUT '/versions?policy' "$T/policy-one" >/dev/null
+anybody() { other curl -sk -o /dev/null -w '%{http_code}' "https://$THIS_BIND_IP:9000$1"; }
 as ESTATE:estate-secret PUT '/landing?policy' "$T/policy" >/dev/null; as ESTATE:estate-secret PUT '/landing?lifecycle' "$T/lifecycle" >/dev/null
 key_before=$(other curl -s "http://$THIS_BIND_IP:8888/etc/iam/sts_signing_key" | sha256sum)
 sleep 3
 [ "$(as INTRUDER:intruder-secret GET '/landing?list-type=2') $(as HIDDEN:intruder-secret GET '/landing?list-type=2') $(other curl -sk -o /dev/null -w '%{http_code}' "https://$THIS_BIND_IP:9000/landing?list-type=2")" = "200 200 200" ] ||
 	{ echo "FAIL nothing was planted, so nothing is tested"; exit 1; }
+[ -n "$version" ] && [ "$(anybody "/versions/old?versionId=$version") $(anybody /versions/old) $(anybody /versions/one)" = "200 403 200" ] ||
+	{ echo "FAIL no old version, or no policy for one object, was planted: '$version' $(anybody "/versions/old?versionId=$version") $(anybody /versions/old) $(anybody /versions/one)"; exit 1; }
 stop
 
 # The role's steps, those it has.
@@ -147,7 +161,7 @@ EOF
 fi
 start() {
 	run=$(sed -n '/^ExecStart=\/usr\/local\/bin\/weed/,/[^\\]$/p' "$ROLE/setup.sh" | sed 's/^ExecStart=\/usr\/local\/bin\/weed//; s/\\$//' | tr '\n' ' ')
-	eval "runuser -u $STORE_USER -- \"$WEED\" $run" >"$T/out" 2>&1 & run_pid=$!
+	eval "runuser -u $STORE_USER -- \"$WEED\" $run" >"$T/out" 2>&1 &
 	writes
 }
 start
@@ -156,6 +170,7 @@ at=127.0.0.1; ss -ltnH | grep -q "127.0.0.1:9333" || at=$THIS_BIND_IP
 check "the planted administrator is one no more" "$(as INTRUDER:intruder-secret GET '/landing?list-type=2')" 403
 check "nor is one whose file name begins with a new line" "$(as HIDDEN:intruder-secret GET '/landing?list-type=2')" 403
 check "an object made public is so no more" "$(other curl -sk -o /dev/null -w '%{http_code}' "https://$THIS_BIND_IP:9000/landing/public")" 403
+check "nor is an old version made public, nor what a policy for one object opened" "$(anybody "/versions/old?versionId=$version") $(anybody /versions/one)" "403 403"
 check "the planted policy lets nobody in" "$(other curl -sk -o /dev/null -w '%{http_code}' "https://$THIS_BIND_IP:9000/landing?list-type=2")" 403
 check "the estate's own credentials work" "$(as ESTATE:estate-secret GET /landing/w)" 200
 check "nothing is left on the bucket, the lifecycle that would empty it included" \
@@ -165,7 +180,7 @@ check "what was found is named" "$(grep -c 'set aside .*/identities/intruder.jso
 check "an empty folder is not" "$(grep -c 'set aside .*/groups' "$T/said" 2>/dev/null || true)" 0
 check "of what is too much to print, every name is in a file" "$(cat "$DATA"/conf/set-aside/*/files 2>/dev/null | grep -c '^/many/' || true)" 1200
 check "the key that encrypts objects at rest stays, and nothing else" "$(curl -s "http://$at:8888/etc/s3/sse_kek" | cmp - "$T/kek" && weed_shell $at "fs.ls /etc/s3" | paste -sd' ' -) $(code "http://$at:8888/etc/s3/sse_kek_his")" "sse_kek 404"
-check "and logged, with no secret" "$(grep -c 'set aside the' "$T/found.log" 2>/dev/null || true) $(cat "$T/said" "$T/found.log" 2>/dev/null | grep -c intruder-secret || true)" "2 0"
+check "and logged, with no secret" "$(grep -c 'set aside the' "$T/found.log" 2>/dev/null || true) $(cat "$T/said" "$T/found.log" 2>/dev/null | grep -c intruder-secret || true)" "3 0"
 from=$(sed -n 's/.*set aside \/etc\/iam\/identities\/intruder.json, as \(.*\)$/\1/p' "$T/said" 2>/dev/null | head -1)
 weed_shell $at "fs.mv ${from:-/none} /etc/iam/identities/intruder.json" >/dev/null || true; sleep 6
 check "somebody who meant it can put it back" "$([ -n "$from" ] && as INTRUDER:intruder-secret GET '/landing?list-type=2')" 200
@@ -204,6 +219,18 @@ store_fence $STORE_USER "$T/store.nft" $THIS_BIND_IP prometheus
 check "where the target is the orchestra host too, Prometheus reads the metrics and nobody else" \
 	"$(runuser -u prometheus -- curl -s -o /dev/null -w '%{http_code}' -m 3 "http://$THIS_BIND_IP:9327/metrics" 2>/dev/null) $(runuser -u prometheus -- curl -s -o /dev/null -w '%{http_code}' -m 3 http://127.0.0.1:8888/ 2>/dev/null) $(reaches 9327)" "200 000 closed"
 [ "$had" = yes ] || userdel prometheus
+
+# A key for objects at rest in a folder that looks like the script's own, and the
+# store has none. Then one that a run which was cut off had really moved.
+store_fence $STORE_USER "$T/store.nft" 10.99.1.9
+again() { stop; sh "$T/role/store-close.sh" close >"$T/said" 2>&1 || cat "$T/said"; start; }
+kek() { curl -s -o "$T/got" -w '%{http_code}' "http://$at:8888/etc/s3/sse_kek"; [ ! -e "$T/got" ] || ! cmp -s "$T/got" "$T/kek" || echo " the key"; }
+printf '%s\n' "2020-01-01T00:00:00Z moving /etc of the store aside, as /set-aside-20200101T000000Z" "2020-01-01T00:00:01Z moved /etc of the store aside" >>"$T/found.log"
+curl -s -X DELETE "http://$at:8888/etc/s3?recursive=true"; again
+check "a key in a folder that no run left behind is not taken" "$(kek) $(grep -c 'not taken as the key' "$T/said" || true)" "404 2"
+curl -s -X POST "http://$at:8888/set-aside-20210101T000000Z?mv.from=/set-aside-zz"
+echo "2021-01-01T00:00:00Z moving /etc of the store aside, as /set-aside-20210101T000000Z" >>"$T/found.log"; again
+check "the one of a run that was cut off is" "$(kek)" "200 the key"
 
 # The step of the role itself: until what is in the store is settled, no unit of
 # it can start, a restart of the host included.

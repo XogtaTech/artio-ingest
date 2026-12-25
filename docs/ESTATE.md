@@ -569,8 +569,9 @@ volume server, filer) ask nobody who he is, so they are on the target's loopback
 and there only root and the store's own user reach them: the store's unit loads
 that firewall rule before it starts, and does not start without it. It is loaded
 again every minute. If something had taken it away while the store ran (`nft
-flush ruleset`, say), `estate.sh status` says so and when, and the next
-install of the target looks through the store as below. S3's gRPC
+flush ruleset`, say), `estate.sh status` says so and when. Install the target
+at once then: what somebody put into the store in that minute works until an
+install has looked through it, as below. S3's gRPC
 port, 19000, cannot be kept on loopback and answers only a certificate that the
 store itself holds.
 
@@ -587,6 +588,8 @@ To upgrade, pause the loads and run, with this release:
 Before S3 answers again, the install empties the store's own settings (`/etc` in
 its filer), whatever is in them: identities, policies, groups, roles, mounts. Only
 the key that encrypts objects at rest, `/etc/s3/sse_kek`, stays, if there is one.
+Neither the installer nor its SeaweedFS makes one, so the install says when it kept
+one: if nobody of yours put it there, somebody else knows the key.
 Policies, lifecycles, ownership controls and CORS rules on buckets go too, every
 bucket is set to ignore public ACLs, on itself and on its objects, and the store
 gets a new signing key. What the installer did not write is kept, printed by name
@@ -614,6 +617,10 @@ own, because a source that misses it is refused until it has had its install:
     sh estate.sh renew-store-credentials     # prints the next line, with your hosts
     ONLY="<target> <sources>" sh estate.sh push && ONLY="<target> <sources>" sh estate.sh install
     sh estate.sh resume
+
+Until then a presigned URL that somebody made with the old credentials keeps
+working, up to the time it was made for. Neither the upgrade nor the new signing
+key ends it; new credentials do.
 
 **Today, without an upgrade,** on the target as root, close the ports:
 
