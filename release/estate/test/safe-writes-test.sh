@@ -77,16 +77,10 @@ lib.sh: /sys/kernel/mm/transparent_hugepage/
 lib.sh: >"$_ks_dir/$_ks_i"
 custody: /etc/apt/sources.list.d/hashicorp.list
 custody: estate-state/<host>/vault-operator.env
-lib.sh: install -m 0400 -o "$2" -g "$2" "$f" "$ki_new/
-lib.sh: mv -T "$ki_new" "$own"
-keyring-kms: mv -f "$f" "$f.undone"
-keyring-kms: >"$made_in/$k"
-keyring-kms: mv -T "$made_in" "$SECRETS/kms"
-keyring-kms: mv -f "$KMS_STATE.new" "$KMS_STATE"
-custody-kms: mv -f "$f" "$f.undone"
-custody-kms: mv -T "$new" "$KEYS"
-custody-kms: mv -f "$KMS_VAULT.new" "$KMS_VAULT"
-custody-kms: mv -f "$KMS_HMAC.new" "$KMS_HMAC"
+keyring-kms: mv -f "$KMS_STATE" "$KMS_STATE.undone"
+custody-kms: mv -f "$KMS_STATE" "$KMS_STATE.undone"
+custody-kms: >"$DSN"
+custody-kms: >"$READER"
 custody: >"$OPEN_HCL"
 custody: >"$OPENED"
 custody: mv -T /var/lib/vault "$aside"

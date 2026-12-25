@@ -210,59 +210,173 @@ env_lines() {
 
 # ------------------------------------------------- keys kept in a KMS --
 #
-# KEY_CUSTODY in the inventory names a KMS (docs/ESTATE.md, "Keys in a KMS"). A
-# service's identity there is a directory: kms.env, one VAR=value to a line as
-# the KMS's own clients name them, and the files those name, written @file. No
-# value may hold a space. Nothing here knows which KMS it is.
+# A vault whose keys a KMS keeps has a key set: ciphertext, and the login that opens it,
+# made and changed by the vault's own program (artio-keyring, module kms/set). What says
+# that a vault is on one is its KMS_STATE file, which its unit reads. Nothing here knows
+# which KMS it is. The functions are for a role's key-custody.sh, which says:
+#
+#   VAULT             keyring or custody
+#   KEYS              the directory of its key sets; $KEYS/active is the one in use
+#   KMS_STATE         the file that puts its services on that one
+#   KINDS             the kinds of key it has
+#   CHECK_APART=yes   when no process may hold both kinds for a check
+#   key_set <command> <flag>...   the vault's program
+#   plain_has <kind> <version>    whether the copy outside the KMS has that key
+#   services_up       restarts its services, and waits until they are ready
+#
+# Here a KMS has the name the operator gives it, that of its directory in KMS_DIR. It is
+# in the file "name" beside the login, so it goes where the set goes.
 
-# kms_env <directory>: its variables, with @file made a path.
-kms_env() {
-	[ -s "$1/kms.env" ] || fail "no $1/kms.env: the KMS identity is missing (KMS_DIR in the inventory)"
-	! grep -v '^#' "$1/kms.env" | grep -q '[^#]* ' || fail "$1/kms.env has a space in a line; it is VAR=value, unquoted"
-	sed -e '/^#/d' -e '/^$/d' -e "s#=@#=$1/#" "$1/kms.env"
+KMS_LENT=/run/xogta/key-custody # what estate.sh lends for one command, in memory
+
+kms_name_of() { cat "$KEYS/active/$1/identity/name" 2>/dev/null || true; } # kms_name_of <current|previous>
+kms_conf() { sed -n "s/^$1=//p" "$KMS_LENT/to/kms.conf" | tail -n 1; }
+
+# with_target <command>...: runs it with the flags that name the KMS that was lent. Its
+# keys are KEY_<KIND> in kms.conf.
+with_target() {
+	for wt_k in $KINDS; do
+		wt_key=$(kms_conf "KEY_$(printf %s "$wt_k" | tr a-z A-Z)")
+		[ -n "$wt_key" ] || fail "kms.conf of $(kms_conf NAME) does not name its key for $wt_k (KEY_$(printf %s "$wt_k" | tr a-z A-Z))"
+		set -- "$@" -kms-key "$wt_k=$wt_key"
+	done
+	kms_conf NAME | put_file "$KMS_LENT/to/identity/name" 0400
+	"$@" -kms "$(kms_conf KMS)" -identity "$KMS_LENT/to/identity" -approver "$(cat "$KMS_LENT/to/approver.pub")"
 }
 
-# with_kms <identity> <command>...: runs it as that identity. Its credential goes into the
-# environment by the shell itself: as arguments of env, any user of the host could read it
-# in /proc for as long as env runs.
-with_kms() (
-	wk_vars=$(kms_env "$1") || exit 1
-	shift
-	while IFS= read -r wk_v; do [ -z "$wk_v" ] || export "${wk_v?}"; done <<EOK
-$wk_vars
-EOK
-	exec "$@"
+# set_versions <kind>: the versions in the set in use, oldest first.
+set_versions() { (cd "$KEYS/active/current" 2>/dev/null && ls "$1".[0-9]* 2>/dev/null) | sed 's/.*\.//' | sort -n; }
+
+# why <file>: what a program's log says went wrong, without the line for each use of a KMS.
+why() {
+	grep -v '"msg":"key custody"' "$1" | sed -n -e 's/.*"level":"ERROR","msg":"[^"]*","error":"\(.*\)"}$/  \1/p' -e t -e 's/.*"level":"ERROR","msg":"\(.*\)"}$/  \1/p' -e t -e '/^{/d' -e 's/^/  /p' >&2
+}
+
+# change_set <command> <flag>...: prepares a set and puts it in use, for the next start. One
+# that cannot be prepared or put in use leaves the one there was. tidy_sets comes after the
+# services run on it.
+change_set() {
+	cs_log=$(mktemp)
+	cs_new=$(key_set "$@" 2>"$cs_log") && key_set activate -prepared "$cs_new" >/dev/null 2>>"$cs_log" || { why "$cs_log"; rm -f "$cs_log"; return 1; }
+	rm -f "$cs_log"
+}
+tidy_sets() {
+	ts_log=$(mktemp)
+	key_set tidy >/dev/null 2>"$ts_log" || { warn "what the change left in $KEYS was not all removed:"; why "$ts_log"; }
+	rm -f "$ts_log"
+}
+
+# set_switch: the KMS that was lent becomes the one in use, on its approval, and the one in
+# use the previous. Services that do not come up on it go back.
+set_switch() {
+	sw_from=$(kms_name_of current)
+	step "wrap every key in $(kms_conf NAME), and open them again"
+	with_target change_set switch -approval "$KMS_LENT/to/approval" -custodian "$KMS_LENT/to/custodian" ||
+		fail "nothing was moved (above); the vault was not touched and stays on $sw_from"
+	step "restart on it"
+	services_up || { step "it did not come up: go back to $sw_from"; set_back; exit 1; }
+	tidy_sets
+	check_set || fail "the vault runs on $(kms_name_of current), and a check of its keys failed (above)"
+	say "the keys are opened by $(kms_name_of current). $(kms_name_of previous) opens them as well, until its approver retires it"
+}
+
+# set_back: to the previous KMS, which is asked for the keys and has to open them all.
+set_back() {
+	change_set back || fail "the vault did not go back (above)"
+	services_up || fail "the vault did not come up on $(kms_name_of current) either"
+	tidy_sets
+	say "the vault is back on $(kms_name_of current)"
+}
+
+# the_request <switch|retire>: the request for the approver, on stdout; its words on stderr.
+the_request() {
+	tr_log=$(mktemp)
+	if [ "$1" = switch ]; then set -- with_target key_set request-switch; else set -- key_set request-retire; fi
+	"$@" 2>"$tr_log" || { why "$tr_log"; rm -f "$tr_log"; fail "no request was made (above)"; }
+	grep -v '^{' "$tr_log" >&2 || true
+	rm -f "$tr_log"
+}
+
+# clear_sets: the key sets off this host. Only while the copy outside the KMS has every key
+# that is in any of them: else one could be its only form.
+clear_sets() {
+	[ -d "$KEYS" ] || return 0
+	for cl_f in $(cd "$KEYS" && find . -type f -path '*/current/*.[0-9]*' ! -path '*/identity/*' | sed 's#.*/##' | sort -u); do
+		plain_has "${cl_f%.*}" "${cl_f##*.}" ||
+			fail "$cl_f is in $KEYS and nowhere else on this host: that may be its only form. Nothing has been changed"
+	done
+	rm -rf "${KEYS:?}"
+	rm -f "/etc/xogta/key-custody-$VAULT.proved"
+}
+
+# check_set [recently]: opens every key now, through the KMS in use and the previous one,
+# and writes down when. recently is for whoever asks often: each question logs in to the KMS
+# and is a line in its audit, and a login that is refused can lock an account. So one that
+# was asked in the last hour, however it ended, is answered with what came out then.
+check_set() {
+	ck_file=/etc/xogta/key-custody-$VAULT.proved ck_now=$(date +%s)
+	ck_was=$(sed -n 's/^asked=//p' "$ck_file" 2>/dev/null)
+	if [ "${1:-}" = recently ] && [ $((ck_now - ${ck_was:-0})) -lt 3600 ]; then
+		sed -n 's/^said=//p' "$ck_file"
+		say "  (asked $(((ck_now - ck_was) / 60)) minutes ago; estate.sh key-custody $VAULT check asks again)"
+		return "$(sed -n 's/^rc=//p' "$ck_file")"
+	fi
+	ck_rc=0 ck_prev=yes ck_said="" ck_log=$(mktemp)
+	ck_kinds=all; [ "${CHECK_APART:-}" != yes ] || ck_kinds=$KINDS
+	for ck_kind in $ck_kinds; do
+		if [ "$ck_kind" = all ]; then set --; else set -- -kind "$ck_kind"; fi
+		if ! ck_out=$(key_set check "$@" 2>"$ck_log"); then ck_rc=1 ck_out="the KMS in use, $(kms_name_of current), does not open $ck_kind:$(why "$ck_log" 2>&1)"; fi
+		case $ck_out in *"previous: opens the same keys"* ) ;; * ) ck_prev=no ;; esac
+		ck_said="$ck_said$ck_out
+"
+	done
+	rm -f "$ck_log"
+	ck_said=$(printf '%s' "$ck_said" | sed -e "s/^current: /$(kms_name_of current): /" -e "s/^previous: \(opens\|WARNING\)/$(kms_name_of previous), the previous one: \1/" -e 's/^ */  /' | awk '!seen[$0]++')
+	printf '%s\n' "$ck_said"
+	ck_day=$(date -u +%Y-%m-%dT%H:%MZ)
+	{
+		printf 'asked=%s\nrc=%s\n' "$ck_now" "$ck_rc"
+		if [ "$ck_rc" = 0 ]; then echo "current=$ck_day"; else grep '^current=' "$ck_file" 2>/dev/null || true; fi
+		if [ "$ck_prev" = yes ]; then echo "previous=$ck_day"; else grep '^previous=' "$ck_file" 2>/dev/null || true; fi
+		printf '%s\n' "$ck_said" | sed 's/^/said=/'
+	} | put_file "$ck_file" 0600
+	return "$ck_rc"
+}
+
+# set_state [<name in the inventory>]: what "estate.sh status" says of the keys, without asking a KMS.
+set_state() {
+	proved() { sed -n "s/^$1=//p" "/etc/xogta/key-custody-$VAULT.proved" 2>/dev/null; }
+	st_as=$(kms_name_of current)
+	say "keys: in the KMS $st_as, last proved $(proved current | grep . || echo never)"
+	[ -z "$(kms_name_of previous)" ] || say "keys: in the previous KMS $(kms_name_of previous) as well, last proved $(proved previous | grep . || echo never)"
+	[ -z "${1:-}" ] || [ "$1" = "$st_as" ] || say "keys: <- the inventory has KMS=$1. The vault is not there: estate.sh key-custody $VAULT request $1, or correct the inventory"
+	key_set status 2>/dev/null | grep WARNING | sed 's/^/keys: /' || true
+}
+
+# set_files: the files a copy of the key sets must have, below /, and without what logs in
+# to the KMS: whoever had both could open the keys.
+set_files() {
+	(cd / && for sf in "${KEYS#/}/forgotten" "${KMS_STATE#/}"; do [ ! -e "$sf" ] || echo "$sf"; done
+		echo "${KEYS#/}/active"
+		find "${KEYS#/}/$(readlink "/${KEYS#/}/active")" -type f \( ! -path '*/identity/*' -o -path '*/identity/name' \)) | LC_ALL=C sort
+}
+
+# files_digest <root> <names>: one digest of files, which two copies share only if they
+# hold the same ones with the same contents. A link counts by where it leads.
+files_digest() (
+	cd "$1" || exit 1
+	for f in $2; do
+		if [ -L "$f" ]; then printf '%s -> %s\n' "$f" "$(readlink "$f")"
+		else printf '%s %s\n' "$f" "$(openssl dgst -sha256 -r <"$f" | cut -d' ' -f1)"; fi
+	done | openssl dgst -sha256 -r | cut -d' ' -f1
 )
 
-# kms_identity <name> <user> [<function>]: what push brought for a service's KMS
-# identity becomes that service's alone, in /etc/xogta/kms/<name>, with <name>.env
-# beside it for its unit. push leaves it aside and does not replace what a running
-# service reads: it would belong to root, and the service's next start would fail.
-#
-# One that differs from what the service has is taken only when it opens the keys,
-# which the function shows, given the directory. An inventory that names another KMS
-# is not a move to it: the keys here would not open again.
-kms_identity() {
-	pushed=/etc/xogta/kms.pushed/$1 own=/etc/xogta/kms/$1
-	install -d -m 0755 /etc/xogta/kms
-	if [ -s "$pushed/kms.env" ] && [ "$(files_digest "$pushed" .)" != "$(files_digest "$own" . 2>/dev/null)" ]; then
-		ki_new=/etc/xogta/kms/$1.new
-		rm -rf "/etc/xogta/kms/$1.new"
-		install -d -m 0500 -o "$2" -g "$2" "$ki_new"
-		for f in "$pushed"/*; do install -m 0400 -o "$2" -g "$2" "$f" "$ki_new/${f##*/}"; done
-		if [ ! -s "$own/kms.env" ] || "$3" "$ki_new"; then
-			sync # as put_file does for one file: whole before it takes the other's place
-			rm -rf "/etc/xogta/kms/$1"
-			mv -T "$ki_new" "$own"
-			sync /etc/xogta/kms
-		else
-			rm -rf "/etc/xogta/kms/$1.new"
-			warn "the KMS identity this push brought for $1 does not open its keys now. $1 keeps the one it has. If the identity was renewed, check it; to move the keys to another KMS, change nothing here by hand (docs/ESTATE.md, \"Keys in a KMS\")"
-		fi
-	fi
-	[ -s "$own/kms.env" ] || fail "no $own/kms.env: the KMS identity is missing (KMS_DIR in the inventory, then push)"
-	# shellcheck disable=SC2046 # one VAR=value to a word
-	write_secret_env "$own.env" $(kms_env "$own")
+# took <command>...: runs it and remembers how long it took, for whoever has to say before a
+# restart how long new people or cards will wait.
+took() {
+	tk_t=$(date +%s)
+	"$@" || return 1
+	echo $(($(date +%s) - tk_t)) | put_file "/etc/xogta/key-custody-$VAULT.took" 0644
 }
 
 # comes_up <url> <seconds> <unit>...: waits for the url to answer 200, and stops
@@ -280,16 +394,6 @@ comes_up() {
 	done
 	return 1
 }
-
-# files_digest <root> <names>: one digest of every file under them, which two
-# copies share only if they hold the same files with the same contents.
-files_digest() (
-	cd "$1" || exit 1
-	# shellcheck disable=SC2086 # one name to a word
-	for f in $(find $2 -type f 2>/dev/null | LC_ALL=C sort); do
-		printf '%s %s\n' "$f" "$(openssl dgst -sha256 -r <"$f" | cut -d' ' -f1)"
-	done | openssl dgst -sha256 -r | cut -d' ' -f1
-)
 
 local_db() { # local_db <port> <database> <query>, as postgres on this host
 	printf '%s' "$3" | su postgres -c "psql -p $1 -d $2 -qtA -v ON_ERROR_STOP=1"

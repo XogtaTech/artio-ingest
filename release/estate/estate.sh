@@ -11,7 +11,7 @@
 #   sh estate.sh promote custody|keyring [--old-primary-is-down=powered-off|isolated]
 #                          fail a vault's database over to its standby (see
 #                          "promote" below); run it again to fail back
-#   sh estate.sh restore custody|keyring
+#   sh estate.sh restore custody|keyring [--through=previous]
 #                          give a replaced vault host back what it needs, before
 #                          its install (docs/ESTATE.md, "Losing a vault host")
 #   sh estate.sh rejoin custody|keyring
@@ -19,10 +19,10 @@
 #                          synchronous standby (after a forced promote)
 #   sh estate.sh replication custody|keyring
 #                          pg_stat_replication as the vault's primary sees it
-#   sh estate.sh key-custody custody|keyring move|check|forget|back
-#                          move a vault's keys into the estate's KMS, check them
-#                          on the primary and the standby, destroy the old copies
-#                          (see "key custody" below)
+#   sh estate.sh key-custody custody|keyring <command>
+#                          a vault's keys in a KMS: move them into one, check,
+#                          switch to another with its approver's signature, go
+#                          back, rotate (without a command: what there is)
 #   sh estate.sh reveal <host> <namespace.table> <label> [both|card|subject|none]
 #                          read a protected Iceberg table back to clear values
 #                          under the estate's reveal grant, and match the run to
@@ -462,20 +462,6 @@ write_host_conf() {
 		# custody/setup.sh, "unseal"): local, from a key encrypted to the host,
 		# or manual, by an operator with "sh estate.sh unseal".
 		has_role "$role" custody && printf 'VAULT_UNSEAL=%s\n' "$VAULT_UNSEAL"
-		# The KMS that keeps a vault's keys, if one does ("key custody" below).
-		# key-custody moves them into it; this only says which.
-		if [ "${KEY_CUSTODY:-files}" != files ]; then
-			names="KEY_CUSTODY"
-			has_role "$role" keyring && names="$names KMS_KEY_KEYRING KMS_KEY_KEYRING_RESTRICTED"
-			has_role "$role" custody && names="$names KMS_KEY_CUSTODY_INDEX KMS_KEY_CUSTODY_DEK"
-			if [ "$names" != KEY_CUSTODY ]; then
-				for k in $names; do
-					eval "v=\${$k:-}"
-					[ -n "$v" ] || fail "KEY_CUSTODY=$KEY_CUSTODY needs $k in the inventory"
-					printf '%s=%s\n' "$k" "$v"
-				done
-			fi
-		fi
 		if has_role "$role" standby; then
 			of=$(printf '%s' "$extras" | tr ' ' '\n' | sed -n 's/^STANDBY_OF=//p')
 			[ -n "$of" ] || fail "$name is a standby with no STANDBY_OF=..."
@@ -693,7 +679,6 @@ push_host() {
 	[ -r "$STATE/prometheus.yml" ] && has_role "$roles" orchestra &&
 		scp -q "$STATE/prometheus.yml" "$SSH_USER@$public:/etc/xogta/prometheus.yml"
 	push_reveal "$name" "$roles" "$public"
-	push_kms "$name" "$roles" "$public"
 	push_alerts "$name" "$roles" "$public"
 	# lib.sh's address_before_interface, for a host installed by a release
 	# without it: this restarts nothing, and an install restarts the database.
@@ -702,20 +687,6 @@ push_host() {
 		fail "$name: net.ipv4.ip_nonlocal_bind cannot be set; after a restart its services would miss the estate address"
 	ssh "$SSH_USER@$public" "chmod 600 /etc/xogta/secrets.env /etc/xogta/tls/host.key; \
 		[ -f /etc/xogta/wg.key ] && chmod 600 /etc/xogta/wg.key; sync"
-}
-
-# push_kms <name> <roles> <public>: each service's KMS identity, to the host that
-# runs it. The custodian's and rotate's are never pushed: "key-custody move" lends
-# them for as long as it runs.
-push_kms() {
-	[ "${KEY_CUSTODY:-files}" != files ] || return 0
-	ids=""
-	has_role "$2" keyring && ids="$ids keyring"
-	has_role "$2" custody && ids="$ids custody-hmac custody-vault"
-	for i in $ids; do
-		[ -s "$KMS_DIR/$i/kms.env" ] || fail "no $KMS_DIR/$i/kms.env: the KMS identity of $i"
-		send_dir "$KMS_DIR/$i" "$3" "/etc/xogta/kms.pushed/$i"
-	done
 }
 
 # send_dir <directory> <public> <remote directory>: its files, over ssh's stdin,
@@ -1952,7 +1923,7 @@ bad=""
 have=$(sed -n "s/^\([A-Za-z_][A-Za-z0-9_]*\)=.*/\1/p" /etc/xogta/secrets.env 2>/dev/null | sort -u | paste -sd" " -)
 [ "$have" = "$WANT" ] || bad="$bad secrets.env names [$have], its roles use [$WANT];"
 [ "$(stat -c %a /etc/xogta/secrets.env 2>/dev/null)" = 600 ] || bad="$bad secrets.env is not 0600;"
-for f in /run/xogta/vault-operator.env /run/xogta/vault-handoff.env /run/xogta/kms-custodian /run/xogta/kms-rotate; do
+for f in /run/xogta/vault-operator.env /run/xogta/vault-handoff.env /run/xogta/key-custody /run/xogta/key-custody-dsn /run/xogta/kv-reader; do
 	[ -e "$f" ] && bad="$bad $f exists;"
 done
 hit=$(grep -rlsE "^(VAULT_ROOT_TOKEN|VAULT_TOKEN|VAULT_UNSEAL_KEY|VAULT_INSTALLER_SECRET_ID|ROTATE_SID|GATEWAY_VAULT_CRED|TOKENIZE_STORE_CRED)=" /etc/xogta | paste -sd" " -)
@@ -1967,11 +1938,10 @@ key=no; [ -e /etc/xogta/reveal/issuer.key ] && key=yes
 [ "$key" = "$ISSUER" ] || bad="$bad the identity issuer signing key is here: $key, should be: $ISSUER;"
 key=no; [ -e /etc/xogta/agent/signing-key.pem ] && key=yes
 [ "$key" = "$AGENT" ] || bad="$bad an Agent signing key is here: $key, should be: $AGENT;"
-for d in /etc/xogta/kms/*/ /etc/xogta/kms.pushed/*/; do
+for d in /etc/xogta/keyring/kms /etc/xogta/custody/kms; do
 	[ -d "$d" ] || continue
-	[ -z "$(find "$d" \( -perm /077 -a -type f \) -print -quit)" ] || bad="$bad a KMS identity in $d is open to others;"
+	[ -z "$(find "$d" \( -perm /077 -a -type f \) -print -quit)" ] || bad="$bad a file in $d is open to others;"
 done
-[ ! -e /etc/xogta/keyring-kms.env ] || [ ! -e /etc/xogta/keyring/kek ] || echo "(hex KEKs are still here beside the KMS: estate.sh key-custody keyring forget)"
 key=no; [ -e /etc/xogta/alerts ] && key=yes
 [ "$key" = "$ALERTS" ] || bad="$bad alert channels are here: $key, should be: $ALERTS (push);"
 if [ -n "$bad" ]; then echo "FAIL$bad"; else echo "ok: [$have]"; fi
@@ -1993,6 +1963,19 @@ verify_host() {
 	printf '  %-8s %-18s %s\n' "$name" "$roles" "$out"
 	case $out in *FAIL*) echo "$name" >>"$STATE/.verify-failed" ;; esac
 	true
+}
+
+# keys_host: a vault host whose keys are in a KMS: whether it opens them, and whether the
+# previous one does. The host asks the KMSs once an hour at most, however often this runs.
+keys_host() {
+	for v in keyring custody; do
+		has_role "$2" "$v" || continue
+		kh=$(ssh -o StrictHostKeyChecking=accept-new -o ConnectTimeout=10 "$SSH_USER@$3" \
+			"s=/opt/xogta/$v/current/role/key-custody.sh; [ ! -r \$s ] || sh \$s asked 2>&1; echo rc=\$?" 2>&1 </dev/null) || true
+		printf '%s\n' "$kh" | sed -e '/^rc=/d' -e '/^$/d' -e "s/^/  $v: /"
+		case $kh in *rc=0 ) ;; * ) echo "$v" >>"$STATE/.verify-failed" ;; esac
+		case $kh in *"previous one: WARNING"* ) warn "$v: THE PREVIOUS KMS DOES NOT OPEN THE KEYS (above). Without it there is no way back, and no key can be rotated" ;; esac
+	done
 }
 
 # The vaults' databases, asked on their own hosts: one line for each cluster,
@@ -2088,6 +2071,13 @@ cmd_verify() {
 		secrets_bad=$(paste -sd' ' - <"$STATE/.verify-failed")
 		rm -f "$STATE/.verify-failed"
 	else say "every host holds only its roles' secrets"; fi
+	step "each vault's keys open, where a KMS keeps them"
+	hosts_each keys_host
+	keys_bad=""
+	if [ -s "$STATE/.verify-failed" ]; then
+		keys_bad=$(paste -sd' ' - <"$STATE/.verify-failed")
+		rm -f "$STATE/.verify-failed"
+	fi
 	step "each vault's database has its standby and listens on its address"
 	hosts_each pair_host
 	each_vault
@@ -2096,7 +2086,8 @@ cmd_verify() {
 		rm -f "$STATE/.verify-failed"
 		fail "a vault's database is not as it should be: $failed (above, after the arrow)${secrets_bad:+. The secrets check failed on: $secrets_bad}"
 	fi
-	[ -z "$secrets_bad" ] || fail "secrets check failed on: $secrets_bad"
+	[ -z "$secrets_bad" ] || fail "secrets check failed on: $secrets_bad${keys_bad:+. The keys were not opened in: $keys_bad}"
+	[ -z "$keys_bad" ] || fail "a KMS does not open the keys of: $keys_bad (above). A vault that runs goes on, and does not come up again after a restart"
 	verify_alerts
 }
 
@@ -2158,7 +2149,7 @@ status_one() {
 			awk "/interface|latest handshake/ {print \"  \" \$0}"
 		for r in keyring custody; do
 			s=/opt/xogta/$r/current/role/key-custody.sh
-			[ ! -r $s ] || sh $s state 2>/dev/null | sed "s/^/  $r /"
+			[ ! -r $s ] || sh $s state '"'${KMS:-}'"' 2>/dev/null | sed "s/^/  $r /"
 		done
 		[ ! -e /etc/xogta/agent/agent.env ] ||
 			echo "  agent: $(docker inspect -f "{{.State.Status}}, {{.State.Health.Status}}" xogta-orchestra-agent 2>/dev/null || echo "not running")"
@@ -3165,43 +3156,76 @@ cmd_replication() {
 
 # --------------------------------------------------------------- key custody
 #
-# KEY_CUSTODY in the inventory says what keeps the vaults' keys: files, the
-# default (the keyring's KEKs in hex files, custody's keys in its Vault's KV),
-# or a KMS by the name the daemons give it. An estate is installed on files and
-# moved, one vault at a time, new or old:
+# An estate is installed with the vaults' keys in files: the keyring's KEKs in hex, custody's
+# in its Vault's KV. Each vault can then be moved into a KMS, and later from one KMS to
+# another. KMS_DIR has a directory for each KMS, by the name you give it:
 #
-#   KEY_CUSTODY=vault-transit
-#   KMS_DIR=./estate-kms                     # the identities; see below
-#   KMS_KEY_KEYRING=transit/keyring-operational
-#   KMS_KEY_KEYRING_RESTRICTED=transit/keyring-restricted
-#   KMS_KEY_CUSTODY_INDEX=transit/custody-index
-#   KMS_KEY_CUSTODY_DEK=transit/custody-dek
+#   KMS_DIR/<name>/kms.conf        KMS=, one of vault-transit, ranger-kms, aws-kms, azure-kms, gcp-kms,
+#                                  and the four keys there: KEY_OPERATIONAL=, KEY_RESTRICTED=,
+#                                  KEY_K_INDEX=, KEY_DEK=
+#                 approver.pub     what "approver-new" printed for the one who decides over it
+#                 keyring/, custody-hmac/, custody-vault/   the services' logins: kms.env, and
+#                                  the files it names
+#                 custodian/       the login that may wrap. It stays here, and is lent to the
+#                                  vault host's memory for one command
 #
-# KMS_DIR has a directory for each identity: keyring, custody-hmac and
-# custody-vault for the services, custodian to wrap, and custody-rotate to read
-# stored cards back once. Each holds kms.env, the KMS's address, CA and
-# credential as VAR=value, and the files those name as @file. A service's goes to
-# its host with push; the other two stay here and are lent for one "move", in
-# the host's memory.
-#
-#   move     wraps the keys on the vault host and restarts it on them. A vault
-#            that does not come up goes back by itself. The old copies stay.
-#   check    asks the running vault what it made of its keys, and the standby
-#            whether it holds the rows and the vault id they were checked by.
-#   forget   check, on both sides, and then destroys the old copies on the host.
-#   back     returns to the old copies while there are any.
+# KMS=<name> in the inventory says where the vaults are meant to be. Where they are is what
+# the vault hosts say; no push and no install moves one.
+
+kms_dir() { # kms_dir <name>: its directory, or why not
+	case $1 in "" | *[!A-Za-z0-9._-]* | .* ) fail "which KMS: the name of a directory in $KMS_DIR" ;; esac
+	[ -s "$KMS_DIR/$1/kms.conf" ] || fail "no $KMS_DIR/$1/kms.conf: which KMS that is, and its keys"
+	[ -s "$KMS_DIR/$1/approver.pub" ] || fail "no $KMS_DIR/$1/approver.pub: what approver-new printed for this KMS"
+	for kd_l in $(kms_logins) ; do
+		[ -s "$KMS_DIR/$1/${kd_l%%:*}/kms.env" ] || fail "no $KMS_DIR/$1/${kd_l%%:*}/kms.env: a login of $vault to that KMS"
+	done
+	echo "$KMS_DIR/$1"
+}
+# kms_logins: this vault's, and where in a key set each goes.
+kms_logins() { case $vault in keyring ) echo keyring:. ;; * ) echo custody-hmac:k_index custody-vault:dek ;; esac; }
+approver_of() { cut -d. -f2 "$KMS_DIR/$1/approver.pub" 2>/dev/null | sed 's/^\(....\)\(....\)\(....\)\(....\).*/\1-\2-\3-\4/'; }
+
+LENT=/run/xogta/key-custody
+# lend <name> <what>...: into the vault host's memory, for one command: target (the KMS, its
+# approver and the vault's logins), custodian, previous-custodian.
+lend() {
+	l_name=$1; shift
+	l_dir=$(kms_dir "$l_name") || exit 1
+	for l_what in "$@"; do
+		case $l_what in
+			target )
+				{ grep -v '^NAME=' "$l_dir/kms.conf"; printf 'NAME=%s\n' "$l_name"; } | give to/kms.conf
+				give to/approver.pub <"$l_dir/approver.pub"
+				for l_l in $(kms_logins); do send_dir "$l_dir/${l_l%%:*}" "$A_PUB" "$LENT/to/identity/${l_l#*:}"; done ;;
+			custodian | previous-custodian )
+				[ -s "$l_dir/custodian/kms.env" ] || fail "no $l_dir/custodian/kms.env: the login that may wrap"
+				case $l_what in custodian ) l_to=to ;; * ) l_to=previous ;; esac
+				send_dir "$l_dir/custodian" "$A_PUB" "$LENT/$l_to/custodian" ;;
+		esac
+	done
+}
+give() { # give <path>: stdin, as a file of what is lent
+	ssh "$SSH_USER@$A_PUB" "umask 077; mkdir -p '$LENT/$(dirname "$1")' && cat >'$LENT/$1'" || fail "could not send $1 to $A_NAME"
+}
+# lending: what is lent is taken back however the command ends, from before it is sent.
+lending() {
+	trap take_back EXIT
+	trap 'exit 130' INT
+	trap 'exit 143' TERM HUP
+}
+take_back() {
+	ssh -o ConnectTimeout=10 "$SSH_USER@$A_PUB" "rm -rf $LENT" </dev/null ||
+		warn "$A_NAME: $LENT may still be there, with a login that may wrap. Remove it, or restart the host: it is in memory"
+	trap - EXIT INT TERM HUP
+}
 
 # is_now <A|B>: primary or standby when it is up, or why it is neither.
 is_now() { if [ "$(of "$1" up)" = yes ]; then of "$1" kind; else echo "$(of "$1" kind), not up"; fi; }
-# custody_sides <vault>: which side is which now.
-custody_sides() {
-	pair_state "$1"
-	pside=$(is_now A) sside=$(is_now B)
-}
 
 # standby_has_the_rows: both sides give the same fingerprint, one of them a
 # standby. A write between the two questions changes one answer, so it asks again.
 standby_has_the_rows() {
+	pside=$(is_now A) sside=$(is_now B)
 	case $pside/$sside in
 		primary/standby | standby/primary ) ;;
 		* ) warn "$vault: $A_NAME/$A_CL is $pside and $B_NAME/$B_CL is $sside: there is no standby to check"; return 1 ;;
@@ -3219,18 +3243,40 @@ standby_has_the_rows() {
 	return 1
 }
 
+# in_order: a restart of the services is safe to ask for: the pair is as pair_state wants it.
+in_order() {
+	case $CAN in ok* ) ;; * ) fail "$vault: $SAY. Nothing has been changed: this restarts the vault, and its pair is to be in order first. $WAY" ;; esac
+}
+# will_wait: said before anything restarts.
+will_wait() {
+	ww=$(on_vault took </dev/null 2>/dev/null) || ww=""
+	if [ -n "$ww" ]; then ww="It took $ww s the last time"; else ww="How long that takes was not measured on $A_NAME yet"; fi
+	say "$vault: it restarts, and new $TAKES wait until it is up. $ww. If it does not come up it goes back by itself, and that takes some minutes more"
+}
+
 on_vault() { # on_vault <command>: the vault host's key-custody.sh
 	ssh "$SSH_USER@$A_PUB" "sh /opt/xogta/$vault/current/role/key-custody.sh $1"
 }
 
-# take_back: the identities a move was lent, off the vault host.
-take_back() {
-	ssh -o ConnectTimeout=10 "$SSH_USER@$A_PUB" "rm -rf /run/xogta/kms-custodian /run/xogta/kms-rotate" </dev/null ||
-		warn "$A_NAME: /run/xogta/kms-custodian and /run/xogta/kms-rotate may still be there. Remove them, or restart the host: they are in memory"
+# recorded <what> <on_vault command>: with a line in the operator's log before, and one of how it ended.
+recorded() {
+	audit "key-custody $vault $1"
+	if on_vault "$2"; then audit "key-custody $vault ${1%%:*}: done"
+	else audit "key-custody $vault ${1%%:*}: did not go through"; return 1; fi
+}
+as_installer() { # the installer's AppRole of custody's Vault, as key-custody.sh reads it
+	[ "$vault" = custody ] || return 0
+	op="$STATE/$A_NAME/vault-operator.env"
+	ai=$(for k in VAULT_INSTALLER_ROLE_ID VAULT_INSTALLER_SECRET_ID; do
+		sed -n "s/^$k='\{0,1\}\([^']*\)'\{0,1\}\$/\1/p" "$op" 2>/dev/null
+	done)
+	[ "$(printf '%s\n' "$ai" | grep -c .)" = 2 ] || fail "$op does not hold the installer's AppRole, which this needs to read the keys in custody's Vault (restore it from your secure store)"
+	printf '%s\n' "$ai"
 }
 
-# keep_copy: what $A_NAME needs if it is lost, into $STATE: the wrapped keys, what
-# says how to open them, and how it reaches its database. Never a key in the clear.
+# keep_copy: what $A_NAME needs if it is lost, into $STATE: the key sets, and how it reaches
+# its database. Never a key in the clear, nor what logs in to a KMS: that is in KMS_DIR, and
+# whoever had both could open the keys.
 # A copy may be the only one there is, so it is never replaced by one of another
 # vault, and one that differs is kept beside the new one, by the time it was put aside.
 keep_copy() {
@@ -3251,25 +3297,48 @@ keep_copy() {
 	sync "$STATE/$A_NAME"
 }
 
-# copy_digest: the digest of the wrapped keys in the copy, as the vault host's
-# key-custody.sh makes it of its own.
+# copy_digest: the digest of the key sets in the copy, as files_digest in lib.sh makes it of
+# the vault host's own.
 copy_digest() {
-	case $vault in
-		keyring ) set -- etc/xogta/keyring-kms.env etc/xogta/keyring/kms ;;
-		* ) set -- etc/xogta/custody-kms-hmac.env etc/xogta/custody-kms-vault.env etc/xogta/custody/keys ;;
-	esac
 	(
 		cd "$STATE/$A_NAME/copy-$vault" || exit 1
-		find "$@" -type f 2>/dev/null | LC_ALL=C sort | while read -r f; do
-			printf '%s %s\n' "$f" "$(openssl dgst -sha256 -r <"$f" | cut -d' ' -f1)"
+		find "etc/xogta/$vault-kms.env" "etc/xogta/$vault/kms" \( -type f -o -type l \) 2>/dev/null | LC_ALL=C sort | while read -r f; do
+			if [ -L "$f" ]; then printf '%s -> %s\n' "$f" "$(readlink "$f")"
+			else printf '%s %s\n' "$f" "$(openssl dgst -sha256 -r <"$f" | cut -d' ' -f1)"; fi
 		done
 	) | openssl dgst -sha256 -r | cut -d' ' -f1
 }
 
-# cmd_restore <vault>: a vault host that was lost and replaced. Its database went on
-# at the standby, promoted; what the host itself had is in the copy.
+# RESTORE_CHECK: on the new host, whether the key set in $d opens with the logins beside it,
+# by the program of the release that push brought. With THROUGH=previous it first goes back to
+# the previous KMS, which needs that one alone. All of it in $d, which nothing uses yet.
+RESTORE_CHECK='
+base=$d/etc/xogta/$VAULT/kms
+t=$(mktemp -d /opt/xogta/release/.check.XXXXXX); trap "rm -rf $t" EXIT
+(cd /opt/xogta/release && grep -F " $(basename "$ARCHIVE")" SHA256SUMS | sha256sum -c --quiet -) >&2
+case $VAULT in keyring ) tool=artio-keyringd as=key-set ;; * ) tool=tok-keys as=set ;; esac
+tar -C "$t" --strip-components=2 --wildcards -xzf "/opt/xogta/release/$ARCHIVE" "*/bin/$tool"
+ks() {
+	c=$1; shift
+	"$t/$tool" "$as" "$c" -base "$base" "$@" 2>"$t/log" || {
+		sed -n "s/.*\"level\":\"ERROR\",\"msg\":\"[^\"]*\",\"error\":\"\(.*\)\"}\$/  \1/p" "$t/log" >&2
+		grep -v "^{" "$t/log" | sed "s/^/  /" >&2
+		return 1
+	}
+}
+if [ "$THROUGH" = previous ]; then
+	[ -d "$base/active/previous" ] || { echo "the copy has no previous KMS" >&2; exit 1; }
+	next=$(ks back) && ks activate -prepared "$next" && ks tidy || exit 1
+fi
+if [ $VAULT = keyring ]; then ks check; else for k in k_index dek; do ks check -kind $k; done; fi
+'
+
+# cmd_restore <vault> [--through=previous]: a vault host that was lost and replaced. Its
+# database went on at the standby, promoted; what the host itself had is in the copy.
 cmd_restore() {
 	load_inventory
+	through=current
+	case ${2:-} in "" ) ;; --through=previous ) through=previous ;; * ) fail "usage: estate.sh restore custody|keyring [--through=previous]" ;; esac
 	promote_sides "${1:-}"
 	copy="$STATE/$A_NAME/copy-$vault"
 	kept=$(find "$STATE/$A_NAME" -maxdepth 1 -name "copy-$vault.*" 2>/dev/null | sort | tail -n 1)
@@ -3281,25 +3350,61 @@ cmd_restore() {
 		fail "$A_NAME has a $vault already ($first or its cluster). Nothing has been changed; restore is for a host that has none"
 	pair_state "$vault"
 	[ "$(is_now B)" = primary ] || fail "$vault: $B_NAME/$B_CL is $(is_now B), and restore needs it as the primary. $WAY"
+	set="$copy/etc/xogta/$vault/kms/active" in_kms=no
+	if [ -e "$copy/etc/xogta/$vault-kms.env" ]; then
+		in_kms=yes
+		for side_ in current previous; do
+			[ -d "$set/$side_" ] || continue
+			login=$(cat "$set/$side_/identity/name" 2>/dev/null) || login=""
+			[ -n "$login" ] || fail "$vault: $copy does not say which KMS its $side_ keys are in"
+			if [ "$side_" = "$through" ]; then
+				(kms_dir "$login" >/dev/null) || fail "$vault: the copy's keys are in the KMS $login, and its logins are needed. Nothing has been changed"
+			fi
+		done
+		[ "$through" = current ] || [ -d "$set/previous" ] || fail "$vault: the copy has no previous KMS to go through"
+	elif [ "$through" = previous ]; then fail "$vault: its keys were not in a KMS"; fi
 	step "$vault: what $A_NAME had, from $copy"
-	# Beside where it goes, first, with the database's new address in it. Then into place,
-	# what names the database last. The mark is there until all of it is: one that was cut
-	# short is run again, and no vault starts on half of it.
+	# First beside where it goes, in a place that nothing uses: the copy, and the logins.
+	new=/etc/xogta/restore-$vault.new
 	COPYFILE_DISABLE=1 tar -C "$copy" --exclude='._*' -cf - etc | ssh "$SSH_USER@$A_PUB" "set -eu; umask 077
+		rm -rf $new; mkdir $new; tar -C $new --no-same-owner -xf -" || fail "$vault: could not send the copy to $A_NAME. Nothing has been changed"
+	if [ "$in_kms" = yes ]; then
+		for side_ in current previous; do
+			[ -d "$set/$side_" ] || continue
+			login=$(cat "$set/$side_/identity/name")
+			for l_l in $(kms_logins); do
+				# The other KMS may be what is lost, its logins too.
+				[ -s "$KMS_DIR/$login/${l_l%%:*}/kms.env" ] || { warn "no $KMS_DIR/$login/${l_l%%:*}/kms.env: $A_NAME gets no login to the KMS $login"; continue; }
+				send_dir "$KMS_DIR/$login/${l_l%%:*}" "$A_PUB" "$new/etc/xogta/$vault/kms/active/$side_/identity/${l_l#*:}"
+			done
+		done
+		printf 'set -eu; d=%s VAULT=%s THROUGH=%s ARCHIVE=xogta-%s-%s-linux-%s.tar.gz\n%s' "$new" "$vault" "$through" "$vault" "$VERSION" "$ARCH" "$RESTORE_CHECK" |
+			ssh "$SSH_USER@$A_PUB" "sh -s" || {
+			ssh "$SSH_USER@$A_PUB" "rm -rf $new" </dev/null || true
+			other_way=""
+			[ "$through" = previous ] || [ ! -d "$set/previous" ] || other_way=". If that KMS is lost, the previous one opens them as well: estate.sh restore $vault --through=previous"
+			fail "$vault: the keys do not open on $A_NAME (above). Nothing has been changed$other_way"
+		}
+	fi
+	# Then into place, with the database's new address in it, what names the database last.
+	# The mark is there until all of it is: one that was cut short is run again, and no vault
+	# starts on half of it.
+	ssh "$SSH_USER@$A_PUB" "set -eu; umask 077
 		d=/etc/xogta/restoring-$vault; mkdir -p \"\$d\"; find \"\$d\" -mindepth 1 -delete
-		tar -C \"\$d\" --no-same-owner -xf -
+		mv $new/etc \"\$d/etc\"; rmdir $new
 		for f in $DSN_FILES; do
 			sed 's#@[^/@]*/#@$B_IP:$B_PORT/#' \"\$d\$f\" >\"\$d\$f.new\"; grep -q '@$B_IP:$B_PORT/' \"\$d\$f.new\"
 			chmod --reference=\"\$d\$f\" \"\$d\$f.new\"; mv \"\$d\$f.new\" \"\$d\$f\"
 		done
 		sync
+		rm -rf /etc/xogta/$vault/kms # of a restore that was cut short
 		tar -C \"\$d\" $(for f in $DSN_FILES; do printf " --exclude=%s" "${f#/}"; done) -cf - etc | tar -C / --no-same-owner --no-overwrite-dir -xf -
 		sync
 		for f in $DSN_FILES; do mkdir -p \"\$(dirname \"\$f\")\"; mv \"\$d\$f\" \"\$f\"; done
-		sync; find \"\$d\" -delete; sync /etc/xogta" || fail "$vault: could not restore to $A_NAME. Run this again: it begins from the copy"
-	audit "restore $vault: $A_NAME from $copy, on the database of $B_NAME/$B_CL"
+		sync; find \"\$d\" -delete; sync /etc/xogta" </dev/null || fail "$vault: could not restore to $A_NAME. Run this again: it begins from the copy"
+	audit "restore $vault: $A_NAME from $copy, on the database of $B_NAME/$B_CL$([ "$in_kms" = no ] || echo ", through the $through KMS")"
 	say "$vault: restored, on the database at $B_IP:$B_PORT"
-	if [ -e "$copy/etc/xogta/keyring-kms.env" ] || [ -e "$copy/etc/xogta/custody-kms-hmac.env" ]; then
+	if [ "$in_kms" = yes ]; then
 		say "Next: ONLY=$A_NAME sh estate.sh install"
 	elif [ "$vault" = keyring ]; then
 		say "The KEKs were hex files and are not in the copy: put kek and kek-restricted (and any prior list) from your backup into /etc/xogta/keyring on $A_NAME. Next: ONLY=$A_NAME sh estate.sh install"
@@ -3308,35 +3413,57 @@ cmd_restore() {
 	fi
 }
 
+KEY_CUSTODY_USAGE='usage: estate.sh key-custody custody|keyring <command>
+  move <kms>               from files into that KMS. The files stay until forget
+  check                    open every key now, on the primary, and compare the standby
+  forget                   destroy the files; check first, and that is final
+  request <kms>            from here to another KMS: print the request for the approver of the
+                           KMS in use, to be signed on their own machine
+  switch <kms> <approval>  that move. The KMS in use now stays as the previous one
+  back                     to the previous KMS, or before forget to the files; asks nobody
+  request-retire           the request to give up the previous KMS, for its approver
+  retire <approval>        that
+  identity <kms>           take the logins of that KMS in KMS_DIR, once they open the keys
+  add <kind>               a new key: operational, restricted; k_index, dek
+  rewrap                   every key wrapped again, by the KMS keys as they are now
+  remove <kind>.<version>  a key that no row needs any more
+  rotate <phase> ...       custody only: a phase of the rotation of k_index'
+
 cmd_key_custody() {
 	load_inventory
-	usage="usage: estate.sh key-custody custody|keyring move|check|forget|back"
-	case ${2:-} in move | check | forget | back ) ;; * ) fail "$usage" ;; esac
-	custody_sides "${1:-}"
-	case $2 in
+	what=${2:-} arg=${3:-}
+	case $what in
+		check | forget | back | request-retire | rewrap ) [ $# = 2 ] || fail "$KEY_CUSTODY_USAGE" ;;
+		move | request | identity | add | remove | retire ) [ $# = 3 ] || fail "$KEY_CUSTODY_USAGE" ;;
+		switch ) [ $# = 4 ] || fail "$KEY_CUSTODY_USAGE" ;;
+		rotate ) [ $# -ge 3 ] && [ "$1" = custody ] || fail "$KEY_CUSTODY_USAGE" ;;
+		* ) fail "$KEY_CUSTODY_USAGE" ;;
+	esac
+	case $what in add | remove ) case $arg in *[!a-z0-9_.]* ) fail "$KEY_CUSTODY_USAGE" ;; esac ;; esac
+	case $what in
+		switch ) approval=$4 ;;
+		retire ) approval=$arg ;;
+		* ) approval="" ;;
+	esac
+	[ -z "$approval" ] || [ -s "$approval" ] || fail "no approval in $approval"
+	pair_state "${1:-}"
+	# Read once: the KMS in use, which a KMS_DIR that lacks it does not hide.
+	now=""
+	[ "$what" = move ] || now=$(on_vault "kms current" </dev/null) || now=""
+	case $what in
 	move )
-		[ "${KEY_CUSTODY:-files}" != files ] || fail "the inventory has no KEY_CUSTODY; name the KMS first"
-		[ -s "$KMS_DIR/custodian/kms.env" ] || fail "no $KMS_DIR/custodian/kms.env: the identity that may wrap"
+		kms_dir "$arg" >/dev/null
+		in_order
 		standby_has_the_rows || fail "$vault: nothing has been moved"
-		audit "key-custody $vault move: to $KEY_CUSTODY"
-		# Taken back however this ends, from before the first file is sent.
-		trap take_back EXIT
-		trap 'exit 130' INT
-		trap 'exit 143' TERM HUP
-		send_dir "$KMS_DIR/custodian" "$A_PUB" /run/xogta/kms-custodian
-		if [ "$vault" = custody ] && [ -s "$KMS_DIR/custody-rotate/kms.env" ]; then
-			send_dir "$KMS_DIR/custody-rotate" "$A_PUB" /run/xogta/kms-rotate
-		fi
-		rc=0; on_vault move </dev/null || rc=$?
+		ids=$(as_installer) || exit 1
+		will_wait
+		lending
+		lend "$arg" target custodian
+		printf '%s\n' "$ids" | recorded "move: from files to $arg, approver $(approver_of "$arg")" move ||
+			fail "$vault: the move did not finish; the vault is on the keys it had"
 		take_back
-		trap - EXIT INT TERM HUP
-		case $rc in
-			0 ) ;;
-			3 ) keep_copy; fail "$vault: the vault runs on the wrapped keys, which are the ones it had, and stored cards were not read back (above). Put that right and run check, or go back with: estate.sh key-custody $vault back" ;;
-			* ) fail "$vault: the move did not finish; the vault is on the keys it had" ;;
-		esac
 		keep_copy
-		standby_has_the_rows || warn "keep the old copies until \"estate.sh key-custody $vault check\" is clean"
+		standby_has_the_rows || warn "keep the files until \"estate.sh key-custody $vault check\" is clean"
 		say "$vault: moved. When \"estate.sh key-custody $vault check\" is clean: estate.sh key-custody $vault forget" ;;
 	check )
 		on_vault check </dev/null && standby_has_the_rows || fail "$vault: not clean; keep the old copies"
@@ -3344,24 +3471,87 @@ cmd_key_custody() {
 		say "$vault: clean, on the primary and the standby" ;;
 	forget )
 		on_vault check </dev/null && standby_has_the_rows || fail "$vault: not clean; the old copies stay"
-		# From here on the wrapped keys are the only form of the keys, so they are in
-		# two places first, and the vault host compares its own with this copy.
+		ids=$(as_installer) || exit 1
+		# From here on the key set is the only form of the keys, so it is in two places
+		# first, and the vault host compares its own with this copy.
 		keep_copy
-		copied=$(copy_digest)
-		audit "key-custody $vault forget: destroying the old copies on $A_NAME"
-		if [ "$vault" = custody ]; then
-			op="$STATE/$A_NAME/vault-operator.env"
-			ids=$(for k in VAULT_INSTALLER_ROLE_ID VAULT_INSTALLER_SECRET_ID; do
-				sed -n "s/^$k='\{0,1\}\([^']*\)'\{0,1\}\$/\1/p" "$op" 2>/dev/null
-			done)
-			[ "$(printf '%s\n' "$ids" | grep -c .)" = 2 ] || fail "$op does not hold the installer's AppRole; deleting from the KV needs it (restore it from your secure store)"
-			printf '%s\n' "$ids" | on_vault "forget $copied"
-		else
-			on_vault "forget $copied" </dev/null
-		fi || fail "$vault: the old copies were not all destroyed" ;;
+		printf '%s\n' "$ids" | recorded "forget: the files on $A_NAME are destroyed, $now keeps the keys" "forget $(copy_digest)" ||
+			fail "$vault: the old copies were not all destroyed"
+		keep_copy ;; # that they were is a part of it
+	request | request-retire )
+		if [ "$what" = request ]; then
+			kms_dir "$arg" >/dev/null
+			lending
+			lend "$arg" target
+			asks=switch to=" to $arg"
+		else asks=retire to=""; fi
+		file="$STATE/$A_NAME/request-$vault-$asks"
+		on_vault "request $asks" </dev/null >"$file.new" || { rm -f "$file.new"; fail "$vault: no request was made"; }
+		mv "$file.new" "$file"
+		if [ "$asks" = switch ]; then take_back; by=$now; else by=$(on_vault "kms previous" </dev/null); fi
+		audit "key-custody $vault request $asks$to: for the approver of $by, $(approver_of "$by")"
+		say "$vault: the request is in $file, open for 24 hours. The approver of $by signs it on their own machine:"
+		say "  tok-keys set approve -kms ... -kms-key ... -identity ... -approver-key ... -request $(basename "$file") >approval" ;;
+	switch )
+		kms_dir "$arg" >/dev/null
+		in_order
+		standby_has_the_rows || fail "$vault: nothing has been moved"
+		will_wait
+		lending
+		give to/approval <"$approval"
+		lend "$arg" target custodian
+		recorded "switch: from $now to $arg, approver $(approver_of "$arg")" switch </dev/null ||
+			fail "$vault: the switch did not go through (above). \"estate.sh status\" says which KMS the vault is on"
+		take_back
+		keep_copy
+		say "$vault: on $arg. When you no longer need $now: estate.sh key-custody $vault request-retire" ;;
 	back )
-		audit "key-custody $vault back"
-		on_vault back </dev/null || fail "$vault: could not go back" ;;
+		in_order
+		will_wait
+		recorded "back: from $now" back </dev/null || fail "$vault: could not go back"
+		keep_copy ;;
+	retire )
+		gone=$(on_vault "kms previous" </dev/null)
+		lending
+		give to/approval <"$approval"
+		recorded "retire: $gone, approver $(approver_of "$gone")" retire </dev/null || fail "$vault: $gone was not given up"
+		take_back
+		keep_copy ;;
+	identity )
+		case $arg in
+			"$now" ) side_="" ;;
+			"$(on_vault "kms previous" </dev/null)" ) side_=" previous" ;;
+			* ) fail "$vault is not on $arg, nor was it before. To move there: estate.sh key-custody $vault request $arg" ;;
+		esac
+		lending
+		lend "$arg" target
+		recorded "identity: of $arg" "identity$side_" </dev/null || fail "$vault: the logins stay as they were"
+		take_back ;;
+	add | rewrap )
+		in_order
+		was=$(on_vault "kms previous" </dev/null)
+		lending
+		lend "$now" custodian
+		[ -z "$was" ] || lend "$was" previous-custodian
+		recorded "$what${arg:+ $arg}: in $now${was:+ and $was}" "$what $arg" </dev/null || fail "$vault: its keys are as they were"
+		take_back
+		# A new key is in two places before a row needs it.
+		keep_copy
+		[ "$what" = add ] || return 0
+		will_wait
+		on_vault use </dev/null || fail "$vault: the new key is in its set, and the vault did not come up on it (above)"
+		[ "$arg" != k_index ] || say "No card is indexed under it yet: go on with the rotation (artio-custody's README, \"Rotation\"), with estate.sh key-custody custody rotate <phase>" ;;
+	remove )
+		in_order
+		will_wait
+		recorded "remove $arg: from $now" "remove $arg" </dev/null || fail "$vault: $arg was not removed"
+		keep_copy
+		warn "a backup, a dump or a data directory that was set aside can still need $arg. So can $STATE/$A_NAME/copy-$vault.*, which still have it" ;;
+	rotate )
+		shift 2
+		case $* in *[!A-Za-z0-9._/:,=\ -]* ) fail "$KEY_CUSTODY_USAGE" ;; esac
+		in_order
+		recorded "rotate: $*" "rotate $*" </dev/null || fail "$vault: that phase did not go through" ;;
 	esac
 }
 

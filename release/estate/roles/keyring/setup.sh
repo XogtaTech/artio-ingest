@@ -199,28 +199,16 @@ keyring_put() { printf '%s\n' "$2" | put_file "$SECRETS/$1" 0400 keyvault:keyvau
 # a row in the database each say that there were some, and that something was
 # lost: generating would hide it, and make those rows scrap.
 #
-# A vault whose KEKs are in a KMS (key-custody.sh) has them wrapped in
-# $SECRETS/kms and may have no hex left; none is made.
+# A vault whose KEKs are in a KMS (key-custody.sh) has a key set in $SECRETS/kms and may
+# have no hex left; none is made.
 KMS_STATE=/etc/xogta/keyring-kms.env
 if [ -e "$KMS_STATE" ]; then
-	for f in $(sed -n "s/^ARTIO_KEYRING_KEK[A-Z_]*_FILE='\\(.*\\)'\$/\\1/p" "$KMS_STATE") "$SECRETS/kms/kek" "$SECRETS/kms/kek-restricted"; do
-		[ -s "$f" ] || fail "$KMS_STATE says the KEKs are in a KMS, and the wrapped one $f is missing. Restore it (estate.sh restore keyring, or your backup)."
+	for f in set.json operational. restricted.; do
+		ls "$SECRETS/kms/active/current/$f"* >/dev/null 2>&1 ||
+			fail "$KMS_STATE says the KEKs are in a KMS, and $SECRETS/kms/active/current/$f* is missing. Restore it (estate.sh restore keyring, or your backup)."
 	done
-	# The identity as this push brought it.
-	opens_keks() { # opens_keks <identity>: whether a start with it would have the KEKs
-		(
-			set -a
-			# shellcheck disable=SC1090 # /etc/xogta/keyring.env, of the install before or restored
-			. "$ENVFILE"
-			# shellcheck disable=SC1090 # written by key-custody.sh
-			. "$KMS_STATE"
-			set +a
-			# shellcheck disable=SC2086 # one flag to a word
-			with_kms "$1" "$XOGTA_INSTALL_DIR/current/bin/artio-keyringd" -check-keks -require-secret-files $KEYRING_CUSTODY_ARGS
-		) >/dev/null 2>&1
-	}
-	kms_identity keyring keyvault opens_keks
-	say "the KEKs are kept in a KMS; the wrapped ones stay as they are"
+	chown -R keyvault:keyvault "$SECRETS/kms" # restored ones are root's
+	say "the KEKs are kept in a KMS; the key set stays as it is"
 elif [ ! -s "$SECRETS/kek" ] || [ ! -s "$SECRETS/kek-restricted" ]; then
 	for k in kek kek-restricted; do
 		# Empty and not missing: a host that lost power while it was being installed by
@@ -231,8 +219,8 @@ elif [ ! -s "$SECRETS/kek" ] || [ ! -s "$SECRETS/kek-restricted" ]; then
   empty vault: pg_dropcluster --stop $PG_VERSION keyring here and pg_dropcluster --stop $PG_VERSION keyring_standby on the
   standby's host, rm -r $SECRETS $ENVFILE here, and install both again."
 	done
-	[ -z "$(ls "$SECRETS/kms" 2>/dev/null)" ] ||
-		fail "$SECRETS/kms holds wrapped KEKs, and $KMS_STATE, which says what opens them, is missing. Restore it (estate.sh restore keyring, or your backup). No KEK was made."
+	[ ! -e "$SECRETS/kms/active" ] ||
+		fail "$SECRETS/kms holds a key set, and $KMS_STATE, which puts the vault on it, is missing. Restore it (estate.sh restore keyring, or your backup). No KEK was made."
 	# A database on another host is of a vault that was: failed over, or restored.
 	{ [ -z "$primary_at" ] && ! holds_rows keyring "$PG_PORT" keyring subject retained_copy; } ||
 		fail "the database holds keys that the KEKs wrapped, and a KEK is missing from $SECRETS. No KEK was made: a new one would make them unreadable. Restore $SECRETS from your backup."
@@ -298,7 +286,7 @@ keyringd_once() {
 		# shellcheck disable=SC1090 # $ENVFILE is /etc/xogta/keyring.env, which this script writes above
 		. "$ENVFILE"
 		# shellcheck disable=SC1090 # written by key-custody.sh when the KEKs are in a KMS
-		[ ! -e "$KMS_STATE" ] || { . "$KMS_STATE"; . /etc/xogta/kms/keyring.env; }
+		[ ! -e "$KMS_STATE" ] || . "$KMS_STATE"
 		set +a
 		# shellcheck disable=SC2086 # KEYRING_CUSTODY_ARGS is flags, one to a word, or nothing
 		exec "$XOGTA_INSTALL_DIR/current/bin/artio-keyringd" -require-secret-files ${KEYRING_CUSTODY_ARGS:-} "$@"
@@ -341,9 +329,8 @@ Type=simple
 User=keyvault
 Group=keyvault
 EnvironmentFile=$ENVFILE
-# KEYRING_CUSTODY_ARGS, the wrapped KEKs and the KMS identity, when there is one.
+# KEYRING_CUSTODY_ARGS, the key set, when the KEKs are in a KMS.
 EnvironmentFile=-$KMS_STATE
-EnvironmentFile=-/etc/xogta/kms/keyring.env
 Environment=GOGC=$XOGTA_GOGC
 # Its reveal audit lines, one per request, are the record of who opened what;
 # journald's default rate limit would drop them under a bulk reveal.

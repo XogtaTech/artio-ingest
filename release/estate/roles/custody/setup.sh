@@ -185,25 +185,18 @@ unseal_key_here() {
 }
 [ -n "$VAULT_UNSEAL_KEY" ] || VAULT_UNSEAL_KEY=$(unseal_key_here || true)
 
-# opens_keys <identity>: whether the service whose KMS identity that is would have its
-# key if it started with it: every wrapped version is there, and opens now.
+# opens_keys: whether the key set opens now, with the services' own logins and every
+# version there is. Not with this install's own token for the Vault on this host.
+KMS_STATE=/etc/xogta/custody-kms.env
 opens_keys() {
-	case $1 in *custody-hmac* ) k=k_index f=/etc/xogta/custody-kms-hmac.env ;; * ) k=dek f=/etc/xogta/custody-kms-vault.env ;; esac
-	id=$(sed -n "s/.* -vault-id \([^ ']*\).*/\1/p" /etc/xogta/custody-kms-hmac.env)
-	flags=$(sed -n "s/^[A-Z]*_CUSTODY_ARGS='\(.*\)'\$/\1/p" "$f" | sed 's/ -vault-id .*//')
-	versions=$(cd "$CONF/keys" 2>/dev/null && ls "$k".[0-9]* 2>/dev/null | sed 's/.*\.//')
-	[ -n "$versions" ] || return 1
-	for v in $versions; do
-		# Not with this install's own token for the Vault on this host.
-		# shellcheck disable=SC2086 # one flag to a word
-		(unset VAULT_TOKEN; with_kms "$1" "$BIN/tok-keys" open -key "$k" -version "$v" -vault-id "$id" $flags) >/dev/null 2>&1 || return 1
-	done
+	for k in k_index dek; do (unset VAULT_TOKEN; "$BIN/tok-keys" set check -base "$CONF/kms" -kind "$k") >/dev/null 2>&1 || return 1; done
 }
+set_versions() { (cd "$CONF/kms/active/current" 2>/dev/null && ls "$1".[0-9]* 2>/dev/null) | sed 's/.*\.//' | sort -n; }
 
-# deks_cover: whether every card is sealed under a DEK that is in $CONF/keys. No answer
+# deks_cover: whether every card is sealed under a DEK that is in the key set. No answer
 # from the database is no.
 deks_cover() {
-	have=$(cd "$CONF/keys" 2>/dev/null && ls dek.[0-9]* 2>/dev/null | sed 's/.*\.//' | paste -sd, -)
+	have=$(set_versions dek | paste -sd, -)
 	[ -n "$have" ] && [ "$(vault_db "$CONF/vaultsvc-dsn" "SELECT count(*) FROM (SELECT 1 FROM vault WHERE dek_version NOT IN ($have) LIMIT 1) s" 2>/dev/null)" = 0 ]
 }
 
@@ -215,11 +208,9 @@ deks_cover() {
 primary_at=$(db_elsewhere "$CONF/vaultsvc-dsn")
 KMS_NOTE=""
 cards_here() {
-	if [ -e /etc/xogta/custody-kms-hmac.env ]; then
-		# As the identities a push brought where the host has none yet: it was restored.
-		ids=/etc/xogta/kms; [ -s "$ids/custody-hmac/kms.env" ] || ids=/etc/xogta/kms.pushed
-		if opens_keys "$ids/custody-hmac" && opens_keys "$ids/custody-vault" && deks_cover; then return 1; fi
-		KMS_NOTE=" This vault's keys are in a KMS, and the wrapped ones in $CONF/keys do not open now, or a card is sealed under another DEK, so this Vault may have the only copy."
+	if [ -e "$KMS_STATE" ]; then
+		if opens_keys && deks_cover; then return 1; fi
+		KMS_NOTE=" This vault's keys are in a KMS, and the key set in $CONF/kms does not open now, or a card is sealed under another DEK, so this Vault may have the only copy."
 	fi
 	[ -z "$primary_at" ] || return 0
 	holds_rows custody "$PG_PORT" tokenization vault pan_index index_key_check
@@ -497,24 +488,21 @@ step "key material and policies"
 # rotation makes it. Asked of the metadata: the installer may create a key
 # but never read one.
 # Not when they are in a KMS (key-custody.sh), where the KV may hold none.
-if [ -e /etc/xogta/custody-kms-hmac.env ] || [ -e /etc/xogta/custody-kms-vault.env ]; then
-	[ -s /etc/xogta/custody-kms-hmac.env ] && [ -s /etc/xogta/custody-kms-vault.env ] ||
-		fail "custody's keys are in a KMS, and one of /etc/xogta/custody-kms-hmac.env and custody-kms-vault.env is missing. Restore it (estate.sh restore custody, or your backup)."
-	for k in k_index dek; do
-		ls "$CONF/keys/$k".[0-9]* >/dev/null 2>&1 ||
-			fail "custody's keys are in a KMS, and no wrapped $k is in $CONF/keys. Restore it (estate.sh restore custody, or your backup)."
+if [ -e "$KMS_STATE" ]; then
+	for f in set.json k_index. dek.; do
+		ls "$CONF/kms/active/current/$f"* >/dev/null 2>&1 ||
+			fail "custody's keys are in a KMS, and $CONF/kms/active/current/$f* is missing. Restore it (estate.sh restore custody, or your backup)."
 	done
-	chown -R tok:tok "$CONF/keys" # restored ones have another host's numbers
-	for i in hmac vault; do kms_identity "custody-$i" tok opens_keys; done
+	chown -R tok:tok "$CONF/kms" # restored ones are root's
 	# The services do not read this host's Vault, and do not wait for it.
 	unseal_requires=""
-	say "k_index and the DEK are kept in a KMS; the wrapped ones stay as they are"
+	say "k_index and the DEK are kept in a KMS; the key set stays as it is"
 else
 	for key in k_index dek; do
 		said=$(vault kv metadata get "secret/tokenization/$key" 2>&1) && continue
 		case $said in *"No value found"* ) ;; * ) fail "Vault did not say whether it holds $key, so none was made: $said" ;; esac
-		[ -z "$(ls "$CONF/keys" 2>/dev/null)" ] ||
-			fail "the KV holds no $key, $CONF/keys holds wrapped keys, and /etc/xogta/custody-kms-hmac.env, which says what opens them, is missing. Restore it (estate.sh restore custody, or your backup). No key was made."
+		[ ! -e "$CONF/kms/active" ] ||
+			fail "the KV holds no $key, $CONF/kms holds a key set, and $KMS_STATE, which puts custody on it, is missing. Restore it (estate.sh restore custody, or your backup). No key was made."
 		! cards_here ||
 			fail "the database holds cards, and Vault holds no $key. None was made: a new one would give every card a second token, or open none. Restore /var/lib/vault from your backup."
 		vault kv put "secret/tokenization/$key" key="$(rand_hex 32)" >/dev/null
@@ -647,7 +635,7 @@ else
 	"$BIN/tok-schemagen" -partitions "$PARTITIONS" |
 		su postgres -c "psql -p $PG_PORT -d tokenization -q -v ON_ERROR_STOP=1" >/dev/null
 fi
-# The two tables a database from an earlier release lacks; safe to apply again.
+# The three tables a database from an earlier release lacks; safe to apply again.
 [ -n "$primary_at" ] || "$BIN/tok-schemagen" -key-custody |
 	su postgres -c "psql -p $PG_PORT -d tokenization -q -v ON_ERROR_STOP=1" >/dev/null 2>&1 ||
 	fail "could not add the key custody tables to the database"
@@ -758,14 +746,14 @@ write_secret_env /etc/xogta/custody-runtime.env \
 	"VAULT_CUSTODY_ARGS=-vault-addr https://127.0.0.1:$VAULT_PORT -vault-ca-cert $TLS/ca.pem -vault-role-id $VAULT_RID -vault-secret-id-file $CONF/vaultsvc-secret-id"
 # Where the two that hold a key get it from: HMAC_CUSTODY_ARGS and
 # VAULT_CUSTODY_ARGS, this host's Vault above, or a KMS when key-custody.sh has
-# written custody-kms-hmac.env and custody-kms-vault.env, which are read after.
+# written custody-kms.env, which is read after.
 
 # Which versions of its key a service uses is written in its unit, from the first install on.
 # Left out, hmacsvc serves the newest k_index in Vault. In a rotation that is one no card is
 # indexed under yet, and a restart would give known cards a second token.
 unit_flag() { sed -n "s/.* -$2 \([0-9a-z_,]*\).*/ -$2 \1/p" "/etc/systemd/system/xogta-tok-$1.service" 2>/dev/null | head -n 1; }
 versions_of() { # the newest there is
-	if [ -e /etc/xogta/custody-kms-hmac.env ]; then (cd "$CONF/keys" && ls "$1".[0-9]*) | sed 's/.*\.//' | sort -n | tail -n 1
+	if [ -e "$KMS_STATE" ]; then set_versions "$1" | tail -n 1
 	else vault kv metadata get -format=json "secret/tokenization/$1" | jq -r .data.current_version; fi
 }
 hmac_args=$(unit_flag hmacsvc key-version)
@@ -790,6 +778,8 @@ hmac_args="$hmac_args$(unit_flag hmacsvc dual-write-versions)"
 vault_args=$(unit_flag vaultsvc dek-versions)
 if [ -z "$vault_args" ] && [ "$(versions_of dek)" != 1 ]; then vault_args=" -dek-versions $(seq "$(versions_of dek)" | paste -sd, -)"; fi
 vault_args="$vault_args$(unit_flag vaultsvc current-dek)"
+# On a key set it has every DEK there is, and custody-kms.env says which one new cards get.
+[ ! -e "$KMS_STATE" ] || vault_args=""
 tokenize_args="$(unit_flag tokenize dual-write-table)$(unit_flag tokenize dual-write-key-version)"
 say "keys in use: hmacsvc$hmac_args; vaultsvc${vault_args:- -dek-versions 1}"
 
@@ -806,8 +796,7 @@ Type=simple
 User=tok
 Group=tok
 EnvironmentFile=/etc/xogta/custody-runtime.env
-EnvironmentFile=-/etc/xogta/custody-kms-hmac.env
-EnvironmentFile=-/etc/xogta/kms/custody-hmac.env
+EnvironmentFile=-$KMS_STATE
 RuntimeDirectory=tokenization
 RuntimeDirectoryMode=0750
 ExecStart=$BIN/tok-hmacsvc -socket $RUN/hmac.sock$hmac_args -require-secret-files \$HMAC_CUSTODY_ARGS
@@ -839,8 +828,7 @@ Type=simple
 User=tok
 Group=tok
 EnvironmentFile=/etc/xogta/custody-runtime.env
-EnvironmentFile=-/etc/xogta/custody-kms-vault.env
-EnvironmentFile=-/etc/xogta/kms/custody-vault.env
+EnvironmentFile=-$KMS_STATE
 Environment=GOGC=$XOGTA_GOGC
 # Its fetch audit lines are the record of who decrypted what; journald's
 # default rate limit (10,000 lines in 30 s per service) would drop them
@@ -961,12 +949,11 @@ systemctl restart xogta-tok-hmacsvc.service
 # vaultsvc does, and has no k_index.
 if [ "$(vault_db "$CONF/vaultsvc-dsn" "SELECT EXISTS (SELECT 1 FROM pan_index) AND NOT EXISTS (SELECT 1 FROM index_key_check WHERE generation = 'pan_index'::regclass::oid)")" = t ]; then
 	n=0; until [ -S "$RUN/hmac.sock" ]; do n=$((n + 1)); [ "$n" -lt 60 ] || { journalctl -u xogta-tok-hmacsvc -n 20 --no-pager || true; fail "hmacsvc did not start"; }; sleep 1; done
-	prove_as=/etc/xogta/custody-runtime.env prove_with=""
-	if [ -e /etc/xogta/custody-kms-vault.env ]; then prove_as=/etc/xogta/custody-kms-vault.env prove_with="with_kms /etc/xogta/kms/custody-vault"; fi
+	prove_as=/etc/xogta/custody-runtime.env; [ ! -e "$KMS_STATE" ] || prove_as=$KMS_STATE
 	say "comparing k_index with the cards that are here"
 	# shellcheck disable=SC2046,SC2086 # flags, one to a word
-	(unset VAULT_TOKEN; $prove_with "$BIN/tok-rotate" prove -hmac-socket "$RUN/hmac.sock" -dsn-file "$CONF/vaultsvc-dsn" -partitions "$PARTITIONS" \
-		$(printf '%s' "$vault_args" | sed 's/ -current-dek .*//') $(sed -n "s/^VAULT_CUSTODY_ARGS='\(.*\)'\$/\1/p" "$prove_as")) ||
+	(unset VAULT_TOKEN; "$BIN/tok-rotate" prove -hmac-socket "$RUN/hmac.sock" -dsn-file "$CONF/vaultsvc-dsn" -partitions "$PARTITIONS" \
+		$(printf '%s' "$vault_args $(sed -n "s/^VAULT_CUSTODY_ARGS='\(.*\)'\$/\1/p" "$prove_as")" | sed 's/ -current-dek [0-9]*//')) ||
 		fail "k_index is not proved to be the one these cards are indexed under (above). No card was given a token, and custody stays down. If hmacsvc serves another version, set K_INDEX_VERSION=<number> on this host's line in the inventory and install again"
 fi
 for s in vaultsvc tokenize gateway; do
@@ -983,9 +970,14 @@ for probe in 9464:gateway 9465:vaultsvc 9466:tokenize; do
 done
 if [ -z "$primary_at" ]; then
 	# Which vault this is and what k_index was: written by now, and from here on
-	# for the services to read. rotate, which writes the second, runs as the owner.
-	local_db "$PG_PORT" tokenization "REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON custody_vault, index_key_check FROM tok_app" >/dev/null
+	# for the services to read. They write down which versions of the keys they use, and
+	# none may say that one was retired: rotate and tok-keys do both of those, with a login
+	# that exists while they run (key-custody.sh, database_login).
+	local_db "$PG_PORT" tokenization "BEGIN;
+REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON custody_vault, index_key_check, key_version FROM tok_app;
+GRANT INSERT (kind, version, check_value, used), UPDATE (used) ON key_version TO tok_app;
+COMMIT" >/dev/null
 	pg_prewarm_all "$PG_PORT" tokenization
 fi
-if [ ! -e /etc/xogta/custody-kms-hmac.env ]; then warn "k_index and the DEK are in this host's Vault, /var/lib/vault, and nowhere else. If they are lost, no token can be opened again. Copy that directory, and the unseal key estate.sh keeps, to where you keep such keys (docs/ESTATE.md, \"What each host generates for itself\")"; fi
+if [ ! -e "$KMS_STATE" ]; then warn "k_index and the DEK are in this host's Vault, /var/lib/vault, and nowhere else. If they are lost, no token can be opened again. Copy that directory, and the unseal key estate.sh keeps, to where you keep such keys (docs/ESTATE.md, \"What each host generates for itself\")"; fi
 say "done: custody. Gateway on https://$THIS_BIND_IP:$GATEWAY_PORT (client certificate required)"

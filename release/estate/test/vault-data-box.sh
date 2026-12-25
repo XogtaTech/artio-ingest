@@ -220,19 +220,19 @@ before=$(sum)
 no_keys "custody: XOGTA_VAULT_RESET does not destroy the keys of cards" "Nothing was destroyed" XOGTA_VAULT_RESET=yes
 [ "$(sum)" = "$before" ] && ok "custody: and /var/lib/vault is as it was" || bad "custody: /var/lib/vault was changed"
 # With the keys in a KMS this Vault has none that are needed, if the wrapped ones open.
-mkdir -p /tmp/bin /etc/xogta/custody/keys /etc/xogta/kms/custody-hmac /etc/xogta/kms/custody-vault
+S=/etc/xogta/custody/kms/active/current; mkdir -p /tmp/bin $S
 printf '#!/bin/sh\n[ -z "$VAULT_TOKEN" ] && [ -e /tmp/kms-up ]\n' >/tmp/bin/tok-keys; chmod +x /tmp/bin/tok-keys
-for i in hmac vault; do echo "HMAC_CUSTODY_ARGS='-kms=x -vault-id 1'" >/etc/xogta/custody-kms-$i.env; echo A=b >/etc/xogta/kms/custody-$i/kms.env; done
+echo "HMAC_CUSTODY_ARGS='-key-set $S'" >/etc/xogta/custody-kms.env
 touch /tmp/kms-up
-no_keys "custody: nor with the keys in a KMS and the wrapped ones lost" "may have the only copy" XOGTA_VAULT_RESET=yes
-touch /etc/xogta/custody/keys/k_index.1 /etc/xogta/custody/keys/dek.1; rm /tmp/kms-up
-no_keys "custody: nor when the wrapped ones do not open" "may have the only copy" XOGTA_VAULT_RESET=yes
+no_keys "custody: nor with the keys in a KMS and the key set lost" "may have the only copy" XOGTA_VAULT_RESET=yes
+touch $S/k_index.1 $S/dek.1; rm /tmp/kms-up
+no_keys "custody: nor when the key set does not open" "may have the only copy" XOGTA_VAULT_RESET=yes
 (. $E/lib.sh; touch /tmp/kms-up; export CONF=/etc/xogta/custody BIN=/tmp/bin VAULT_TOKEN=installer
-	sed -n '/^opens_keys() {/,/^}/p' $E/roles/custody/setup.sh >/tmp/opens.sh; . /tmp/opens.sh; opens_keys /etc/xogta/kms/custody-vault) &&
+	sed -n '/^opens_keys() {/,/^}/p' $E/roles/custody/setup.sh >/tmp/opens.sh; . /tmp/opens.sh; opens_keys) &&
 	ok "custody: the installer's own Vault token is not used on the KMS" || bad "custody: the installer's Vault token went to the KMS"
 rm -f /tmp/kms-up
 [ "$(sum)" = "$before" ] && ok "custody: and /var/lib/vault is still as it was" || bad "custody: /var/lib/vault was changed"
-rm -r /etc/xogta/custody/keys /etc/xogta/custody-kms-*.env
+rm -r /etc/xogta/custody/kms /etc/xogta/custody-kms.env
 kill "$(cat /tmp/vault.pid)"; sleep 1; mv /var/lib/vault /var/lib/vault.lost; mkdir /var/lib/vault; vault_up
 no_keys "custody: an empty Vault beside cards is not initialised" "Restore /var/lib/vault" A=1
 pg_ctlcluster $PG_VERSION custody stop -m fast; mv /srv/pg /srv/pg.off 2>/dev/null; mv /var/lib/postgresql/$PG_VERSION/custody /tmp/custody.off

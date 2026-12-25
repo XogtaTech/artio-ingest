@@ -34,6 +34,7 @@ case \$* in
 	*ACT=sums* ) printf '2 aa\n3 bb\nmark\n'; exit ;;
 	*ACT=tail* ) echo commits=0; exit ;;
 	*ACT=* ) exit ;;
+	*key-custody.sh*asked* ) cat "$T/\$H.keys" 2>/dev/null || echo rc=0; exit ;;
 	*vault-unseal.cred* ) [ ! -e "$T/\$H.nokey" ]; exit ;;
 esac
 case \$s in *pg_stat_wal_receiver* ) [ ! -e "$T/\$H.away" ] || exit 255
@@ -62,6 +63,14 @@ says() { grep -c -- "$1" out || true; }
 
 well
 check "a pair as it should be passes" "$(verify) $(says 'database keyring: primary, standby1 10.0.0.12 sync$') $(says '<-')" "0 1 0"
+# What its host says of the keys in the KMS, asked with every verify.
+printf 'keyring: vault-a: opens operational.1\nvault-b, the previous one: WARNING, not retired and it does not open\nrc=0\n' >kr.keys
+check "a previous KMS that does not open is said out loud, and is no failure" "$(verify) $(says 'THE PREVIOUS KMS DOES NOT OPEN')" "0 1"
+printf 'the KMS in use, vault-a, does not open all\nrc=1\n' >kr.keys
+check "one in use that does not is a failure" "$(verify) $(says 'does not open the keys of: keyring')" "1 1"
+echo 'ssh: connect to host' >kr.keys
+check "and so is no answer" "$(verify)" 1
+rm kr.keys
 # After a restart in which the tunnel came second.
 echo "LISTEN 0 200 127.0.0.1:5432 0.0.0.0:*" >kr.ss
 echo "f|localhost,10.0.0.11||0|" >kr.answer

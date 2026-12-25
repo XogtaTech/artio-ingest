@@ -1,115 +1,98 @@
 #!/bin/sh
-# roles/keyring/key-custody.sh on a host: that no hex KEK is destroyed unless every
-# wrapped one is there, opens and is the same key at that moment, and is kept
-# somewhere else as well. The vault that runs opened them when it started and its
-# journal says so throughout; that must not be enough.
+# roles/*/key-custody.sh on a host: that no key's old copy is destroyed unless the set has
+# every one, opens and is the same at that moment, and is kept somewhere else as well. The
+# vault that runs opened them when it started and its journal says so throughout; that must
+# not be enough. And what a copy, a check, a rotation and the services' logins do.
 #
 #   release/estate/test/key-custody-host-test.sh
 #
-# Needs Docker: the script owns /etc/xogta. The script and lib.sh are the real ones.
-# systemctl, journalctl, curl, psql and artio-keyringd are stand-ins; what the
-# daemon's -match-hex-keks proves is tested in artio-keyring, and with a real KMS in
-# key-custody-estate.sh.
+# Needs Docker: the scripts own /etc/xogta. They and lib.sh are the real ones; the rest are
+# stand-ins (key-custody-box.sh). What the vaults' programs prove is tested in artio-keyring
+# and artio-custody, and with a real KMS in key-custody-estate.sh.
 set -eu
 HERE=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
-box=$(docker run -d ubuntu:24.04 sleep 600)
+ROLES=${ROLE_DIR:-$HERE/../roles} LIB=${ROLE_DIR:-$HERE/..}/lib.sh
+box=$(docker run -d ubuntu:24.04 sleep 900)
 trap 'docker rm -f -v "$box" >/dev/null' EXIT
-docker exec "$box" mkdir /src
-docker cp -q "${ROLE_DIR:-$HERE/../roles/keyring}/key-custody.sh" "$box:/src/"
-docker cp -q "${ROLE_DIR:-$HERE/..}/lib.sh" "$box:/src/"
+docker exec "$box" mkdir -p /src/keyring /src/custody
+for r in keyring custody; do docker cp -q "$ROLES/$r/key-custody.sh" "$box:/src/$r/"; done
+docker cp -q "$LIB" "$box:/src/"
+docker cp -q "$HERE/key-custody-box.sh" "$box:/src/box.sh"
+docker exec "$box" sh -c '(apt-get update -q && apt-get install -yq --no-install-recommends openssl jq) >/dev/null 2>&1' || { echo "FAIL installing jq"; exit 1; }
 docker exec -i "$box" sh -s <<'BOX'
 set -u
-command -v openssl >/dev/null || { apt-get update -q && apt-get install -yq --no-install-recommends openssl; } >/dev/null 2>&1
-B=/opt/xogta/keyring/current/bin R=/opt/xogta/keyring/current/role
-mkdir -p $B $R /etc/systemd/system /etc/xogta/keyring /etc/xogta/kms.pushed/keyring /run/xogta
-cp /src/lib.sh /src/key-custody.sh $R/
-useradd -r keyvault
-cat >/etc/xogta/estate.conf <<'X'
-THIS_BIND_IP=127.0.0.1
-KEY_CUSTODY=vault-transit
-KMS_KEY_KEYRING=transit/o
-KMS_KEY_KEYRING_RESTRICTED=transit/r
-X
-echo 'KEYRING_CUSTODY_ARGS -kek-version 3' >/etc/systemd/system/xogta-artio-keyringd.service
-echo A=1 >/etc/xogta/kms.pushed/keyring/kms.env
-S=/usr/local/bin
-printf '#!/bin/sh\necho 200\n' >$S/curl
-printf '#!/bin/sh\necho 11111111-1111-1111-1111-111111111111\n' >$S/psql
-printf '#!/bin/sh\nexit 0\n' >$S/systemctl
-cat >$S/journalctl <<'X'
-#!/bin/sh
-echo '{"level":"INFO","msg":"kek check: opens rows recorded under this version","kind":"operational","version":3,"rows_tried":5,"rows_opened":5}'
-X
-# Wraps by writing the key down; opens by reading it back.
-cat >$B/artio-keyringd <<'X'
-#!/bin/sh
-P=artio-wrapped-key-v1.
-norm() { [ -s "$1" ] && tr ',' '\n' <"$1" | sed -e "s/$P//" -e '/^$/d' | sort; }
-case " $* " in
-*" -wrap-kek "* ) read -r k || true; echo "$P$k"; exit ;;
-*" -match-hex-keks "* )
-	for v in KEK KEK_RESTRICTED KEK_PRIOR KEK_RESTRICTED_PRIOR; do
-		eval "w=\${ARTIO_KEYRING_${v}_FILE:-} h=\${ARTIO_KEYRING_${v}_HEX_FILE:-}"
-		if [ -n "$w" ] && ! grep -q "$P" "$w"; then echo '{"level":"ERROR","msg":"not a wrapped key"}' >&2; exit 1; fi
-		[ "$(norm "$w")" = "$(norm "$h")" ] || { echo '{"level":"ERROR","msg":"not the one in the hex file"}' >&2; exit 1; }
-	done
-	echo "matched" ;;
-esac
-X
-chmod +x $S/* $B/*
-cd /etc/xogta/keyring
-fails=0
-fresh() {
-	rm -rf /etc/xogta/keyring/kms /etc/xogta/keyring-kms.env /etc/xogta/kms
-	mkdir -p /run/xogta/kms-custodian; echo A=1 >/run/xogta/kms-custodian/kms.env
-	echo 333333aa >kek; echo 444444aa >kek-restricted; printf '1:111111aa,2:222222aa' >kek-prior # no newline
-	echo 'postgres://u:p@localhost:1/keyring?x' >dsn; : >/etc/xogta/keyring.env
-	sh $R/key-custody.sh move >/tmp/move 2>&1 || { cat /tmp/move; echo "FAIL the move"; exit 1; }
-	digest=$(sh $R/key-custody.sh digest)
-}
-hex_left() { [ -s kek ] && [ -s kek-restricted ] && [ -s kek-prior ]; }
+. /src/box.sh
+KS=/etc/xogta/keyring/kms/active/current CS=/etc/xogta/custody/kms/active/current
+hex_left() { [ -s $K/kek ] && [ -s $K/kek-restricted ] && [ -s $K/kek-prior ]; }
 refuses() { # refuses <what> <words> [<digest>]
-	if out=$(sh $R/key-custody.sh forget "${3:-$digest}" 2>&1); then echo "FAIL $1: forgot"; fails=1
-	elif ! hex_left; then echo "FAIL $1: refused, and a hex KEK is gone"; fails=1
-	elif ! echo "$out" | grep -q -- "$2"; then echo "FAIL $1: $out"; fails=1
-	else echo "ok   $1"; fi
+	run keyring digest; d=${3:-$(cat /f/out)}
+	if run keyring forget "$d"; then bad "$1: forgot"
+	elif ! hex_left; then bad "$1: refused, and a hex KEK is gone"
+	elif [ -e /etc/xogta/keyring/kms/forgotten ]; then bad "$1: refused, and recorded as done"
+	elif ! grep -q -- "$2" /f/out; then bad "$1"
+	else ok "$1"; fi
 }
-fresh
-[ "$(grep -c artio-wrapped kms/kek-prior)" = 2 ] && echo "ok   every prior KEK is wrapped, the last one too" || { echo "FAIL a prior KEK was lost"; fails=1; }
-[ ! -e /run/xogta/kms-custodian ] && echo "ok   the custodian's identity is gone from the host" || { echo "FAIL the identity stayed"; fails=1; }
-rm -f kms/kek; digest=$(sh $R/key-custody.sh digest); refuses "a wrapped KEK that is gone" "the wrapped ones"
-fresh; chmod 600 kms/kek-restricted; echo garbage >kms/kek-restricted; digest=$(sh $R/key-custody.sh digest); refuses "a wrapped KEK that is garbage" "not a wrapped key"
-fresh; chmod 600 kms/kek; echo artio-wrapped-key-v1.999999aa >kms/kek; digest=$(sh $R/key-custody.sh digest); refuses "a wrapped KEK that is another key" "not the one in the hex file"
-fresh; chmod 600 kms/kek-prior; sed -i 1d kms/kek-prior; digest=$(sh $R/key-custody.sh digest); refuses "a prior version that is missing" "the wrapped ones"
-fresh; chmod 600 kms/kek-prior; echo 4:artio-wrapped-key-v1.aa >>kms/kek-prior; digest=$(sh $R/key-custody.sh digest); refuses "a wrapped version with no hex" "the wrapped ones"
-fresh; refuses "no copy elsewhere" "copy kept elsewhere" 0000
-fresh; chmod 600 kms/kek; echo artio-wrapped-key-v1.999999aa >kms/kek; refuses "files changed since the copy" "copy kept elsewhere"
-printf '1:111111aa' >kek-prior
-if sh $R/key-custody.sh back >/tmp/back 2>&1; then echo "FAIL went back without a KEK that is wrapped"; fails=1; else echo "ok   back needs every version it would return to"; fi
-fresh
-if sh $R/key-custody.sh forget "$digest" >/tmp/forget 2>&1 && [ -z "$(ls | grep '^kek')" ] && [ -s kms/kek ]; then echo "ok   forget, when all of it is proved"; else cat /tmp/forget; echo "FAIL forget"; fails=1; fi
+moved keyring
+[ "$(ls $KS | grep -c '^operational')" = 3 ] && ok "every prior KEK is in the set, the last one too" || bad "a prior KEK was lost: $(ls $KS)"
+[ ! -e /run/xogta/key-custody ] && ok "the custodian's login is gone from the host" || bad "the login stayed"
+rm $KS/operational.3; refuses "a KEK that is gone from the set" "not the same keys"
+moved keyring; echo garbage >$KS/restricted.3; refuses "one that is garbage" "does not open"
+moved keyring; echo artio-wrapped-key-v1.999999aa >$KS/operational.3; refuses "one that is another key" "not the same keys"
+moved keyring; rm $KS/operational.1; refuses "a prior version that is missing" "not the same keys"
+moved keyring; echo artio-wrapped-key-v1.aa >$KS/operational.4; refuses "a version with no hex" "not the same keys"
+moved keyring; refuses "no copy elsewhere" "copy kept elsewhere" 0000
+moved keyring; run keyring digest; d=$(cat /f/out); echo artio-wrapped-key-v1.999999aa >$KS/operational.3; refuses "files changed since the copy" "copy kept elsewhere" "$d"
+printf '1:111111aa' >$K/kek-prior
+if run keyring back; then bad "went back without a KEK that is in the set"; else ok "back needs every version it would return to"; fi
+moved keyring; run keyring back && [ ! -e $K/kms ] && [ ! -e /etc/xogta/keyring-kms.env ] && ok "back removes the set and the login" || bad "back"
+forgotten keyring
+[ -z "$(ls $K | grep '^kek')" ] && [ -s $KS/operational.3 ] && ! grep -q KEK /etc/xogta/keyring.env && ok "forget, when all of it is proved" || bad "forget"
+run keyring back && bad "went back to files that are gone" || { grep -q "nothing to go back to" /f/out && ok "and there is no way back to them" || bad "back after forget"; }
+
+moved custody; echo other >/f/kv/dek.1; run custody digest
+run custody forget "$(cat /f/out)" && bad "custody: deleted a DEK that is not the one in the set" || { [ -e /f/kv/dek.1 ] && ok "custody: a DEK that is another in the KV is not deleted" || bad "custody: the DEK is gone"; }
+echo newer >/f/kv/k_index.2; echo dek1 >/f/kv/dek.1; run custody digest
+run custody forget "$(cat /f/out)" && bad "custody: deleted a k_index that is only in the KV" || { [ -e /f/kv/k_index.2 ] && ok "custody: nor is a version that is only there" || bad "custody: k_index.2 is gone"; }
+forgotten custody
+[ -z "$(ls /f/kv)" ] && [ -e /etc/xogta/custody/kms/forgotten ] && ok "custody: forget deletes both keys, and records it" || bad "custody: forget"
+[ ! -e /run/xogta/kv-reader ] && ok "custody: the login that read both is gone" || bad "custody: the reader's login stayed"
 
 # What goes to the operator's machine.
-fresh
-echo 555555aa >.kek.new; echo 666666aa >kek.bak; mkdir -p kms.move; echo 777777aa >kms.move/kek; echo x >kms/kek.bak
-sh $R/key-custody.sh copy >/tmp/c.tar 2>/tmp/out || cat /tmp/out
-if tar -tf /tmp/c.tar | grep -q 'keyring/kms/kek$' && tar -xOf /tmp/c.tar | grep -q '^artio-wrapped' && ! tar -xOf /tmp/c.tar | grep -q '[34567]\{6\}aa$\|^x$' || [ -z "$(tar -xOf /tmp/c.tar | grep -v artio-wrapped | grep '[34567]\{6\}aa')" ]; then
-	if tar -tf /tmp/c.tar | grep -q 'new$\|bak$\|move'; then echo "FAIL the copy took: $(tar -tf /tmp/c.tar | xargs)"; fails=1; else echo "ok   the copy takes what it names, and no key left lying there"; fi
-else echo "FAIL the copy holds a KEK in the clear"; fails=1; fi
-chmod 600 kms/kek; echo 333333aa >kms/kek
-if sh $R/key-custody.sh copy >/tmp/c.tar 2>/tmp/out; then echo "FAIL copied a KEK in the clear, under a wrapped one's name"; fails=1; else echo "ok   a file that is not wrapped is not copied"; fi
+moved keyring
+echo 555555aa >$K/.kek.new; echo 666666aa >$K/kek.bak; echo 'S=password' >$KS/identity/secret-id; echo x >$K/kms/left
+run keyring copy; cp /f/out /f/c.tar; tar -tf /f/c.tar >/f/out
+grep -q '/current/operational.3$' /f/out && grep -q 'kms/active$' /f/out && grep -q 'identity/name$' /f/out && grep -q '^etc/xogta/keyring-kms.env$' /f/out && ok "the copy has the set in use, whole" || bad "the copy"
+tar -xOf /f/c.tar | grep -v '^artio-wrapped' | grep -q '[3-6]\{6\}aa' && bad "the copy holds a KEK in the clear" || ok "and no KEK in the clear"
+grep -q 'identity/kms.env\|secret-id\|bak\|new\|left' /f/out && bad "the copy holds what logs in to the KMS, or what lay beside it" || ok "nor what logs in to the KMS, nor what lay beside it"
+echo 333333aa >$KS/operational.3
+run keyring copy && bad "copied a KEK in the clear, under a wrapped one's name" || ok "a file that is not wrapped is not copied"
 
-# A push brings another identity for a vault that runs.
-if grep -q 'kms_identity <name> <user> \[' $R/lib.sh; then
-	(
-		. $R/lib.sh
-		opens() { grep -q good "$1/kms.env"; }
-		id() { cat /etc/xogta/kms/keyring/kms.env; }
-		push() { rm -rf /etc/xogta/kms.pushed/keyring; mkdir -p /etc/xogta/kms.pushed/keyring; echo "$1" >/etc/xogta/kms.pushed/keyring/kms.env; kms_identity keyring keyvault opens >/tmp/out 2>&1; }
-		rm -rf /etc/xogta/kms; push VAULT_ADDR=good-1; [ "$(id)" = VAULT_ADDR=good-1 ] || exit 1
-		push VAULT_ADDR=another-kms; [ "$(id)" = VAULT_ADDR=good-1 ] && grep -q "VAULT_ADDR='good-1'" /etc/xogta/kms/keyring.env && grep -q "does not open its keys" /tmp/out || exit 1
-		push VAULT_ADDR=good-2; [ "$(id)" = VAULT_ADDR=good-2 ] && [ ! -e /etc/xogta/kms/keyring.new ]
-	) && echo "ok   a pushed identity that does not open the keys is not taken" || { echo "FAIL a pushed identity that opens nothing was taken"; fails=1; }
-else echo "FAIL a pushed identity is taken without a look"; fails=1; fi
+# verify asks every minute; the KMSs are asked once an hour.
+moved keyring custody
+: >/f/asked; for v in keyring custody; do for i in 1 2 3; do run $v asked || bad "$v asked"; done; done
+[ "$(wc -l </f/asked)" -eq 0 ] && ok "a check that is asked for often goes to the KMS once in an hour, and the move was one" || bad "the KMS was asked $(wc -l </f/asked) times"
+: >/f/down-one; run keyring check && bad "a KMS that is down passes a check" || ok "check asks now"
+rm /f/down-one; run keyring asked && bad "a check that failed is forgotten" || { grep -q "does not open" /f/out && ok "and what came of it is said for that hour, without asking again" || bad "asked, after a failure"; }
+run keyring check; run keyring state
+grep -q 'in the KMS one, last proved 2' /f/out && grep -q 'hex files as well' /f/out && ok "status says where the keys are and when that was proved" || bad "state"
+touch /f/ca-ends; run keyring state two; rm /f/ca-ends
+grep -q 'CA certificate ends' /f/out && grep -q 'the inventory has KMS=two' /f/out && ok "and that a CA ends, and that the inventory says another" || bad "state with warnings"
+
+# The services' logins.
+moved keyring custody
+lend one; touch /f/down-one; run keyring identity && bad "a login that opens nothing was taken" || ok "a login that does not open the keys is not taken"
+rm /f/down-one; lend one; echo 'NEW=1' >>/run/xogta/key-custody/to/identity/kms.env
+run keyring identity && grep -q NEW $KS/identity/kms.env && [ "$(on keyring)" = one ] && ok "a renewed one is" || bad "a renewed login"
+
+# A rotation.
+forgotten keyring custody
+lend one; run custody add dek && ! restarted && [ -s $CS/dek.2 ] && grep -q -- '-current-dek 1' /etc/xogta/custody-kms.env && ok "a new DEK is made, and not used before there is a copy" || bad "add dek"
+run custody use && restarted && grep -q -- '-current-dek 2' /etc/xogta/custody-kms.env && ok "then it is" || bad "use"
+run custody remove dek.2 && bad "removed the DEK that new cards get" || ok "the DEK that new cards get is not removed"
+echo dek.1 >/f/needed; : >/f/sql; run custody remove dek.1 && bad "removed a DEK that rows need" || { [ -s $CS/dek.1 ] && ok "nor one that rows need" || bad "dek.1 is gone"; }
+grep -q 'tok_keys LOGIN' /f/sql && tail -n 1 /f/sql | grep -q 'NOLOGIN PASSWORD NULL' && [ ! -e /run/xogta/key-custody-dsn ] && ok "the login that may retire one is there for the command alone" || bad "tok_keys: $(cat /f/sql)"
+rm /f/needed; run custody remove dek.1 && [ ! -e $CS/dek.1 ] && restarted && ok "one that no row needs is" || bad "remove"
+run custody rotate verify -k2-version 2 && grep -q 'verify -k2-version 2 -key-set .* -dsn-file /run/xogta/key-custody-dsn' /f/rotated && ok "a phase of the rotation gets the key set and that login" || bad "rotate"
+lend one; run keyring add operational && [ -s $KS/operational.4 ] && run keyring use && restarted && ok "a new KEK" || bad "add operational"
 exit $fails
 BOX

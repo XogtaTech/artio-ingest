@@ -1,106 +1,190 @@
 #!/bin/sh
-# estate.sh key-custody: what it refuses, and that the identities it lends for a
-# move are taken back however the move ends. The keys themselves are moved in
-# key-custody-estate.sh, on real hosts.
+# estate.sh key-custody and restore: what they refuse, what they send to which host, that
+# what is lent is taken back however a command ends, and that no copy is lost. The keys
+# themselves are moved in key-custody-estate.sh, on real hosts.
 #
 #   release/estate/test/key-custody-test.sh
 #
-# Needs sh and awk. ssh is a stand-in that answers for the two hosts and
+# Needs sh, awk and openssl. ssh is a stand-in that answers for the two hosts and
 # records what each was asked to do; nothing else is contacted.
 set -eu
 HERE=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 T=$(mktemp -d); trap 'rm -r "${T:?}"' EXIT
-mkdir -p "$T/bin" "$T/state" "$T/kms/custodian" "$T/kms/keyring"
-echo A=1 >"$T/kms/custodian/kms.env"; echo A=1 >"$T/kms/keyring/kms.env"
+mkdir -p "$T/bin" "$T/state"
+for k in one two; do
+	mkdir -p "$T/kms/$k/custodian" "$T/kms/$k/keyring"
+	echo "S=secret-of-$k" | tee "$T/kms/$k/custodian/kms.env" >"$T/kms/$k/keyring/kms.env"
+	printf 'KMS=vault-transit\nKEY_OPERATIONAL=transit/a\nKEY_RESTRICTED=transit/b\n' >"$T/kms/$k/kms.conf"
+	echo "artio-approver-v1.AbCdEfGhIjKlMnOp$k.sig" >"$T/kms/$k/approver.pub"
+done
 cat >"$T/bin/ssh" <<'SSH'
 #!/bin/sh
-cat >/dev/null
+in=$(mktemp); cat >"$in"
 for a in "$@"; do last=$a; case $a in root@*) host=${a#root@} ;; esac; done
 act=$(printf '%s\n' "$last" | sed -n 's/^env .*ACT=\([a-z]*\).*/\1/p')
+did() { echo "$1" >>"$FAKE/log"; }
+rc() { cat "$FAKE/rc-$1" 2>/dev/null || echo 0; }
 case $act in
 	facts ) # as pg_facts says it, of a pair in order
 		is=$(cat "$FAKE/state-$host"); up=yes; [ "$is" != down ] || { is=standby up=no; }
 		printf 'kind=%s\nup=%s\nsys=1\nseg=16777216\ntl=1\nend=0/3000100\ndid=0/3000100\nhist=\nlast=now\nlog=ok\nstartable=yes\nfollows=streaming\n' "$is" "$up"
-		[ "$host" != vaulthost ] || echo dsn=localhost:5432
+		[ "$host" != vaulthost ] || [ "$is" = none ] || echo dsn=localhost:5432
 		exit ;;
 	sums ) printf '2 aa\n3 bb\nmark\n'; exit ;;
 	tail ) echo commits=0; exit ;;
 	fingerprint ) cat "$FAKE/rows-$host"; exit ;;
 esac
 case $last in
-	*"key-custody.sh id" ) cat "$FAKE/vault-id"; exit ;;
-	*"key-custody.sh copy" ) echo "copy@$host" >>"$FAKE/log"; [ -d "$FAKE/host" ] && tar -C "$FAKE/host" -cf - etc; exit ;;
-	*"key-custody.sh move" ) echo "move@$host" >>"$FAKE/log"; [ ! -e "$FAKE/slow" ] || { : >"$FAKE/moving"; sleep 5; }; exit "$(cat "$FAKE/rc-move")" ;;
-	*key-custody.sh* ) c=${last##*key-custody.sh }; echo "$c@$host" >>"$FAKE/log"; exit "$(cat "$FAKE/rc-$c" 2>/dev/null || echo 0)" ;;
-	*"mkdir -p"*kms-custodian* ) echo "lend@$host" >>"$FAKE/log"; exit "$(cat "$FAKE/rc-lend" 2>/dev/null || echo 0)" ;;
-	*"rm -rf /run/xogta/kms-custodian"* ) echo "takeback@$host" >>"$FAKE/log" ;;
+	*"key-custody.sh id" ) cat "$FAKE/vault-id" ;;
+	*"key-custody.sh kms "* ) cat "$FAKE/kms-${last##* }" 2>/dev/null; exit 0 ;;
+	*"key-custody.sh took" ) echo 7 ;;
+	*"key-custody.sh copy" ) did copy; [ -d "$FAKE/host" ] && tar -C "$FAKE/host" -cf - etc; exit ;;
+	*"key-custody.sh request "* ) did "${last##*key-custody.sh }"; echo '{"a request"}'; exit "$(rc request)" ;;
+	*key-custody.sh* )
+		c=${last##*key-custody.sh }; did "$c"
+		[ "$c" != move ] || [ ! -e "$FAKE/slow" ] || { : >"$FAKE/moving"; sleep 5; }
+		exit "$(rc "${c%% *}")" ;;
+	*"mkdir -p '/run/xogta/key-custody"* )
+		p=$(printf '%s' "$last" | sed -n "s#.*mkdir -p '/run/xogta/key-custody/\([^']*\)'.*#\1#p")
+		case $last in *"tar -C"* ) did "lend:$p:$(tar -xOf "$in" ./kms.env | sed 's/.*of-//')" ;; esac
+		exit "$(rc lend)" ;;
+	*"rm -rf /run/xogta/key-custody"* ) did takeback ;;
+	# A restore: that the host has no vault, the copy, the logins, the check, and into place.
+	*"&& { test -s "* ) exit 1 ;;
+	*"mkdir /etc/xogta/restore-keyring.new"* ) did "copy:$(tar -tf "$in" | grep -c 'identity/kms.env\|identity/secret')" ;;
+	*"mkdir -p '/etc/xogta/restore-keyring.new"* )
+		did "login:$(printf '%s' "$last" | sed -n "s#.*mkdir -p '.*/active/\([a-z]*\)/identity/\.'.*#\1#p"):$(tar -xOf "$in" ./kms.env | sed 's/.*of-//')" ;;
+	"sh -s" ) did "check:$(sed -n 's/.*THROUGH=\([a-z]*\).*/\1/p' "$in" | head -n 1)"; exit "$(rc opens)" ;;
+	*"mv /etc/xogta/restore-keyring.new/etc"* ) did place ;;
+	*"rm -rf /etc/xogta/restore-keyring.new" ) did cleared ;;
 esac
 SSH
 chmod +x "$T/bin/ssh"
-mkdir -p "$T/host/etc/xogta/keyring/kms"
-echo state >"$T/host/etc/xogta/keyring-kms.env"; echo wrapped >"$T/host/etc/xogta/keyring/kms/kek"
+S="$T/host/etc/xogta/keyring/kms/set-1/current"
+mkdir -p "$S/identity"
+echo state >"$T/host/etc/xogta/keyring-kms.env"; echo wrapped >"$S/operational.1"; echo one >"$S/identity/name"
+ln -s set-1 "$T/host/etc/xogta/keyring/kms/active"
 echo vault-one >"$T/vault-id"
 # What the vault host's own key-custody.sh would answer to "digest".
-# shellcheck disable=SC1091 # lib.sh is beside the roles
-digest=$(. "$HERE/../lib.sh" >/dev/null 2>&1; files_digest "$T/host" "etc/xogta/keyring-kms.env etc/xogta/keyring/kms")
-inventory() { # inventory [<line>...]
-	{
-		printf 'ESTATE_NAME=t\nVERSION=1\nSSH_USER=root\nKMS_DIR=%s/kms\n' "$T"
-		[ $# = 0 ] || printf '%s\n' "$@"
-		printf 'HOSTS="\nkr   keyring  vaulthost  10.0.0.11\nkrsb standby  sbhost     10.0.0.12  STANDBY_OF=keyring\n"\n'
-	} >"$T/inventory"
-}
+# shellcheck disable=SC1091,SC2016 # lib.sh is beside the roles; the function is run there
+digest=$(. "$HERE/../lib.sh" >/dev/null 2>&1; files_digest "$T/host" "$(cd "$T/host" && find etc/xogta \( -type f -o -type l \) | LC_ALL=C sort)")
+cat >"$T/inventory" <<INV
+ESTATE_NAME=t
+VERSION=1
+SSH_USER=root
+KMS_DIR=$T/kms
+HOSTS="
+kr   keyring  vaulthost  10.0.0.11
+krsb standby  sbhost     10.0.0.12  STANDBY_OF=keyring
+"
+INV
 fails=0
-# try <what> <command> <standby state> <standby rows> <move rc> <check rc> <expected actions> <text or "">
+good() { echo "ok   $1"; }
+bad() { echo "FAIL $1"; fails=$((fails + 1)); }
+estate() { FAKE=$T PATH="$T/bin:$PATH" INVENTORY=$T/inventory ESTATE_STATE=$T/state sh "$HERE/../estate.sh" "$@"; }
+# try <what> <expected actions> <text or ""> <command>...: for the keyring. With SB= and
+# ROWS=, the standby's state and rows, and the KMSs it is on in kms-current and kms-previous.
 try() {
-	echo primary >"$T/state-vaulthost"; echo "$3" >"$T/state-sbhost"
-	echo same >"$T/rows-vaulthost"; echo "$4" >"$T/rows-sbhost"
-	echo "$5" >"$T/rc-move"; echo "$6" >"$T/rc-check"; : >"$T/log"
-	out=$(FAKE=$T PATH="$T/bin:$PATH" INVENTORY=$T/inventory ESTATE_STATE=$T/state sh "$HERE/../estate.sh" key-custody keyring "$2" 2>&1) || true
+	t_what=$1 t_want=$2 t_text=$3; shift 3
+	echo primary >"$T/state-vaulthost"; echo "${SB:-standby}" >"$T/state-sbhost"
+	echo same >"$T/rows-vaulthost"; echo "${ROWS:-same}" >"$T/rows-sbhost"; : >"$T/log"
+	SB="" ROWS="" # a shell keeps what stands before a function's name
+	out=$(estate key-custody keyring "$@" 2>&1) || true
 	got=$(tr '\n' ' ' <"$T/log" | sed 's/ $//')
-	if [ "$got" = "$7" ] && printf '%s' "$out" | grep -qF "$8"; then echo "ok   $1"; return; fi
-	echo "FAIL $1: did '$got', want '$7' and '$8'"; printf '%s\n' "$out" | sed 's/^/     /'; fails=$((fails + 1))
+	if [ "$got" = "$t_want" ] && printf '%s\n' "$out" | grep -qF -- "$t_text"; then good "$t_what"; return; fi
+	bad "$t_what: did '$got', want '$t_want' and '$t_text'"; printf '%s\n' "$out" | sed 's/^/     /'
 }
-inventory
-try "no KMS in the inventory" move standby same 0 0 "" "has no KEY_CUSTODY"
-inventory KEY_CUSTODY=some-kms
-lent="lend@vaulthost move@vaulthost takeback@vaulthost"
-try "a move" move standby same 0 0 "$lent copy@vaulthost" "keyring: moved"
-try "a move that fails gives the identity back" move standby same 1 0 "$lent" "on the keys it had"
-try "stored cards that were not read back: it says what the vault runs on" move standby same 3 0 "$lent copy@vaulthost" "runs on the wrapped keys"
-echo 1 >"$T/rc-lend"
-try "a send that breaks off gives it back too" move standby same 0 0 "lend@vaulthost takeback@vaulthost" "could not send"
+lent="lend:to/identity/.:one"
+try "a KMS that KMS_DIR lacks" "" "no $T/kms/three/kms.conf" move three
+try "a name that leaves KMS_DIR" "" "which KMS" move ../kms/one
+mv "$T/kms/one/keyring" "$T/kms/one/k"
+try "a KMS without the vault's login" "" "a login of keyring" move one
+mv "$T/kms/one/k" "$T/kms/one/keyring"
+try "a move" "$lent lend:to/custodian:one move takeback copy" "keyring: moved" move one
+printf '%s' "$out" | grep -q 'new people wait until it is up. It took 7 s the last time' && good "says before it how long that takes" || bad "says how long that takes: $out"
+grep -q 'key-custody keyring move: from files to one, approver AbCd-EfGh-IjKl-MnOp' "$T/state/fence-audit.log" && grep -q 'key-custody keyring move: done' "$T/state/fence-audit.log" && good "and the log has what, the approver, and how it ended" || bad "the log: $(cat "$T/state/fence-audit.log")"
+echo 1 >"$T/rc-move"
+try "a move that fails gives the logins back" "$lent lend:to/custodian:one move takeback" "on the keys it had" move one
+tail -n 1 "$T/state/fence-audit.log" | grep -q 'did not go through' && good "and is in the log as that" || bad "the log says $(tail -n 1 "$T/state/fence-audit.log")"
+rm "$T/rc-move"; echo 1 >"$T/rc-lend"
+try "a send that breaks off gives them back too" takeback "could not send" move one
 rm "$T/rc-lend"
-try "no standby, no move" move down same 0 0 "" "nothing has been moved"
-try "a standby with other rows, no move" move standby other 0 0 "" "nothing has been moved"
-try "check asks both sides" check standby other 0 0 "check@vaulthost" "keep the old copies"
-try "a clean check" check standby same 0 0 "check@vaulthost copy@vaulthost" "clean, on the primary and the standby"
-try "nothing is destroyed unless the vault's check is clean" forget standby same 0 1 "check@vaulthost" "the old copies stay"
-try "nothing is destroyed unless the standby's is" forget standby other 0 0 "check@vaulthost" "the old copies stay"
-try "forget names the copy it was given first" forget standby same 0 0 "check@vaulthost copy@vaulthost forget $digest@vaulthost" ""
+SB=down try "no standby, no move" "" "Nothing has been changed" move one
+ROWS=other try "a standby with other rows, no move" "" "nothing has been moved" move one
+echo one >"$T/kms-current"
+ROWS=other try "check asks both sides" "check" "keep the old copies" check
+try "a clean check" "check copy" "clean, on the primary and the standby" check
+echo 1 >"$T/rc-check"
+try "nothing is destroyed unless the vault's check is clean" "check" "the old copies stay" forget
+rm "$T/rc-check"
+ROWS=other try "nothing is destroyed unless the standby's is" "check" "the old copies stay" forget
+try "forget names the copy it was given first, and takes another after" "check copy forget $digest copy" "" forget
+
+try "a request for a move" "lend:to/identity/.:two request switch takeback" "The approver of one signs it" request two
+[ "$(cat "$T/state/kr/request-keyring-switch")" = '{"a request"}' ] && good "is kept beside the vault's copy" || bad "the request was not kept"
+echo signed >"$T/approval"
+try "no approval, no switch" "" "no approval in" switch two "$T/none"
+two="lend:to/identity/.:two lend:to/custodian:two"
+try "a switch" "$two switch takeback copy" "keyring: on two" switch two "$T/approval"
+SB=down try "none while the pair is not in order" "" "Nothing has been changed" switch two "$T/approval"
+SB=down try "and none back" "" "Nothing has been changed" back
+echo two >"$T/kms-current"; echo one >"$T/kms-previous"
+try "a new key is wrapped by both custodians, and in the copy before it is used" "lend:to/custodian:two lend:previous/custodian:one add operational takeback copy use" "" add operational
+try "the login of the previous KMS, renewed" "lend:to/identity/.:one identity previous takeback" "" identity one
+try "and of the one in use" "lend:to/identity/.:two identity takeback" "" identity two
+mkdir -p "$T/kms/three"; cp -R "$T/kms/one/." "$T/kms/three/"
+try "a KMS the vault is not on is no renewal" "" "To move there" identity three
+try "back" "back copy" "" back
+try "a request to retire" "request retire" "The approver of one signs it" request-retire
+try "retire" "retire takeback copy" "" retire "$T/approval"
+try "remove takes one key's name" "" "usage" remove "x;y"
+echo 1 >"$T/rc-add"; try "a key that was not made is not used" "lend:to/custodian:two lend:previous/custodian:one add dek takeback" "its keys are as they were" add dek; rm "$T/rc-add"
 
 # The copy may be the only one: it is of one vault, and no copy of it is lost.
 kept() { find "$T/state/kr" -maxdepth 1 -name 'copy-keyring*' | wc -l | tr -d ' '; }
 was=$(kept)
-try "a check with nothing new" check standby same 0 0 "check@vaulthost copy@vaulthost" "clean"
-[ "$(kept)" = "$was" ] && echo "ok   makes no other copy" || { echo "FAIL $(kept) copies, there were $was"; fails=$((fails + 1)); }
-echo rotated >"$T/host/etc/xogta/keyring/kms/kek"
-try "a check after a rotation" check standby same 0 0 "check@vaulthost copy@vaulthost" "clean"
-[ "$(kept)" = $((was + 1)) ] && grep -qr '^wrapped$' "$T"/state/kr/copy-keyring.*/etc && echo "ok   keeps the copy from before it" || { echo "FAIL the older copy is gone"; fails=$((fails + 1)); }
-echo vault-two >"$T/vault-id"; echo another >"$T/host/etc/xogta/keyring/kms/kek"
-try "a copy of another vault is not replaced" check standby same 0 0 "check@vaulthost" "may be the only copy of that vault"
-grep -q rotated "$T/state/kr/copy-keyring/etc/xogta/keyring/kms/kek" && echo "ok   and is as it was" || { echo "FAIL the copy was replaced"; fails=$((fails + 1)); }
-echo vault-one >"$T/vault-id"; echo wrapped >"$T/host/etc/xogta/keyring/kms/kek"
+try "a check with nothing new" "check copy" "clean" check
+[ "$(kept)" = "$was" ] && good "makes no other copy" || bad "$(kept) copies, there were $was"
+echo rotated >"$S/operational.1"
+try "a check after a rotation" "check copy" "clean" check
+[ "$(kept)" = $((was + 1)) ] && grep -qr '^wrapped$' "$T"/state/kr/copy-keyring.*/etc && good "keeps the copy from before it" || bad "the older copy is gone"
+echo vault-two >"$T/vault-id"; echo another >"$S/operational.1"
+try "a copy of another vault is not replaced" "check" "may be the only copy of that vault" check
+grep -q rotated "$T/state/kr/copy-keyring/etc/xogta/keyring/kms/active/current/operational.1" && good "and is as it was" || bad "the copy was replaced"
+echo vault-one >"$T/vault-id"; echo wrapped >"$S/operational.1"
 
 mv "$T/host" "$T/gone"
-try "nothing is destroyed when no copy could be made" forget standby same 0 0 "check@vaulthost copy@vaulthost" "could not copy"
+try "nothing is destroyed when no copy could be made" "check copy" "could not copy" forget
 mv "$T/gone" "$T/host"
 
+# A lost host. The copy has the key sets of both KMSs and no login; those come from KMS_DIR.
+cp -R "$T/host/etc/xogta/keyring/kms/set-1/current" "$T/host/etc/xogta/keyring/kms/set-1/previous"
+echo two >"$S/identity/name"
+mkdir -p "$T/host/etc/xogta/keyring"; echo x >"$T/host/etc/xogta/keyring/dsn"
+try "a copy with the previous KMS" "check copy" "clean" check
+restores() { # restores <what> <expected actions> <text> [<argument>]
+	r_what=$1 r_want=$2 r_text=$3; shift 3
+	echo none >"$T/state-vaulthost"; echo primary >"$T/state-sbhost"; : >"$T/log"
+	out=$(estate restore keyring "$@" 2>&1) || true
+	got=$(tr '\n' ' ' <"$T/log" | sed 's/ $//')
+	if [ "$got" = "$r_want" ] && printf '%s\n' "$out" | grep -qF -- "$r_text"; then good "$r_what"; return; fi
+	bad "$r_what: did '$got', want '$r_want' and '$r_text'"; printf '%s\n' "$out" | sed 's/^/     /'
+}
+sent="copy:0 login:current:two login:previous:one"
+restores "a restore opens the keys there before it puts anything in place" "$sent check:current place" "Next: ONLY=kr sh estate.sh install"
+restores "and through the previous KMS" "$sent check:previous place" "Next: ONLY=kr" --through=previous
+echo 1 >"$T/rc-opens"
+restores "keys that do not open change nothing, and the other way is named" "$sent check:current cleared" "estate.sh restore keyring --through=previous"
+rm "$T/rc-opens"; mv "$T/kms/two" "$T/kms/2"
+restores "the logins of the KMS in use are missing: refused before anything is sent" "" "Nothing has been changed"
+restores "the previous KMS does not need them" "copy:0 login:previous:one check:previous place" "Next: ONLY=kr" --through=previous
+mv "$T/kms/2" "$T/kms/two"
+
 # Ctrl-C while the vault host works.
-: >"$T/slow"; echo 0 >"$T/rc-move"; echo same >"$T/rows-sbhost"; : >"$T/log"
-FAKE=$T PATH="$T/bin:$PATH" INVENTORY=$T/inventory ESTATE_STATE=$T/state sh -c 'trap - INT; exec sh "$0" key-custody keyring move' "$HERE/../estate.sh" >/dev/null 2>&1 &
+: >"$T/slow"; echo same >"$T/rows-sbhost"; echo primary >"$T/state-vaulthost"; echo standby >"$T/state-sbhost"; : >"$T/log"
+FAKE=$T PATH="$T/bin:$PATH" INVENTORY=$T/inventory ESTATE_STATE=$T/state sh "$HERE/../estate.sh" key-custody keyring move one >/dev/null 2>&1 &
 pid=$!
 n=0; until [ -e "$T/moving" ] || [ $n -ge 50 ]; do n=$((n + 1)); sleep 0.1; done
 kill -TERM "$pid"; wait "$pid" 2>/dev/null || true
-if grep -q takeback "$T/log"; then echo "ok   an interrupted move gives the identity back"; else echo "FAIL an interrupted move left the identity"; fails=$((fails + 1)); fi
+if grep -q takeback "$T/log"; then good "an interrupted move gives the logins back"; else bad "an interrupted move left the logins"; fi
 [ "$fails" = 0 ] || exit 1
