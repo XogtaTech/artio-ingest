@@ -943,7 +943,23 @@ fw_apply "$TRANSPORT" "$PRIVATE_CIDR" "${SSH_PORT:-22}" "$MESH_PORT"
 step "open"
 vault_opens custody
 systemctl restart xogta-vault-unseal.service
-for s in hmacsvc vaultsvc tokenize gateway; do
+systemctl restart xogta-tok-hmacsvc.service
+# Cards from before this release, or from a dump, have no record of the k_index they were
+# indexed under, and tokenize refuses them until there is one. It is made here, by comparing
+# the key hmacsvc serves with cards, before anything can take one: with the right key this
+# goes through by itself, and with another the install ends here. It opens the DEK, as
+# vaultsvc does, and has no k_index.
+if [ "$(vault_db "$CONF/vaultsvc-dsn" "SELECT EXISTS (SELECT 1 FROM pan_index) AND NOT EXISTS (SELECT 1 FROM index_key_check WHERE generation = 'pan_index'::regclass::oid)")" = t ]; then
+	n=0; until [ -S "$RUN/hmac.sock" ]; do n=$((n + 1)); [ "$n" -lt 60 ] || { journalctl -u xogta-tok-hmacsvc -n 20 --no-pager || true; fail "hmacsvc did not start"; }; sleep 1; done
+	prove_as=/etc/xogta/custody-runtime.env prove_with=""
+	if [ -e /etc/xogta/custody-kms-vault.env ]; then prove_as=/etc/xogta/custody-kms-vault.env prove_with="with_kms /etc/xogta/kms/custody-vault"; fi
+	say "comparing k_index with the cards that are here"
+	# shellcheck disable=SC2046,SC2086 # flags, one to a word
+	(unset VAULT_TOKEN; $prove_with "$BIN/tok-rotate" prove -hmac-socket "$RUN/hmac.sock" -dsn-file "$CONF/vaultsvc-dsn" -partitions "$PARTITIONS" \
+		$(printf '%s' "$vault_args" | sed 's/ -current-dek .*//') $(sed -n "s/^VAULT_CUSTODY_ARGS='\(.*\)'\$/\1/p" "$prove_as")) ||
+		fail "k_index is not proved to be the one these cards are indexed under (above). No card was given a token, and custody stays down. If hmacsvc serves another version, set K_INDEX_VERSION=<number> on this host's line in the inventory and install again"
+fi
+for s in vaultsvc tokenize gateway; do
 	systemctl restart "xogta-tok-$s.service"
 	sleep 2
 done
