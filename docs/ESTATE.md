@@ -407,14 +407,34 @@ are yours. "You see" is what must be there before you go on.
 **Databases first, then the keys.** A key made after its copy was taken would open rows that
 your copy of the keys knows nothing of. The other way round is harmless.
 
-**When:** once after the first install, before the first real person or card. After every
-install, because it renews credentials that belong together. After every new key, and **never
-between the start and the end of a rotation**. Beyond that as often as you can bear to lose:
-whoever and whatever was taken in after the last backup is lost with the vault, and what was
-written under their keys and tokens can never be read again.
+**When:** once after the first install, before the first real person or card. Then **once a day, after
+the day's erasures**. After every install as well, because it renews credentials that belong together, and
+after every new key, but **never between the start and the end of a rotation**. Whoever and whatever
+was taken in after the last backup is lost with the vault, and what was written under their keys and
+tokens can never be read again.
 
-**Where:** in two places, encrypted, and not where the data is that the keys open. A backup
-undoes erasures (below), so it needs an end as well: no older than you have promised.
+**Keep the newest 30, and delete the older ones.** A backup of the keyring's database still has the key
+of everybody who was erased after it was taken, so an erasure is complete only when the last such backup
+is gone:
+
+| | |
+|---|---|
+| day 1 | the key is destroyed in the vault. That day's backup is without it; the 29 older ones still have it |
+| each day after | one of those is deleted |
+| day 30 | none is left, and the erasure is complete |
+
+- Keep more than 30, or miss a day, and the last day moves with it.
+- **The same limit holds for everything else that has the database in it:** images of the hosts' disks,
+  and directories that were set aside (`discard-copies`, below, and what ends in `.empty` or `.cut-<time>`
+  after a restore). Keep none longer than 30 days.
+- After a restore within that time, the erasures since the backup are done again before anything else
+  reaches the vault (step 6).
+
+**You run this, and you delete.** Artio takes no backup of the databases by itself, and removes none: put
+both into your own scheduler, and check that both happen.
+
+**Where:** in two places, encrypted, and not where the data is that the keys open. The limit of 30 is for
+each of them.
 
 ### Taking it
 
