@@ -1,10 +1,14 @@
 #!/bin/sh
 # The box that vault-data-test.sh and pair-states-test.sh work in: sourced by both.
 set -u
-export DEBIAN_FRONTEND=noninteractive HOME=/root PG_VERSION=16 PG_BASEBACKUP_TRIES=3
+export DEBIAN_FRONTEND=noninteractive HOME=/root PG_VERSION=17 PG_BASEBACKUP_TRIES=3 PG_KEEP_TRIES=10
 E=/estate B=/usr/local/bin fails=0
-(apt-get update -q; apt-get install -yq --no-install-recommends postgresql-common; sed -i 's/^#*create_main_cluster.*/create_main_cluster = false/' /etc/postgresql-common/createcluster.conf
-	apt-get install -yq --no-install-recommends postgresql-16 openssl jq curl python3 gnupg) >/tmp/apt.log 2>&1 || { tail -5 /tmp/apt.log; exit 1; }
+# The Postgres that estates run, from the archive they install it from.
+(apt-get update -q; apt-get install -yq --no-install-recommends curl ca-certificates gnupg postgresql-common
+	curl -fsSL https://www.postgresql.org/media/keys/ACCC4CF8.asc | gpg --dearmor -o /usr/share/keyrings/pgdg.gpg
+	echo 'deb [signed-by=/usr/share/keyrings/pgdg.gpg] https://apt.postgresql.org/pub/repos/apt noble-pgdg main' >/etc/apt/sources.list.d/pgdg.list; apt-get update -q
+	 sed -i 's/^#*create_main_cluster.*/create_main_cluster = false/' /etc/postgresql-common/createcluster.conf
+	apt-get install -yq --no-install-recommends postgresql-$PG_VERSION openssl jq python3) >/tmp/apt.log 2>&1 || { tail -5 /tmp/apt.log; exit 1; }
 useradd -r keyvault 2>/dev/null; mkdir -p /var/lib/keyring /etc/xogta/tls /etc/xogta/keyring /srv/pg /work /opt/xogta/release /opt/xogta/keyring/current/role
 cp $E/lib.sh /opt/xogta/keyring/current/role/
 (
@@ -20,7 +24,7 @@ cat >/etc/xogta/estate.conf <<'X'
 THIS_BIND_IP=${FAKE_HOST:-127.0.0.2}
 KEYRING_STANDBY_IP=127.0.0.3
 STANDBY_OF=keyring STANDBY_PRIMARY_IP=127.0.0.2 STANDBY_PG_PORT=5433
-PG_VERSION=16
+PG_VERSION=17
 X
 printf 'KEYRING_REPL_PASS=pw\nARTIO_KEYRING_API_TOKEN=t\n' >/etc/xogta/secrets.env
 cat >/work/estate.inventory <<'X'
@@ -44,12 +48,14 @@ case $last in *WANT=*) cat >/dev/null; echo ok; exit ;; esac # verify's look at 
 exec sh -c "$last"
 X
 printf '#!/bin/sh\necho 200\n' >$B/curl
-printf '#!/bin/sh\ncase $1 in is-active ) exit 3 ;; esac\nexit 0\n' >$B/systemctl
+# /tmp/at-fence is run when the services are stopped, for what happens at that moment.
+printf '#!/bin/sh\ncase $1 in is-active ) exit 3 ;; stop ) [ ! -e /tmp/at-fence ] || { sh /tmp/at-fence; rm /tmp/at-fence; } ;; esac\nexit 0\n' >$B/systemctl
 printf '#!/bin/sh\nexit 0\n' >$B/ssh-keyscan
 printf '#!/bin/sh\necho "$*" >>/tmp/journal\n' >$B/logger; printf '#!/bin/sh\necho "$*" >>/tmp/timers\n' >$B/systemd-run
 # Starting a cluster that is up is no error where systemd does it.
 cat >$B/pg_ctlcluster <<'X'
 #!/bin/sh
+[ "$3" != promote ] || [ ! -e /tmp/no-promote ] || exit 0 # one that has no effect
 rc=0; /usr/bin/pg_ctlcluster "$@" || rc=$?
 [ "$rc" != 2 ] || [ "$3" != start ] || rc=0
 exit $rc

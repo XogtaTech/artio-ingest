@@ -29,7 +29,8 @@
     everything, `promote` makes that one the primary. If both took rows, a person
     decides, and is told what each has.
   - `promote` shows that the other side can take over before it stops anything, asks the
-    old primary again once it is stopped, and puts it back if the promotion fails.
+    old primary again once it is stopped, and puts it back if the promotion fails, unless
+    the standby has rows that it lacks.
   - **An `install` keeps a standby that follows.** It was copied again each time, and the
     vault did not mint meanwhile.
   - **Fail a vault back before you upgrade.** What an earlier release replaced is still on
