@@ -533,7 +533,10 @@ These go with it as they are:
       done
       echo "STOP: there is no step $1"; return 1
     }
-    did() { echo "$1 done $(date -u +%Y-%m-%dT%H:%M:%SZ)" >>.restoring; echo "done: $1"; }
+    did() {
+      [ -s .restoring ] || { echo "STOP: this is not the directory of a restore. Go into the one that step 1 made"; return 1; }
+      echo "$1 done $(date -u +%Y-%m-%dT%H:%M:%SZ)" >>.restoring; echo "done: $1"
+    }
 
 The new directory has a file, `.restoring`, which says of which backup it is, for which hosts, and what is done.
 **Each block below looks there first.** It says `STOP` and does nothing in another directory, with another backup or other
@@ -609,7 +612,7 @@ Only now, and never while that install is unfinished, put the old unseal key bac
         [ -n "$(triggers keyring)" ] && [ "$(triggers keyring)" = "$(triggers keyring_restored)" ] || stop "the triggers that guard erasures are not those of this release. The vault here is still the empty one"
         tar -C / -xpf /root/keyring-keys.tar --exclude=etc/xogta/keyring/dsn etc/xogta/keyring etc/xogta/keyring.env
         chown -R keyvault:keyvault /etc/xogta/keyring; rm -f /var/lib/keyring/resolve.idx; sync
-        p psql -Xq -v ON_ERROR_STOP=1 -p 5432 -c "alter database keyring allow_connections false" -c "select pg_terminate_backend(pid, 5000) from pg_stat_activity where datname = \$\$keyring\$\$" -c "alter database keyring rename to keyring_empty_$(date -u +%Y%m%d%H%M%S)"
+        p psql -Xq -v ON_ERROR_STOP=1 -p 5432 -c "alter database keyring allow_connections false" -c "select pg_terminate_backend(pid, 5000) from pg_stat_activity where datname = \$\$keyring\$\$" -c "alter database keyring rename to keyring_empty_$(date -u +%Y%m%d%H%M%S%N)"
       fi
       there keyring || p psql -Xq -v ON_ERROR_STOP=1 -p 5432 -c "alter database keyring_restored rename to keyring"
       cat /root/keyring.counts' && did keyring
@@ -788,7 +791,7 @@ statement that was slow or failed.
 
 **An upgrade does not delete the old files.** On every vault host and standby host, as root:
 
-    grep -alsE "DETAIL:  .*(arameters: .1 = |Failing row contains|Key [(])|ROLE .*PASSWORD .[^S]" /srv/pg/postgresql/*/*/log/* /var/lib/postgresql/*/*/log/*
+    grep -alsE "DETAIL:  .*(arameters: .1 = |Failing row contains|Key [(])|ROLE .*PASSWORD .[0-9a-f]{8}" /srv/pg/postgresql/*/*/log/* /var/lib/postgresql/*/*/log/*
 
 Each file that this names has such lines; `verify` names them too. Look at what you need of them, and delete them with
 `shred -u <file>`, the one of today after midnight. The directories that end in `.stale-<time>` or `.empty` have a log of

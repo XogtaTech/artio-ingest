@@ -18,7 +18,7 @@ docker exec "$box" mkdir -p /src/keyring /src/custody
 for r in keyring custody; do docker cp -q "$ROLES/$r/key-custody.sh" "$box:/src/$r/"; done
 docker cp -q "$LIB" "$box:/src/"
 docker cp -q "$HERE/key-custody-box.sh" "$box:/src/box.sh"
-docker exec "$box" sh -c '(apt-get update -q && apt-get install -yq --no-install-recommends openssl jq) >/dev/null 2>&1' || { echo "FAIL installing jq"; exit 1; }
+docker exec "$box" sh -c '(apt-get update -q && apt-get install -yq --no-install-recommends openssl jq perl) >/dev/null 2>&1' || { echo "FAIL installing jq"; exit 1; }
 docker exec -i "$box" sh -s <<'BOX'
 set -u
 . /src/box.sh

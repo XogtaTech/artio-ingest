@@ -1038,7 +1038,8 @@ pg_install() {
 	pkg_install curl ca-certificates gnupg
 	apt_source pgdg https://www.postgresql.org/media/keys/ACCC4CF8.asc \
 		"deb [SIGNED] https://apt.postgresql.org/pub/repos/apt $OS_CODENAME-pgdg main" || fail "could not fetch PostgreSQL's signing key"
-	pkg_install "postgresql-$PG_VERSION" "postgresql-client-$PG_VERSION" "postgresql-contrib-$PG_VERSION"
+	# perl, the whole of it, is for pg_scram. Ubuntu's own images have perl-base alone.
+	pkg_install "postgresql-$PG_VERSION" "postgresql-client-$PG_VERSION" "postgresql-contrib-$PG_VERSION" perl
 	# Debian creates a "main" cluster on install. The roles create their own
 	# with their own tuning, so the default is removed rather than left running
 	# on 5432 holding memory nothing uses.
@@ -1235,7 +1236,8 @@ pg_create_primary() {
 	# argument, because a psql command line is visible in ps.
 	pg_own "$port" "-qtAc \"SELECT 1 FROM pg_roles WHERE rolname='replicator'\"" | grep -q 1 ||
 		printf "CREATE ROLE replicator WITH REPLICATION LOGIN;\n" | pg_own "$port" "-q -v ON_ERROR_STOP=1" >/dev/null
-	printf "ALTER ROLE replicator WITH REPLICATION LOGIN PASSWORD '%s';\n" "$(pg_scram "$replpass")" |
+	scram=$(pg_scram "$replpass") || exit 1
+	printf "ALTER ROLE replicator WITH REPLICATION LOGIN PASSWORD '%s';\n" "$scram" |
 		pg_own "$port" "-q -v ON_ERROR_STOP=1" >/dev/null
 	pg_own "$port" "-qtAc \"SELECT 1 FROM pg_replication_slots WHERE slot_name='standby1'\"" | grep -q 1 ||
 		pg_own "$port" "-qtAc \"SELECT pg_create_physical_replication_slot('standby1')\"" >/dev/null
@@ -1245,14 +1247,16 @@ pg_create_primary() {
 # the standby, which may not be there. The setting that makes a vault's commits wait stays
 # as it is: taken away, it would let a commit that waits at this moment report success.
 # pg_scram <password>: what Postgres itself keeps of it, which logs nobody in. The text of a statement
-# can get into the server's log and into pg_stat_statements, so no password is ever in one.
+# can get into the server's log and into pg_stat_statements, so no password is ever in one. These
+# passwords are the installer's own, in hex, so there is nothing to normalise in them. To be made
+# before the statement: inside of it, a failure would only end the subshell, and send none.
 pg_scram() {
 	ps_v=$(printf '%s' "$1" | perl -MDigest::SHA=hmac_sha256,sha256 -MMIME::Base64 -e 'local $/; my $p = <STDIN>;
 		open(my $r, "<:raw", "/dev/urandom") or die "$!\n"; read($r, my $s, 16) == 16 or die "no random bytes\n";
 		my $u = hmac_sha256($s . pack("N", 1), $p); my $k = $u; for (2 .. 4096) { $u = hmac_sha256($u, $p); $k ^= $u }
 		my $b = sub { encode_base64($_[0], "") };
 		print "SCRAM-SHA-256\$4096:", $b->($s), "\$", $b->(sha256(hmac_sha256("Client Key", $k))), ":", $b->(hmac_sha256("Server Key", $k))') &&
-		[ -n "$1" ] && [ -n "$ps_v" ] || fail "the verifier of a database password could not be made. Nothing was changed"
+		[ -n "$1" ] && [ -n "$ps_v" ] || fail "the verifier of a database password could not be made (above). Nothing was changed. It needs Digest::SHA and MIME::Base64, which are in the package perl: apt-get install perl"
 	printf '%s\n' "$ps_v"
 }
 pg_own() { su postgres -c "PGOPTIONS='-c synchronous_commit=local' psql -p $1 $2"; }
@@ -2450,7 +2454,8 @@ pg_app_role() {
 	# configured with the new one: the database then refuses its own
 	# application with "password authentication failed", which looks like a
 	# configuration error and is really a stale role.
-	printf "ALTER ROLE %s LOGIN PASSWORD '%s';\n" "$role" "$(pg_scram "$pass")" |
+	scram=$(pg_scram "$pass") || exit 1
+	printf "ALTER ROLE %s LOGIN PASSWORD '%s';\n" "$role" "$scram" |
 		pg_own "$port" "-q -v ON_ERROR_STOP=1" >/dev/null
 	su postgres -c "psql -p $port -qtAc \"SELECT 1 FROM pg_database WHERE datname='$db'\"" | grep -q 1 ||
 		su postgres -c "PGOPTIONS='-c synchronous_commit=local' createdb -p $port -O $role $db"
