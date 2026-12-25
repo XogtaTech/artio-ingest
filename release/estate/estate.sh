@@ -2284,9 +2284,13 @@ serve )
 		put_output "$hba" "$(stat -c %a "$hba")" "$(stat -c %U:%G "$hba")" promoted_hba
 		[ "$again" = yes ] || pg_ctlcluster "$PG_VERSION" "$CL" reload >/dev/null
 	fi
-	[ "$again" = no ] || pg_ctlcluster "$PG_VERSION" "$CL" restart >/dev/null
-	q "SELECT 1 FROM pg_replication_slots WHERE slot_name='"'"'standby1'"'"'" | grep -q 1 ||
-		q "SELECT pg_create_physical_replication_slot('"'"'standby1'"'"')" >/dev/null
+	[ "$again" = no ] || pg_ctlcluster "$PG_VERSION" "$CL" restart >/dev/null || fail "$CL did not start again"
+	# It may still be starting, or finishing its promotion.
+	n=0; until [ "$(q "SELECT count(*) FROM pg_replication_slots WHERE slot_name = '"'"'standby1'"'"'")" = 1 ]; do
+		[ $n -lt 60 ] || fail "$CL has no replication slot for its standby: $why"
+		why=$(su postgres -c "psql -p $PORT -qtAc \"SELECT pg_create_physical_replication_slot('"'"'standby1'"'"')\"" 2>&1 >/dev/null) || true
+		n=$((n + 1)); [ $n -lt 2 ] || sleep 1
+	done
 	echo "serving: $CL on $THIS_BIND_IP:$PORT is the primary" ;;
 rebuild )
 	. /etc/xogta/secrets.env
