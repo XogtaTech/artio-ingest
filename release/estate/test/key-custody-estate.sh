@@ -43,6 +43,8 @@ trap '[ -n "${KEEP:-}" ] || down; rm -r "${W:?}"' EXIT
 say() { printf '\n== %s (%d min)\n' "$*" $((SECONDS / 60)); }
 ok() { echo "ok   $*"; }
 die() { echo "FAIL $*" >&2; why >&2; exit 1; }
+# quietly: in a subshell that asks whether something is so, and not that it must be.
+quietly() { die() { exit 1; }; }
 # why: what the hosts say, once, for a log that is all there is to go by.
 why() {
 	[ ! -e "$W/why" ] || return 0
@@ -147,12 +149,24 @@ known() { [ "$(ask cu lookup "$CARDS" | jq -c .tokens)" = "$TOKENS" ] || die "a 
 settled() { # after a restart: until both answer, whatever they answer
 	for _ in $(seq 1 60); do [ -z "$(ask cu lookup "$CARDS" | jq -c '.tokens // empty')" ] || [ -z "$(ask kr decrypt '{"subjects":["customer:0"],"values":["x"]}')" ] || return 0; sleep 1; done; }
 all_there() { opens customer:1 "$A" first "$1"; known "$1"; ok "$1: every value opens and every card has its token"; }
-new_ones() { # new_ones <n> <when>
-	local v; v=$(seal "customer:$1" new ',"retention_class":"aml"'); [ -n "$v" ] || die "no new key: $2"
+# new_ones <n> <when>: as a client does, which tries again when a vault says 503: the first to
+# ask after a standby has connected is told so, and makes the vault look whether it follows.
+new_ones() {
+	local v t refused=0
+	for t in 1 2 3 4 5 6; do
+		v=$(seal "customer:$1" new ',"retention_class":"aml"') || v=""
+		[ -z "$v" ] || break
+		refused=$t; sleep 1
+	done
+	[ -n "$v" ] || die "no new key: $2"
 	opens "customer:$1" "$v" new "$2"
 	v="{\"pans\":[\"$(card "$1")\"]}"
-	[ "$(ask cu tokenize "$v" | jq -r '.tokens | length')" = 1 ] || die "no new token: $2"
-	ok "$2: a new subject, held under a retention class, and a new card"
+	for t in 1 2 3 4 5 6; do
+		[ "$(ask cu tokenize "$v" | jq -r '.tokens | length')" != 1 ] || break
+		[ "$t" -lt 6 ] || die "no new token: $2"
+		refused=$((refused + 1)); sleep 1
+	done
+	ok "$2: a new subject, held under a retention class, and a new card$([ $refused = 0 ] || echo " (told to try again $refused times)")"
 }
 card() { python3 -c "
 b='4%014d' % $1; s=sum((d*2-9 if d>4 else d*2) if i%2==0 else d for i,d in enumerate(map(int, reversed(b)))); print(b+str((10-s%10)%10))"; }
@@ -337,10 +351,10 @@ sleep 90
 for u in kr:xogta-artio-keyringd cu:xogta-tok-hmacsvc; do
 	on "${u%%:*}" "journalctl -b -u ${u#*:} -o cat --no-pager | grep -c 'the KMS did not answer' >/dev/null" || die "${u#*:} is not waiting for the KMS"
 done
-if (opens customer:1 "$A" first x) 2>/dev/null; then die "the keyring serves without having been given its keys"; fi
+if (quietly; opens customer:1 "$A" first x) 2>/dev/null; then die "the keyring serves without having been given its keys"; fi
 ok "both hosts restarted: the services wait for the KMS, and serve nothing"
 docker unpause "$N-kms-a" "$N-kms-b" >/dev/null
-for i in $(seq 1 120); do (opens customer:1 "$A" first x; known x) 2>/dev/null && break; sleep 1; done
+for i in $(seq 1 120); do (quietly; opens customer:1 "$A" first x; known x) 2>/dev/null && break; sleep 1; done
 all_there "both hosts restarted in the outage, ${i}s after it ended, without anyone"
 
 say "each vault host lost, and replaced by an empty one"
