@@ -244,11 +244,15 @@ edge() {
 	done
 	return 1
 }
-if edge; then
-	(. $E/lib.sh; pg_stop_now keyring_standby; pg_stop_now keyring); found=$(lib pg_position $P/keyring)
-	[ "$(echo "$found" | cut -d' ' -f2)" = "$e_end" ] && ok "a commit that ends with a page of the log is in it, read from the files" || bad "the log ends at $e_end, and is read as: $found"
+# Postgres writes a record of its own every fifteen seconds. One that came between is tried again.
+for e_try in 1 2 3; do
+	edge || { found="no commit that ends with a page"; break; }
+	(. $E/lib.sh; pg_stop_now keyring_standby; pg_stop_now keyring); found=$(lib pg_position $P/keyring | cut -d' ' -f2)
+	own=$(lib pg_wal_dump $P/keyring 1 "$e_end" -n 1 2>/dev/null | grep -c RUNNING_XACTS)
 	pg_ctlcluster $PG_VERSION keyring start; pg_ctlcluster $PG_VERSION keyring_standby start; sleep 3
-else bad "the test made no commit that ends with a page"; fi
+	[ "$found" != "$e_end" ] && [ "$own" = 1 ] && [ "$e_try" -lt 3 ] || break
+done
+[ "$found" = "$e_end" ] && ok "a commit that ends with a page of the log is in it, read from the files" || bad "the log ends at $e_end, and is read as: $found"
 # asked <how many>: the whole state, that often, and what was said of it, counted.
 cat >/tmp/ask.sh <<'X'
 . /tmp/part.sh
@@ -263,6 +267,41 @@ asked $n >/tmp/busy; [ "$(grep -c "$n LOOK=no CAN=ok switch: " /tmp/busy)" = 1 ]
 (while [ ! -e /tmp/enough ]; do pg_ctlcluster $PG_VERSION keyring_standby restart -m fast; sleep 2; done) >/dev/null 2>&1 &
 asked $n >/tmp/restarts; ! grep -v "LOOK=no CAN=\(ok switch\|settle\|settle switch\): " /tmp/restarts | grep -q . && ok "  and while its standby restarts again and again: each time an answer, and none for a person" || { bad "a standby that restarts, asked $n times"; cat /tmp/restarts; }
 : >/tmp/enough; pkill -f 'psql -p 5432 -d keyring -qc INSERT'; pg_ctlcluster $PG_VERSION keyring stop -m immediate; wait; rm /tmp/enough
+
+echo "-- the time of the last commit, and of the checkpoint"
+# pg_promotable compares the two to know whether the standby's log is whole. Each of these is a
+# vault in order that nobody writes to after that. TIMES has others than these to ask, and LOST
+# the ones in which the log then really is lost: that is never called whole.
+apt-get install -yq --no-install-recommends faketime >/dev/null 2>&1; FT=$(find /usr/lib -name libfaketimeMT.so.1 | head -n 1)
+clock() { env=/etc/postgresql/$PG_VERSION/keyring/environment; echo '# nothing set' >$env; [ -z "$1" ] || printf "LD_PRELOAD = '%s'\nFAKETIME = '%s'\n" "$FT" "$1" >$env; pg_ctlcluster $PG_VERSION keyring restart -m fast; until_state 5432 "SELECT 1 FROM pg_stat_replication WHERE sync_state = 'sync'" 1; }
+early() { until [ "$(date +%N | cut -c1)" = 1 ]; do :; done; }
+write() { su postgres -c "psql -p 5432 -d keyring -qc 'INSERT INTO subject VALUES ($((i = i + 1)))'"; }
+both_checkpoint() { q 5432 CHECKPOINT; sleep 1; q 5433 CHECKPOINT; }
+t_later() { write; sleep 3; both_checkpoint; }
+t_same() { early; su postgres -c "psql -p 5432 -d keyring -qc 'INSERT INTO subject VALUES (400)' -c CHECKPOINT"; sleep 1; q 5433 CHECKPOINT; [ "$(q 5433 "SELECT date_trunc('second', pg_last_xact_replay_timestamp()) = checkpoint_time FROM pg_control_checkpoint()")" = t ] || bad "the test made no commit in the second of a checkpoint"; }
+t_second_before() { early; q 5432 CHECKPOINT; early; write; sleep 1; q 5433 CHECKPOINT; }
+t_second_after() { early; write; early; both_checkpoint; }
+t_primary_restarted() { early; write; pg_ctlcluster $PG_VERSION keyring restart -m fast; sleep 6; q 5433 CHECKPOINT; }
+t_standby_restarted() { early; su postgres -c "psql -p 5432 -d keyring -qc 'INSERT INTO subject VALUES (401)' -c CHECKPOINT"; pg_ctlcluster $PG_VERSION keyring_standby restart -m fast; sleep 2; }
+t_just_copied() { write; drop keyring_standby; estate rejoin keyring || bad "the copy"; }
+t_clock_back() { write; clock '-1h'; both_checkpoint; }
+t_clock_forward_and_back() { clock '+1h'; write; clock ''; both_checkpoint; }
+i=500
+for t in ${TIMES:-later same second_before second_after primary_restarted standby_restarted just_copied clock_back clock_forward_and_back}; do
+	fresh; q 5432 'ALTER SYSTEM SET autovacuum = off'; q 5432 'SELECT pg_reload_conf()' >/dev/null; sleep 1
+	pg_ctlcluster $PG_VERSION keyring stop -m fast; rm -rf /tmp/older /tmp/newer.*; cp -a $P/keyring /tmp/older; pg_ctlcluster $PG_VERSION keyring start; until_state 5432 "SELECT 1 FROM pg_stat_replication WHERE sync_state = 'sync'" 1
+	q 5432 'INSERT INTO subject SELECT generate_series(101, 200)'; "t_$t"
+	said=$(for _ in 1 2 3 4 5; do lib pg_facts keyring_standby | grep '^log='; sleep 1; done | sort | uniq -c | xargs)
+	[ "$said" = "5 log=ok" ] && estate rejoin keyring && grep -q "nothing to do" /tmp/out && ok "$t: in order, each time" || bad "$t: $said"
+	case " ${LOST:-same clock_back} " in *" $t "* ) ;; * ) continue ;; esac
+	echo '# nothing set' >/etc/postgresql/$PG_VERSION/keyring/environment; far=$(q 5433 'SELECT pg_last_wal_replay_lsn()'); older "$t"
+	# Past where the standby is: until then its log is whole.
+	here 'INSERT INTO subject SELECT generate_series(301, 320)'; for _ in $(seq 1 60); do [ "$(q 5432 "SELECT pg_current_wal_lsn() > '$far'::pg_lsn + 1000000")" != t ] || break; here "SELECT pg_logical_emit_message(false, '', repeat('x', 1000000))" >/dev/null; done; sleep 9
+	said=$(lib pg_facts keyring_standby | grep '^log='); [ "$said" = log=lost ] || [ "$said" = log=unknown ] && ok "  and with its log written over, $said" || bad "$t, with its log written over: $said"
+	pg_ctlcluster $PG_VERSION keyring stop -m immediate; pg_ctlcluster $PG_VERSION keyring_standby stop -m immediate; pg_ctlcluster $PG_VERSION keyring_standby start 2>/dev/null; sleep 3
+	# A copy just made has those rows in its files as well.
+	case $t/$(rows 5433) in just_copied/* ) ;; */200 | */201 ) bad "$t: the test did not write over the log: its rows are there after a restart" ;; esac
+done
 
 echo "-- an install of the vault's host alone, whose standby has to be copied again"
 fresh; q 5432 CHECKPOINT; pg_ctlcluster $PG_VERSION keyring stop -m fast; rm -rf /tmp/older; cp -a $P/keyring /tmp/older; pg_ctlcluster $PG_VERSION keyring start; sleep 1
