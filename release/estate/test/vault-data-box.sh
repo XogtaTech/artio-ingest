@@ -105,10 +105,13 @@ older() { pg_ctlcluster $PG_VERSION keyring stop -m fast; mv $P/keyring /tmp/new
 message() { here "SELECT pg_logical_emit_message(false, '', repeat('x', $1))" >/dev/null; }
 gap() { here "SELECT '$at'::pg_lsn - pg_current_wal_insert_lsn()"; }
 # A record of the new history begins where the standby stopped: its log looks whole there.
+# steered later: and the standby's checkpoint is later than its last commit, as on a vault that
+# is idle. Then only the log itself tells.
 steered() {
 	for try in 1 2 3 4 5 6; do
 		fresh; rm -rf /tmp/older /tmp/newer.*; pg_ctlcluster $PG_VERSION keyring stop -m fast; cp -a $P/keyring /tmp/older; pg_ctlcluster $PG_VERSION keyring start; sleep 6
 		q 5432 'INSERT INTO subject SELECT generate_series(101, 200)'; q 5432 'UPDATE subject SET id = id'; sleep 1
+		[ -z "${1:-}" ] || { sleep 2; q 5432 CHECKPOINT; sleep 1; q 5433 CHECKPOINT; sleep 1; (. $E/lib.sh; pg_stop_now keyring); } # a clean stop sends a record more
 		at=$(q 5433 'SELECT pg_last_wal_replay_lsn()'); older $try; here 'ALTER SYSTEM SET autovacuum = off'; here 'SELECT pg_reload_conf()' >/dev/null
 		was=$(gap); message 100; takes=$((was - $(gap) - 100)); [ "$takes" -lt 90 ] || takes=$((takes - 24)) # a page began in it
 		while [ "$(gap)" -gt 1200 ]; do message 500; done
@@ -120,6 +123,9 @@ steered() {
 }
 steered; (. $E/lib.sh; . /etc/xogta/estate.conf; pg_facts keyring_standby) >/tmp/out 2>&1
 grep -qx log=lost /tmp/out && ok "a log that was written over is known, also where a record of the other history begins at the same place" || bad "a log that was written over"
+steered later; lib pg_facts keyring_standby >/tmp/out
+lib pg_wal_reaches $P/keyring_standby 1 "$(printf '0/%X000000' $((0x${at#*/} / 16777216)))" "$at" || bad "the test: no record of the other history ends where the standby is ($at)"
+grep -qx log=lost /tmp/out && ok "  and on a vault that was idle after its last checkpoint" || bad "a log written over after an idle standby's checkpoint: $(grep '^log=' /tmp/out)"
 
 echo "-- a promotion that fails, and a log lost at the wrong moment"
 until_state() { n=0; until [ "$(q $1 "$2")" = "$3" ] || [ $n -gt 60 ]; do n=$((n + 1)); sleep 0.5; done; }
@@ -256,6 +262,27 @@ asked $n >/tmp/busy; [ "$(grep -c "$n LOOK=no CAN=ok switch: " /tmp/busy)" = 1 ]
 (while [ ! -e /tmp/enough ]; do pg_ctlcluster $PG_VERSION keyring_standby restart -m fast; sleep 2; done) >/dev/null 2>&1 &
 asked $n >/tmp/restarts; ! grep -v "LOOK=no CAN=\(ok switch\|settle\|settle switch\): " /tmp/restarts | grep -q . && ok "  and while its standby restarts again and again: each time an answer, and none for a person" || { bad "a standby that restarts, asked $n times"; cat /tmp/restarts; }
 : >/tmp/enough; pkill -f 'psql -p 5432 -d keyring -qc INSERT'; pg_ctlcluster $PG_VERSION keyring stop -m immediate; wait; rm /tmp/enough
+
+echo "-- where the standby's own checkpoint is"
+says_log() { lib pg_facts "${1:-keyring_standby}" | grep '^log='; }
+fresh; [ "$(says_log)" = log=ok ] && ok "a standby just copied, with no checkpoint of its own yet" || bad "just copied: $(says_log)"
+# Its checkpoint moves while it is read.
+minting; (while [ ! -e /tmp/enough ]; do q 5432 CHECKPOINT; q 5433 CHECKPOINT; done) & said=$(for _ in $(seq 1 25); do says_log; done | sort | uniq -c | xargs); : >/tmp/enough; pkill -f 'psql -p 5432 -d keyring -qc INSERT'; wait; rm /tmp/enough
+[ "$said" = "25 log=ok" ] && ok "one that makes checkpoints all the time, asked 25 times" || bad "one whose checkpoint moves: $said"
+sleep 2; [ "$(says_log)" = log=ok ] && ok "  and idle after that" || bad "idle after checkpoints: $(says_log)"
+# The segment of its checkpoint is not there any more.
+q 5432 'INSERT INTO subject VALUES (9001)'; q 5432 CHECKPOINT; sleep 1; q 5433 CHECKPOINT
+seg=$(q 5433 "SELECT pg_walfile_name(checkpoint_lsn) FROM pg_control_checkpoint()" 2>/dev/null); [ -n "$seg" ] || seg=$(printf '00000001%016X' $((0x$(q 5433 "SELECT split_part(checkpoint_lsn::text, '/', 2) FROM pg_control_checkpoint()") / 16777216)))
+mkdir -p /tmp/gone-wal; mv "$P/keyring_standby/pg_wal/$seg" /tmp/gone-wal/; [ "$(says_log)" = log=unknown ] && ok "with the segment of its checkpoint gone it cannot be told, and is not called lost" || bad "with that segment gone: $(says_log)"; mv "/tmp/gone-wal/$seg" "$P/keyring_standby/pg_wal/"
+[ "$(says_log)" = log=ok ] || bad "the segment back: $(says_log)"
+# One that went on to a new timeline after its checkpoint, without being copied again.
+fresh; q 5432 'INSERT INTO subject VALUES (9002)'; q 5432 CHECKPOINT; pg_ctlcluster $PG_VERSION keyring stop -m fast; pg_ctlcluster $PG_VERSION keyring_standby promote; until_state 5433 'SELECT pg_is_in_recovery()' f; q 5433 "SELECT pg_create_physical_replication_slot('standby1')" >/dev/null
+# shellcheck disable=SC2034 # read by pg_conninfo
+here 'INSERT INTO subject VALUES (9003)' 5433; (. $E/lib.sh; replpass=pw primary_host=127.0.0.1 primary_port=5433; pg_conninfo "$P/keyring"; su postgres -c "touch $P/keyring/standby.signal"; pg_tls keyring_standby); echo "primary_slot_name = 'standby1'" >>$P/keyring/postgresql.auto.conf
+printf 'host replication replicator 127.0.0.1/32 scram-sha-256\n' >>/etc/postgresql/$PG_VERSION/keyring_standby/pg_hba.conf; pg_ctlcluster $PG_VERSION keyring_standby reload; pg_ctlcluster $PG_VERSION keyring start; until_state 5432 'SELECT count(*) FROM subject WHERE id = 9003' 1
+[ "$(lib pg_position $P/keyring 5432 | cut -d' ' -f1)" = 2 ] || bad "the test made no standby that crossed: $(lib pg_position $P/keyring 5432)"
+[ "$(says_log keyring)" = log=ok ] && ok "one that crossed to a new timeline after its checkpoint" || bad "one that crossed: $(says_log keyring)"
+q 5433 CHECKPOINT; sleep 1; q 5432 CHECKPOINT; sleep 1; [ "$(says_log keyring)" = log=ok ] && ok "  and with a checkpoint on that one" || bad "one that crossed, with a checkpoint since: $(says_log keyring)"
 
 echo "-- the time of the last commit, and of the checkpoint"
 # pg_promotable compares the two to know whether the standby's log is whole. Each of these is a
