@@ -190,7 +190,7 @@ forget )
 	[ -e "$KMS_STATE" ] || fail "this vault's KEKs are hex files: destroying them would destroy the vault"
 	hex=$(hex_here)
 	if [ -n "$hex" ]; then
-		mine=$(set_digest) && [ -n "$mine" ] && [ "${2:-}" = "$mine" ] || fail "the copy kept elsewhere is not of the key set as it is here; the hex files stay"
+		mine=$(set_digest) && [ "${#mine}" = 64 ] && [ "${2:-}" = "$mine" ] || fail "the copy kept elsewhere is not of the key set as it is here; the hex files stay"
 		wait_http "$READY" 5 || fail "the vault is not ready"
 		started && check_set || fail "a KEK was not checked; the hex files stay"
 		match || fail "the KEKs in the set are not proved to be the hex ones; the hex files stay"

@@ -355,6 +355,11 @@ if [ -n "$VAULT_ROOT_TOKEN" ]; then
 		vault secrets enable -path=secret -version=2 kv >/dev/null
 	vault auth list -format=json | jq -e '."approle/"' >/dev/null 2>&1 ||
 		vault auth enable approle >/dev/null
+	# A new Vault beside keys in a KMS, on a host that replaces a lost one: with the same marks
+	# as "forget" leaves, so that an install of 1.0.0.103 makes no keys here.
+	if [ -e "$KMS_STATE" ]; then
+		for key in k_index dek; do vault kv metadata put -cas-required=true "secret/tokenization/$key" >/dev/null || fail "$key could not be marked as one that is in a KMS"; done
+	fi
 	# Create, not update, on the keys: the installer can lay a key down where
 	# there is none and never read or replace one. Metadata read is how it
 	# tells which.
@@ -503,7 +508,14 @@ if [ -e "$KMS_STATE" ]; then
 	say "k_index and the DEK are kept in a KMS; the key set stays as it is"
 else
 	for key in k_index dek; do
-		said=$(vault kv metadata get "secret/tokenization/$key" 2>&1) && continue
+		if said=$(vault kv metadata get -format=json "secret/tokenization/$key" 2>&1); then
+			there=$(printf '%s' "$said" | jq '[(.data.versions // {})[] | select(.destroyed | not)] | length') || there=""
+			case $there in
+				"" | *[!0-9]* ) fail "Vault did not say which versions of $key it has, so nothing was changed: $said" ;;
+				0 ) fail "every version of $key in the KV was destroyed, as \"key-custody custody forget\" does when the keys are in a KMS, and $KMS_STATE, which puts custody on them, is missing. Restore it and $CONF/kms (estate.sh restore custody, or your backup). No key was made." ;;
+			esac
+			continue
+		fi
 		case $said in *"No value found"* ) ;; * ) fail "Vault did not say whether it holds $key, so none was made: $said" ;; esac
 		[ ! -e "$CONF/kms/active" ] ||
 			fail "the KV holds no $key, $CONF/kms holds a key set, and $KMS_STATE, which puts custody on it, is missing. Restore it (estate.sh restore custody, or your backup). No key was made."

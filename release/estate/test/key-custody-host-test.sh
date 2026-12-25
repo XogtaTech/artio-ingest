@@ -56,7 +56,15 @@ run custody forget "$(cat /f/out)" && bad "custody: deleted a DEK that is not th
 echo newer >/f/kv/k_index.2; echo dek1 >/f/kv/dek.1; run custody digest
 run custody forget "$(cat /f/out)" && bad "custody: deleted a k_index that is only in the KV" || { [ -e /f/kv/k_index.2 ] && ok "custody: nor is a version that is only there" || bad "custody: k_index.2 is gone"; }
 forgotten custody
-[ -z "$(ls /f/kv)" ] && [ -e /etc/xogta/custody/kms/forgotten ] && ok "custody: forget deletes both keys, and records it" || bad "custody: forget"
+[ -z "$(ls /f/kv)" ] && [ -e /etc/xogta/custody/kms/forgotten ] && ok "custody: forget destroys both keys, and records it" || bad "custody: forget"
+# The two lines of 1.0.0.103's custody role that make keys, as they stand in it.
+rand_hex() { echo ab; }
+vault kv metadata get secret/tokenization/k_index >/dev/null 2>&1 ||
+	vault kv put secret/tokenization/k_index key="$(rand_hex 32)" >/dev/null
+vault kv metadata get secret/tokenization/dek >/dev/null 2>&1 ||
+	vault kv put secret/tokenization/dek key="$(rand_hex 32)" >/dev/null
+[ -z "$(ls /f/kv)" ] && ok "custody: an install of 1.0.0.103 makes no key after it" || bad "custody: 1.0.0.103 made $(ls /f/kv)"
+! vault kv put secret/tokenization/dek key=x >/dev/null 2>&1 && ok "custody: nor would it, had its question failed" || bad "custody: a key was written over a destroyed one"
 [ ! -e /run/xogta/kv-reader ] && ok "custody: the login that read both is gone" || bad "custody: the reader's login stayed"
 
 # What goes to the operator's machine.

@@ -22,7 +22,7 @@
 #   key-custody.sh check    open every key now, and what the running services made of them
 #   key-custody.sh asked    the same, but no more than once in an hour
 #   key-custody.sh forget <digest>   check, compare every key with the KV's, and then
-#                           delete both, all versions, from the KV; <digest> is that of
+#                           destroy every version of both in the KV; <digest> is that of
 #                           the copy kept elsewhere
 #   key-custody.sh identity [previous]   take renewed logins, once they open the keys
 #   key-custody.sh digest   the digest of what a copy must hold
@@ -105,7 +105,7 @@ kv() {
 kv_versions() {
 	meta=$(kv kv metadata get -format=json "secret/tokenization/$1") || return 1
 	case $2 in live ) want='== ""' ;; * ) want='!= ""' ;; esac
-	found=$(printf '%s' "$meta" | jq -r ".data.versions | to_entries[] | select((.value.destroyed | not) and .value.deletion_time $want) | .key") || return 1
+	found=$(printf '%s' "$meta" | jq -r "(.data.versions // {}) | to_entries[] | select((.value.destroyed | not) and .value.deletion_time $want) | .key") || return 1
 	[ -z "$found" ] || printf '%s\n' "$found" | sort -n
 }
 plain_has() {
@@ -314,7 +314,7 @@ rotate )
 back )
 	on_kms
 	if [ -d "$KEYS/active/previous" ]; then set_back; exit 0; fi
-	[ ! -e "$KEYS/forgotten" ] || fail "both keys were deleted from the KV (forget); there is nothing to go back to"
+	[ ! -e "$KEYS/forgotten" ] || fail "both keys were destroyed in the KV (forget); there is nothing to go back to"
 	all_in_set || fail "what the key set holds could not be read, so it cannot be told whether the KV has it all"
 	for key in k_index dek; do
 		live=$(kv_versions "$key" live 2>/dev/null) && [ -n "$live" ] || fail "the KV no longer holds $key; there is nothing to go back to"
@@ -338,8 +338,8 @@ check | asked )
 	check_set ;;
 forget )
 	[ -e "$KMS_STATE" ] || fail "custody's keys are in its Vault's KV: deleting them would destroy the vault"
-	[ ! -e "$KEYS/forgotten" ] || { say "both keys were deleted from the KV before, on $(cat "$KEYS/forgotten")"; exit 0; }
-	mine=$(set_digest) && [ -n "$mine" ] && [ "${2:-}" = "$mine" ] || fail "the copy kept elsewhere is not of the key set as it is here; the KV keeps both"
+	[ ! -e "$KEYS/forgotten" ] || { say "both keys were destroyed in the KV before, on $(cat "$KEYS/forgotten")"; exit 0; }
+	mine=$(set_digest) && [ "${#mine}" = 64 ] && [ "${2:-}" = "$mine" ] || fail "the copy kept elsewhere is not of the key set as it is here; the KV keeps both"
 	wait_http "http://$THIS_BIND_IP:9464/ready" 5 || fail "custody is not ready"
 	started && check_set || fail "a key was not checked; the KV keeps both"
 	INSTALLER=""
@@ -352,20 +352,27 @@ forget )
 		match || fail "the keys in the set are not proved to be the KV's; the KV keeps both"
 		date -u +%Y-%m-%dT%H:%MZ | put_file "$KEYS/forgetting" 0600
 	fi
-	may='path "secret/metadata/tokenization/k_index" { capabilities = ["read", "delete"] }
-path "secret/metadata/tokenization/dek" { capabilities = ["read", "delete"] }'
-	got=$(for_a_moment tok-forget "$may") || fail "could not make a login that may delete the two keys"
+	may='path "secret/metadata/tokenization/k_index" { capabilities = ["read", "create", "update"] }
+path "secret/metadata/tokenization/dek" { capabilities = ["read", "create", "update"] }
+path "secret/destroy/tokenization/k_index" { capabilities = ["update"] }
+path "secret/destroy/tokenization/dek" { capabilities = ["update"] }'
+	got=$(for_a_moment tok-forget "$may") || fail "could not make a login that may destroy the two keys"
 	VAULT_TOKEN=$(printf '%s' "$got" | tail -n 1 | vault write -field=token auth/approle/login role_id="$(printf '%s\n' "$got" | head -n 1)" secret_id=-)
 	export VAULT_TOKEN
+	# Every version goes, and the entry that says there were some stays: an install of 1.0.0.103
+	# takes a KV without it for a new vault, and makes keys that would give known cards a second
+	# token. It writes without naming a version, too, which cas-required makes Vault refuse.
 	for key in k_index dek; do
-		vault kv metadata delete "secret/tokenization/$key" >/dev/null
-		said=$(vault kv metadata get "secret/tokenization/$key" 2>&1) && fail "$key is still in the KV"
-		case $said in *"No value found"* ) ;; * ) fail "Vault does not say whether $key is gone: $said. Run this again" ;; esac
+		vault kv metadata put -cas-required=true "secret/tokenization/$key" >/dev/null || fail "$key could not be marked in the KV; nothing of it was destroyed. Run this again"
+		live=$(kv_versions "$key" live) || fail "could not read the versions of $key from the KV"
+		if [ -n "$live" ]; then vault kv destroy -versions="$(printf '%s\n' "$live" | paste -sd, -)" "secret/tokenization/$key" >/dev/null || fail "$key was not destroyed in the KV. Run this again"; fi
+		live=$(kv_versions "$key" live) && soft=$(kv_versions "$key" soft-deleted) || fail "Vault does not say whether $key is gone. Run this again"
+		[ -z "$live$soft" ] || fail "$key v$(printf '%s ' $live $soft)is still in the KV. Run this again"
 	done
 	vault token revoke -self >/dev/null 2>&1 || true
-	key_set forgotten 2>/dev/null || fail "both keys are deleted, and it was not recorded. Run this again"
+	key_set forgotten 2>/dev/null || fail "both keys are destroyed, and it was not recorded. Run this again"
 	rm -f "$KEYS/forgetting"
-	say "k_index and the DEK, every version, are deleted from this host's Vault"
+	say "k_index and the DEK, every version, are destroyed in this host's Vault. Their empty entries stay, so that no install takes it for a new one"
 	warn "every snapshot of /var/lib/vault still holds them, for whoever has the unseal key. Destroy those, or rotate both keys" ;;
 identity )
 	on_kms

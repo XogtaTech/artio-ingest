@@ -61,11 +61,16 @@ cat >$S/vault <<'X'
 for a in "$@"; do last=$a; done
 key=${last##*/}
 case "$*" in
-	*"metadata get -format=json"* )
-		cd /f/kv; ls "$key".* >/dev/null 2>&1 || { echo "No value found" >&2; exit 2; }
-		ls "$key".* | sed 's/.*\.//' | jq -Rs '{data: {versions: (split("\n") | map(select(. != "") | {(.): {deletion_time: "", destroyed: false}}) | add)}}' ;;
-	*"metadata get"* ) ls /f/kv/"$key".* 2>/dev/null || { echo "No value found at $last"; exit 2; } ;;
-	*"metadata delete"* ) rm -f /f/kv/"${key:?}".* ;;
+	*"metadata get"* )
+		[ -e "/f/kv-gone/$key" ] || ls /f/kv/"$key".* >/dev/null 2>&1 || { echo "No value found at $last" >&2; exit 2; }
+		{ (cd /f/kv && ls | grep "^$key\.") | sed 's/.*\.\(.*\)/\1 false/'; cat "/f/kv-gone/$key" 2>/dev/null; } |
+			jq -Rs '{data: {versions: (split("\n") | map(select(. != "") | split(" ") | {(.[0]): {deletion_time: "", destroyed: (.[1] == "true")}}) | add)}}' ;;
+	*"metadata put"* ) mkdir -p /f/kv-gone; touch "/f/kv-gone/$key" ;;
+	*"kv destroy"* )
+		for a in "$@"; do case $a in -versions=* ) for n in $(printf %s "${a#*=}" | tr , ' '); do rm "/f/kv/${key:?}.${n:?}"; echo "$n true" >>"/f/kv-gone/$key"; done ;; esac; done ;;
+	*"kv put"* ) for a in "$@"; do case $a in secret/* ) key=${a##*/} ;; esac; done
+		[ ! -e "/f/kv-gone/$key" ] || { echo "check-and-set parameter required for this call" >&2; exit 2; }
+		echo new >"/f/kv/$key.1" ;;
 	* ) [ -t 0 ] || cat >/dev/null 2>&1; echo t ;;
 esac
 X
@@ -183,7 +188,7 @@ on() { sh "/opt/xogta/$1/current/role/key-custody.sh" kms current; }
 restarted() { [ -s /f/restarts ]; }
 fresh() { # both vaults on files
 	rm -rf /etc/xogta/keyring/kms /etc/xogta/custody/kms
-	rm -f /etc/xogta/keyring-kms.env* /etc/xogta/custody-kms.env* /etc/xogta/key-custody-* /f/down-* /f/may-not-wrap-* /f/needed /f/dek-in-use /f/kv/*
+	rm -f /etc/xogta/keyring-kms.env* /etc/xogta/custody-kms.env* /etc/xogta/key-custody-* /f/down-* /f/may-not-wrap-* /f/needed /f/dek-in-use /f/kv/*; rm -rf /f/kv-gone
 	echo yes >/f/comes-up; echo 200 >/f/ready
 	echo index1 >/f/kv/k_index.1; echo dek1 >/f/kv/dek.1
 	K=/etc/xogta/keyring

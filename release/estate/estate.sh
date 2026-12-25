@@ -3451,9 +3451,7 @@ standby_has_the_rows() {
 		* ) warn "$vault: $A_NAME/$A_CL is $pside and $B_NAME/$B_CL is $sside: there is no standby to check"; return 1 ;;
 	esac
 	for _ in 1 2 3 4 5; do
-		one=$(promote_on "$A_PUB" ACT=fingerprint CL="$A_CL" PORT="$A_PORT" DB="$DB") || true
-		two=$(promote_on "$B_PUB" ACT=fingerprint CL="$B_CL" PORT="$B_PORT" DB="$DB") || true
-		if [ -n "$one" ] && [ "$one" = "$two" ]; then
+		if one=$(ask_side A ACT=fingerprint DB="$DB") && two=$(ask_side B ACT=fingerprint DB="$DB") && is_hex 32 "$one" && [ "$one" = "$two" ]; then
 			say "  standby: the same vault id and the same wrapped rows as the primary"
 			return 0
 		fi
@@ -3462,6 +3460,10 @@ standby_has_the_rows() {
 	warn "$vault: the standby does not hold what the primary's keys were checked by"
 	return 1
 }
+
+# is_hex <digits> <text>: whether that is what it is. Two texts that are the same show
+# something only when they are what was asked for: two errors, and nothing twice, are alike.
+is_hex() { case $2 in *[!0-9a-f]* | "" ) return 1 ;; esac; [ "${#2}" = "$1" ]; }
 
 # in_order: a restart of the services is safe to ask for: the pair is as pair_state wants it.
 in_order() {
@@ -3520,7 +3522,7 @@ as_installer() { # the installer's AppRole of custody's Vault, as key-custody.sh
 # vault, and one that differs is kept beside the new one, by the time it was put aside.
 keep_copy() {
 	copy="$STATE/$A_NAME/copy-$vault"
-	id=$(vault_says id) && [ -n "$id" ] || fail "$vault: $A_NAME does not say which vault it is; no copy was made, and the one in $copy stays"
+	id=$(vault_says id) && is_hex 32 "$(printf '%s' "$id" | tr -d '-')" || fail "$vault: $A_NAME does not say which vault it is; no copy was made, and the one in $copy stays"
 	if [ -d "$copy" ] && [ "$(cat "$copy/vault-id" 2>/dev/null)" != "$id" ]; then
 		fail "$vault: $copy is of vault $(cat "$copy/vault-id" 2>/dev/null || echo "(it does not say)"), and $A_NAME holds vault $id. Nothing was replaced: it may be the only copy of that vault's keys. If you no longer need them, move the directory away"
 	fi
@@ -3720,7 +3722,8 @@ cmd_key_custody() {
 		# From here on the key set is the only form of the keys, so it is in two places
 		# first, and the vault host compares its own with this copy.
 		keep_copy
-		printf '%s\n' "$ids" | recorded "forget: the files on $A_NAME are destroyed, $now keeps the keys" "forget $(copy_digest)" ||
+		copied=$(copy_digest) && is_hex 64 "$copied" || fail "$vault: the copy in $copy could not be read; the old copies stay"
+		printf '%s\n' "$ids" | recorded "forget: the files on $A_NAME are destroyed, $now keeps the keys" "forget $copied" ||
 			fail "$vault: the old copies were not all destroyed"
 		keep_copy ;; # that they were is a part of it
 	request | request-retire )
