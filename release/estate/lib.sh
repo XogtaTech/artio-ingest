@@ -779,7 +779,7 @@ vault_opens() {
 # this vault left of its database.
 pg_begin_again() {
 	[ -e "/etc/xogta/opening-$1" ] || return 0
-	pg_lsclusters -h | awk '{ print $2 }' | grep -qx "$1" || [ -e "/etc/postgresql/$PG_VERSION/$1" ] || return 0
+	[ -e "/etc/postgresql/$PG_VERSION/$1" ] || [ -e "/var/lib/postgresql/$PG_VERSION/$1" ] || [ -e "$(pg_place "$1")" ] || [ -e "$(pg_place "$1").moving" ] || return 0
 	if pg_facts "$1" | grep -qx kind=primary; then
 		case $1 in keyring ) set -- "$1" "$2" keyring subject retained_copy ;; * ) set -- "$1" "$2" tokenization vault pan_index ;; esac
 		# One that cannot be asked does not start, and nobody was ever answered from it.
@@ -787,9 +787,8 @@ pg_begin_again() {
 	fi
 	say "an earlier install stopped before $1 was opened; its database is begun again"
 	pg_ctlcluster "$PG_VERSION" "$1" stop -m immediate >/dev/null 2>&1 || true
-	bg_data=$(pg_data_of "$1")
 	pg_dropcluster "$PG_VERSION" "$1" >/dev/null 2>&1 || true
-	rm -rf "/var/lib/postgresql/${PG_VERSION:?}/$1" "/etc/postgresql/${PG_VERSION:?}/$1" "$(pg_place "$1")" "$(pg_place "$1").moving" "${bg_data:-/nonexistent}"
+	rm -rf "/var/lib/postgresql/${PG_VERSION:?}/$1" "/etc/postgresql/${PG_VERSION:?}/$1" "$(pg_place "$1")" "$(pg_place "$1").moving"
 }
 
 # given_up <how long>: sleeps, and ends this role when estate.sh says that the role it

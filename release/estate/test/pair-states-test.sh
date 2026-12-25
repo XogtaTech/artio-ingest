@@ -4,10 +4,14 @@
 # refusal changes nothing, and that what they print is run to its end.
 #
 #   release/estate/test/pair-states-test.sh [<state>...]
+#   PART=1/4 release/estate/test/pair-states-test.sh      a quarter of them, for CI
 #
 # Needs Docker. It works in the box of vault-data-test.sh.
 set -eu
 HERE=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
+if [ -n "${PART:-}" ]; then
+	set -- $(grep -v '^#' "$HERE/pair-states.txt" | cut -d'|' -f1 | awk -v k="${PART%/*}" -v n="${PART#*/}" 'NR % n == k % n')
+fi
 box=$(docker run -d --init ubuntu:24.04 sleep 7200)
 trap 'docker rm -f -v "$box" >/dev/null' EXIT
 docker cp -q "$HERE/.." "$box:/estate"

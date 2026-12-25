@@ -29,7 +29,7 @@ pg_ctlcluster $PG_VERSION keyring_standby stop -m fast; copy keyring_standby.sta
 copy keyring_standby.stale-20260101T000003Z keyring_standby.stale-20260101T000002Z; mv $P/keyring_standby.stale-20260101T000003Z/pg_wal /tmp/gone; mkdir $P/keyring_standby.stale-20260101T000003Z/pg_wal; chown postgres $P/keyring_standby.stale-20260101T000003Z/pg_wal
 pg_createcluster $PG_VERSION elsewhere -p 5999 >/dev/null; mv $D/elsewhere $P/keyring.stale-20260101T000004Z; rm -rf /etc/postgresql/$PG_VERSION/elsewhere
 copy keyring_standby.stale-20260101T000005Z keyring_standby.stale-20260101T000002Z; mkdir -p /srv/pg/other; ln -s /srv/pg/other $P/keyring_standby.stale-20260101T000005Z/pg_tblspc/16999
-estate verify; n=$(grep -c "An erasure is not complete while this copy exists" /tmp/out); [ "$n" = 5 ] && ok "verify lists each copy, and what it means for an erasure" || bad "verify lists $n copies of 5"
+estate verify; n=$(sed -n 's/^ *copy  *[^:]*:\([^,]*\),.* An erasure is not complete while this copy exists.*/\1/p' /tmp/out | sort -u | grep -c .); [ "$n" = 5 ] && ok "verify lists each copy, and what it means for an erasure" || bad "verify lists $n copies of 5"
 estate discard-copies keyring
 [ "$(copies)" = "$P/keyring.stale-20260101T000001Z $P/keyring.stale-20260101T000004Z $P/keyring_standby.stale-20260101T000003Z $P/keyring_standby.stale-20260101T000005Z" ] && ok "discard-copies takes the one that holds nothing, and no other" || bad "discard-copies left $(copies)"
 grep -q "not shut down cleanly" /tmp/out && grep -q "of another database" /tmp/out && ok "and says why each of the others stays" || bad "why the others stay"

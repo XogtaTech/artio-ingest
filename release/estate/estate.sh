@@ -2392,7 +2392,7 @@ promote_sides() {
 # or, in small letters, one of its facts (pg_facts in lib.sh).
 of() {
 	case $1$2 in
-		A[A-Z]* | B[A-Z]* ) eval "printf '%s\n' \"\$$1_$2\"" ;;
+		ANAME | APUB | ACL | APORT | APEER | BNAME | BPUB | BCL | BPORT | BPEER ) eval "printf '%s\n' \"\$$1_$2\"" ;;
 		A* ) printf '%s\n' "$A_FACTS" | sed -n "s/^$2=//p" | tail -n 1 ;;
 		B* ) printf '%s\n' "$B_FACTS" | sed -n "s/^$2=//p" | tail -n 1 ;;
 	esac
@@ -2539,6 +2539,10 @@ pair_state() {
 #   LOOK    yes when a person has to act by hand: verify fails, and nothing is touched
 pair_decides() {
 	V="" CAN="" SAY="" WAY="" LOOK=no
+	# Before anything is made of its files: whatever they are, nobody is in them.
+	if [ "$(of A opened)" = no ] && { [ "$B_IS" = none ] || [ "$B_IS" = standby ] || [ "$B_IS" = damaged ]; }; then
+		CAN=new SAY="an install stopped before this vault was opened, so nobody was taken into it" WAY="Run estate.sh install, which begins it again"; return
+	fi
 	for d_s in A B; do
 		case $(of $d_s kind) in
 			away | unclear )
@@ -2552,9 +2556,6 @@ pair_decides() {
 		none/none ) CAN=new SAY="there is no vault yet"; return ;;
 		unreachable/unreachable ) LOOK=yes SAY="neither $A_NAME nor $B_NAME answers" WAY="Bring them up"; return ;;
 	esac
-	if [ "$(of A opened)" = no ] && { [ "$B_IS" = none ] || [ "$B_IS" = standby ] || [ "$B_IS" = damaged ]; }; then
-		CAN=new SAY="an install stopped before this vault was opened, so nobody was taken into it" WAY="Run estate.sh install, which begins it again"; return
-	fi
 	for d_s in A B; do
 		d_o=$(other $d_s)
 		d_is=$(of $d_s kind) d_ot=$(of $d_o kind)

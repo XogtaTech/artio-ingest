@@ -465,12 +465,11 @@ jobs:
       # Either side of a vault's pair may be the primary, on unequal machines.
       - name: a standby's settings do not follow the host's cores
         run: release/estate/test/pg-pair-settings-test.sh
-      # A failover that stopped part-way is finished by running it again.
-      - name: an interrupted promote is finished, not refused or reversed
-        run: release/estate/test/promote-resume-test.sh
       # A power cut must not leave an empty key or certificate.
       - name: what a vault host needs is written so that a power cut leaves it whole
         run: release/estate/test/safe-writes-test.sh
+      - name: custody's units name the key versions in use
+        run: release/estate/test/custody-key-versions-test.sh
       # Real clusters and a real Vault: what an install may not replace.
       - name: an install keeps a promoted database, a lost host's standby and the keys
         run: release/estate/test/vault-data-test.sh
@@ -549,6 +548,26 @@ jobs:
   # Cloudera floor's own old releases) never reach a release archive: both
   # packagers run ci/no-test-jars.sh on what they build, and this proves the
   # check refuses them and that both packagers still call it.
+  # Every state of a vault's two sides, made with real clusters, and in each what
+  # install, promote and rejoin do and print. In four parts, as it takes half an hour.
+  estate-pair-states:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    name: a vault's two sides, every state (${{ matrix.part }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        part: ["1/4", "2/4", "3/4", "4/4"]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: release/estate/test/pair-states-test.sh
+        env:
+          PART: ${{ matrix.part }}
+
   no-test-jars:
     needs: changes
     if: needs.changes.outputs.code == 'true'
@@ -792,7 +811,7 @@ jobs:
   # change was Markdown alone (code=false). Cancelled or failed always fails.
   ci-required:
     name: ci-required
-    needs: [changes, go-module, kafka-broker, cdp-compat, kafka-cdp, ship-s3, kerberos-cdp, contract-secrets, bus-renew, run-job, estate-pinned-downloads, no-test-jars, release-channel, manifest-chain, extract-postgres, one-version, artio-ingest-api, artio-ingest-ui, windows]
+    needs: [changes, go-module, kafka-broker, cdp-compat, kafka-cdp, ship-s3, kerberos-cdp, contract-secrets, bus-renew, run-job, estate-pinned-downloads, estate-pair-states, no-test-jars, release-channel, manifest-chain, extract-postgres, one-version, artio-ingest-api, artio-ingest-ui, windows]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5

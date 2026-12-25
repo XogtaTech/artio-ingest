@@ -41,8 +41,19 @@ lib.sh: /etc/prometheus/prometheus.yml
 lib.sh: /usr/local/bin/prom
 lib.sh: /etc/grafana/
 lib.sh: ln -sfn "$new" "$old"
+lib.sh: ln -sfn "$place" "$data"
+lib.sh: ln -s "$ws_f" "$ws_dir/
+lib.sh: >/tmp/dpkg.log
+lib.sh: cp -a "$old" "$new.moving"
+lib.sh: mv -T "$new.moving" "$new"
+lib.sh: mv -T "$old" "$old.moved"
+lib.sh: mv -T "$clone" "$place"
+lib.sh: mv -T "$place" "$place.stale-
+lib.sh: mv -T "$sa_data" "$sa_data.stale-
+lib.sh: mv -T "$1" "$rc_to"
+lib.sh: "$1/$FORK_KEPT/
+lib.sh: >>"$ta_all"
 lib.sh: mv "$new" "$stale"
-lib.sh: mv "$old" "$new"
 lib.sh: mv -fT "$po_new" "$po_to"
 lib.sh: "$@" >"$po_new"
 lib.sh: /sys/kernel/mm/transparent_hugepage/
@@ -51,12 +62,14 @@ custody: /etc/apt/sources.list.d/hashicorp.list
 custody: estate-state/<host>/vault-operator.env
 custody: >"$OPEN_HCL"
 custody: >"$OPENED"
-promote: $FILE.new
 lib.sh: /etc/grafana/grafana.ini
+lib.sh: 10-xogta-quiet.conf
+lib.sh: /security.toml
+lib.sh: cat >"$2" <<EOF
 X
 # A daemon's own setting that is made again, a package list, a password file that lives
-# for one command, a kernel switch, a word in a message, a scrape configuration on the control host, and directories that are
-# moved whole and synced before the clone's mark goes.
+# for one command, a kernel switch, a word in a message, a scrape configuration on the control host, the object store's settings on the target, and directories that are
+# moved whole, and synced before they get their name.
 scan() { # scan <name> <file>; /run is memory
 	sed -e 's/^[[:space:]]*#.*//' "$2" | grep -nE '(^|[^0-9&>])>>? *"?(\$|/)|(^|[;&|[:space:]])(cp|mv|tee|ln) |install -[om]|sed -i' |
 		grep -vE '> *"?/(dev/null|run/)|install -d' | while IFS= read -r l; do
