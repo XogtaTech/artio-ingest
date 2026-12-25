@@ -2464,27 +2464,39 @@ other() { if [ "$1" = A ]; then echo B; else echo A; fi; }
 side() { s_=$1; shift; promote_on "$(of "$s_" PUB)" CL="$(of "$s_" CL)" PORT="$(of "$s_" PORT)" "$@"; }
 ask_side() { side "$@" QUICK=yes 2>/dev/null; }
 
+# tool <command>: one of this machine's own, whose failure must not read as an answer: that
+# two logs differ, for one. It says so itself. In a pipe its status is lost, so it leaves a
+# note, and all_ran ends this when there is one.
+tool() {
+	"$@" && return 0
+	[ -e "$STATE/.tool-failed" ] || not_compared "$1 failed on this machine (above)" >&2
+	: >"$STATE/.tool-failed"
+	return 1
+}
+all_ran() { [ ! -e "$STATE/.tool-failed" ] || { rm -f "$STATE/.tool-failed"; exit 1; }; }
+not_compared() { echo "error: $vault: the logs of the two sides could not be compared: $1. That says nothing about them, and nothing more was done. If this goes on, it is a fault of estate.sh or of a connection, and nothing to decide between two hosts"; }
+no_comparison() { not_compared "$1" >&2; exit 1; }
 # later <position> <position>: the further one, as in lib.sh.
 later() {
-	printf '%s %s\n' "$1" "$2" | awk '{ split($1, a, "/"); split($2, b, "/")
+	printf '%s %s\n' "$1" "$2" | tool awk '{ split($1, a, "/"); split($2, b, "/")
 		x = sprintf("%8s%8s", a[1], a[2]); y = sprintf("%8s%8s", b[1], b[2]); gsub(" ", "0", x); gsub(" ", "0", y); print (x >= y) ? $1 : $2 }'
 }
 # left <history> <timeline>: where that history left that timeline.
 left() { printf '%s\n' "$1" | tr ',' '\n' | sed -n "s/^$2@//p"; }
 
 # number <position>: a WAL position, 0/3000148, as a number.
-number() { printf '%s\n' "$1" | awk "$HEX"'{ print pos($1) }'; }
+number() { printf '%s\n' "$1" | tool awk "$HEX"'{ print pos($1) }'; }
 HEX='function hex(h, i, n) { n = 0; h = toupper(h); for (i = 1; i <= length(h); i++) n = n * 16 + index("0123456789ABCDEF", substr(h, i, 1)) - 1; return n }
 	function pos(p, a) { split(p, a, "/"); return sprintf("%.0f", hex(a[1]) * 4294967296 + hex(a[2])) }
 	'
 # last_before <number>: of positions, one to a line, the last that is not after it.
-last_before() { awk -v to="$1" "$HEX"'$1 ~ /^[0-9A-F]+\/[0-9A-F]+$/ && pos($1) + 0 <= to + 0 { at = $1 } END { print at }'; }
+last_before() { tool awk -v to="$1" "$HEX"'$1 ~ /^[0-9A-F]+\/[0-9A-F]+$/ && pos($1) + 0 <= to + 0 { at = $1 } END { print at }'; }
 # differs_at <offset> <length> <size>: the first piece of that size in which segment c_s of
 # the two sides differs, counted from the offset.
 differs_at() {
 	c_tmp=$(mktemp)
 	$A_ASK ACT=pieces TL="$c_tl" SEGMENT="$c_s" OFFSET="$1" LENGTH="$2" SIZE="$3" >"$c_tmp" || true
-	$B_ASK ACT=pieces TL="$c_tl" SEGMENT="$c_s" OFFSET="$1" LENGTH="$2" SIZE="$3" | awk 'NR == FNR { a[NR] = $0; next } a[FNR] != $0 { print FNR - 1; exit }' "$c_tmp" -
+	$B_ASK ACT=pieces TL="$c_tl" SEGMENT="$c_s" OFFSET="$1" LENGTH="$2" SIZE="$3" | tool awk 'NR == FNR { a[NR] = $0; next } a[FNR] != $0 { print FNR - 1; exit }' "$c_tmp" -
 	rm -f "$c_tmp"
 }
 
@@ -2495,6 +2507,7 @@ differs_at() {
 #   A_TAIL   what those commits are (pg_tail in lib.sh), and B_TAIL
 # X_ASK is how to ask a side: ask_side A, or something else that takes ACT= (a copy).
 compare() {
+	rm -f "$STATE/.tool-failed"
 	SAME=unknown A_MORE=unknown B_MORE=unknown FORKED="" A_TAIL="" B_TAIL=""
 	c_atl=$(of A tl) c_btl=$(of B tl) c_from=$(of A end)
 	if [ "$c_atl" = "$c_btl" ]; then c_tl=$c_atl c_bto=$(of B end)
@@ -2503,37 +2516,38 @@ compare() {
 	else return 0; fi # two promotions of one past: neither has the other's
 	c_at=$c_from; [ "$(later "$c_from" "$c_bto")" != "$c_from" ] || c_at=$c_bto
 	for c_n in 2 32; do
-		c_a=$($A_ASK ACT=sums TL="$c_tl" AT="$c_at" COUNT="$c_n") && c_b=$($B_ASK ACT=sums TL="$c_tl" AT="$c_at" COUNT="$c_n") || return 0
+		c_a=$($A_ASK ACT=sums TL="$c_tl" AT="$c_at" COUNT="$c_n") && c_b=$($B_ASK ACT=sums TL="$c_tl" AT="$c_at" COUNT="$c_n") || no_comparison "a host did not answer"
 		case $c_a$c_b in *mark* ) break ;; esac
 	done
 	# Those that both have, in one row up to the last.
 	c_both=$({ printf '%s\n' "$c_a" | sed 's/^/a /'; printf '%s\n' "$c_b" | sed 's/^/b /'; } |
-		awk '$2 == "mark" { next } $1 == "a" { a[$2] = $3 } $1 == "b" && ($2 in a) { print $2, (a[$2] == $3) ? "same" : "differs" }' | sort -n)
+		tool awk '$2 == "mark" { next } $1 == "a" { a[$2] = $3 } $1 == "b" && ($2 in a) { print $2, (a[$2] == $3) ? "same" : "differs" }' | sort -n)
 	case $c_a in *mark* ) c_mark=yes ;; * ) case $c_b in *mark* ) c_mark=yes ;; * ) c_mark=no ;; esac ;; esac
 	c_size=$(of A seg); c_want=$((($(number "$c_at") - 1) / c_size))
 	c_least=$((c_want - 1)); [ "$c_least" -ge 1 ] || c_least=1
-	for c_s in $(seq "$c_least" "$c_want"); do printf '%s\n' "$c_both" | grep -q "^$c_s " || return 0; done
+	for c_s in $(seq "$c_least" "$c_want"); do printf '%s\n' "$c_both" | grep -q "^$c_s " || { all_ran; return 0; }; done
 	case $c_both in
 		*differs* )
 			SAME=no
 			# Back to a segment that is the same, and in the next one to the first record that is not.
-			c_a=$($A_ASK ACT=sums TL="$c_tl" AT="$c_at" COUNT=256) && c_b=$($B_ASK ACT=sums TL="$c_tl" AT="$c_at" COUNT=256) || return 0
+			c_a=$($A_ASK ACT=sums TL="$c_tl" AT="$c_at" COUNT=256) && c_b=$($B_ASK ACT=sums TL="$c_tl" AT="$c_at" COUNT=256) || no_comparison "a host did not answer"
 			c_s=$({ printf '%s\n' "$c_a" | sed 's/^/a /'; printf '%s\n' "$c_b" | sed 's/^/b /'; } |
-				awk '$2 == "mark" { next } $1 == "a" { a[$2] = $3 } $1 == "b" && ($2 in a) { print $2, a[$2] == $3 }' | sort -rn | awk '$2 == 1 { print last; exit } { last = $1 + 0 }')
-			[ -n "$c_s" ] || return 0
+				tool awk '$2 == "mark" { next } $1 == "a" { a[$2] = $3 } $1 == "b" && ($2 in a) { print $2, (a[$2] == $3) }' | sort -rn | tool awk '$2 == 1 { print last; exit } { last = $1 + 0 }')
+			[ -n "$c_s" ] || { all_ran; return 0; }
 			# In it, to the first page that is not, and there to the first eight bytes: a record
 			# begins on eight, and two with different rows in them can look the same in a list.
 			c_len=$c_size; [ "$c_s" != "$c_want" ] || c_len=$(($(number "$c_at") - c_want * c_size))
-			c_page=$(differs_at 0 "$c_len" 8192); [ -n "$c_page" ] || return 0
-			c_byte=$(differs_at $((c_page * 8192)) 8192 8); [ -n "$c_byte" ] || return 0
+			c_page=$(differs_at 0 "$c_len" 8192); [ -n "$c_page" ] || { all_ran; return 0; }
+			c_byte=$(differs_at $((c_page * 8192)) 8192 8); [ -n "$c_byte" ] || { all_ran; return 0; }
 			c_at=$($A_ASK ACT=list TL="$c_tl" SEGMENT="$c_s" | last_before $((c_s * c_size + c_page * 8192 + c_byte * 8)))
-			[ -n "$c_at" ] || return 0 ;;
-		* ) [ "$c_mark" = yes ] || return 0; SAME=yes ;;
+			[ -n "$c_at" ] || { all_ran; return 0; } ;;
+		* ) [ "$c_mark" = yes ] || { all_ran; return 0; }; SAME=yes ;;
 	esac
-	A_TAIL=$($A_ASK ACT=tail TL="$c_tl" AT="$c_at" UPTO="$(of A end)") || A_TAIL=""
-	B_TAIL=$($B_ASK ACT=tail TL="$c_tl" AT="$c_at" UPTO="$(of B end)") || B_TAIL=""
+	A_TAIL=$($A_ASK ACT=tail TL="$c_tl" AT="$c_at" UPTO="$(of A end)") || no_comparison "a host did not answer"
+	B_TAIL=$($B_ASK ACT=tail TL="$c_tl" AT="$c_at" UPTO="$(of B end)") || no_comparison "a host did not answer"
 	A_MORE=$(printf '%s\n' "$A_TAIL" | sed -n 's/^commits=//p'); A_MORE=${A_MORE:-unknown}
 	B_MORE=$(printf '%s\n' "$B_TAIL" | sed -n 's/^commits=//p'); B_MORE=${B_MORE:-unknown}
+	all_ran
 }
 
 # holds <A|B>: what that side has that the other lacks, in words.
@@ -2589,6 +2603,7 @@ pair_state() {
 	elif [ "${dsn##*:}" = "$A_PORT" ]; then USED=A
 	elif [ "${dsn##*:}" = "$B_PORT" ]; then USED=B; fi
 	pair_decides
+	all_ran
 }
 
 # pair_decides: whose vault it is, and what may be done. test/pair-states.txt has a line for
@@ -2919,7 +2934,7 @@ copies_after() {
 			*.removing-* ) ca_why=nothing ;; # it was shown, and its removal cut short
 			*.kept-* ) continue ;;
 			* ) [ "$(printf '%s\n%s\n' "$1" "$ca_at" | sort | head -n 1)" = "$1" ] || continue # of an earlier run
-				ca_why=$(copy_holds "$ca_s" "$ca_d") ;;
+				ca_why=$(copy_holds "$ca_s" "$ca_d") || ca_why="it could not be compared" ;;
 		esac
 		if [ "$ca_why" = nothing ]; then
 			audit "$vault: removing $ca_d on $(of "$ca_s" NAME): $(at "$N") has all that is in it"
@@ -2949,7 +2964,7 @@ cmd_discard_copies() {
 	while read -r dc_s dc_d dc_size dc_date <&3; do
 		[ -n "${dc_d:-}" ] || continue
 		dc_named=no; for dc_a in "$@"; do [ "$dc_a" != "$dc_d" ] || dc_named=yes; done
-		dc_why=$(copy_holds "$dc_s" "$dc_d")
+		dc_why=$(copy_holds "$dc_s" "$dc_d") || dc_why="it could not be compared"
 		# What a person set aside goes when a person names it.
 		case $dc_d in *.kept-* ) [ "$dc_named" = yes ] || dc_why="it was set aside by hand" ;; esac
 		if [ "$dc_why" = nothing ] || [ "$dc_named" = yes ]; then

@@ -28,4 +28,4 @@ free=$(docker exec "$box" df -Pk / | awk 'NR == 2 { print int($4 / 1048576) }')
 [ "$free" -ge 4 ] || { echo "Docker has $free GB free; this needs 4"; exit 1; }
 docker cp -q "$HERE/.." "$box:/estate"
 docker cp -q "$HERE" "$box:/test"
-docker exec -e ONLY_STATES="$*" "$box" sh /test/pair-states-box.sh
+docker exec -e ONLY_STATES="$*" -e BWK_AWK="${BWK_AWK:-}" "$box" sh /test/pair-states-box.sh

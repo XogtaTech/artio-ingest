@@ -43,7 +43,7 @@ cat >$B/ssh <<'X'
 #!/bin/sh
 for a in "$@"; do last=$a; case $a in root@*) h=${a#root@} ;; esac; done
 [ "$h" != "$(cat /tmp/unreachable 2>/dev/null)" ] || exit 255
-FAKE_HOST=$h; export FAKE_HOST
+FAKE_HOST=$h PATH=${PATH#/operator:}; export FAKE_HOST PATH
 case $last in *WANT=*) cat >/dev/null; echo ok; exit ;; esac # verify's look at the secrets, which both hosts share here
 exec sh -c "$last"
 X
@@ -83,7 +83,9 @@ X
 chmod +x $B/*
 q() { su postgres -c "psql -p $1 -d keyring -qtAc \"$2\"" 2>/dev/null; }
 rows() { q "$1" 'SELECT count(*) FROM subject' || true; }
-estate() { : >/tmp/installed; (cd /work && sh $E/estate.sh "$@") >/tmp/out 2>&1; }
+# BWK_AWK=yes: the operator's side with the awk that macOS has. The hosts keep theirs.
+if [ -n "${BWK_AWK:-}" ]; then apt-get install -yq --no-install-recommends original-awk >/dev/null 2>&1; mkdir -p /operator; ln -sf "$(command -v original-awk)" /operator/awk; /operator/awk 'BEGIN { exit 0 }' || exit 1; fi
+estate() { : >/tmp/installed; (cd /work && PATH="${BWK_AWK:+/operator:}$PATH" sh $E/estate.sh "$@") >/tmp/out 2>&1; }
 ok() { echo "ok   $1"; }
 bad() { echo "FAIL $1"; tail -n 8 /tmp/out | sed 's/^/     /'; fails=$((fails + 1)); }
 must() { "$@" || { bad "$*"; exit 1; }; }

@@ -468,6 +468,13 @@ jobs:
       # A power cut must not leave an empty key or certificate.
       - name: what a vault host needs is written so that a power cut leaves it whole
         run: release/estate/test/safe-writes-test.sh
+      - name: what estate.sh makes of two sides' logs, also with macOS's awk
+        run: |
+          release/estate/test/compare-test.sh
+          sudo apt-get install -yq original-awk >/dev/null
+          mkdir -p "$RUNNER_TEMP/awk" && ln -s "$(command -v original-awk)" "$RUNNER_TEMP/awk/awk"
+          PATH="$RUNNER_TEMP/awk:$PATH" release/estate/test/compare-test.sh
+          PATH="$RUNNER_TEMP/awk:$PATH" release/estate/test/pair-check-test.sh
       - name: custody's units name the key versions in use
         run: release/estate/test/custody-key-versions-test.sh
       # Real clusters and a real Vault: what an install may not replace.
@@ -580,9 +587,30 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: release/estate/test/pair-states-test.sh order older_image older_image_standby_stopped older_image_standby_paused older_image_cut_off standby_log_ahead primary_stopped primary_crashed
+      - run: release/estate/test/pair-states-test.sh order older_image older_image_standby_stopped older_image_standby_paused older_image_cut_off older_image_used standby_log_ahead primary_stopped primary_crashed
         env:
           SYSTEMD: "yes"
+          # And the operator's side with the awk that macOS has.
+          BWK_AWK: "yes"
+
+  # estate.sh runs on the operator's machine, which is often a Mac: another sh, awk, sed and
+  # date than Linux's. Every estate test that needs no container.
+  estate-on-macos:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    name: the operator's side, on macOS
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: |
+          awk --version; /bin/sh --version | head -n 1
+          for t in compare pair-check custody-key-versions safe-writes secrets-off-argv until-ready \
+            bucket-ready agent-estate alerts custody-principals pinned-downloads units-ready outbound; do
+            echo "::group::$t"; /bin/sh "release/estate/test/$t-test.sh"; echo "::endgroup::"
+          done
 
   no-test-jars:
     needs: changes
@@ -827,7 +855,7 @@ jobs:
   # change was Markdown alone (code=false). Cancelled or failed always fails.
   ci-required:
     name: ci-required
-    needs: [changes, go-module, kafka-broker, cdp-compat, kafka-cdp, ship-s3, kerberos-cdp, contract-secrets, bus-renew, run-job, estate-pinned-downloads, estate-pair-states, estate-pair-systemd, no-test-jars, release-channel, manifest-chain, extract-postgres, one-version, artio-ingest-api, artio-ingest-ui, windows]
+    needs: [changes, go-module, kafka-broker, cdp-compat, kafka-cdp, ship-s3, kerberos-cdp, contract-secrets, bus-renew, run-job, estate-pinned-downloads, estate-pair-states, estate-pair-systemd, estate-on-macos, no-test-jars, release-channel, manifest-chain, extract-postgres, one-version, artio-ingest-api, artio-ingest-ui, windows]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5
