@@ -56,13 +56,14 @@ refuses() { # refuses <what> <words> <disk>: as it is, and nothing mounted
 disk empty; was=$(sum empty)
 prepare "$M/none" stripe && [ "$(sum empty)" = "$was" ] && ! mountpoint -q "$M/none" && grep -q "stays on" "$T/out" && good "without DISKS nothing is formatted, and it says where the data goes" || bad "without DISKS"
 raw() { head -c $((32 * 1024 * 1024)) /dev/urandom | dd of="$(dev "$1")" bs=1M seek="$2" conv=fsync status=none; }
-disk raw; raw raw 0; refuses "raw data and no partition" "first or last 16 MiB are not empty" raw
-disk tail; raw tail 1168; refuses "data at the very end alone" "first or last 16 MiB are not empty" tail
+disk raw; raw raw 0; refuses "raw data and no partition" "data on it, at byte 0" raw
+disk tail; raw tail 1168; refuses "data at the very end alone" "data on it, at byte 122" tail
+disk mid; head -c 1048576 /dev/urandom | dd of="$(dev mid)" bs=1M seek=600 conv=fsync status=none; refuses "1 MiB of raw data in the middle" "data on it, at byte 629" mid
 disk parts; printf 'label: gpt\nstart=40960, size=1M\n' | sfdisk -q "$(dev parts)"; partprobe "$(dev parts)"; udevadm settle; refuses "a partition with raw bytes in it" "it has partitions" parts
 disk luks; echo pass | cryptsetup -q luksFormat "$(dev luks)" -; refuses "a LUKS volume" "crypto_LUKS" luks
 disk detached; truncate -s 16M "$T/header"; echo pass | cryptsetup -q luksFormat --header "$T/header" "$(dev detached)" -
 echo pass | cryptsetup open --header "$T/header" "$(dev detached)" artiotest-held -; refuses "a LUKS volume that is open, with its header elsewhere" "in use by" detached
-dd if=/dev/zero of=/dev/mapper/artiotest-held bs=1M count=32 conv=fsync status=none; cryptsetup close artiotest-held; refuses "and closed" "first or last 16 MiB are not empty" detached
+dd if=/dev/zero of=/dev/mapper/artiotest-held bs=1M count=32 conv=fsync status=none; cryptsetup close artiotest-held; refuses "and closed" "data on it, at byte" detached
 disk pv; pvcreate -qq "$(dev pv)"; refuses "a member of LVM" "LVM2_member" pv
 vgcreate -qq artiotest "$(dev pv)"; lvcreate -qq -Zn -Wn -l 10 -n held artiotest; refuses "and one with a volume" "in use by" pv
 # / as findmnt can give it: on a volume, a part of a file system, and nothing that helps.
@@ -110,8 +111,9 @@ arrays=$(findmnt -nro SOURCE "$M/two")
 disk d1 4096; disk d2 4096; mdadm -q --create /dev/md/artiotest2 --level=0 --metadata=1.2 --raid-devices=2 "$(dev d1)" "$(dev d2)" </dev/null >/dev/null 2>&1; udevadm settle
 off=$(mdadm --examine "$(dev d1)" | sed -n 's/.*Data Offset : \([0-9]*\) sectors/\1/p'); mdadm -q --stop /dev/md/artiotest2 2>/dev/null || mdadm -q --stop "$(readlink -f /dev/md/artiotest2)"; mdadm -q --zero-superblock "$(dev d1)" "$(dev d2)"
 if [ "$off" -lt 32768 ]; then echo "ok   (the stripe begins in the first 16 MiB here, which are looked at)"; else
-	raw d1 $((off / 2048)); was=$(sum d1)
-	prepare "$M/deep" stripe "$(names d1 d2)" && bad "a stripe over data further in" || { [ "$(sum d1)" = "$was" ] && ! grep -q "$(basename "$(dev d1)")" /proc/mdstat && good "data further in, where the stripe would begin: refused, and the array taken apart" || bad "data further in"; }
+	# Between two of the places where each disk is looked at, which are 1 MiB apart here.
+	head -c 4096 /dev/urandom | dd of="$(dev d1)" bs=4096 seek=$((off / 8 + 192)) conv=fsync status=none; was=$(sum d1)
+	prepare "$M/deep" stripe "$(names d1 d2)" && bad "a stripe over data further in" || { [ "$(sum d1)" = "$was" ] && grep -q "where they would be the stripe" "$T/out" && ! grep -q "$(basename "$(dev d1)")" /proc/mdstat && good "data further in, where the stripe would begin: refused, and the array taken apart" || bad "data further in"; }
 fi
 
 # docs/ESTATE.md, "Disks": what to do before an install of 1.0.0.103, against its code.

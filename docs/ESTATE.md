@@ -278,10 +278,13 @@ standby takes one disk. A source system and the target take several, striped wit
 redundancy, because what they hold can be made again.
 
 A disk that you name is still refused, with what was found, when it is or carries the boot
-disk, has a partition, a mount, swap, any known signature, or anything in its first or last
-16 MiB, or belongs to an array, a volume or a multipath device. All are looked at before
-the first is formatted. To use one that had data, wipe it yourself. Nothing is formatted
-over files that are in the directory already, nor from inside a container.
+disk, has a partition, a mount, swap or any known signature, belongs to an array, a volume or a
+multipath device, cannot be read, or has data where it is looked for: in the first and last
+16 MiB, in 64 KiB at every GiB, and in 64 KiB at 4,096 places evenly over the disk. All are
+looked at before the first is formatted. **This is a sample.** A few small pieces of data
+between those places are not found, and whether the disk is free is for you to know. To use
+one that had data, wipe it yourself. Nothing is formatted over files that are in the
+directory already, nor from inside a container.
 
 Once a disk is in use it is in `/etc/fstab`, and no later install looks for one. If it is
 missing after a restart, the install stops: it takes no other in its place, and does not

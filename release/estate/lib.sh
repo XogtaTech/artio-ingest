@@ -313,8 +313,31 @@ EOF
 # and only if it has nothing on it that can be seen (disk_has). Whoever names one with
 # something on it has to wipe it themselves.
 
-ends_are_zero() { # ends_are_zero <device> <its size in bytes>: 16 MiB at either end
-	cmp -s -n 16777216 "$1" /dev/zero && cmp -s -n 16777216 -i "$(($2 - 16777216)):0" "$1" /dev/zero
+# looks_zero <device>: whether there are zeros alone in its first and last 16 MiB, in 64 KiB
+# at each GiB, and in 64 KiB at 4,096 places evenly over it. What cannot be read is not. It
+# prints where the first other byte or the error is.
+looks_zero() {
+	perl -e '
+		use strict; use Fcntl;
+		my $k = 65536; my $gib = 1 << 30; my $end = 1 << 24; my $zero = "\0" x $k;
+		sysopen(my $d, $ARGV[0], O_RDONLY) or die "it cannot be opened: $!\n";
+		my $size = sysseek($d, 0, 2) or die "its size cannot be told\n";
+		$size >= 2 * $end or die "it is too small\n";
+		my %at;
+		for (my $o = 0; $o < $end; $o += $k) { $at{$o} = 1; $at{$size - $end + $o} = 1 }
+		for (my $o = 0; $o + $k <= $size; $o += $gib) { $at{$o} = 1 }
+		for my $i (0 .. 4095) { my $o = int($size / 4096) * $i; $o -= $o % 4096; $at{$o} = 1 if $o + $k <= $size }
+		for my $o (sort { $a <=> $b } keys %at) {
+			sysseek($d, $o, 0) or die "it cannot be read at $o: $!\n";
+			my ($b, $got) = ("", 0);
+			while ($got < $k) {
+				my $n = sysread($d, $b, $k - $got, $got);
+				die "it cannot be read at $o: $!\n" unless defined $n;
+				die "it ends at $o\n" unless $n;
+				$got += $n;
+			}
+			die "there is data on it, at byte $o\n" if $b ne $zero;
+		}' "$1" 2>&1
 }
 
 # disk_has <device>: what speaks against formatting it, a line for each; nothing for a disk
@@ -357,7 +380,7 @@ disk_has() {
 	[ -z "$dh_x" ] || echo "it has the signature of $(printf '%s\n' "$dh_x" | sort -u | paste -sd, -)"
 	dh_x=$(lsblk -bdnro SIZE "$dh" 2>/dev/null) || dh_x=0
 	if [ "${dh_x:-0}" -lt 1073741824 ]; then echo "it is smaller than 1 GiB"
-	elif ! ends_are_zero "$dh" "$dh_x"; then echo "its first or last 16 MiB are not empty: there may be data on it that has no name"; fi
+	else dh_x=$(looks_zero "$dh") || echo "${dh_x:-it could not be looked at}"; fi
 }
 
 # disks_that_look_empty: by the names DISKS takes, with their size.
@@ -413,7 +436,7 @@ No disk is formatted unless you name it. To use one for $mountpoint, put DISKS=<
 
 	[ -z "$(ls -A "$mountpoint" 2>/dev/null)" ] ||
 		fail "DISKS is set, and $mountpoint has files already, which a disk mounted there would hide. Nothing was formatted. Move them away first, or take DISKS out"
-	pkg_install util-linux xfsprogs mdadm diffutils
+	pkg_install util-linux xfsprogs mdadm
 	# shellcheck disable=SC2046 # one name to a word
 	set -- $(printf '%s' "$DISKS" | tr ',' ' ')
 	[ "$mode" = stripe ] || [ $# = 1 ] || fail "DISKS names $# disks, and $mountpoint takes one. Nothing was formatted"
@@ -438,9 +461,9 @@ If nothing on it is needed any more, wipe it yourself and run this again. Look a
 		mdadm --create "$target" --level=0 --metadata=1.2 --raid-devices=$# "$@" </dev/null || fail "$target was not made (above); no file system was"
 		udevadm settle 2>/dev/null || true
 		# Its first block is not that of any disk.
-		if ! ends_are_zero "$target" "$(lsblk -bdnro SIZE "$target")"; then
+		if ! sp_x=$(looks_zero "$target"); then
 			undo_stripe "$@"
-			fail "there is data on these disks, further in: what would be the beginning or the end of the stripe is not empty. Nothing was formatted. Wipe them yourself if nobody needs it"
+			fail "these disks are not empty where they would be the stripe ($sp_x). Nothing was formatted. Wipe them yourself if nobody needs what is there"
 		fi
 	else
 		target=$(readlink -f "$1")
