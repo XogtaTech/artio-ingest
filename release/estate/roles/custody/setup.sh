@@ -211,11 +211,11 @@ opens_keys() {
 # the keys in a KMS, this host's Vault holds none that anything needs, if they do open:
 # where they are lost, it can have the last copy.
 primary_at=$(db_elsewhere "$CONF/vaultsvc-dsn")
-kms_says=""
+KMS_NOTE=""
 cards_here() {
 	if [ -e /etc/xogta/custody-kms-hmac.env ]; then
 		if opens_keys /etc/xogta/kms/custody-hmac && opens_keys /etc/xogta/kms/custody-vault; then return 1; fi
-		kms_says=" This vault's keys are in a KMS, and the wrapped ones in $CONF/keys do not open now, so this Vault may have the only copy."
+		KMS_NOTE=" This vault's keys are in a KMS, and the wrapped ones in $CONF/keys do not open now, so this Vault may have the only copy."
 	fi
 	[ -z "$primary_at" ] || return 0
 	holds_rows custody "$PG_PORT" tokenization vault pan_index index_key_check
@@ -234,7 +234,7 @@ vault_init() {
 
 if vault status -format=json 2>/dev/null | jq -e '.initialized == false' >/dev/null; then
 	! cards_here ||
-		fail "the database on this host holds cards, and HashiCorp Vault at /var/lib/vault is empty. Nothing was made: new keys would give every card a second token and open none. Restore /var/lib/vault from your backup.$kms_says"
+		fail "the database on this host holds cards, and HashiCorp Vault at /var/lib/vault is empty. Nothing was made: new keys would give every card a second token and open none. Restore /var/lib/vault from your backup.$KMS_NOTE"
 	vault_init
 	say "vault initialised"
 elif [ -z "$VAULT_UNSEAL_KEY" ] && [ "${XOGTA_VAULT_RESET:-no}" = yes ]; then
@@ -245,7 +245,7 @@ elif [ -z "$VAULT_UNSEAL_KEY" ] && [ "${XOGTA_VAULT_RESET:-no}" = yes ]; then
 	# because the same command against a working vault would destroy every
 	# token and DEK this estate has issued.
 	! cards_here ||
-		fail "XOGTA_VAULT_RESET=yes would destroy the keys of the cards in this host's database. Nothing was destroyed. Restore estate-state/<host>/vault-operator.env, which has the unseal key, or /var/lib/vault, from your backup.$kms_says"
+		fail "XOGTA_VAULT_RESET=yes would destroy the keys of the cards in this host's database. Nothing was destroyed. Restore estate-state/<host>/vault-operator.env, which has the unseal key, or /var/lib/vault, from your backup.$KMS_NOTE"
 	warn "XOGTA_VAULT_RESET=yes: destroying the unopenable vault at /var/lib/vault and starting again"
 	systemctl stop vault >/dev/null 2>&1 || true
 	rm -rf /var/lib/vault/*
