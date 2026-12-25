@@ -706,7 +706,7 @@ push_host() {
 # readable by root alone until a role gives them to a service.
 send_dir() {
 	COPYFILE_DISABLE=1 tar -C "$1" --exclude='._*' -cf - . | ssh "$SSH_USER@$2" "
-		umask 077 && mkdir -p '$3' && tar -C '$3' --no-same-owner -xf - && chmod 0700 '$3' && find '$3' -type f -exec chmod 0400 {} +" ||
+		${SEND_ONLY_IF:-true} && umask 077 && mkdir -p '$3' && tar -C '$3' --no-same-owner -xf - && chmod 0700 '$3' && find '$3' -type f -exec chmod 0400 {} +" ||
 		fail "could not send $1"
 }
 
@@ -944,10 +944,23 @@ disks_apart() {
 $da"
 }
 
+# no_key_command: no install while a key-custody command of that vault is at work, or was cut
+# short: both change the units and the key sets.
+no_key_command() {
+	for vault in keyring custody; do
+		[ -n "$(role_addr "$vault")" ] || continue
+		promote_sides "$vault"
+		in_the_run "$A_NAME" || continue
+		nk=$(said "echo xogta-answer; if test -d $(lent); then cut -d' ' -f2- $(lent)/owner || echo nobody says whose; fi") || fail "$A_NAME does not say whether a key-custody command of $vault is at work. Nothing has been installed"
+		[ -z "$nk" ] || fail "$vault: a key-custody command is at work on $A_NAME, or was cut short: $nk. Nothing has been installed. When it has ended: estate.sh key-custody $vault clear"
+	done
+}
+
 cmd_install() {
 	load_inventory
 	known_hosts_prime
 	disks_apart
+	no_key_command
 	vaults_in_place
 	began=$(date -u +%Y%m%dT%H%M%SZ)
 	vaults_begin
@@ -2043,7 +2056,7 @@ keys_host() {
 	for v in keyring custody; do
 		has_role "$2" "$v" || continue
 		kh=$(ssh -o StrictHostKeyChecking=accept-new -o ConnectTimeout=10 "$SSH_USER@$3" \
-			"s=/opt/xogta/$v/current/role/key-custody.sh; [ ! -r \$s ] || sh \$s asked 2>&1; echo rc=\$?" 2>&1 </dev/null) || true
+			"s=/opt/xogta/$v/current/role/key-custody.sh; if [ -r \$s ]; then sh \$s asked 2>&1; elif [ -e /etc/xogta/$v-kms.env ]; then echo 'an EARLIER RELEASE was installed over a vault whose keys are in a KMS, and knows nothing of them: install this release again'; false; fi; echo rc=\$?" 2>&1 </dev/null) || true
 		printf '%s\n' "$kh" | sed -e '/^rc=/d' -e '/^$/d' -e "s/^/  $v: /"
 		case $kh in *rc=0 ) ;; * ) echo "$v" >>"$STATE/.verify-failed" ;; esac
 		case $kh in *"previous one: WARNING"* ) warn "$v: THE PREVIOUS KMS DOES NOT OPEN THE KEYS (above). Without it there is no way back, and no key can be rotated" ;; esac
@@ -3417,6 +3430,7 @@ lent() { echo "/run/xogta/key-custody-$vault"; }
 # approver and the vault's logins), custodian, previous-custodian.
 lend() {
 	l_name=$1; shift
+	SEND_ONLY_IF=$(mine) # send_dir
 	l_dir=$(kms_dir "$l_name") || exit 1
 	for l_what in "$@"; do
 		case $l_what in
@@ -3432,12 +3446,15 @@ lend() {
 	done
 }
 give() { # give <path>: stdin, as a file of what is lent
-	ssh "$SSH_USER@$A_PUB" "umask 077; mkdir -p '$(lent)/$(dirname "$1")' && cat >'$(lent)/$1'" || fail "could not send $1 to $A_NAME"
+	ssh "$SSH_USER@$A_PUB" "$(mine) && umask 077 && mkdir -p '$(lent)/$(dirname "$1")' && cat >'$(lent)/$1'" || fail "could not send $1 to $A_NAME"
 }
 # lending: before anything is lent or changed. mkdir makes it or fails, so of two commands one
-# goes on. It is taken back however the command ends.
+# goes on. It says whose it is, by a word that every step after it has to have, and who has it
+# since when.
 lending() {
-	ln_rc=0; ln_said=$(ssh -o ConnectTimeout=10 "$SSH_USER@$A_PUB" "mkdir -p /run/xogta && if mkdir -m 0700 $(lent) 2>/dev/null; then echo xogta-ours; elif test -d $(lent); then echo xogta-taken; fi" </dev/null) || ln_rc=$?
+	lock_word=$(openssl rand -hex 8)
+	ln_who=$(printf '%s %s@%s %s' "$lock_word" "${USER:-unknown}" "$(uname -n)" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" | tr -cd 'A-Za-z0-9@._: -')
+	ln_rc=0; ln_said=$(ssh -o ConnectTimeout=10 "$SSH_USER@$A_PUB" "mkdir -p /run/xogta && if mkdir -m 0700 $(lent) 2>/dev/null; then echo '$ln_who' >$(lent)/owner && echo xogta-ours; elif test -d $(lent); then echo xogta-taken; cut -d' ' -f2- $(lent)/owner; fi" </dev/null) || ln_rc=$?
 	case "
 $ln_said
 " in
@@ -3446,17 +3463,39 @@ xogta-ours
 "* ) ;;
 		*"
 xogta-taken
-"* ) fail "$vault: another key-custody command is at work on $A_NAME, or one was cut short. Nothing has been changed. If none is running: estate.sh key-custody $vault clear" ;;
+"* ) fail "$vault: another key-custody command is at work on $A_NAME, or one was cut short: $(printf '%s\n' "$ln_said" | awk 'seen { print } $0 == "xogta-taken" { seen = 1 }' | grep . || echo "it does not say whose"). Nothing has been changed. When it has ended: estate.sh key-custody $vault clear" ;;
 		* ) fail "$vault: $A_NAME did not answer ($ln_rc). Nothing has been changed" ;;
 	esac
 	trap take_back EXIT
 	trap 'exit 130' INT
 	trap 'exit 143' TERM HUP
 }
+# mine: what each step on the host begins with: that the lock is still this command's.
+mine() { echo "grep -q '^$lock_word ' $(lent)/owner"; }
+# at_work: the commands of this vault that change something and run on the host now, as a
+# pattern for pgrep. It does not find the shell that asks.
+at_work() { echo "/$vault/current/role/key-custody[.]sh (move|request|switch|retire|add|use|rewrap|remove|rotate|reseal|back|forget|identity)"; }
+# take_back: what was lent, and the lock. Not while the command still runs there, which a
+# connection that broke does not end, and not when the host does not say: a second command
+# would begin beside it. Ends with 1 then, and the lock stays.
 take_back() {
-	ssh -o ConnectTimeout=10 "$SSH_USER@$A_PUB" "rm -rf $(lent)" </dev/null ||
-		warn "$A_NAME: $(lent) may still be there, with a login that may wrap. When the host answers: estate.sh key-custody $vault clear"
 	trap - EXIT INT TERM HUP
+	tb=$(ssh -o ConnectTimeout=10 "$SSH_USER@$A_PUB" "if ! $(mine) 2>/dev/null; then echo xogta-not-ours; elif pgrep -f '$(at_work)' >/dev/null; then echo xogta-running; elif test \$? = 1 && rm -rf $(lent); then echo xogta-gone; fi" </dev/null) || tb=""
+	case "
+$tb
+" in
+		*"
+xogta-gone
+"* ) return 0 ;;
+		*"
+xogta-not-ours
+"* ) warn "$vault: the lock on $A_NAME was cleared while this command had it"; return 0 ;;
+		*"
+xogta-running
+"* ) warn "$vault: the command is STILL RUNNING on $A_NAME, and no other one begins until it has ended. Then: estate.sh key-custody $vault clear, and estate.sh status" ;;
+		* ) warn "$vault: $A_NAME does not answer, and the command may still be running there. No other one begins before: estate.sh key-custody $vault clear, and then estate.sh status" ;;
+	esac
+	return 1
 }
 
 # is_now <A|B>: primary or standby when it is up, or why it is neither.
@@ -3519,26 +3558,42 @@ vault_copy() {
 		openssl base64 -d <"$1.text" >"$1" && [ -s "$1" ] && rm "$1.text"
 }
 
-# where_it_is: the KMS in use and the previous one, as "one/two"; nothing for a vault on files.
-where_it_is() { wi_1=$(vault_says "kms current") && wi_2=$(vault_says "kms previous") && printf '%s/%s\n' "$wi_1" "$wi_2"; }
-# changes <what> <on_vault command>: a command that changes where the keys are, or which there
-# are. With a line in the operator's log before it, and one of how it ended: when it fails the
-# host is asked, as its last step can be a check of what it has done already. Whatever has
-# changed is copied. Then the lock is given back. $ids goes to its stdin.
-changes() {
-	ch_what=${1%%:*}
-	ch_was=$(where_it_is) || fail "$A_NAME does not say which KMS $vault is on. Nothing has been changed"
+# locked <command>: on_vault, for one that changes something. The host refuses it without the lock.
+locked() { ssh "$SSH_USER@$A_PUB" "KEY_CUSTODY_LOCK=$lock_word sh /opt/xogta/$vault/current/role/key-custody.sh $1"; }
+# work <what> <command>: with a line in the operator's log before it, and one of how it ended.
+# $ids goes to its stdin. A connection that broke is no end of it: then nothing is known, and
+# the lock stays.
+work() {
+	wk_what=${1%%:*}
 	audit "key-custody $vault $1"
-	ch_rc=0; printf '%s\n' "$ids" | on_vault "$2" || ch_rc=$?
-	if [ "$ch_rc" = 0 ]; then audit "key-custody $vault $ch_what: done"; take_back; keep_copy; return 0; fi
+	if printf '%s\n' "$ids" | locked "$2"; then audit "key-custody $vault $wk_what: done"; return 0; fi
+	if ! take_back; then
+		audit "key-custody $vault $wk_what: NOT KNOWN how it ended; it may still be running on $A_NAME"
+		fail "$vault: it is not known how that ended (above)"
+	fi
+	return 1
+}
+# where_it_is: the KMS in use, the previous one and the digest of the key sets, as
+# "one/two/digest"; "//" for a vault on files.
+where_it_is() {
+	wi_1=$(vault_says "kms current") && wi_2=$(vault_says "kms previous") || return 1
+	wi_3=""; [ -z "$wi_1" ] || { wi_3=$(vault_says digest) && is_hex 64 "$wi_3" || return 1; }
+	printf '%s/%s/%s\n' "$wi_1" "$wi_2" "$wi_3"
+}
+# changes <what> <command>: work that changes where the keys are, or which there are. When it
+# fails the host is asked, as its last step can be a restart or a check after what it has done.
+# Whatever has changed is copied. Then the lock is given back.
+changes() {
+	ch_was=$(where_it_is) || fail "$A_NAME does not say which KMS $vault is on. Nothing has been changed"
+	if work "$1" "$2"; then take_back || true; keep_copy; return 0; fi
 	if ! ch_is=$(where_it_is); then
-		audit "key-custody $vault $ch_what: did not go through, and $A_NAME does not say which KMS the vault is on"
+		audit "key-custody $vault $wk_what: failed, and $A_NAME does not say which KMS the vault is on"
 		warn "$vault: $A_NAME does not say which KMS it is on now. When it answers: estate.sh status, and then estate.sh key-custody $vault check, which takes a copy"
 	elif [ "$ch_is" != "$ch_was" ]; then
-		audit "key-custody $vault $ch_what: the vault is on ${ch_is%%/*}, and the command ended with a failure after that"
-		warn "$vault: the vault IS on ${ch_is%%/*} now. What failed came after that (above). A copy is taken"
-		take_back; keep_copy
-	else audit "key-custody $vault $ch_what: did not go through"; fi
+		audit "key-custody $vault $wk_what: failed after its key sets had changed; the vault is on ${ch_is%%/*}"
+		warn "$vault: the key sets HAVE changed, and the vault is on ${ch_is%%/*} now. What failed came after that (above). A copy is taken"
+		keep_copy
+	else audit "key-custody $vault $wk_what: did not go through"; fi
 	return 1
 }
 as_installer() { # the installer's AppRole of custody's Vault, as key-custody.sh reads it
@@ -3737,11 +3792,14 @@ cmd_key_custody() {
 	case $what in move | clear ) ;; * ) now=$(vault_says "kms current") || fail "$A_NAME does not say which KMS $vault is on. Nothing has been changed" ;; esac
 	case $what in
 	clear )
-		busy=$(said "echo xogta-answer; pgrep -af '/$vault/current/role/key-custody[.]sh' || test \$? = 1") || fail "$A_NAME does not say whether a command is running. Nothing has been changed"
+		busy=$(said "echo xogta-answer; pgrep -af '$(at_work)' || test \$? = 1") || fail "$A_NAME does not say whether a command is running. Nothing has been changed"
 		[ -z "$busy" ] || fail "$vault: a command is running on $A_NAME, and nothing was cleared: $busy"
-		audit "key-custody $vault clear"
-		take_back
-		say "$vault: what a command that was cut short left on $A_NAME is gone" ;;
+		held=$(said "echo xogta-answer; if test -d $(lent); then cat $(lent)/owner || echo nobody says whose; fi") || fail "$A_NAME does not say what is there. Nothing has been changed"
+		[ -n "$held" ] || { say "$vault: there is nothing to clear on $A_NAME"; return 0; }
+		audit "key-custody $vault clear: of ${held#* }"
+		lock_word=${held%% *}
+		take_back || fail "$vault: nothing was cleared"
+		say "$vault: gone from $A_NAME is what this left: ${held#* }. Look at \"estate.sh status\", and take a copy with \"estate.sh key-custody $vault check\"" ;;
 	move )
 		kms_dir "$arg" >/dev/null
 		in_order
@@ -3773,9 +3831,8 @@ cmd_key_custody() {
 $backups
 Have whoever holds one destroy it, or add new keys (key-custody $vault add) and write no row under the old ones. This command does not reach them"
 		fi
-		audit "key-custody $vault forget: the files on $A_NAME are destroyed, $now keeps the keys"
-		if printf '%s\n' "$ids" | on_vault "forget $copied"; then audit "key-custody $vault forget: done"
-		else audit "key-custody $vault forget: did not go through to its end"; fail "$vault: the old copies were not all destroyed. Run this again"; fi
+		work "forget: the files on $A_NAME are destroyed, $now keeps the keys" "forget $copied" || {
+			audit "key-custody $vault forget: did not go through to its end"; fail "$vault: the old copies were not all destroyed. Run this again"; }
 		keep_copy ;; # that they were is a part of it
 	request | request-retire )
 		lending
@@ -3788,7 +3845,7 @@ Have whoever holds one destroy it, or add new keys (key-custody $vault add) and 
 			by=$(vault_says "kms previous") && [ -n "$by" ] || fail "$A_NAME names no previous KMS of $vault. Nothing has been changed"
 		fi
 		file="$STATE/$A_NAME/request-$vault-$asks"
-		vault_says "request $asks" >"$file.new" || { rm -f "$file.new"; fail "$vault: no request was made"; }
+		said "echo xogta-answer; KEY_CUSTODY_LOCK=$lock_word sh /opt/xogta/$vault/current/role/key-custody.sh request $asks" >"$file.new" || { rm -f "$file.new"; fail "$vault: no request was made"; }
 		mv "$file.new" "$file"
 		audit "key-custody $vault request $asks$to: for the approver of $by, $(approver_of "$by")"
 		say "$vault: the request is in $file, open for 24 hours. The approver of $by signs it on their own machine:"
@@ -3832,14 +3889,12 @@ Remove them when no backup of the database needs a key that is in them alone" ;;
 		lending
 		lend "$now" custodian
 		[ -z "$was" ] || lend "$was" previous-custodian
-		audit "key-custody $vault $what${arg:+ $arg}: in $now${was:+ and $was}"
-		on_vault "$what $arg" </dev/null || { audit "key-custody $vault $what: did not go through"; fail "$vault: its keys are as they were"; }
-		audit "key-custody $vault $what: done"
+		work "$what${arg:+ $arg}: in $now${was:+ and $was}" "$what $arg" || { audit "key-custody $vault $what: did not go through"; fail "$vault: its keys are as they were"; }
 		# A new key is in two places before a row needs it.
 		keep_copy
 		[ "$what" = add ] || return 0
 		will_wait
-		on_vault use </dev/null || fail "$vault: the new key is in its set, and the vault did not come up on it (above)"
+		work "use the new key" use || fail "$vault: the new key is in its set, and the vault did not come up on it (above)"
 		[ "$arg" != k_index ] || say "No card is indexed under it yet: go on with the rotation (artio-custody's README, \"Rotation\"), with estate.sh key-custody custody rotate <phase>" ;;
 	remove )
 		in_order
@@ -3856,9 +3911,7 @@ Remove them when no backup of the database needs a key that is in them alone" ;;
 			runs="rotate $*"
 		fi
 		lending
-		audit "key-custody $vault $runs"
-		on_vault "$runs" </dev/null || { audit "key-custody $vault $what: did not go through"; fail "$vault: that did not go through to its end"; }
-		audit "key-custody $vault $what: done" ;;
+		work "$runs" "$runs" || { audit "key-custody $vault $what: did not go through"; fail "$vault: that did not go through to its end"; } ;;
 	esac
 }
 

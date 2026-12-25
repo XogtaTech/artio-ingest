@@ -94,6 +94,7 @@ back() {
 	say "the vault is back on its hex files"
 }
 
+case ${1:-} in move | request | switch | retire | add | use | rewrap | remove | rotate | reseal | back | forget | identity ) has_lock ;; esac
 case ${1:-} in
 move )
 	# Whatever happens to the operator's side of this. Until the vault runs on the set,

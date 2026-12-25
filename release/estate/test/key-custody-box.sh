@@ -70,7 +70,7 @@ case "$*" in
 	*"metadata get"* )
 		[ -e "/f/kv-gone/$key" ] || ls /f/kv/"$key".* >/dev/null 2>&1 || { echo "No value found at $last" >&2; exit 2; }
 		{ (cd /f/kv && ls | grep "^$key\.") | sed 's/.*\.\(.*\)/\1 false/'; cat "/f/kv-gone/$key" 2>/dev/null; } |
-			jq -Rs '{data: {versions: (split("\n") | map(select(. != "") | split(" ") | {(.[0]): {deletion_time: "", destroyed: (.[1] == "true")}}) | add)}}' ;;
+			jq -Rs --arg soft "$([ ! -e /f/kv-soft ] || echo 2026-01-01T00:00:00Z)" '{data: {versions: (split("\n") | map(select(. != "") | split(" ") | {(.[0]): {deletion_time: $soft, destroyed: (.[1] == "true")}}) | add)}}' ;;
 	*"metadata put"* ) mkdir -p /f/kv-gone; touch "/f/kv-gone/$key" ;;
 	*"kv destroy"* )
 		for a in "$@"; do case $a in -versions=* ) for n in $(printf %s "${a#*=}" | tr , ' '); do rm "/f/kv/${key:?}.${n:?}"; echo "$n true" >>"/f/kv-gone/$key"; done ;; esac; done ;;
@@ -182,7 +182,7 @@ lend() {
 }
 lend_to() {
 	L=/run/xogta/key-custody-$1; shift
-	rm -rf "${L:?}"; mkdir -p $L/to/identity/k_index $L/to/identity/dek $L/to/custodian
+	rm -rf "${L:?}"; mkdir -p "$L"; echo "0a1b test@here now" >"$L/owner"; mkdir -p $L/to/identity/k_index $L/to/identity/dek $L/to/custodian
 	printf 'KMS=vault-transit\nNAME=%s\nKEY_OPERATIONAL=o\nKEY_RESTRICTED=r\nKEY_K_INDEX=i\nKEY_DEK=d\n' "$1" >$L/to/kms.conf
 	echo "approver-of-$1" >$L/to/approver.pub
 	for l in identity identity/k_index identity/dek custodian; do echo "WHO=$1" >$L/to/$l/kms.env; done
@@ -191,7 +191,8 @@ lend_to() {
 }
 run() { # run <vault> <command>...
 	v=$1; shift; : >/f/restarts
-	printf 'role\nsecret\n' | sh "/opt/xogta/$v/current/role/key-custody.sh" "$@" >/f/out 2>&1
+	[ -d "/run/xogta/key-custody-$v" ] || { mkdir -p "/run/xogta/key-custody-$v"; echo "0a1b test@here now" >"/run/xogta/key-custody-$v/owner"; }
+	printf 'role\nsecret\n' | KEY_CUSTODY_LOCK=${LOCK-0a1b} sh "/opt/xogta/$v/current/role/key-custody.sh" "$@" >/f/out 2>&1
 }
 on() { sh "/opt/xogta/$1/current/role/key-custody.sh" kms current; }
 restarted() { [ -s /f/restarts ]; }

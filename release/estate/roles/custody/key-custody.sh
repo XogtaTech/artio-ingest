@@ -214,6 +214,7 @@ back() {
 	say "custody is back on the keys in its Vault"
 }
 
+case ${1:-} in move | request | switch | retire | add | use | rewrap | remove | rotate | reseal | back | forget | identity ) has_lock ;; esac
 case ${1:-} in
 move )
 	# Whatever happens to the operator's side of this. Until the services run on the set,
@@ -369,7 +370,9 @@ path "secret/destroy/tokenization/dek" { capabilities = ["update"] }'
 	# token. It writes without naming a version, too, which cas-required makes Vault refuse.
 	for key in k_index dek; do
 		vault kv metadata put -cas-required=true "secret/tokenization/$key" >/dev/null || fail "$key could not be marked in the KV; nothing of it was destroyed. Run this again"
-		live=$(kv_versions "$key" live) || fail "could not read the versions of $key from the KV"
+		# One that somebody deleted since it was compared can be brought back, so it goes as well.
+		live=$(kv_versions "$key" live) && soft=$(kv_versions "$key" soft-deleted) || fail "could not read the versions of $key from the KV"
+		live=$(printf '%s\n' "$live" "$soft" | grep . || true)
 		if [ -n "$live" ]; then vault kv destroy -versions="$(printf '%s\n' "$live" | paste -sd, -)" "secret/tokenization/$key" >/dev/null || fail "$key was not destroyed in the KV. Run this again"; fi
 		live=$(kv_versions "$key" live) && soft=$(kv_versions "$key" soft-deleted) || fail "Vault does not say whether $key is gone. Run this again"
 		[ -z "$live$soft" ] || fail "$key v$(printf '%s ' $live $soft)is still in the KV. Run this again"

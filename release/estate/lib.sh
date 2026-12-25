@@ -231,6 +231,12 @@ env_lines() {
 # while a command of it runs, so that there is never a second one, and estate.sh makes and
 # removes it. What is in it goes as soon as the command here ends.
 lent() { echo "/run/xogta/key-custody-$VAULT"; }
+# has_lock: that estate.sh keeps every other command of this vault away, for this one. Without
+# that nothing here changes anything.
+has_lock() {
+	hl=$(cut -d' ' -f1 "$(lent)/owner" 2>/dev/null) || hl=""
+	[ -n "$hl" ] && [ "$hl" = "${KEY_CUSTODY_LOCK:-}" ] || fail "the lock that estate.sh key-custody takes is not this command's, or was cleared. Nothing was changed"
+}
 unlend() { rm -rf "/run/xogta/key-custody-${VAULT:?}/to" "/run/xogta/key-custody-${VAULT:?}/previous"; }
 
 kms_name_of() { cat "$KEYS/active/$1/identity/name" 2>/dev/null || true; } # kms_name_of <current|previous>

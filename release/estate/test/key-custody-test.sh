@@ -24,6 +24,11 @@ for a in "$@"; do last=$a; case $a in root@*) host=${a#root@} ;; esac; done
 act=$(printf '%s\n' "$last" | sed -n 's/^env .*ACT=\([a-z]*\).*/\1/p')
 did() { echo "$1" >>"$FAKE/log"; }
 rc() { cat "$FAKE/rc-$1" 2>/dev/null || echo 0; }
+# mine: whether the word that the step names is the lock's, as the host itself would tell.
+mine() {
+	w=$(printf '%s\n' "$last" | sed -n -e "s/.*grep -q '^\([0-9a-f]*\) '.*/\1/p" -e 's/.*KEY_CUSTODY_LOCK=\([0-9a-f]*\) .*/\1/p' | head -n 1)
+	[ -n "$w" ] && [ "$(cut -d' ' -f1 "$FAKE/lock/owner" 2>/dev/null)" = "$w" ]
+}
 case $last in *xogta-answer* )
 	[ ! -e "$FAKE/greets" ] || printf 'Welcome to this host.\n\n'
 	case $last in *"key-custody.sh copy >"* ) ;; * ) echo xogta-answer ;; esac ;;
@@ -42,22 +47,34 @@ case $last in
 	*"key-custody.sh id" ) cat "$FAKE/vault-id" ;;
 	*"key-custody.sh kms "* ) [ ! -e "$FAKE/silent" ] || exit 255; cat "$FAKE/kms-${last##* }" 2>/dev/null; exit 0 ;;
 	*"key-custody.sh took" ) echo 7 ;;
+	*"key-custody.sh digest" ) cat "$FAKE/kms-digest" ;;
 	*"key-custody.sh copy >"* ) did copy; [ -d "$FAKE/host" ] || exit 1; echo xogta-answer; tar -C "$FAKE/host" -cf - etc | openssl base64; exit ;;
 	*"key-custody.sh request "* ) did "${last##*key-custody.sh }"; echo '{"a request"}'; exit "$(rc request)" ;;
 	*key-custody.sh* )
-		c=${last##*key-custody.sh }; did "$c"
+		c=${last##*key-custody.sh }
+		case $c in check | asked | state* ) ;; * ) mine || { did "no lock: $c"; exit 1; } ;; esac
+		did "$c"
 		[ "$c" != move ] || [ ! -e "$FAKE/slow" ] || { : >"$FAKE/moving"; sleep 5; }
+		[ ! -e "$FAKE/changes-$c" ] || cp "$FAKE/changes-$c" "$FAKE/kms-digest"
 		[ ! -e "$FAKE/then-$c" ] || cp "$FAKE/then-$c" "$FAKE/kms-current" # where the command leaves the vault
 		exit "$(rc "${c%% *}")" ;;
 	*"mkdir -p '/run/xogta/key-custody"* )
+		mine || exit 1
 		p=$(printf '%s' "$last" | sed -n "s#.*mkdir -p '/run/xogta/key-custody-keyring/\([^']*\)'.*#\1#p")
 		case $last in *"tar -C"* ) did "lend:$p:$(tar -xOf "$in" ./kms.env | sed 's/.*of-//')" ;; esac
 		exit "$(rc lend)" ;;
 	*"mkdir -m 0700 /run/xogta/key-custody-keyring "* ) # one at a time: the directory is the lock
 		[ "$(rc lock)" = 0 ] || exit 255
-		if mkdir "$FAKE/lock" 2>/dev/null; then echo xogta-ours; else echo xogta-taken; fi ;;
-	*"rm -rf /run/xogta/key-custody-keyring" ) did takeback; [ ! -d "$FAKE/lock" ] || rmdir "$FAKE/lock" ;;
+		if mkdir "$FAKE/lock" 2>/dev/null; then
+			printf '%s\n' "$last" | sed -n "s/.*then echo '\([^']*\)'.*/\1/p" >"$FAKE/lock/owner"; echo xogta-ours
+		else echo xogta-taken; cut -d' ' -f2- "$FAKE/lock/owner"; fi ;;
+	"if ! grep -q "*"rm -rf /run/xogta/key-custody-keyring"* )
+		[ ! -e "$FAKE/silent-end" ] || exit 255
+		if ! mine; then echo xogta-not-ours; elif [ -e "$FAKE/running" ]; then echo xogta-running
+		else did takeback; rm -r "$FAKE/lock"; echo xogta-gone; fi ;;
 	*"pgrep -af "* ) cat "$FAKE/running" 2>/dev/null; exit 0 ;;
+	*"then cat /run/xogta/key-custody-keyring/owner"* ) cat "$FAKE/lock/owner" 2>/dev/null; exit 0 ;;
+	*"then cut -d' ' -f2- /run/xogta/key-custody-keyring/owner"* ) cut -d' ' -f2- "$FAKE/lock/owner" 2>/dev/null; exit 0 ;;
 	# A restore: that the host has no vault, the copy, the logins, the check, and into place.
 	*"&& { test -s "* ) cat "$FAKE/has-a-vault" ;;
 	*"mkdir /etc/xogta/restore-keyring.new"* ) did "copy:$(tar -tf "$in" | grep -c 'identity/kms.env\|identity/secret')" ;;
@@ -69,6 +86,7 @@ case $last in
 esac
 SSH
 chmod +x "$T/bin/ssh"
+a64=$(printf %064d 1) b64=$(printf %064d 2); echo $a64 >"$T/kms-digest"
 S="$T/host/etc/xogta/keyring/kms/set-1/current"
 mkdir -p "$S/identity"
 echo state >"$T/host/etc/xogta/keyring-kms.env"; echo wrapped >"$S/operational.1"; echo one >"$S/identity/name"
@@ -150,8 +168,8 @@ two="lend:to/identity/.:two lend:to/custodian:two"
 echo two >"$T/then-switch"
 try "a switch" "$two switch takeback copy" "keyring: on two" switch two "$T/approval"
 echo one >"$T/kms-current"; echo 1 >"$T/rc-switch"
-try "a switch that went through, and a check after it that failed" "$two switch takeback copy" "the vault IS on two now" switch two "$T/approval"
-tail -n 1 "$T/state/fence-audit.log" | grep -q "the vault is on two, and the command ended with a failure" && good "is in the log as that" || bad "the log says $(tail -n 1 "$T/state/fence-audit.log")"
+try "a switch that went through, and a check after it that failed" "$two switch takeback copy" "the vault is on two now" switch two "$T/approval"
+tail -n 1 "$T/state/fence-audit.log" | grep -q "failed after its key sets had changed; the vault is on two" && good "is in the log as that" || bad "the log says $(tail -n 1 "$T/state/fence-audit.log")"
 echo one >"$T/kms-current"; rm "$T/then-switch"
 try "one that did not is not taken for it" "$two switch takeback" "did not go through to its end" switch two "$T/approval"
 rm "$T/rc-switch"
@@ -221,20 +239,35 @@ echo yes >"$T/has-a-vault"; restores "a host that has a vault" "" "has a keyring
 : >"$T/has-a-vault"; restores "one that does not say whether it has" "" "does not say whether it has a keyring"
 
 # Two at once, whoever starts them, and one that was cut short.
-mkdir "$T/lock"; echo one >"$T/kms-current"; : >"$T/kms-previous"
-try "a second command of a vault does not begin" "" "another key-custody command is at work on kr" move one
+mkdir "$T/lock"; echo "0a1b somebody@elsewhere 2026-01-01T00:00:00Z" >"$T/lock/owner"; echo one >"$T/kms-current"; : >"$T/kms-previous"
+try "a second command of a vault does not begin" "" "was cut short: somebody@elsewhere 2026-01-01T00:00:00Z" move one
 try "nor one that lends nothing" "" "another key-custody command is at work on kr" back
 [ -d "$T/lock" ] && good "and what the first one has stays" || bad "a refused command took the first one's directory"
 echo "77 sh /opt/xogta/keyring/current/role/key-custody.sh move" >"$T/running"
 try "it is not cleared while one runs" "" "a command is running on kr" clear
-rm "$T/running"; try "and is when none does" "takeback" "was cut short" clear
+FAKE=$T PATH="$T/bin:$PATH" INVENTORY=$T/inventory ESTATE_STATE=$T/state sh "$HERE/../estate.sh" install >"$T/out" 2>&1 && bad "an install beside a key-custody command" ||
+	{ grep -q "somebody@elsewhere.*Nothing has been installed" "$T/out" && good "nor does an install begin beside it" || bad "an install: $(cat "$T/out")"; }
+rm "$T/running"; try "and is when none does" "takeback" "what this left: somebody@elsewhere" clear
+try "nothing to clear" "" "nothing to clear" clear
+
+# The connection breaks while the host works: ssh ends, and the command there does not.
+echo two >"$T/then-switch"; : >"$T/running"; echo 255 >"$T/rc-switch"; echo one >"$T/kms-current"; : >"$T/kms-previous"
+try "a connection that breaks in a switch: how it ended is not known" "$two switch" "STILL RUNNING on kr" switch two "$T/approval"
+tail -n 1 "$T/state/fence-audit.log" | grep -q "switch: NOT KNOWN how it ended" && good "and is in the log as that" || bad "the log says $(tail -n 1 "$T/state/fence-audit.log")"
+try "a second command does not begin beside it" "" "another key-custody command is at work" back
+rm "$T/running" "$T/then-switch"; try "it is cleared when that has ended" "takeback" "estate.sh key-custody keyring check" clear
+touch "$T/silent-end"; try "nor is it known when the host is silent" "$two switch" "does not answer, and the command may still be running" switch two "$T/approval"
+rm "$T/silent-end" "$T/rc-switch"; try "which is cleared, too" "takeback" "gone from kr" clear
+echo "one" >"$T/kms-current"; echo $a64 >"$T/kms-digest"; echo $b64 >"$T/changes-remove operational.1"; echo 1 >"$T/rc-remove"
+try "a removal that is done, and a restart after it that failed" "remove operational.1 takeback copy" "the key sets HAVE changed" remove operational.1
+rm "$T/changes-remove operational.1" "$T/rc-remove"
 echo 1 >"$T/rc-lock"; try "a host that does not answer is no free one" "" "kr did not answer" back; rm "$T/rc-lock"
 # What the KMS that is given up still opens.
 echo two >"$T/kms-current"; echo one >"$T/kms-previous"
 try "retire names the older copies that the KMS still opens" "retire takeback copy" "copy-keyring." retire "$T/approval"
 
 # Ctrl-C while the vault host works.
-: >"$T/slow"; rm -rf "${T:?}/lock"; cp "$T/rows-vaulthost" "$T/rows-sbhost"; echo primary >"$T/state-vaulthost"; echo standby >"$T/state-sbhost"; : >"$T/log"
+: >"$T/slow"; rm -rf "${T:?}/lock"; : >"$T/kms-current"; cp "$T/rows-vaulthost" "$T/rows-sbhost"; echo primary >"$T/state-vaulthost"; echo standby >"$T/state-sbhost"; : >"$T/log"
 FAKE=$T PATH="$T/bin:$PATH" INVENTORY=$T/inventory ESTATE_STATE=$T/state sh "$HERE/../estate.sh" key-custody keyring move one >/dev/null 2>&1 &
 pid=$!
 n=0; until [ -e "$T/moving" ] || [ $n -ge 50 ]; do n=$((n + 1)); sleep 0.1; done

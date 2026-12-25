@@ -23,7 +23,7 @@ docker exec -i "$box" sh -s <<'BOX'
 set -u
 . /src/box.sh
 left() { find /etc/xogta \( -name 'kms' -o -name '*-kms.env*' -o -name '.[a-z]*' \) -print | tr '\n' ' '; }
-lent() { [ -z "$(ls "/run/xogta/key-custody-$1")" ] || bad "$1: what was lent stays"; }
+lent() { [ "$(ls "/run/xogta/key-custody-$1")" = owner ] || bad "$1: what was lent stays"; }
 one_of() { case $v in custody ) echo dek ;; * ) echo operational ;; esac; }
 for v in keyring custody; do
 	fresh; touch /f/down-one; lend one

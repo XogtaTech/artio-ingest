@@ -34,7 +34,7 @@ refuses() { # refuses <what> <words> [<digest>]
 }
 moved keyring
 [ "$(ls $KS | grep -c '^operational')" = 3 ] && ok "every prior KEK is in the set, the last one too" || bad "a prior KEK was lost: $(ls $KS)"
-[ -z "$(ls /run/xogta/key-custody-keyring)" ] && ok "the custodian's login is gone from the host" || bad "the login stayed"
+[ "$(ls /run/xogta/key-custody-keyring)" = owner ] && ok "the custodian's login is gone from the host" || bad "the login stayed"
 rm $KS/operational.3; refuses "a KEK that is gone from the set" "operational.3 is not in the key set"
 run keyring check && bad "a check is clean without a KEK that the vault holds" || ok "nor is a check clean then"
 moved keyring; rm $KS/restricted.*; run keyring check && bad "a check is clean without a kind of key" || ok "nor without any restricted KEK"
@@ -114,6 +114,13 @@ run keyring check; run keyring state
 grep -q 'in the KMS one, last proved 2' /f/out && grep -q 'hex files as well' /f/out && ok "status says where the keys are and when that was proved" || bad "state"
 touch /f/ca-ends; run keyring state two; rm /f/ca-ends
 grep -q 'CA certificate ends' /f/out && grep -q 'the inventory has KMS=two' /f/out && ok "and that a CA ends, and that the inventory says another" || bad "state with warnings"
+
+# Without the lock of the command that estate.sh runs, nothing changes.
+moved keyring; LOCK=ffff run keyring back && bad "a command whose lock was cleared went on" || { grep -q "was cleared. Nothing was changed" /f/out && [ -e $K/kms/active ] && ! restarted && ok "a command whose lock was cleared does nothing" || bad "without the lock"; }
+LOCK="" run keyring back && bad "a command went on without a lock" || ok "nor one that never had it"; unset LOCK
+# What somebody deletes in the KV after the comparison can be brought back, so it goes too.
+forgotten custody; rm /etc/xogta/custody/kms/forgotten; date >/etc/xogta/custody/kms/forgetting; echo soft >/f/kv/dek.2; touch /f/kv-soft; run custody digest
+run custody forget "$(cat /f/out)" && [ -z "$(ls /f/kv)" ] && ok "custody: a version deleted since is destroyed as well" || bad "custody: a soft-deleted version"; rm -f /f/kv-soft
 
 # The services' logins.
 moved keyring custody
