@@ -151,6 +151,10 @@ git_head() {
 keyring_tools="artio-keyring/keyvault:./cmd/artio-keyringd:artio-keyringd
 artio-keyring/custodian:./cmd/artio-keyring:artio-keyring"
 
+# On the standby's host it serves nobody. Once a day it overwrites what erased keys leave in that
+# host's Postgres files (lib.sh, "the keyring's day").
+standby_tools="artio-keyring/keyvault:./cmd/artio-keyringd:artio-keyringd"
+
 custody_tools="artio-custody/gateway:./cmd/gateway:tok-gateway
 artio-custody/tokenizesvc:./cmd/tokenize:tok-tokenize
 artio-custody/vaultsvc:./cmd/vaultsvc:tok-vaultsvc
@@ -419,7 +423,7 @@ for target in $targets; do
 			custody ) tools=$custody_tools ;;
 			source )  tools=$source_tools ;;
 			orchestra | agent ) tools="" ;;   # images, which artio-orchestra publishes
-			standby ) tools="" ;;   # postgres only: the distribution's, not ours
+			standby ) tools=$standby_tools ;; # beside the distribution's postgres
 			target )  tools=$target_tools ;;
 			* ) echo "UNKNOWN_ROLE: $role" >&2; exit 1 ;;
 		esac

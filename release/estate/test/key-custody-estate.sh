@@ -238,6 +238,32 @@ all_there "after an install over a failed-over estate"
 must promote keyring; must promote custody
 all_there "after failing back"
 
+say "the keyring's day, as docs/ESTATE.md sets it up"
+# The operator's box is the target too. The time is half a day away, so that only this test starts it.
+must verify; grep -q "nobody takes its daily backup from here" "$W/out" || die "verify does not say that nobody takes the keyring's backups"
+on op 'systemctl enable --now ssh >/dev/null 2>&1; useradd -m -p "*" dumps; install -d -o dumps -m 0700 /srv/keyring-dumps /home/dumps/.ssh
+	cd /work; sh estate.sh keyring-dumps target >/usr/local/lib/keyring-dumps.sh
+	openssl req -x509 -newkey rsa:3072 -nodes -days 9 -subj /CN=holder -addext keyUsage=critical,keyEncipherment -keyout holder.key -out dumps-holder.pem 2>/dev/null
+	cat >>estate.inventory <<X
+KEYRING_DUMPS_FOR=dumps-holder.pem
+KEYRING_DUMPS_FINGERPRINT="$(openssl x509 -noout -fingerprint -sha256 -in dumps-holder.pem | sed "s/.*=//")"
+KEYRING_DUMPS_TO="
+dumps@'"$NET.15"' $(cut -d" " -f1,2 /etc/ssh/ssh_host_ed25519_key.pub)
+"
+KEYRING_DAY=$(date -u -d "+12 hours" +%H:%M)
+X'
+must init; ONLY="kr kr-sb" must push; ONLY="kr kr-sb" must install
+on op 'cd /work && sh estate.sh keyring-dumps logins /srv/keyring-dumps >/home/dumps/.ssh/authorized_keys && chown -R dumps /home/dumps/.ssh && [ "$(wc -l </home/dumps/.ssh/authorized_keys)" = 2 ]' || die "the logins for the target"
+on kr 'systemd-analyze verify /etc/systemd/system/xogta-keyring-day.timer /etc/systemd/system/xogta-keyring-day.service 2>&1 | grep xogta-keyring-day' && die "systemd has something against the units"
+must keyring-dumps run; cat "$W/out" | sed 's/^/     /' | cut -c1-200
+on op '[ "$(ls /srv/keyring-dumps)" = 1 ]' || die "there is no dump at the target"
+grep -q "keeps 1 dumps, the newest 0 hours old" "$W/out" || die "what verify says of the dumps"
+must verify
+on op 'cd /work && sh estate.sh keyring-dumps check /srv/keyring-dumps/1 && word=$(sh estate.sh keyring-dumps open /srv/keyring-dumps/1 --key holder.key --to /root/opened | sed -n "s/^  word //p") && sh estate.sh keyring-dumps opened $word && [ -s /root/opened/keyring.dump ] && [ -s /root/opened/keyring.counts ] && rm -r /root/opened' >"$W/out" 2>&1 || die "the dump, checked and opened"
+on op 'cp -r /srv/keyring-dumps/1 /root/false && sed -i "s/^count erased.*/count erased|0/" /root/false/list && cd /work && ! sh estate.sh keyring-dumps check /root/false' >"$W/out" 2>&1 && grep -q "NOT a dump of this estate" "$W/out" || die "a list that was changed"
+must keyring-dumps run; grep -q "has today's dump already" <(on kr 'cat /var/lib/xogta/keyring-day/result') || die "a second run on a day"
+ok "the keyring's day on installed hosts: a dump at the target, checked, opened, and its word given back; the second run of the day finds it"
+
 sql() { on cu "su postgres -c \"psql -d tokenization -qtA\"" <<<"$1"; }
 
 say "no key is made where there were some"
@@ -386,7 +412,22 @@ on cu "mv /root/k_index.1 $C/"
 echo x >"$W/approval"; docker cp -q "$W/approval" "$N-op:/work/approval"
 refuses "a second KMS while the files are there" "still be in" key-custody keyring request vault-b
 for v in keyring custody; do must key-custody "$v" back; done
+# Somebody kept a copy of the hex files from before.
+on kr 'install -d -m 0700 /root/old && cp /etc/xogta/keyring/kek /etc/xogta/keyring/kek-restricted /root/old/'
 as_written move /work
+# old_keks <version> <version>...: a dump of now, in a server beside the vault's, and the old copy of the
+# hex files: which versions' rows these open. It says "<version> <rows that opened of those tried>".
+old_keks() {
+	on kr 'set -e; cd /tmp; trap "pg_dropcluster --stop 17 scratch >/dev/null 2>&1; rm -f /root/d /root/scratch-dsn" EXIT
+		su postgres -c "pg_dump -Fc keyring" >/root/d; pg_createcluster 17 scratch -p 5555 >/dev/null; pg_ctlcluster 17 scratch start
+		su postgres -c "psql -p 5555 -qc \"CREATE ROLE keyvault_app LOGIN SUPERUSER PASSWORD \$\$x\$\$\" -c \"CREATE DATABASE keyring OWNER keyvault_app\""; su postgres -c "pg_restore -p 5555 --exit-on-error -d keyring" </root/d
+		(umask 077; echo "postgres://keyvault_app:x@localhost:5555/keyring?sslmode=disable" >/root/scratch-dsn)
+		ARTIO_KEYRING_DSN_FILE=/root/scratch-dsn ARTIO_KEYRING_KEK_FILE=/root/old/kek ARTIO_KEYRING_KEK_RESTRICTED_FILE=/root/old/kek-restricted \
+			/opt/xogta/keyring/current/bin/artio-keyringd -require-secret-files -kek-version 1 -check-keks 2>&1 || true' >"$W/old-keks"
+}
+old_keks
+grep -q '"kind":"operational","version":1,"rows_tried":\([0-9]*\),"rows_opened":\1' "$W/old-keks" || { cat "$W/old-keks" >&2; die "a dump made after forget does not open with the old copy of the KEKs: say something else in docs/ESTATE.md"; }
+ok "an old copy of the KEKs opens a dump that was made after forget: the KMS has the same ones"
 for v in keyring custody; do on op 'cat /work/estate-state/fence-audit.log' | grep -q "key-custody $v forget: done" || die "the operator's log has no $v forget"; done
 on kr '! ls /etc/xogta/keyring/kek* 2>/dev/null && ! ls -d /run/xogta/key-custody* 2>/dev/null' || die "a hex KEK or a lent login is left on kr"
 on cu '! ls -d /run/xogta/key-custody* /run/xogta/kv-reader 2>/dev/null' || die "a lent login is left on cu"
@@ -428,6 +469,10 @@ say "a rotation"
 must key-custody keyring add operational; must key-custody custody add dek
 on kr "test -s $K/operational.2" && on cu "test -s $C/dek.2 && grep -q -- '-current-dek 2' /etc/xogta/custody-kms.env" || die "a new key is not there, or not in use"
 new_ones 4 "under new keys"
+old_keks
+grep -q '"kind":"operational","version":1,"rows_tried":\([0-9]*\),"rows_opened":\1' "$W/old-keks" && grep 'MISSING' "$W/old-keks" | grep -q '"kind":"operational","version":2' ||
+	{ cat "$W/old-keks" >&2; die "what the old copy of the KEKs opens of a dump made under new ones"; }
+ok "  and of a dump made under a new KEK it opens nobody who is under that one"
 refuses "removing a DEK that cards are under" "still need" key-custody custody remove dek.1
 must key-custody custody reseal; must key-custody custody remove dek.1
 [ "$(sql "SELECT string_agg(version || retired::text, ',' ORDER BY version) FROM key_version WHERE kind = 'dek'")" = 1true,2false ] || die "the database does not say that dek.1 was retired"

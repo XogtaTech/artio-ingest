@@ -1,5 +1,24 @@
 # Changelog
 
+## Unreleased
+
+### Added
+- Estate installer: **the keyring's day.** Once a night, when the inventory names a certificate and one or two
+  targets (`KEYRING_DUMPS_FOR`, `KEYRING_DUMPS_FINGERPRINT`, `KEYRING_DUMPS_TO`): what erased keys leave in Postgres's own files
+  and log is overwritten on both hosts; the database is dumped, encrypted before it touches a disk, and sent to
+  each target, which keeps the newest 30; for each erasure the day is written down on which no dump had that
+  person's key any more; and Postgres's log files older than 30 days are deleted. A target deletes only when a new dump has
+  arrived whole, and the login of the vault's hosts can neither read a dump back nor delete one. `estate.sh keyring-dumps`
+  is for the target, the operator and whoever can open the dumps, and `verify` says how the last day went.
+  docs/ESTATE.md, "The keyring's day". Needs the artio-keyring release with `artio-keyringd clean`.
+- `estate.sh discard-copies keyring --lost-server <name>` and `--before-restore`: what only a person can tell the clean-up.
+
+### Changed
+- Estate installer: `key-custody keyring forget`, and `verify` afterwards, say that an old copy of the KEKs still opens
+  the vault's dumps, those made later too, until the KEKs are rotated: a move into a KMS wraps the same ones.
+- Estate installer: the standby's slot keeps the log from the moment it is made. The standby's archive has
+  `artio-keyringd`, for the clean-up alone.
+
 ## v1.11.0 — 2026-12-25
 
 ### Fixed

@@ -432,11 +432,98 @@ is gone:
 - After a restore within that time, the erasures since the backup are done again before anything else
   reaches the vault (step 6).
 
-**You run this, and you delete.** Artio takes no backup of the databases by itself, and removes none: put
-both into your own scheduler, and check that both happen.
+**The keyring's can be taken for you,** encrypted, every night, and only the newest 30 kept: "The keyring's
+day", below. It is off until you name who can open them and where they go. **Without it, and for custody, you run
+this and you delete:** put both into your own scheduler, and check that both happen.
 
 **Where:** in two places, encrypted, and not where the data is that the keys open. The limit of 30 is for
 each of them.
+
+### The keyring's day
+
+Once a day, at 02:30 UTC unless you say otherwise, the hosts of the keyring do four things:
+
+| | |
+|---|---|
+| clean | what an erased key left in Postgres's own files and log is overwritten, on both hosts, and searched for again |
+| dump | the database is dumped, encrypted for a certificate before any of it touches a disk, and sent to one or two targets. Each keeps the newest 30 |
+| dates | once no target keeps a dump from before an erasure, that day is written down for it |
+| logs | Postgres's own log files older than 30 days are deleted |
+
+One that fails does not stop the others, and the run is tried again after half an hour, three times. After a
+failover the other host does it, without anybody.
+
+**Who opens them.** Somebody makes a key pair as for the copy of the KEKs (above), and reads you the
+certificate's fingerprint. **It must be somebody else than whoever keeps the KEKs.** A dump has every person's key,
+wrapped, and the KEKs open them: whoever has both private keys can open everybody's data alone, that of
+people erased in the last 30 days too. The installer can only warn when both are the same certificate.
+
+**Where they go.** One or two hosts of yours that are no hosts of a vault; take two. Each needs `sshd`, an account of its own
+for this and room for 31 dumps. On such a host, as root:
+
+    useradd -m dumps && install -d -o dumps -m 0700 /srv/keyring-dumps
+
+On the operator's machine, print its program and put it there as `/usr/local/lib/keyring-dumps.sh`:
+
+    sh estate.sh keyring-dumps target >keyring-dumps.sh
+
+In the inventory, with the target's own `/etc/ssh/ssh_host_ed25519_key.pub`, which you read there and not over the network:
+
+    KEYRING_DUMPS_FOR=dumps-holder.pem
+    KEYRING_DUMPS_FINGERPRINT="<SHA-256, as its holder reads it to you>"
+    KEYRING_DUMPS_TO="
+    dumps@backup-1.example ssh-ed25519 AAAA...
+    dumps@backup-2.example ssh-ed25519 AAAA...
+    "
+    KEYRING_DAY=02:30
+
+`KEYRING_DAY` is in UTC, and after your last job of the day. Then `init`, `push` and `install`, and print the logins of both hosts for each target's
+`/home/dumps/.ssh/authorized_keys`:
+
+    sh estate.sh keyring-dumps logins /srv/keyring-dumps
+
+Today's run, now, and then what is kept and how the last day went:
+
+    sh estate.sh keyring-dumps run
+    sh estate.sh keyring-dumps
+
+**What a login can do there** is run that program: list what is kept, and bring a dump. It cannot read one back, nor delete.
+The target takes one dump a day and counts them itself, by its own clock, and it deletes the oldest only when a new one has
+arrived whole. So a day without a dump, a full disk or a clock that jumps takes no good dump away. Whoever steals
+the login can bring one false dump a day, and after 30 days the good ones are gone. Each of ours is signed by the vault's hosts,
+and `verify` fails on the first day on which the newest is not. Then delete the false one at the target, and renew the login:
+remove `/etc/xogta/keyring-day/login` on both hosts and install.
+
+**A day without a dump** moves the dates, as the older ones stay longer. `verify` says how old the newest and the
+oldest are. A target that you take out of the inventory still has its dumps: it is asked for them, and no new date is written down,
+until you have deleted them there and said so:
+
+    sh estate.sh keyring-dumps gone dumps@backup-1.example
+
+**A dump that nobody has opened is none to count on.** Now and then copy one from a target, and see that it is ours:
+
+    sh estate.sh keyring-dumps check <directory of the dump>
+
+Give it to whoever has the private key, with `estate.sh`. It opens it, writes nothing, and shows a word that is only inside:
+
+    sh estate.sh keyring-dumps open <directory of the dump> --key holder.key
+
+When they have read it to you: `sh estate.sh keyring-dumps opened <word>`. After 90 days without, `verify` warns.
+**For a restore** they add `--to <new directory>`, which then has `keyring.dump` and `keyring.counts` as step 2 below takes them.
+That dump is not encrypted any more: destroy it when it is loaded.
+
+**A vault whose keys were moved into a KMS.** The move wraps the same KEKs, and `forget` destroys their files on the
+host. An old copy of the KEKs, from `backup-keys` or an older backup, still opens every dump, those of today
+too. That ends 30 dumps after the last row under these KEKs is gone: add new ones in the KMS
+(`key-custody keyring add`), move everybody to them (`artio-keyring rotate`), and have the copies destroyed.
+
+**The clean-up asks every database server that ever had the vault.** One that was copied anew is forgotten when its old directory
+is deleted, which `rejoin` and `discard-copies` do. Of a host that is lost for good nobody but you can say so. Until then no erasure
+is said to be gone, and the message has the server's name:
+
+    sh estate.sh discard-copies keyring --lost-server <name>
+
+Images of the hosts' disks, and logs that you ship elsewhere, are not looked at by any of this.
 
 ### Taking it
 
@@ -462,7 +549,7 @@ primary database runs now: the standby's after a failover. Nothing stops for it.
       \o | cat >&2'
       cat "$B/keyring.sql"
       printf '%s\n' '\o
-      \! pg_dump -Fc -p 5432 $(pg_dump --help | grep -o -m 1 -e --no-statistics) --snapshot="$SNAP" keyring
+      \! pg_dump -Fc -p 5432 $(pg_dump --help | grep -o -m 1 -e --no-statistics) --exclude-table-data=erased_note --snapshot="$SNAP" keyring
       \if :SHELL_ERROR
       select 1/0;
       \endif'; } >"$B/keyring-dump.sql"
@@ -780,6 +867,14 @@ one away. The files in `/root` hold keys in the clear:
 `custody.empty`, `/var/lib/vault.empty` and the like, on the standbys too, are of the
 empty vault of step 1. What ends in `.cut-<time>` is of a step that was cut short, and holds keys.
 They can go once step 5 is done. Take a new backup.
+
+The dump brings the names of the database servers that it was taken on. The keyring's day looks each night for
+what erased keys left on every server that it knows, and those are no more. When the old hosts' disks are destroyed,
+and not before, say so. It writes down who said it:
+
+<!-- steps: restore-old-servers -->
+
+    sh estate.sh discard-copies keyring --before-restore
 
 ### Logs of the databases
 
@@ -1628,6 +1723,8 @@ Install this release first. Then, for each vault:
 - `check` is clean when both services have opened stored rows with every key they hold rows
   for, every key opens now, and the standby has the same vault id and the same rows. Until
   it is, keep the files.
+- **`forget` does not make old copies of the KEKs harmless.** The KMS wrapped the same KEKs. Whoever has a copy from before opens
+  the vault's rows and every dump of them, until the KEKs are rotated and 30 more dumps have come ("The keyring's day").
 - `forget` destroys the hex files, or every version of both keys in custody's Vault, where
   their empty entries stay. One that was cut short is run again as it is. A clean `check` is not enough for it: at that moment the vault host opens every key
   and compares it with the one it is about to destroy. One that is missing, extra or different

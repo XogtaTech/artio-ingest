@@ -60,6 +60,7 @@ esac
 
 # shellcheck disable=SC2034 # read by given_up in lib.sh
 OF_VAULT=$STANDBY_OF
+[ "$STANDBY_OF" != keyring ] || kd_busy
 tls_prepare
 
 step "packages"
@@ -96,6 +97,7 @@ step "base backup"
 cl="${STANDBY_OF}_standby"
 if pg_facts "$cl" | grep -qx kind=primary; then
 	pg_ctlcluster "$PG_VERSION" "$cl" start >/dev/null 2>&1 || true # it may be up
+	[ "$STANDBY_OF" != keyring ] || kd_files "$here/lib.sh"
 	say "done: $cl was promoted and is the primary of $STANDBY_OF; it stays as it is"
 	exit 0
 fi
@@ -135,4 +137,5 @@ case "$recovery/$wal" in
 	"f/"* ) fail "this cluster is not in recovery: it is not a standby" ;;
 	* ) warn "standby for $STANDBY_OF: recovery=$recovery wal receiver='$wal'" ;;
 esac
+[ "$STANDBY_OF" != keyring ] || kd_files "$here/lib.sh"
 say "done: standby of $STANDBY_OF"
