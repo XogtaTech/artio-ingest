@@ -573,7 +573,6 @@ safe() {
 sed -n "/^PROMOTE_SCRIPT='/,/^'\$/p" $E/estate.sh >/tmp/remote.sh; . /tmp/remote.sh
 remote() { { printf 'set -eu\n'; cat $E/lib.sh; printf '%s' "$PROMOTE_SCRIPT"; } | env "$@" HOLD='' sh -s; }
 sed -n '/^kek_fits() {/,/^}/p' $E/roles/keyring/setup.sh >/tmp/fits.sh
-sed -n '/^			for db in keyring tokenization cards/,/^			done/p' $E/estate.sh >/tmp/stats.sh
 evil='CREATE SCHEMA evil; CREATE FUNCTION evil.upper(text) RETURNS text LANGUAGE sql AS $$SELECT public.planted()::text$$; CREATE FUNCTION evil.to_regclass(text) RETURNS regclass LANGUAGE sql AS $$SELECT CASE WHEN public.planted() THEN pg_catalog.to_regclass($1) END$$; CREATE FUNCTION evil.format(text, VARIADIC text[]) RETURNS text LANGUAGE sql AS $$SELECT public.planted()::text$$;'
 # The keyring. Its login owns the tables, and puts a view in the place of each.
 fresh; q 5432 'DROP TABLE subject' # by the superuser, for the test alone
@@ -594,9 +593,8 @@ no_rule keyring
 lib pg_prewarm_all 5432 keyring
 for s in 5432 5433; do remote ACT=fingerprint PORT=$s DB=keyring >/tmp/fp.$s 2>/tmp/out && [ "$(wc -c </tmp/fp.$s)" = 33 ] || bad "the fingerprint on $s"; done; cmp -s /tmp/fp.5432 /tmp/fp.5433 && ok "  and the fingerprint, the same on its standby, which has no password of it" || bad "the fingerprint"
 f=$(q 5432 "SELECT (SELECT oid FROM pg_database WHERE datname = 'keyring') || '/' || pg_relation_filenode('subject_')"); remote ACT=names PORT=5433 DB=keyring "FILES=$f" | grep -qx "$f subject_" && ok "  and a table by its file" || bad "names"
-t=/tmp/stats; mkdir -p $t/pgstats
-# shellcheck disable=SC2034 # as above
-(. $E/lib.sh; set -- ; v=$PG_VERSION cl=keyring port=5432; set +eu; . /tmp/stats.sh); grep -q subject_ $t/pgstats/keyring-keyring-tables.tsv && ok "  and what harvest takes along" || bad "harvest's look"
+printf '#!/bin/sh\nfor a; do case $a in root@*:* ) f=${a#*:} ;; -* ) ;; * ) t=$a ;; esac; done\ncp "$f" "$t"\n' >$B/scp; chmod +x $B/scp; estate harvest; rm $B/scp
+[ -s /work/estate-results/kr/facts.txt ] && grep -q subject_ /work/estate-results/kr/pgstats/keyring-keyring-tables.tsv && [ -s /work/estate-results/kr/pgstats/keyring-keyring-statements.tsv ] && ok "  and what harvest takes along" || bad "harvest: $(find /work/estate-results | head -n 20 | xargs)"; rm -rf /work/estate-results
 no_rule keyring_standby; sed -n '/^dump_of() {/,/^}/p' $E/estate.sh >/tmp/dump-of.sh
 # shellcheck disable=SC2034 # read by dump_of
 (of() { case $2 in PORT ) echo 5433 ;; * ) echo keyring_standby ;; esac; }; ask_side() { shift; remote PORT=5433 DB=keyring "$@"; }; vault=keyring DB=keyring APPROLE=keyvault_app; . /tmp/dump-of.sh; dump_of B) >/tmp/dump-it.sh; sh /tmp/dump-it.sh >/tmp/out 2>&1 && su postgres -c 'pg_restore -l' </root/keyring-keyring_standby.dump | grep -q "TABLE DATA public subject_" && ok "  and the dump that is asked for before a decision between two sides" || bad "the dump before a decision: $(cat /tmp/dump-it.sh)"; rm -f /root/keyring-keyring_standby.dump
@@ -626,7 +624,7 @@ printf '#!/bin/sh\ncase "$1" in -key-custody ) sed -n "/^-- Which vault this is/
 	echo 'touch /tmp/changed; pg_create_primary custody 5432 pw'
 	part custody '^\[ -n "$primary_at" \] || pg_app_role' '^# Each of vaultsvc'
 	part custody '^step "schema and shards"' '^step "reveal"'
-	grep '^	custody_rights "$PG_PORT" keys$\|^	pg_prewarm_all' $E/roles/custody/setup.sh
+	grep '^	custody_rights "$PG_PORT" keys \|^	pg_prewarm_all' $E/roles/custody/setup.sh
 } >/tmp/custody-db.sh; grep -q 'custody_rights "$PG_PORT" keys' /tmp/custody-db.sh && [ "$(grep -c 'pg_prewarm_all\|schema_in' /tmp/custody-db.sh)" -ge 4 ] || bad "the lines of custody's role are not where the test looks"
 rm -f /etc/xogta/custody/vaultsvc-dsn
 db() { rm -f /tmp/changed; sh /tmp/custody-db.sh >/tmp/out 2>&1; }

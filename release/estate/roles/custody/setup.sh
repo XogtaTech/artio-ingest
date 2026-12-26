@@ -1028,7 +1028,7 @@ for probe in 9464:gateway 9465:vaultsvc 9466:tokenize; do
 	say "$name ready"
 done
 if [ -z "$primary_at" ]; then
-	custody_rights "$PG_PORT" keys
+	custody_rights "$PG_PORT" keys || fail "the rights of tok_app in custody's database could not be set (above). Run this again"
 	pg_prewarm_all "$PG_PORT" tokenization
 fi
 if [ ! -e "$KMS_STATE" ]; then warn "k_index and the DEK are in this host's Vault, /var/lib/vault, and nowhere else. If they are lost, no token can be opened again. Copy that directory, and the unseal key estate.sh keeps, to where you keep such keys (docs/ESTATE.md, \"What each host generates for itself\")"; fi
