@@ -546,8 +546,7 @@ Then once, on the target, with the disk mounted that the dumps are to be on:
 That gives the directory an id. Without it the target refuses, so a disk that is not mounted one day does not count as one that
 keeps nothing. The id fits this one directory: in a copy made by `cp`, `rsync` or `tar` it does not, and the target refuses as well.
 
-**To move a target to a new disk:** mount it, copy the dumps there, and run `setup` there again. It is a new target then. (With one target and
-no dumps copied the run sees none from before. Then it asks for your word on `unknown` targets as well.) The old
+**To move a target to a new disk:** mount it, copy the dumps there, and run `setup` there again. It is a new target then.  The old
 disk still has its dumps, so no date is written down until you have deleted them and said so (`keyring-dumps gone`, below). Two
 targets from one image get an id each, by `setup` on each. **A copy of a whole disk, block by block,** a snapshot or clone by ZFS, btrfs or LVM, or a copy of a virtual machine, has the same id and it
 fits: `setup` refuses there until you have removed the file `id`. While both answer, no date is written down. A copy that nobody asks is one that nobody but you knows of.
@@ -589,13 +588,26 @@ there, say so, and the dates go on:
 
     sh estate.sh keyring-dumps gone <id> [--by <your name>]
 
-Who said it and when is kept in the vault and in each dump's list, and the answer to an erasure names it when a date relies on it.
-When all that the vault knew of its targets is lost, the run says that it does not know which ones there were. Then the id is `unknown`, and
-you say it of all targets that there ever were.
+Who said it and when is kept in the vault, and the answer to an erasure names it when a date relies on it. **The vault itself
+knows its targets,** so a failover loses none: an id is in its database, on the standby too, before the first dump goes there.
 
 **After a restore no date is written down for up to 30 dumps.** The dumps from between the restored one and the restore are not
 of the vault as it is now: they can have the key of somebody who was erased again since. The run names them, and they go by
 themselves when 30 newer ones have come. A failover that lost the last seconds can do the same for one dump.
+
+**And the run asks you once.** A database from before does not know a target that came later. The run says what the vault knew
+last, and what each target that it knows shows now. When there is a dump anywhere else, put that target into the inventory or delete its dumps.
+When there is none:
+
+    sh estate.sh keyring-dumps gone unknown [--by <your name>]
+
+**When the vault came back from an image of its hosts,** or its database was set back in place, it looks to itself as if nothing had
+been. So say it, before the next night:
+
+    sh estate.sh keyring-dumps restored [--by <your name>]
+
+Then the run asks the same. It also asks by itself when it sees a dump that is newer than the database, but only a target that it still
+asks can show one. If one host of the two came back and the other did not, that is not a restore: `rejoin` copies it anew.
 
 **A dump that nobody has opened is none to count on.** Now and then copy one from a target, and see that it is ours:
 

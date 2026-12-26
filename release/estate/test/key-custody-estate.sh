@@ -276,9 +276,12 @@ estate keyring-dumps gone 0123456789abcdef0123456789abcdef && die "an id that no
 grep -q "nobody waits for a target with the id" "$W/out" || die "why an id is not given up"
 estate keyring-dumps gone unknown && die "it is said of unknown targets, and there are none"
 must keyring-dumps gone "$first" --by "The Operator"; must keyring-dumps run
-on kr 'grep "^dates ok" /var/lib/xogta/keyring-day/result && [ "$(su postgres -c "psql -d keyring -XqtAc \"SELECT said_by FROM dump_word WHERE target = '"'$first'"'\"")" = The.Operator ]' >/dev/null || { on kr 'cat /var/lib/xogta/keyring-day/result' >&2; die "the word is not in the vault, or the dates do not go on"; }
-on kr-sb "grep -q '^gone $first .*Z The.Operator\$' /var/lib/xogta/keyring-day/ids" || die "the standby's host does not know the word"
+on kr 'grep "^dates ok" /var/lib/xogta/keyring-day/result && [ "$(su postgres -c "psql -d keyring -XqtAc \"SELECT said_by FROM dump_word WHERE target = '"'$first'"'\"")" = "The Operator" ]' >/dev/null || { on kr 'cat /var/lib/xogta/keyring-day/result' >&2; die "the word is not in the vault, or the dates do not go on"; }
+on kr-sb "p=\$(pg_lsclusters -h | awk '\$2 == \"keyring_standby\" { print \$3 }'); [ \"\$(echo \"SELECT count(*) FROM dump_word WHERE target = '$first'\" | su postgres -c \"psql -p \$p -d keyring -XqtA\")\" = 1 ]" || die "the standby does not have the word"
 ok "another disk at the target: no date until somebody says that the first one's dumps are deleted, and then their word is in the vault"
+must keyring-dumps restored --by "The Operator"; must keyring-dumps run; grep -q "until you answer this: its database was restored, or came back in an older state" "$W/out" || die "a vault that came back does not ask"
+must keyring-dumps gone unknown --by "The Operator"; must keyring-dumps run; on kr 'grep -q "^dates ok" /var/lib/xogta/keyring-day/result' || die "the dates do not go on after the answer"
+ok "a vault that came back from an image: whoever did that says so, the run asks for targets that it cannot know, and goes on after the answer"
 
 sql() { on cu "su postgres -c \"psql -d tokenization -qtA\"" <<<"$1"; }
 

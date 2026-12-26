@@ -22,7 +22,7 @@
 #                          the holder of that certificate (see "backup-keys" below)
 #   sh estate.sh keyring-dumps [target | logins <directory> | run | check <directory> |
 #                          open <directory> --key <private key> [--to <new directory>] |
-#                          opened <word> | gone <id> [--by <who>]]
+#                          opened <word> | gone <id> [--by <who>] | restored [--by <who>]]
 #                          the keyring's daily dumps: what is kept, and what their
 #                          target and whoever can open them need (see "keyring-dumps")
 #   sh estate.sh replication custody|keyring
@@ -2623,13 +2623,23 @@ before-restore )
 	# Places of another database server: a dump brings the names of the ones it was taken on.
 	kd_rules "$CL"
 	su postgres -c "psql -p $PORT -U $KD_OWNER -d keyring -XqAtc \"SELECT concat(kind, chr(58), name, chr(32), about) FROM clean_place WHERE system_id <> (SELECT system_identifier::text FROM pg_control_system())\"" ;;
-day-away ) echo "now $(kd_date "$(kd_now)")"; [ ! -e "$KDS/counts" ] || { kd_away | sed "s/^/away /"; echo "unsure $(kd_unsure)"; } ;;
-day-gone )
-	mkdir -p "$KDS"; touch "$KDS/ids"
-	gone_ids() { cat "$KDS/ids"; echo "$WORD"; }
-	put_output "$KDS/ids" 0600 "" gone_ids ;;
+day-away ) kd_port=$PORT; [ ! -d "$KDS/at" ] || ! kd_place || { kd_away | sed "s/^/away /"; ! kd_asks || echo asks; } ;;
+day-gone | day-back )
+	# By the vault, as its own login. It is there when the standby has it, or after a minute.
+	kd_port=$PORT; rc=0; kd_place || fail "this release of the keyring has no place for it"
+	word="INSERT INTO dump_word (target, about, said_by) VALUES (\$\$$ID\$\$, \$\$$ABOUT\$\$, \$\$$BY\$\$);"
+	[ "$ACT" = day-gone ] || word="INSERT INTO vault_database (database) VALUES (vault_database_here() || \$\$ brought back, said by $BY at \$\$ || clock_timestamp());"
+	kd_q "timeout -s INT -k 30 60" <<-SQL || rc=$?
+		SET synchronous_commit = on;
+		$word
+	SQL
+	[ $rc = 0 ] || [ $rc = 124 ] || fail "the vault did not take it (above)"
+	[ $rc = 0 ] || warn "the vault has it, and the standby did not confirm that in a minute. After a failover look whether it is still there: estate.sh keyring-dumps run" ;;
 day-login ) cat "$KD/login.pub" 2>/dev/null || true ;;
-day-run ) systemctl start xogta-keyring-day.service || true; cat "$KDS/result" 2>/dev/null | grep -v "^at \|^target " || true ;;
+day-run )
+	# The limit of the unit is for its own tries. Whoever asks for a run gets one.
+	systemctl reset-failed xogta-keyring-day.service 2>/dev/null || true
+	systemctl start xogta-keyring-day.service || true; cat "$KDS/result" 2>/dev/null | grep -v "^at \|^target " || true ;;
 dump-of ) for l in $(find "$KDS/at/.lists" -type f 2>/dev/null); do ! grep -qx "proof $PROOF" "$l" || { sed -n "s/^number //p" "$l"; break; }; done ;;
 dates )
 	[ "$(q "SELECT pg_is_in_recovery()")" = f ] || exit 0
@@ -3872,7 +3882,7 @@ dumps_said() {
 	[ "$ds_bad" = no ] || echo keyring >>"$STATE/.verify-failed"
 }
 
-DUMPS_USAGE="usage: estate.sh keyring-dumps [target | logins <directory there> | run | check <directory of a dump> | open <directory of a dump> --key <private key> [--to <new directory>] | opened <word> | gone <id> [--by <who>]]"
+DUMPS_USAGE="usage: estate.sh keyring-dumps [target | logins <directory there> | run | check <directory of a dump> | open <directory of a dump> --key <private key> [--to <new directory>] | opened <word> | gone <id> [--by <who>] | restored [--by <who>]]"
 # cmd_keyring_dumps: open and target need no inventory: whoever runs them has only this file.
 cmd_keyring_dumps() {
 	case ${1:-} in
@@ -3902,21 +3912,25 @@ cmd_keyring_dumps() {
 			audit "keyring: dump $ko_n was opened: the word in it was given"
 			printf '%s %s\n' "$(date -u +%s)" "$ko_n" >>"$STATE/keyring-dumps.opened"; on_disk "$STATE/keyring-dumps.opened"
 			say "recorded: dump $ko_n opens"; return ;;
+		restored )
+			# A database that went back in place looks to itself as if nothing had been. So whoever brought it back says so.
+			[ $# = 1 ] || { [ $# = 3 ] && [ "$2" = --by ] && [ -n "$3" ]; } || fail "$DUMPS_USAGE"
+			pair_state keyring; [ -n "${V:-}" ] || fail "keyring: which host has the vault is not known just now: estate.sh verify"
+			ko_by=$(printf %s "${3:-${USER:-unknown}}" | tr -cd 'A-Za-z0-9 ._@-' | cut -c1-100); ko_by=${ko_by:-unknown}
+			audit "keyring: said by $ko_by: the vault was brought back from an image or a backup"
+			side "$V" ACT=day-back ID=- ABOUT=- BY="'$ko_by'" || fail "keyring: that was not recorded (above)"
+			say "recorded in the vault. The next run asks whether there are dumps at a target that it does not know, and no date is stated before that is answered"; return ;;
 		gone )
 			[ $# = 2 ] || { [ $# = 4 ] && [ "$3" = --by ] && [ -n "$4" ]; } || fail "$DUMPS_USAGE"
 			case $2 in unknown ) ;; *[!0-9a-f]* ) fail "the id of a target has 32 letters and digits, 0 to 9 and a to f. The run says it" ;; * ) [ "${#2}" = 32 ] || fail "the id of a target has 32 letters and digits" ;; esac
 			pair_state keyring; [ -n "${V:-}" ] || fail "keyring: which host has the vault is not known just now: estate.sh verify"
 			ko_l=$(ask_side "$V" ACT=day-away) || fail "keyring: $(at "$V") did not say which targets it waits for. Nothing was recorded"
-			ko_u=$(printf '%s\n' "$ko_l" | sed -n 's/^unsure \([0-9][0-9]*\)$/\1/p')
-			ko_by=$(printf %s "${4:-${USER:-unknown}}" | tr ' ' . | tr -cd 'A-Za-z0-9._-' | cut -c1-64); ko_by="$(printf '%s\n' "$ko_l" | sed -n 's/^now //p') ${ko_by:-unknown}"
-			if [ "$2" = unknown ]; then [ -n "$ko_u" ] || fail "the last run knew which targets there were, so there is nothing to say of others. Nothing was recorded"; ko_w="sure $ko_u $ko_by"
-			else printf '%s\n' "$ko_l" | grep -q "^away $2 " || fail "nobody waits for a target with the id $2, by the last run on $(at "$V"): estate.sh keyring-dumps run names the ones that are waited for. Nothing was recorded"; ko_w="gone $2 $ko_by"; fi
-			audit "keyring: said by ${ko_by#* }: all dumps at the target with the id $2 are deleted"
-			for ko_s in A B; do
-				[ "$ko_s" = A ] || [ "$B_PUB" != "$A_PUB" ] || continue
-				side $ko_s ACT=day-gone WORD="'$ko_w'" || fail "keyring: $(of $ko_s NAME) was not told. Run this again"
-			done
-			say "recorded. From the next run on nobody waits for it, and the dates go on"; return ;;
+			ko_by=$(printf %s "${4:-${USER:-unknown}}" | tr -cd 'A-Za-z0-9 ._@-' | cut -c1-100); ko_by=${ko_by:-unknown}
+			if [ "$2" = unknown ]; then ko_a="no dumps are at any target that the vault does not know"; printf '%s\n' "$ko_l" | grep -qx asks || fail "the vault does not ask for that: it knows its targets. Nothing was recorded"
+			else ko_a=$(printf '%s\n' "$ko_l" | sed -n "s/^away $2 //p"); [ -n "$ko_a" ] || fail "nobody waits for a target with the id $2, by the last run on $(at "$V"): estate.sh keyring-dumps run names the ones that are waited for. Nothing was recorded"; fi
+			audit "keyring: said by $ko_by: $([ "$2" = unknown ] && echo "$ko_a" || echo "all dumps at the target with the id $2, $ko_a, are deleted")"
+			side "$V" ACT=day-gone ID="$2" ABOUT="'$ko_a'" BY="'$ko_by'" || fail "keyring: that was not recorded (above)"
+			say "recorded in the vault. The next run goes on without it"; return ;;
 	esac
 	[ -n "${KEYRING_DUMPS_TO:-}" ] || fail "the inventory names no KEYRING_DUMPS_TO. See docs/ESTATE.md, \"The keyring's day\""
 	promote_sides keyring

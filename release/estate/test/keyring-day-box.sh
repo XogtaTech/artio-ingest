@@ -23,13 +23,14 @@ vault() {
 	run -migrate >/tmp/migrated 2>&1 || { tail -2 /tmp/migrated; exit 1; }
 	[ "$(q 5432 "SELECT to_regclass('vault_dump') IS NOT NULL")" = t ] || { echo "this keyring's schema has no vault_dump"; exit 1; }
 	# The table dates its rows by the clock of its database. Here that is the file of the host with the
-	# service, and of the function that guards the table nothing else is changed.
+	# service, and of the functions that guard the tables nothing else is changed.
 	su postgres -c 'psql -p 5432 -d keyring -q -v ON_ERROR_STOP=1' <<-'X' || exit 1
 		GRANT pg_read_server_files TO keyvault_app; GRANT EXECUTE ON FUNCTION pg_read_file(text) TO keyvault_app;
 		CREATE FUNCTION public.clock_of_this_test() RETURNS timestamptz LANGUAGE sql AS $$SELECT to_timestamp(pg_read_file('/tmp/clock-A')::bigint)$$;
-		SELECT replace(pg_get_functiondef('vault_dump_is_evidence'::regproc), 'clock_timestamp()', 'public.clock_of_this_test()') \gexec
+		SELECT replace(replace(pg_get_functiondef(oid), 'clock_timestamp()', 'public.clock_of_this_test()'), 'now()', 'public.clock_of_this_test()') FROM pg_proc
+			WHERE pronamespace = 'public'::regnamespace AND prorettype = 'trigger'::regtype AND prosrc ~ 'clock_timestamp' AND proname IN ('vault_dump_is_evidence', 'dumps_are_evidence') \gexec
 	X
-	[ "$(q 5432 "SELECT count(*) FROM pg_proc WHERE proname = 'vault_dump_is_evidence' AND prosrc LIKE '%clock_of_this_test()%' AND prosrc NOT LIKE '%clock_timestamp%'")" = 1 ] || { echo "the clock of vault_dump is not the test's"; exit 1; }
+	[ "$(q 5432 "SELECT count(*) FROM pg_proc WHERE proname IN ('vault_dump_is_evidence', 'dumps_are_evidence') AND prosrc LIKE '%clock_of_this_test()%' AND prosrc NOT LIKE '%clock_timestamp%'")" = 2 ] || { echo "the clock of what the vault keeps of its dumps is not the test's"; exit 1; }
 }
 # ---- the two targets, each a real sshd whose login can run the target's program alone
 mkdir -p /run/sshd; sh $E/estate.sh keyring-dumps target >/usr/local/lib/keyring-dumps.sh; ssh-keygen -q -t ed25519 -N '' -f /etc/ssh/targets
@@ -83,7 +84,9 @@ erase() { # erase <name> <day> <before or after>
 }
 look() { WORK=/tmp PORT=$PORT python3 /test/keyring-day-look.py "$1" $BASE /tmp/state.json >/tmp/look 2>&1; l_rc=$?; [ $l_rc = 0 ] || { bad "day $1"; cat /tmp/look | tail -n 12; cat /tmp/ran-? | tail -n 12 | cut -c1-300; }; return $l_rc; }
 says() { grep -qh "$1" /tmp/ran-A /tmp/ran-B; }
-said_gone() { for h in A B; do echo "gone $1 $(date -u +%Y-%m-%dT%H:%M:%SZ) somebody" >>/var/lib/xogta/day-$h/ids; done; } # as keyring-dumps gone writes it
+said_gone() { su postgres -c "psql -p $PORT -d keyring -q -U keyvault_app -v ON_ERROR_STOP=1" <<-X || bad "the word was not taken: $1"; } # as keyring-dumps gone writes it
+		INSERT INTO dump_word (target, about, said_by) VALUES ('$1', '${2:-t@127.0.0.1}', 'some body');
+	X
 kept_at() { find "/srv/$1" -mindepth 1 -maxdepth 1 -name '[0-9]*' | wc -l; }
 
 : >/tmp/erased; clock 0; target_on t1; target_on t2; vault; PORT=5432; up; LAST=${DAYS:-65}; people 0 $((LAST + 40))
@@ -160,10 +163,11 @@ wrong )
 			[ $d != 14 ] || { says "nothing is left of an erased key in Postgres's files and log" && [ "$(here "SELECT count(*) FROM erasure_event WHERE live_store_gone_at IS NULL" $PORT)" = 0 ] && ok "day 14, after discard-copies: everybody's key is gone from the live store again, and nobody typed a server's name ($(here "SELECT string_agg(said_by, '; ') FROM clean_word" $PORT))" || { bad "the clean-up after discard-copies"; cat /tmp/ran-?; }; }
 			[ $d != 16 ] || { target_on t2; ok "days 14 to 16, one target away: the other goes on, and no date is stated"; } ;;
 		17 ) : >/tmp/full-t1; trouble 17; day; rm /tmp/full-t1; [ "$(kept_at t1)" = "$was1" ] && says "t1.*did not take dump.*no room" && ok "day 17, a target is full: it keeps what it has, and says how much room there is" || { bad "a full target"; cat /tmp/ran-?; } ;;
-		19 ) # a primary whose standby is down: a commit waits for it without end
-			su postgres -c "psql -p $PORT -qc \"ALTER SYSTEM SET synchronous_standby_names = 'standby1'\" -c 'SELECT pg_reload_conf()'" >/dev/null; sleep 1; day
+		19 ) # a primary whose standby is down: a commit waits for it without end. And t1 is a new target
+			mv /srv/t1 /srv/t1.disk; mkdir /srv/t1; chown t1 /srv/t1; setup t1; new=$(id_of /srv/t1); trouble 19; su postgres -c "psql -p $PORT -qc \"ALTER SYSTEM SET synchronous_standby_names = '\\\"one-that-is-down\\\"'\" -c 'SELECT pg_reload_conf()'" >/dev/null; sleep 1; day
 			su postgres -c "psql -p $PORT -qc 'ALTER SYSTEM RESET synchronous_standby_names' -c 'SELECT pg_reload_conf()'" >/dev/null
-			says "dump .* is at t1" && says "dump .* is at t2" && ok "day 19, the standby does not confirm: the row for the dump waits for it a while, and the dump is made" || { bad "a standby that is down"; cat /tmp/ran-?; } ;;
+			says "t1@.* is new, and the standby has not confirmed" && [ "$(kept_at t1)" = 0 ] && says "dump .* is at t2" && ok "day 19, the standby does not confirm: the row waits for it a while, a target that has dumps gets this one, and a new one none" || { bad "a standby that is down"; cat /tmp/ran-?; }
+			said_gone "$new"; rm -rf /srv/t1; mv /srv/t1.disk /srv/t1 ;;
 		20 ) estate promote keyring || bad "the way back"; PORT=5432; up 5432; day; says "nothing is left of an erased key" && ok "day 20, failed back: the clean-up needs nobody's word, as both servers are the same" || { bad "after failing back"; cat /tmp/ran-?; } ;;
 		21 ) # the disk of a target is not mounted: there is an empty directory in its place
 			mv /srv/t1 /srv/t1.disk; mkdir /srv/t1; chown t1 /srv/t1; trouble 21; day; says "t1.*does not answer: refused: there is no id" && says "nobody's date is stated" && [ -z "$(ls -A /srv/t1)" ] && ok "day 21, a target's disk is not mounted: it says so, no date is stated and nothing is written there" || { bad "a disk that is not mounted"; cat /tmp/ran-?; }
@@ -172,7 +176,7 @@ wrong )
 			mv /srv/t1 /srv/t1.disk; mkdir /srv/t1; chown t1 /srv/t1; setup t1 || bad "a second setup"; trouble 22; day; says "dump .* is at t1" && says "nobody's date is stated: dumps are kept where nobody answers: t1@.*which had the id $(id_of /srv/t1.disk)" && ok "day 22, another disk in its place: it gets the dump, and the old one is waited for" || { bad "another disk"; cat /tmp/ran-?; }
 			new=$(id_of /srv/t1); said_gone "$new"; rm -rf /srv/t1; mv /srv/t1.disk /srv/t1 ;;
 		23 ) day; n=$(ls /srv/t1 | sort -n | tail -n 1)
-			says "erasures are in no dump" && [ "$(here "SELECT count(*) FROM dump_word WHERE target = '$new' AND said_by = 'somebody' AND about LIKE 't1@%'" $PORT)" = 1 ] && grep -q "^gone $new .*Z somebody$" "/srv/t1/$n/list" && ok "  when it is back, the dates go on, and who said what of the other is in the vault and in the dump's list" || { bad "a disk that is back"; cat /tmp/ran-?; } ;;
+			says "erasures are in no dump" && grep -q "^keeps $(id_of /srv/t2) t2@" "/srv/t1/$n/list" && ! grep -q "$new" "/srv/t1/$n/list" && ok "  when it is back, the dates go on, and each dump's list names the targets that there are" || { bad "a disk that is back"; cat /tmp/ran-?; } ;;
 		24 ) # the directory is copied to a larger disk, and the first one stays
 			mv /srv/t1 /srv/t1.disk; cp -a /srv/t1.disk /srv/t1; trouble 24; day; says "t1.*does not answer: refused: the id in /srv/t1 is not of this directory" && says "nobody's date is stated" && ok "day 24, a copy of the directory does not take its place" || { bad "a copied directory"; cat /tmp/ran-?; }
 			setup t1 && [ "$(id_of /srv/t1)" != "$(id_of /srv/t1.disk)" ] || bad "a copied directory gets no id of its own: $(cat /tmp/setup)"; setup t1 && bad "a directory whose id fits gets another"
@@ -204,11 +208,12 @@ wrong )
 		50 ) : >/tmp/cut-t1; trouble 50; day; rm /tmp/cut-t1; [ "$(kept_at t1)/$(kept_at t2)" = 30/30 ] && ok "day 50, a dump cut on its way while 30 are kept: all 30 stay" || bad "a dump that is cut while 30 are kept: $(kept_at t1)" ;;
 		51 | 52 ) [ $d != 51 ] || target_off t2; trouble $d; day; says "nobody's date is stated today" || { bad "day $d, a target away while old dumps leave the other"; cat /tmp/ran-?; }
 			[ $d != 52 ] || { target_on t2; ok "days 51 and 52, a target away while old dumps leave the other: no date is stated"; } ;;
-		53 ) # a dump of ours that this database did not record, as a failover that lost the last row leaves one
+		53 ) # both hosts came back from older images: a dump of ours is there that this database did not record, a newer one
 			# (the newest there but one, as that of day 50 never came to t1)
 			one=/srv/t2/$(find /srv/t2 -mindepth 1 -maxdepth 1 -name '[0-9]*' -printf '%f\n' | sort -n | tail -n 2 | head -n 1); cp -Rp "$one" /root/one; trouble 53
-			sed -i 's/^begun 2/begun 1/' "$one/list"; KD_KEY=$(cat /etc/xogta/day-A/secret) perl -MDigest::SHA=hmac_sha256_hex -e 'local $/; print hmac_sha256_hex(<STDIN>, $ENV{KD_KEY})' <"$one/list" >"$one/sig"; ! cmp -s "$one/list" /root/one/list || bad "the test changed nothing"
-			day; says "1 dumps are kept that this database did not record" && ok "day 53, a dump of ours that the database has no record of: no date is stated" || { bad "a dump without a record"; cat /tmp/ran-?; }; cp -p /root/one/list /root/one/sig "$one/" ;;
+			sed -i 's/^\(begun .*\)[0-9]Z$/\17Z/' "$one/list"; KD_KEY=$(cat /etc/xogta/day-A/secret) perl -MDigest::SHA=hmac_sha256_hex -e 'local $/; print hmac_sha256_hex(<STDIN>, $ENV{KD_KEY})' <"$one/list" >"$one/sig"; ! cmp -s "$one/list" /root/one/list || bad "the test changed nothing"
+			day; says "until you answer this: its database was restored, or came back in an older state.*It knows these targets: .*t1@.*whose newest dump is of .*t2@.*Is there a dump of this vault at any other place" && ok "day 53, a dump of ours that the database has no record of: the run asks for other targets, and names what it knows" || { bad "a dump without a record"; cat /tmp/ran-?; }
+			said_gone unknown; cp -p /root/one/list /root/one/sig "$one/" ;;
 		54 ) # a false dump whose list is made to look like what the target itself says
 			cd /tmp/f || exit; mv list good; { printf '==sig %064d\ntoday yes\nend\n' 0; cat good; } >list; tar -cf - list sig word piece.0000 | thief take | grep -q '^taken' || bad "the test's second false dump was not taken"; mv good list; false=$(ls /srv/t1 | sort -n | tail -n 1); cd / || exit
 			trouble 54; day; says "1 dumps at the targets are not ours" && ok "day 54, a false dump that is made to look like an answer: it is called one all the same" || { bad "a false dump that hides"; cat /tmp/ran-?; }; rm -rf "/srv/t1/${false:?}" ;;
@@ -216,14 +221,17 @@ wrong )
 		56 ) : >/tmp/mute-t1; trouble 56; day; rm /tmp/mute-t1; pkill -f 'sleep 600'; says "t1.*does not answer: it did not answer in 20 seconds" && says "dump .* is at t2" && ok "day 56, a target that says nothing: the run goes on without it" || { bad "a target that says nothing"; cat /tmp/ran-?; } ;;
 		57 ) # one disk is a copy of the other, block by block: there both have what the id says
 			id_of /srv/t1 >/tmp/twin-t2; trouble 57; day; rm /tmp/twin-t2; says "two targets answer with the same id, $(id_of /srv/t1)" && ok "day 57, two targets with one id: no date is stated" || { bad "one id twice"; cat /tmp/ran-?; } ;;
-		58 ) # both targets are new and empty, and the hosts have no memory of others
-			for t in t1 t2; do mv /srv/$t /srv/$t.disk; mkdir /srv/$t; chown $t /srv/$t; setup $t; done; rm -f /var/lib/xogta/day-?/ids; trouble 58; day; says "it is not known which targets there were before dump" && ok "day 58, new targets, and no memory of others: no date is stated" || { bad "no memory of the targets"; cat /tmp/ran-?; }
+		58 ) # both targets are new and empty, and the hosts have lost all that they had of their own
+			ids="$(id_of /srv/t1) $(id_of /srv/t2)"; for t in t1 t2; do mv /srv/$t /srv/$t.disk; mkdir /srv/$t; chown $t /srv/$t; setup $t; done; rm -rf /var/lib/xogta/day-?/*; trouble 58; day
+			says "dumps are kept where nobody answers: .*${ids% *}.*${ids#* }" && ok "day 58, new targets, and hosts without a memory: the vault knows the ones from before" || { bad "no memory of the targets"; cat /tmp/ran-?; }
 			for t in t1 t2; do said_gone "$(id_of /srv/$t)"; rm -rf /srv/$t; mv /srv/$t.disk /srv/$t; done ;;
-		59 ) day; says "erasures are in no dump" && ok "  and when a dump from before is seen, it says which ones there are" || { bad "a memory that is back"; cat /tmp/ran-?; } ;;
-		60 ) # a word from a clock that was far ahead, which the vault refuses, for a target that nobody can ask
-			for h in A B; do printf 'keeps %032d t3@127.0.0.1\ngone %032d 2099-01-01T00:00:00Z somebody\n' 3 3 >>/var/lib/xogta/day-$h/ids; done; trouble 60; day
-			says "did not take what a person said .*still to come" && says "nobody's date is stated: dumps are kept where nobody answers: t3@" && ok "day 60, a word that the vault refuses does not count, and the run says why" || { bad "a word that the vault refuses"; cat /tmp/ran-?; }; said_gone "$(printf %032d 3)" ;;
-		61 ) day; says "erasures are in no dump" && ok "  and said again it does" || { bad "a word that is said again"; cat /tmp/ran-?; } ;;
+		59 ) day; says "erasures are in no dump" && ok "  and when they are back, the dates go on" || { bad "targets that are back"; cat /tmp/ran-?; } ;;
+		60 ) # a vault that came back from an image, and whoever did that says so (as keyring-dumps restored writes it)
+			su postgres -c "psql -p $PORT -d keyring -q -U keyvault_app" <<-'X' || bad "the vault does not take that it came back"
+				INSERT INTO vault_database (database) VALUES (vault_database_here() || ' brought back, said by somebody at ' || clock_timestamp());
+			X
+			trouble 60; day; says "until you answer this: its database was restored, or came back in an older state" && ok "day 60, somebody said that the vault came back from an image: the run asks" || { bad "a vault that came back"; cat /tmp/ran-?; }; said_gone unknown ;;
+		61 ) day; says "erasures are in no dump" && ok "  and once that is answered, the dates go on" || { bad "after the answer"; cat /tmp/ran-?; } ;;
 		* ) day; case $d in 48 ) says "erasures are in no dump" && [ "$(here "SELECT count(*) FROM vault_dump d JOIN dump_word w ON w.id = ANY (d.relied_on) WHERE w.target = '$new'" $PORT)" -gt 0 ] && ok "day 48, the false one deleted at the target: the dates go on, and name what a person said" || bad "after a false dump" ;; esac ;;
 		esac
 		[ "$d" = 12 ] || erase "after$d" "$d" after
@@ -232,6 +240,7 @@ wrong )
 	done
 	[ "$d" = "$LAST" ] && sed 's/^/     /' /tmp/look
 	[ "$LAST" -ge 85 ] || exit "$fails" # what follows needs the dates of the first days
+	[ "$(here "SELECT count(*) FROM vault_database" $PORT)" = 3 ] && ok "the vault went back twice in all that, and asked twice" || bad "the vault says that it went back $(here "SELECT count(*) - 1 FROM vault_database" $PORT) times"
 	n=$(here "SELECT d.number FROM vault_dump d JOIN erasure_event e ON e.id = ANY (d.erasures) WHERE e.subject_id = 'day:before6'"); cat /srv/t?/[0-9]*/list /tmp/lists 2>/dev/null | grep -qx "number $n" && bad "dump $n was to fail"
 	[ "$(here "SELECT (extract(epoch FROM older_gone_at)::bigint - $BASE) / 86400 FROM vault_dump WHERE number = $n")" = "$(python3 -c 'import json; print(json.load(open("/tmp/state.json"))["gone"]["day:before6"])')" ] && ok "the dump of day 6 never came to be: who was erased before it has the day on which the last dump from before was gone" || bad "the erasures of a dump that failed"
 	# A target that is taken out of the inventory, and what is still there.
@@ -265,7 +274,7 @@ restore | fork )
 			for w in 'drop database if exists keyring_restored' 'create database keyring_restored owner keyvault_app template template0'; do su postgres -c "psql -Xq -p 5432 -c '$w'" 2>/dev/null; done
 			su postgres -c 'pg_restore -p 5432 --exit-on-error --single-transaction -d keyring_restored' </tmp/opened/keyring.dump || bad "the dump does not load"
 			for w in 'drop database keyring with (force)' 'alter database keyring_restored rename to keyring'; do su postgres -c "psql -Xq -p 5432 -c '$w'"; done
-			rm -f /var/lib/xogta/day-?/last /var/lib/xogta/day-?/ids /var/lib/xogta/day-?/counts; up; back=""
+			rm -rf /var/lib/xogta/day-?/*; up; back=""
 			for x in /srv/t?/[0-9]*; do [ "$(sed -n 's/^made //p' "$x/list")" -le $((BASE + of * 86400 + 9000)) ] || others="$others $x"; done
 			while read -r who x when; do if [ "$x" -gt "$of" ] || [ "$x/$when" = "$of/after" ]; then back="$back $who"; fi; done </tmp/erased
 			[ "$(here "SELECT count(*) FROM subject WHERE dek_ct IS NOT NULL AND subject_id = ANY (string_to_array('${back# }', ' '))")" = "$(echo $back | wc -w)" ] && ok "day $d: whoever was erased since that dump has a key again ($(echo $back | wc -w) people)" || bad "the restore"
@@ -276,12 +285,48 @@ restore | fork )
 		if [ "$d" = "$at" ] && [ "$PLAN" = fork ]; then target_on t1; fi
 		kept=0; for x in $others; do [ ! -d "$x" ] || kept=$((kept + 1)); done
 		if [ "$kept" != 0 ]; then
-			trouble "$d"; says "$kept dumps are kept that this database did not record" || [ "$PLAN$d" = "fork$at" ] || { bad "day $d: $kept dumps of another history are kept, and the run does not say so"; cat /tmp/ran-?; }
+			trouble "$d"; says "$kept dumps are kept that this database did not record" || says "until you answer this: its database was restored" || [ "$PLAN$d" = "fork$at" ] || { bad "day $d: $kept dumps of another history are kept, and the run does not say so"; cat /tmp/ran-?; }
 		elif [ -n "$others" ]; then
+			# Nobody has answered yet in one of the two plans.
+			if [ "$PLAN" = fork ]; then
+				trouble "$d"; says "until you answer this: its database was restored" && ok "day $d, the last of those dumps is gone, and still no date before a person has said that there is no target that the vault cannot know" || { bad "a question that nobody answered"; cat /tmp/ran-?; }
+				said_gone unknown; others=""; look "$d" || break; continue
+			fi
 			says "erasures are in no dump" && ok "day $d, the last of those dumps is gone: the dates go on" || { bad "after the last dump of another history"; cat /tmp/ran-?; }; others=""
+		fi
+		[ "$PLAN$d" != "restore$((at + 1))" ] || said_gone unknown
+		look "$d" || break
+	done
+	[ "$(here "SELECT count(*) FROM vault_database")" = 2 ] && ok "one restore is one, however many dumps the database has no record of" || bad "one restore, and the vault says: $(here "SELECT string_agg(database || ' at ' || began_at, '; ' ORDER BY id) FROM vault_database")"
+	[ "$d" = "$LAST" ] && [ -z "$others" ] && [ "$fails" = 0 ] && ok "to day $LAST: nobody's date is stated while a dump has their key"; sed 's/^/     /' /tmp/look ;;
+behind | late )
+	# The target that is asked was behind, and the one with the newer dumps is in no inventory any more. "behind": after a
+	# failover to a host that did this never. "late": after a restore to a state in which the vault did not know that one.
+	echo "-- a target that is behind, one that nobody asks any more, and $([ $PLAN = behind ] && echo "another host" || echo "a restore to a time before that one")"
+	export TROUBLE=""; trouble() { TROUBLE="$TROUBLE $1"; }
+	cp /etc/xogta/day-A/targets /root/both; sed -i '/^t2@/d' /etc/xogta/day-?/targets; day; look 0
+	for d in $(seq 1 "$LAST"); do
+		clock "$d"; trouble "$d"
+		case $d in
+			4 ) su postgres -c "pg_dump -Fc -p 5432 keyring" >/root/day3.dump; target_off t1; for h in A B; do cp /root/both /etc/xogta/day-$h/targets; done ;;
+			7 ) target_on t1; sed -i '/^t2@/d' /etc/xogta/day-?/targets; rm -rf /var/lib/xogta/day-?/*
+				if [ "$PLAN" = late ]; then
+					pkill -f 'artio-keyringd -req'; for w in 'drop database keyring with (force)' 'create database keyring owner keyvault_app template template0'; do su postgres -c "psql -Xq -p 5432 -c '$w'"; done
+					su postgres -c 'pg_restore -p 5432 --exit-on-error --single-transaction -d keyring' </root/day3.dump || bad "the dump does not load"; up
+					while read -r who x when; do [ "$x" -le 3 ] || echo "$who"; done </tmp/erased | sort -u >/root/again; while read -r who; do erase "${who#day:}" 7 before; done </root/again
+				fi ;;
+		esac
+		erase "before$d" "$d" before; day; erase "after$d" "$d" after
+		# (On day 7 the newest dump that is seen is four days old, and the run says that first.)
+		if [ "$d" -gt 7 ]; then
+			case $PLAN in behind ) says "dumps are kept where nobody answers: t2@.*$(id_of /srv/t2)" ;; late ) says "until you answer this: its database was restored.*knows these targets: t1@[^;]*\. Is there" ;; esac ||
+				{ bad "day $d: the other target is forgotten"; cat /tmp/ran-?; break; }
 		fi
 		look "$d" || break
 	done
-	[ "$d" = "$LAST" ] && [ -z "$others" ] && [ "$fails" = 0 ] && ok "to day $LAST: nobody's date is stated while a dump has their key"; sed 's/^/     /' /tmp/look ;;
+	[ "$d" = "$LAST" ] && ok "to day $LAST: nobody's date is stated, while a target that nobody asks has $(kept_at t2) dumps"
+	if [ "$PLAN" = behind ]; then said_gone "$(id_of /srv/t2)"; else said_gone unknown; fi; rm -rf /srv/t2/[0-9]*
+	ROBBED=/srv/t2; export ROBBED
+	clock $((LAST + 1)); day; says "erasures are in no dump" && ok "  and once a person said that they are deleted, the dates go on" || { bad "after the word"; cat /tmp/ran-?; }; look $((LAST + 1)) ;;
 esac
 exit "$fails"
