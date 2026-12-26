@@ -514,14 +514,13 @@ each of them.
 
 ### The keyring's day
 
-Once a day, at 02:30 UTC unless you say otherwise, the hosts of the keyring do four things:
+Once a day, at 02:30 UTC unless you say otherwise, the hosts of the keyring do three things:
 
 | | |
 |---|---|
 | clean | what an erased key left in Postgres's own files and log is overwritten, on both hosts, and searched for again |
 | dump | the database is dumped, encrypted for a certificate before any of it touches a disk, and sent to one or two targets. Each keeps the newest 30 |
 | dates | once no target keeps a dump from before an erasure, that day is written down for it |
-| logs | Postgres's own log files older than 30 days are deleted |
 
 One that fails does not stop the others, and the run is tried again after half an hour, three times. After a
 failover the other host does it, without anybody.
@@ -535,6 +534,10 @@ people erased in the last 30 days too. The installer can only warn when both are
 for this and room for 31 dumps. On such a host, as root:
 
     useradd -m dumps && install -d -o dumps -m 0700 /srv/keyring-dumps
+    openssl rand -hex 16 >/srv/keyring-dumps/id && chown dumps /srv/keyring-dumps/id
+
+**The second line is for one time, with the disk mounted that the dumps are to be on.** The id says that it is that disk. Without it the target
+refuses, so a disk that is not mounted one day is no target that keeps nothing. Another id is another target. Never copy one to another disk.
 
 On the operator's machine, print its program and put it there as `/usr/local/lib/keyring-dumps.sh`:
 
@@ -571,10 +574,14 @@ remove `/etc/xogta/keyring-day/login` on both hosts and install.
 only once that day has come; the run says so, and nobody else waits for it.
 
 **A day without a dump** moves the dates, as the older ones stay longer. `verify` says how old the newest and the
-oldest are. A target that you take out of the inventory still has its dumps: it is asked for them, and no new date is written down,
-until you have deleted them there and said so:
+oldest are. **No date is written down while there may be dumps where nobody answers:** a target that is away, a disk that is not mounted or was
+replaced, a target that you took out of the inventory. The run names it, with its id. When you have deleted all dumps
+there, say so, and the dates go on:
 
-    sh estate.sh keyring-dumps gone dumps@backup-1.example
+    sh estate.sh keyring-dumps gone <id>
+
+The numbers can have a gap: after a restore or a failover the next dump goes on 1,000 higher while a target is silent,
+as that one may have a number that nobody here knows. Two dumps with one number, and no date is written down.
 
 **A dump that nobody has opened is none to count on.** Now and then copy one from a target, and see that it is ours:
 

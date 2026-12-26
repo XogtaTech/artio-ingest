@@ -22,7 +22,7 @@
 #                          the holder of that certificate (see "backup-keys" below)
 #   sh estate.sh keyring-dumps [target | logins <directory> | run | check <directory> |
 #                          open <directory> --key <private key> [--to <new directory>] |
-#                          opened <word> | gone <target>]
+#                          opened <word> | gone <id>]
 #                          the keyring's daily dumps: what is kept, and what their
 #                          target and whoever can open them need (see "keyring-dumps")
 #   sh estate.sh replication custody|keyring
@@ -755,15 +755,6 @@ same_holder() {
 		warn "the keyring's daily dumps and a copy of its KEKs are encrypted for the same certificate. Whoever has its private key can open everybody's data alone, erased people's too for 30 days. Give the dumps to somebody else than the KEKs"
 	fi
 }
-# dumps_targets: the targets as the hosts get them: those of the inventory, and those that it had
-# before. Such a one is asked for what it keeps until the operator says that its dumps are deleted.
-dumps_targets() {
-	dt_f="$STATE/keyring-dumps.targets"
-	{
-		printf '%s\n' "${KEYRING_DUMPS_TO:-}" | awk 'NF { print "now", $1, $2, $3 }'
-		[ ! -s "$dt_f" ] || awk '{ print "before", $2, $3, $4 }' "$dt_f"
-	} | awk '!seen[$2]++'
-}
 # push_dumps <host> <roles> <public> <extras>: to both hosts of the keyring, as either can have the
 # primary.
 push_dumps() {
@@ -772,7 +763,7 @@ push_dumps() {
 		ssh "$SSH_USER@$3" "rm -f /etc/xogta/keyring-day/targets /etc/xogta/keyring-day/for.pem /etc/xogta/keyring-day/secret" </dev/null || fail "$1: could not take away what the keyring's day needs"
 		return 0
 	fi
-	pd=$(mktemp -d); dumps_targets >"$pd/targets"; cp "$pd/targets" "$STATE/keyring-dumps.targets.new"; mv "$STATE/keyring-dumps.targets.new" "$STATE/keyring-dumps.targets"
+	pd=$(mktemp -d); printf '%s\n' "$KEYRING_DUMPS_TO" | awk 'NF { print $1, $2, $3 }' >"$pd/targets"
 	cert_for "$KEYRING_DUMPS_FOR" "$KEYRING_DUMPS_FINGERPRINT" >"$pd/for.pem" || { rm -r "$pd"; exit 1; }
 	sed -n 's/^KEYRING_DUMPS_SECRET=//p' "$STATE/secrets.env" | tr -d '\n' >"$pd/secret"; echo "${KEYRING_DAY:-02:30}" >"$pd/time"
 	send_dir "$pd" "$3" /etc/xogta/keyring-day; rm -r "$pd"
@@ -2632,6 +2623,10 @@ before-restore )
 	# Places of another database server: a dump brings the names of the ones it was taken on.
 	kd_rules "$CL"
 	su postgres -c "psql -p $PORT -U $KD_OWNER -d keyring -XqAtc \"SELECT concat(kind, chr(58), name, chr(32), about) FROM clean_place WHERE system_id <> (SELECT system_identifier::text FROM pg_control_system())\"" ;;
+day-gone )
+	mkdir -p "$KDS"; touch "$KDS/ids"
+	gone_ids() { cat "$KDS/ids"; case $ID in unknown ) echo sure ;; * ) echo "gone $ID" ;; esac; }
+	put_output "$KDS/ids" 0600 "" gone_ids ;;
 day-login ) cat "$KD/login.pub" 2>/dev/null || true ;;
 day-run ) systemctl start xogta-keyring-day.service || true; cat "$KDS/result" 2>/dev/null | grep -v "^at \|^target " || true ;;
 dump-of ) for l in $(find "$KDS/at/.lists" -type f 2>/dev/null); do ! grep -qx "proof $PROOF" "$l" || { sed -n "s/^number //p" "$l"; break; }; done ;;
@@ -2645,8 +2640,7 @@ day )
 	[ ! -s "$KD/targets" ] || echo "on $(systemctl is-active xogta-keyring-day.timer 2>/dev/null)"
 	! systemctl show xogta-keyring-day.service -p SubState --value 2>/dev/null | grep -qx start || echo "at-work"
 	if ! systemctl show xogta-keyring-day.service -p SubState --value 2>/dev/null | grep -qx start; then for f in "$KD_RUN"/*.conf; do [ ! -e "$f" ] || echo "settings $f"; done; fi
-	echo "now $(date -u +%s)"; cat "$KDS/result" 2>/dev/null || true
-	for c in $(kd_here); do for f in $(find "$(pg_data_of "$c")/log" -name "postgresql-*.log" -mtime +31 2>/dev/null); do echo "oldlog $f"; done; done ;;
+	echo "now $(date -u +%s)"; cat "$KDS/result" 2>/dev/null || true ;;
 sums ) pg_wal_sums "$(side_dir)" "$TL" "$AT" "$COUNT" ;;
 list ) pg_wal_list "$(side_dir)" "$TL" "$SEGMENT" ;;
 pieces ) pg_wal_pieces "$(side_dir)" "$TL" "$SEGMENT" "$OFFSET" "$LENGTH" "$SIZE" ;;
@@ -2842,6 +2836,12 @@ esac
 # an earlier release lacks what this script calls, and would be left half done.
 promote_on() {
 	h=$1; shift
+	# All of it becomes one line for a shell there, as root, and some of it was read from a table or a
+	# directory that others can write to: plain characters, or anything in one pair of quotes.
+	for po_a in "$@"; do
+		case ${po_a#*=} in "'"*"'" ) po_v=${po_a#*=\'}; case ${po_v%\'} in *"'"* ) ;; * ) continue ;; esac ;; *[!A-Za-z0-9._:/@%+,=-]* ) ;; * ) continue ;; esac
+		warn "nothing was run on $h: a value has characters in it that a shell would read: $(printf '%s' "$po_a" | LC_ALL=C tr -cd ' -~' | cut -c1-120)"; return 1
+	done
 	# Read first: without it nothing may run there, and nothing be reported as done.
 	[ -n "$RELEASE_LIB" ] || RELEASE_LIB=$(release_lib) || return 1
 	printf 'set -eu\n%s\n%s' "$RELEASE_LIB" "$PROMOTE_SCRIPT" | ssh -o StrictHostKeyChecking=accept-new -o ConnectTimeout=10 "$SSH_USER@$h" "env $* HOLD='${HOLD:-}' sh -s"
@@ -3541,6 +3541,7 @@ forget_deleted() {
 		printf '%s\n' "$fd_l" >"$STATE/.deleted"
 		while read -r fd_n fd_by <&5; do
 			[ -n "${fd_n:-}" ] || continue
+			fd_by=$(printf '%s' "$fd_by" | tr -cd 'A-Za-z0-9 ._-')
 			if fd_out=$(side "$N" ACT=forget-place PLACE="server:$fd_n" BY="'$fd_by'"); then side $fd_s ACT=forgotten PLACE="$fd_n"; audit "keyring: the clean-up no longer asks for the server $fd_n, deleted by $fd_by"
 			else warn "keyring: the vault was not told that the server $fd_n is no more, so its clean-up waits for it: $(printf '%s\n' "$fd_out" | tail -n 1). Run estate.sh discard-copies keyring"; fi
 		done 5<"$STATE/.deleted"
@@ -3577,6 +3578,7 @@ cmd_discard_copies() {
 			[ -n "$br_l" ] || { say "keyring: it knows no server from before a restore"; return 0; }
 			printf '%s\n' "$br_l" >"$STATE/.places"
 			while read -r br_p br_about <&5; do
+				br_about=$(printf '%s' "$br_about" | LC_ALL=C tr -cd ' -~' | cut -c1-200)
 				audit "keyring: ${USER:-unknown} says that $br_p ($br_about), from before the restore, is no more"
 				side "$N" ACT=forget-place PLACE="$br_p" BY="'$(printf %s "${USER:-unknown}" | tr -cd 'A-Za-z0-9._-'), estate.sh discard-copies --before-restore'" || fail "keyring: the vault was not told of $br_p (above). Run this again"
 				say "keyring: no more: $br_p $br_about"
@@ -3841,20 +3843,18 @@ dumps_said() {
 		printf '%s\n' "$ds_l" | grep -qx 'on active' || { echo "  keyring: the timer of its day is NOT ON at $(of $ds_s NAME)"; echo "  ->  Run estate.sh push, and then install"; ds_bad=yes; }
 		printf '%s\n' "$ds_l" | sed -n 's/^settings //p' | while read -r ds_f; do echo "  keyring: a clean-up that was killed on $(of $ds_s NAME) left its settings, and the database keeps less of its log: $ds_f"; echo "  ->  Run estate.sh keyring-dumps run, or remove that file and reload the database"; done
 		! printf '%s\n' "$ds_l" | grep -q '^settings ' || ds_bad=yes
-		ds_o=$(printf '%s\n' "$ds_l" | grep -c '^oldlog ') || true
-		[ "$ds_o" = 0 ] || { echo "  keyring: $ds_o log files of its database on $(of $ds_s NAME) are older than 31 days"; ds_bad=yes; }
 		printf '%s\n' "$ds_l" | tool awk -v h="$(of $ds_s NAME)" '
 			$1 == "now" { now = $2 } $1 == "at" { at = $2 }
-			$1 == "target" { t[$3] = 1; n[$3] = $4; old[$3] = $5; new[$3] = $6; last[$3] = $7; is[$3] = $2 }
+			$1 == "target" { t[$2] = 1; n[$2] = $3; old[$2] = $4; new[$2] = $5; last[$2] = $6 }
 			$2 == "warn" || $2 == "fail" { step = $1; how = $2; sub(/^[a-z]+ [a-z]+ /, ""); says[++m] = step ": " $0; if (how == "fail") bad = 1 }
 			$1 == "dump" || $1 == "target" { lead = 1 }
 			END {
 				if (!at) { print "  keyring: its day has not run yet on " h; exit }
 				if (now - at > 93600) { printf "  keyring: its day last ran %d hours ago on %s\n", (now - at) / 3600, h; bad = now - at > 180000 ? 1 : bad }
 				for (x in t) {
-					printf "  keyring: %s%s keeps %d dumps, the newest %d hours old, the oldest %d days\n", x, is[x] == "before" ? " (not in the inventory any more)" : "", n[x], (now - new[x]) / 3600, (now - old[x]) / 86400
+					printf "  keyring: %s keeps %d dumps, the newest %d hours old, the oldest %d days\n", x, n[x], (now - new[x]) / 3600, (now - old[x]) / 86400
 					if (last[x] == "no") { print "  keyring: THE NEWEST DUMP AT " x " IS NOT OURS: whoever sent it has the login, and 30 of them drive out the good ones"; bad = 1 }
-					if (is[x] == "now" && now - new[x] > 172800) { print "  keyring: there is no whole dump of the last two days at " x; bad = 1 }
+					if (now - new[x] > 172800) { print "  keyring: there is no whole dump of the last two days at " x; bad = 1 }
 				}
 				for (i = 1; i <= m; i++) print "  keyring: " h ": " says[i]
 				if (bad) print "=bad"
@@ -3871,7 +3871,7 @@ dumps_said() {
 	[ "$ds_bad" = no ] || echo keyring >>"$STATE/.verify-failed"
 }
 
-DUMPS_USAGE="usage: estate.sh keyring-dumps [target | logins <directory there> | run | check <directory of a dump> | open <directory of a dump> --key <private key> [--to <new directory>] | opened <word> | gone <target>]"
+DUMPS_USAGE="usage: estate.sh keyring-dumps [target | logins <directory there> | run | check <directory of a dump> | open <directory of a dump> --key <private key> [--to <new directory>] | opened <word> | gone <id>]"
 # cmd_keyring_dumps: open and target need no inventory: whoever runs them has only this file.
 cmd_keyring_dumps() {
 	case ${1:-} in
@@ -3903,12 +3903,14 @@ cmd_keyring_dumps() {
 			say "recorded: dump $ko_n opens"; return ;;
 		gone )
 			[ $# = 2 ] || fail "$DUMPS_USAGE"
-			! printf '%s\n' "${KEYRING_DUMPS_TO:-}" | awk '{ print $1 }' | grep -qxF "$2" || fail "$2 is in KEYRING_DUMPS_TO. Take it out first, and run estate.sh push"
-			grep -q "^before $2 " "$STATE/keyring-dumps.targets" 2>/dev/null || fail "no target of that name is waited for"
-			audit "keyring: ${USER:-unknown} says that all dumps at $2 are deleted"
-			grep -v "^before $2 " "$STATE/keyring-dumps.targets" >"$STATE/keyring-dumps.targets.new" || true
-			mv "$STATE/keyring-dumps.targets.new" "$STATE/keyring-dumps.targets"; on_disk "$STATE/keyring-dumps.targets"
-			say "recorded. Run estate.sh push: from the next day on nobody asks $2, and the dates go on without it"; return ;;
+			case $2 in unknown ) ;; *[!0-9a-f]* ) fail "the id of a target has 32 letters and digits, 0 to 9 and a to f. The run says it" ;; * ) [ "${#2}" = 32 ] || fail "the id of a target has 32 letters and digits" ;; esac
+			promote_sides keyring
+			audit "keyring: $(printf %s "${USER:-unknown}" | tr -cd 'A-Za-z0-9._-') says that all dumps at the target with the id $2 are deleted"
+			for ko_s in A B; do
+				[ "$ko_s" = A ] || [ "$B_PUB" != "$A_PUB" ] || continue
+				side $ko_s ACT=day-gone ID="$2" || fail "keyring: $(of $ko_s NAME) was not told. Run this again"
+			done
+			say "recorded. From the next run on nobody waits for it, and the dates go on"; return ;;
 	esac
 	[ -n "${KEYRING_DUMPS_TO:-}" ] || fail "the inventory names no KEYRING_DUMPS_TO. See docs/ESTATE.md, \"The keyring's day\""
 	promote_sides keyring
@@ -3973,6 +3975,9 @@ now() { date -u +%s; }
 day() { date -u -d "@$1" +%Y-%m-%d; }
 no() { echo "refused: $*" >&2; exit 1; }
 cd "${1:?usage: keyring-dumps.sh <directory>}"
+# The id is on the disk with the dumps, made there by hand, once. Without it this is an empty mount
+# point, or no target at all, and that it keeps nothing must not be an answer.
+id=$(head -c 32 id 2>/dev/null | grep -x "[0-9a-f]\{32\}") || no "there is no id in $PWD: the disk with the dumps is not mounted, or this target was not set up to its end"
 exec 9>.lock; flock -w 900 9 || no "another command has been at work here for 15 minutes"
 numbers() { ls | grep -x '"'"'[1-9][0-9]*'"'"' | sort -n; }
 begun=$(now) last=$(numbers | tail -n 1)
@@ -3980,8 +3985,9 @@ begun=$(now) last=$(numbers | tail -n 1)
 today=no; [ -z "$last" ] || [ "$(day "$begun")" != "$(day "$(cat "$last/arrived")")" ] || today=yes
 case ${SSH_ORIGINAL_COMMAND:-} in
 list )
-	echo "now $begun"; echo "today $today"
-	for n in $(numbers); do echo "== $n"; cat "$n/list"; echo "==sig $(head -c 64 "$n/sig")"; done
+	# Each line that somebody sent has a sign in front, so that none looks like one of these.
+	echo "now $begun"; echo "today $today"; echo "id $id"
+	for n in $(numbers); do echo "== $n"; sed "s/^/|/" "$n/list"; echo "==sig $(head -c 64 "$n/sig" | grep -x "[0-9a-f]\{64\}" || echo none)"; done
 	echo end ;;
 take )
 	[ "$today" = no ] || no "there is a dump of $(day "$begun") already, by this host'"'"'s clock ($(date -u -d "@$begun" +%H:%M) UTC)"
@@ -3989,6 +3995,7 @@ take )
 	tar -C .new --no-same-owner --no-same-permissions -xf - || no "it did not arrive whole, or there is no room for it ($(df -Pk . | awk '"'"'NR == 2 { print int($4 / 1024) }'"'"') MB free). What was kept is still there"
 	cd .new
 	[ -z "$(find . -mindepth 1 ! -type f)" ] && [ -z "$(ls | grep -vx '"'"'list\|sig\|word\|piece\.[0-9][0-9][0-9][0-9]'"'"')" ] || no "it has other files than a dump has"
+	[ "$(wc -c <list)" -le 262144 ] && [ "$(wc -c <sig)" -le 100 ] || no "its list or its signature is too long"
 	[ -s list ] && [ -s sig ] && [ -s piece.0000 ] && [ "$(grep -c '"'"'^[0-9a-f]\{64\}  '"'"' list)" = "$(ls word piece.* | wc -l)" ] &&
 		grep '"'"'^[0-9a-f]\{64\}  '"'"' list | sha256sum -c --quiet --strict - >/dev/null 2>&1 || no "it is not whole. What was kept is still there"
 	echo "$begun" >arrived; sig=$(head -c 64 sig); sync ./* .; cd ..

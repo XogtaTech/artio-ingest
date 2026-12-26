@@ -241,7 +241,7 @@ all_there "after failing back"
 say "the keyring's day, as docs/ESTATE.md sets it up"
 # The operator's box is the target too. The time is half a day away, so that only this test starts it.
 must verify; grep -q "nobody takes its daily backup from here" "$W/out" || die "verify does not say that nobody takes the keyring's backups"
-on op 'systemctl enable --now ssh >/dev/null 2>&1; useradd -m -p "*" dumps; install -d -o dumps -m 0700 /srv/keyring-dumps /home/dumps/.ssh
+on op 'systemctl enable --now ssh >/dev/null 2>&1; useradd -m -p "*" dumps; install -d -o dumps -m 0700 /srv/keyring-dumps /home/dumps/.ssh; openssl rand -hex 16 >/srv/keyring-dumps/id; chown dumps /srv/keyring-dumps/id
 	cd /work; sh estate.sh keyring-dumps target >/usr/local/lib/keyring-dumps.sh
 	openssl req -x509 -newkey rsa:3072 -nodes -days 9 -subj /CN=holder -addext keyUsage=critical,keyEncipherment -keyout holder.key -out dumps-holder.pem 2>/dev/null
 	cat >>estate.inventory <<X
@@ -256,7 +256,7 @@ must init; ONLY="kr kr-sb" must push; ONLY="kr kr-sb" must install
 on op 'cd /work && sh estate.sh keyring-dumps logins /srv/keyring-dumps >/home/dumps/.ssh/authorized_keys && chown -R dumps /home/dumps/.ssh && [ "$(wc -l </home/dumps/.ssh/authorized_keys)" = 2 ]' || die "the logins for the target"
 on kr 'systemd-analyze verify /etc/systemd/system/xogta-keyring-day.timer /etc/systemd/system/xogta-keyring-day.service 2>&1 | grep xogta-keyring-day' && die "systemd has something against the units"
 must keyring-dumps run; cat "$W/out" | sed 's/^/     /' | cut -c1-200
-on op '[ "$(ls /srv/keyring-dumps)" = 1 ]' || die "there is no dump at the target"
+on op '[ "$(ls /srv/keyring-dumps | grep -vx id)" = 1 ]' || die "there is no dump at the target"
 # The first run of all, where the standby's part has to wait for the login that the primary's makes.
 grep -q "clean ok nothing is left of an erased key" <(on kr 'cat /var/lib/xogta/keyring-day/result') || { on kr-sb 'cat /var/lib/xogta/keyring-day/result; tail -n 3 /var/lib/xogta/keyring-day/clean.*' >&2; die "the first clean-up did not prove that nothing is left"; }
 grep -q "keeps 1 dumps, the newest 0 hours old" "$W/out" || die "what verify says of the dumps"

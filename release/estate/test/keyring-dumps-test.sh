@@ -67,4 +67,14 @@ dumps open g --key holder.key && bad "it opens a piece that was changed" || ok "
 "$OPENSSL" req -x509 -newkey rsa:3072 -nodes -days 9 -subj /CN=other -keyout other.key -out other.pem 2>/dev/null
 dumps open d --key other.key && bad "another key opens it" || ok "another's key opens nothing"
 dumps target && sh -n out && grep -q '^KEEP=30$' out && ok "the target's program is whole" || bad "the target's program"
+# What goes into the one line that a vault's host runs as root: a name can be from a table or a directory.
+(
+	# shellcheck disable=SC2034 # read by the piece of estate.sh
+	RELEASE_LIB=: PROMOTE_SCRIPT='echo "=$V"' SSH_USER=root; warn() { echo "$*"; }
+	eval "$(sed -n '/^promote_on() {/,/^}/p' estate.sh)"; ssh() { shift 5; sh -c "$*"; }
+	said() { promote_on h ACT=x V="$1" 2>&1; }
+	[ "$(said "/srv/a.b:1")/$(said "'two words'")/$(said "''")" = "=/srv/a.b:1/=two words/=" ] || exit 1
+	for v in "x\$(touch ran)" "'a'\$(touch ran)'b'" 'x;touch ran' 'x`touch ran`' 'x>ran' 'a b' "'"; do said "$v" | grep -q "^nothing was run on h" || exit 1; done
+	[ ! -e ran ]
+) >out 2>&1 && ok "a value with a command in it runs nothing on a vault's host" || bad "a value with a command in it"
 [ "$fails" = 0 ]

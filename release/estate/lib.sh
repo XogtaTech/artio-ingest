@@ -3275,7 +3275,6 @@ dockerconfigjson() {
 #   dump    the database as it is then, encrypted for whoever keeps the backups, and sent to one or
 #           two targets, each of which keeps the newest 30
 #   dates   from what they keep, the day on which no dump has an erased person's wrapped key any more
-#   logs    Postgres's own log files of more than 30 days go
 # The host with the primary does the dump and the dates. docs/ESTATE.md, "The keyring's day".
 #
 # What decides is numbers and not dates, as a clock can jump. Each dump of ours has a number, in a
@@ -3284,6 +3283,7 @@ dockerconfigjson() {
 #
 # KD has what estate.sh push brings: for.pem, targets, secret. KDS is what the run writes.
 KD=/etc/xogta/keyring-day KDS=/var/lib/xogta/keyring-day KD_BIN=/usr/local/lib/xogta/keyring-day.sh
+KD_ANSWER=12000000 # what a target may say at once, in bytes: 31 lists, of 256 KB at most
 KD_PIECE=${KD_PIECE:-256M} # of a dump, in one encrypted piece: opening one takes three times that in memory
 
 # kd_now: the one place that asks the clock, in seconds.
@@ -3298,8 +3298,8 @@ kd_here() { pg_lsclusters -h | awk -v v="$PG_VERSION" '$1 == v && ($2 == "keyrin
 # made like that too, and is the same. The superuser asks kd_su, in the database "postgres" alone,
 # where the daemon can make nothing.
 KD_OWNER=keyvault_app
-# kd_q <statement on stdin>: asks the vault's database, at $kd_port. It waits for no standby.
-kd_q() { su postgres -c "PGOPTIONS='-c synchronous_commit=local -c statement_timeout=0 -c idle_in_transaction_session_timeout=0' psql -XqAt -v ON_ERROR_STOP=1 -p $kd_port -U $KD_OWNER -d keyring"; }
+# kd_q [<timeout ...>] <statement on stdin>: asks the vault's database, at $kd_port. It waits for no standby.
+kd_q() { su postgres -c "PGOPTIONS='-c synchronous_commit=local -c statement_timeout=0 -c idle_in_transaction_session_timeout=0' ${1:-} psql -XqAt -v ON_ERROR_STOP=1 -p $kd_port -U $KD_OWNER -d keyring"; }
 # kd_su <port> <statement on stdin>
 kd_su() { su postgres -c "PGOPTIONS='-c synchronous_commit=local -c search_path=pg_catalog' psql -XqAt -v ON_ERROR_STOP=1 -p $1 -d postgres"; }
 # kd_rules <cluster> [<address of the standby>]: who may log in for this: this host's postgres as the
@@ -3321,15 +3321,16 @@ kd_rules() {
 	pg_ctlcluster "$PG_VERSION" "$1" reload >/dev/null; sleep 1
 }
 # kd_says <step> <ok, warn or fail> <what>: for verify, and in the journal.
-kd_says() { printf '%s %s %s\n' "$1" "$2" "$3" >>"$KDS/result.new"; echo "$1: $3"; [ "$2" != fail ] || kd_bad=yes; }
+kd_says() { ky_t=$(printf '%s' "$3" | tr '\n\t' '  ' | LC_ALL=C tr -cd ' -~'); printf '%s %s %s\n' "$1" "$2" "$ky_t" >>"$KDS/result.new"; echo "$1: $ky_t"; [ "$2" != fail ] || kd_bad=yes; }
 # kd_sign <file>: its signature, by the secret that the vault's hosts and the operator have.
 kd_sign() { KD_KEY=$(cat "$KD/secret") perl -MDigest::SHA=hmac_sha256_hex -e 'local $/; print hmac_sha256_hex(<STDIN>, $ENV{KD_KEY})' <"$1"; }
 # kd_ask <target> <command>: what the target's own program answers. Its host key is the one that the
 # inventory names, and the login can run that program alone.
-kd_ask() {
+# It may take so long and say so much, and no more: $KD_ANSWER, and 4 KB of errors.
+kd_ask() { # kd_ask <target> <command> [<seconds>]
 	ka_at=${1#*@} ka_port=22; case $ka_at in *:* ) ka_port=${ka_at##*:} ka_at=${ka_at%:*} ;; esac
-	ssh -F /dev/null -i "$KD/login" -p "$ka_port" -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$KD/known_hosts" -o GlobalKnownHostsFile=/dev/null \
-		-o ConnectTimeout=20 -o ServerAliveInterval=15 -o ServerAliveCountMax=4 "${1%%@*}@$ka_at" "$2"
+	{ timeout -k 10 "${3:-${KD_PATIENCE:-300}}" ssh -F /dev/null -i "$KD/login" -p "$ka_port" -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$KD/known_hosts" -o GlobalKnownHostsFile=/dev/null \
+		-o ConnectTimeout=20 -o ServerAliveInterval=15 -o ServerAliveCountMax=4 "${1%%@*}@$ka_at" "$2" 2>&1 >&3 | head -c 4000 >&2; } 3>&1 | head -c "$KD_ANSWER"
 }
 
 kd_run() {
@@ -3359,7 +3360,6 @@ kd_run() {
 		kd_dump || true
 		kd_dates || true
 	else [ "$kd_bad" = yes ] || kd_says run ok "the primary is on the other host, which makes the dump"; fi
-	kd_logs || true
 	kd_end; [ "$kd_bad" = no ]
 }
 
@@ -3458,65 +3458,110 @@ kd_deleted() {
 	[ -s "$KDS/deleted" ] || return 0
 	while read -r kx_n kx_d kx_by; do [ -e "$kx_d" ] || [ -e "$(echo "$kx_d" | sed 's/\.[a-z]*-\([0-9TZ]*\)$/.removing-\1/')" ] || echo "$kx_n $kx_by"; done <"$KDS/deleted"
 }
+# kd_place_ok <kind:name>: whether it has the form of one, of one line, and nothing for a shell.
+kd_place_ok() { [ "$(printf '%s\n' "$1" | wc -l)" = 1 ] && printf '%s\n' "$1" | grep -qxE 'server:[0-9a-f]{16}|index:[A-Za-z0-9._/-]{1,200}'; }
 # kd_forget <kind:name> <who says so>: on the primary's host.
 kd_forget() {
 	kf_c=$(for kf_c in $(kd_here); do [ "$(su postgres -c "psql -p $(pg_port_of "$kf_c") -Atqc 'SELECT pg_is_in_recovery()'" 2>/dev/null)" != f ] || echo "$kf_c"; done)
 	[ -n "$kf_c" ] && kd_cleans "$(pg_port_of "$kf_c")" || return 0 # nothing asks for it
 	kf_by=$(printf '%s' "$2" | tr -cd 'A-Za-z0-9 ._@:,()/-')
-	su postgres -c "cd / && exec $(kd_program) clean -owner-dsn-file $(kd_owner_dsn "$(pg_port_of "$kf_c")") -forget $1 -by '$kf_by'" 2>&1 </dev/null
+	# The name can come from a table that the vault's login owns, and this is a shell's line.
+	kd_place_ok "$1" || fail "that is no name of a server or an index file: $(printf '%s' "$1" | LC_ALL=C tr -cd ' -~' | cut -c1-80)"
+	su postgres -c "cd / && exec $(kd_program) clean -owner-dsn-file $(kd_owner_dsn "$(pg_port_of "$kf_c")") -forget '$1' -by '$kf_by'" 2>&1 </dev/null
 }
 kd_end() { rm -rf "$KDS"/out.*; { echo "at $(kd_now)"; cat "$KDS/result.new"; } >"$KDS/result.whole"; rm "$KDS/result.new"; sync "$KDS/result.whole"; mv "$KDS/result.whole" "$KDS/result"; sync "$KDS"; }
 
-# kd_lists: asks every target what it keeps, into $KDS/at/<target>: its clock and whether it has
-# taken a dump today, and then a line for each: its place there, ours or not, our number, when made.
+# kd_lists: asks every target what it keeps, into $KDS/at/<target>: its clock, whether it has taken a
+# dump today, and its id; and then a line for each dump: its place there, ours or not, our number, when
+# it was made, and its signature. Only what the target's own program says is read as such: each line
+# of a list comes with a sign in front, so nothing that somebody sent can look like an answer.
 kd_lists() {
 	rm -rf "$KDS/at"; mkdir "$KDS/at"
-	while read -r kl_is kl_t _ <&3; do
+	while read -r kl_t _ <&3; do
 		[ -n "${kl_t:-}" ] || continue
-		if ! kd_ask "$kl_t" list </dev/null >"$KDS/at/.said" 2>"$KDS/at/.why" || ! grep -qx 'end' "$KDS/at/.said"; then
-			echo "$kl_is $kl_t does not answer: $(grep -v '^$' "$KDS/at/.why" | tail -n 1 | tr -cd '[:print:]' | cut -c1-200)" >>"$KDS/at/.silent"; continue
+		kl_why=""
+		kd_ask "$kl_t" list </dev/null >"$KDS/at/.said" 2>"$KDS/at/.why"
+		if [ "$(tail -n 1 "$KDS/at/.said")" != end ]; then
+			kl_why=$(grep -v '^$' "$KDS/at/.why" | tail -n 1 | cut -c1-300); [ "$(wc -c <"$KDS/at/.said")" -lt "$KD_ANSWER" ] || kl_why="its answer is longer than $((KD_ANSWER / 1000000)) MB"
 		fi
-		sed -n 's/^\(now\|today\) /\1 /p' "$KDS/at/.said" >"$KDS/at/$kl_t"
+		sed -n -e '/^==/q' -e 's/^\(now [0-9]*\|today yes\|today no\|id [0-9a-f]\{32\}\)$/\1/p' "$KDS/at/.said" >"$KDS/at/.head"
+		if [ -n "$kl_why" ] || [ "$(tail -n 1 "$KDS/at/.said")" != end ] || [ "$(cut -d' ' -f1 "$KDS/at/.head" | sort | paste -sd' ' -)" != "id now today" ]; then
+			echo "- $kl_t does not answer: ${kl_why:-what it says is no list}" >>"$KDS/at/.silent"; continue
+		fi
 		rm -rf "$KDS/at/.one"; mkdir -p "$KDS/at/.one" "$KDS/at/.lists"
-		awk -v d="$KDS/at/.one" '/^== [0-9]+$/ { f = d "/" $2; next } /^==sig / { print $2 >(f ".sig"); close(f); f = ""; next } f { print >f }' "$KDS/at/.said"
+		awk -v d="$KDS/at/.one" '/^== [1-9][0-9]*$/ { f = d "/" $2; printf "" >f; next } /^==sig [0-9a-f]+$/ && length($2) == 64 { print $2 >(f ".sig"); close(f ".sig"); close(f); f = ""; next } /^\|/ && f { print substr($0, 2) >f }' "$KDS/at/.said"
 		for kl_l in $(find "$KDS/at/.one" -name '[0-9]*' ! -name '*.sig' | sed 's#.*/##' | sort -n); do
-			kl_o="$KDS/at/.one/$kl_l" kl_n=0 kl_ours=no
-			if [ "$(cat "$kl_o.sig" 2>/dev/null)" = "$(kd_sign "$kl_o")" ] && [ "$(sed -n 's/^vault //p' "$kl_o")" = "$kd_vault" ]; then kl_ours=ours kl_n=$(sed -n 's/^number //p' "$kl_o"); mv "$kl_o" "$KDS/at/.lists/$kl_t.$kl_l"; kl_o="$KDS/at/.lists/$kl_t.$kl_l"; fi
-			echo "dump $kl_l $kl_ours ${kl_n:-0} $(sed -n 's/^made //p' "$kl_o" | head -n 1 | tr -cd '0-9')" >>"$KDS/at/$kl_t"
+			kl_o="$KDS/at/.one/$kl_l" kl_n=0 kl_ours=no kl_g=$(cat "$KDS/at/.one/$kl_l.sig" 2>/dev/null) || kl_g=none
+			if [ "$kl_g" = "$(kd_sign "$kl_o")" ] && [ "$(sed -n 's/^vault //p' "$kl_o")" = "$kd_vault" ]; then kl_ours=ours kl_n=$(sed -n 's/^number //p' "$kl_o"); mv "$kl_o" "$KDS/at/.lists/$kl_t.$kl_l"; kl_o="$KDS/at/.lists/$kl_t.$kl_l"; fi
+			echo "dump $kl_l $kl_ours ${kl_n:-0} $(sed -n 's/^made //p' "$kl_o" | head -n 1 | tr -cd '0-9' | grep . || echo 0) $kl_g" >>"$KDS/at/.head"
 		done
+		mv "$KDS/at/.head" "$KDS/at/$kl_t"
 	done 3<"$KD/targets"
+	rm -rf "$KDS/at/.one" "$KDS/at/.said" "$KDS/at/.head"
+	kd_ids
+}
+# kd_ids: which targets keep dumps of ours, by the id that each has on its disk. $KDS/ids has
+# "keeps <id> <target>", and "gone <id>" once a person said that nothing is left there. Each of our
+# dumps has the same lines in its list, so the other host learns of it, and one that was restored. A
+# disk that is not mounted has no id, and a new one another: what was there is waited for.
+kd_ids() {
+	touch "$KDS/ids"
+	{
+		cat "$KDS/ids"; find "$KDS/at/.lists" -type f -exec cat {} + 2>/dev/null || true
+		while read -r ki_t _ <&3; do [ ! -e "$KDS/at/$ki_t" ] || sed -n "s#^id \(.*\)#keeps \1 $ki_t#p" "$KDS/at/$ki_t"; done 3<"$KD/targets"
+	} | grep -E '^(keeps [0-9a-f]{32} [a-z_][a-z0-9_-]*@[A-Za-z0-9.-]+(:[0-9]+)?|gone [0-9a-f]{32}|sure|unsure)$' | sort -u >"$KDS/ids.new"
+	# A host that never did this, for a vault that has records of dumps, and no dump that says where:
+	# "unsure", until a dump from before is seen, which has the ids and not that word, or a person says so.
+	if [ -n "$(find "$KDS/at/.lists" -type f ! -exec grep -qx unsure {} ';' -print 2>/dev/null)" ]; then grep -qx sure "$KDS/ids.new" || echo sure >>"$KDS/ids.new"
+	elif [ ! -s "$KDS/ids" ] && ! grep -qx 'sure\|unsure' "$KDS/ids.new" && kd_place && [ "$(echo 'SELECT count(*) FROM vault_dump' | kd_q)" != 0 ]; then echo unsure >>"$KDS/ids.new"; fi
+	sync "$KDS/ids.new"; mv "$KDS/ids.new" "$KDS/ids"
+}
+# kd_away: the targets that keep dumps and are not here now: "<id> <target>".
+kd_away() {
+	{ cat "$KDS/ids"; kd_all | sed -n 's/^id /here /p'; } | awk '$1 == "keeps" { k[$2] = $3 } $1 == "gone" { g[$2] = 1 } $1 == "here" { h[$2] = 1 } END { for (i in k) if (!(i in g) && !(i in h)) print i, k[i] }'
 }
 kd_of() { cat "$KDS/at/$1" 2>/dev/null; }
 # kd_all: the lines of every target that answered.
 kd_all() { cat /dev/null "$KDS"/at/*@* 2>/dev/null || true; }
 
 kd_dump() {
-	kd_vault=$(echo 'SELECT vault_id FROM vault_state' | kd_q) && [ -n "$kd_vault" ] || { kd_says dump fail "the vault's database does not say which vault it is; there is no dump of today"; return 1; }
+	kd_vault=$(echo 'SELECT vault_id FROM vault_state' | kd_q) && printf '%s\n' "$kd_vault" | grep -qxE '[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}' && [ "${#kd_vault}" = 36 ] || { kd_vault=""; kd_says dump fail "the vault's database does not say which vault it is; there is no dump of today"; return 1; }
 	kd_lists
 	# Of the newest by its number: one of a day when the clock was ahead has the latest date for 30 days.
 	kd_before=$(kd_all | awk '$1 == "dump" && $3 == "ours" && $4 > n { n = $4; m = $5 } END { print m + 0 }')
 	kd_clocks
-	kd_to=""; while read -r ku_is ku_t _ <&4; do
-		[ "$ku_is" = now ] || continue
+	kd_to=""; while read -r ku_t _ <&4; do
 		if [ ! -e "$KDS/at/$ku_t" ]; then kd_says dump fail "$(grep -hF " $ku_t does not answer" "$KDS/at/.silent" | cut -d' ' -f2-)"
 		elif kd_of "$ku_t" | grep -qx 'today yes'; then kd_says dump ok "$ku_t has today's dump already"
 		else kd_to="$kd_to $ku_t"; fi
 	done 4<"$KD/targets"
 	[ -n "$kd_to" ] || return 0
-	kd_n=$( { kd_all | awk '$1 == "dump" { print $4 }'; cat "$KDS/last" 2>/dev/null; if kd_place; then echo 'SELECT coalesce(max(number), 0) FROM vault_dump' | kd_q; fi; } | sort -n | tail -n 1); kd_n=$((${kd_n:-0} + 1))
+	kd_n="" kd_last=$(cat "$KDS/last" 2>/dev/null) || kd_last=none
+	! kd_place || kd_n=$(echo 'SELECT coalesce(max(number), 0) FROM vault_dump' | kd_q) || { kd_says dump fail "the vault's database does not say which number the last dump had; there is no dump of today"; return 1; }
+	kd_skip=0; if [ "$kd_last" != "$kd_n" ] && { [ -s "$KDS/at/.silent" ] || [ -n "$(kd_away)" ]; }; then kd_skip=1000; fi
+	kd_n=$( { kd_all | awk '$1 == "dump" { print $4 }'; printf '%s\n' "$kd_last" "$kd_n"; } | grep -x '[0-9]\{1,15\}' | sort -n | tail -n 1); kd_n=$((${kd_n:-0} + 1 + kd_skip))
+	# When the last number in the database is not the one that this host gave last, it was restored, or
+	# the other host made the last dump. A target that is silent now can have numbers that nobody here
+	# knows, so it goes on far above.
 	echo "$kd_n" >"$KDS/last"
 	# Which erasures this one is the first without. Written down before the snapshot: what is erased
 	# in between is the next dump's, though this one may lack it already.
-	if kd_place && ! kd_q <<-SQL
+	# It is on the standby before the dump begins, so that a failover loses no number. Without a
+	# standby that takes a minute, and the dump is made all the same.
+	# Postgres has no limit of its own for that wait. A cancel ends it, and the row stays.
+	if kd_place; then
+		kd_q "timeout -s INT -k 30 ${KD_STANDBY_WAIT:-60}" <<-SQL || true
+		SET synchronous_commit = on;
 		INSERT INTO vault_dump (number, begun_at, erasures, purges) SELECT $kd_n, clock_timestamp(),
 			ARRAY(SELECT id FROM erasure_event EXCEPT SELECT unnest(erasures) FROM vault_dump ORDER BY 1),
 			ARRAY(SELECT id FROM purge_event EXCEPT SELECT unnest(purges) FROM vault_dump ORDER BY 1);
-	SQL
-	then kd_says dump fail "which erasures the dump is the first without could not be written down; there is no dump of today"; return 1; fi
+		SQL
+		[ "$(echo "SELECT count(*) FROM vault_dump WHERE number = $kd_n" | kd_q)" = 1 ] || { kd_says dump fail "which erasures the dump is the first without could not be written down; there is no dump of today"; return 1; }
+	fi
 	kd_out="$KDS/out.$kd_n"; rm -rf "$KDS"/out.*; mkdir "$kd_out" || return 1
 	kd_make || { rm -rf "$kd_out"; kd_says dump fail "there is no dump of today: $kd_why"; return 1; }
 	for ks_t in $kd_to; do
-		if (cd "$kd_out" && tar -cf - list sig word piece.*) | kd_ask "$ks_t" take >"$KDS/said" 2>"$KDS/why" && grep -qx "taken $(cat "$kd_out/sig")" "$KDS/said"; then
+		if (cd "$kd_out" && tar -cf - list sig word piece.*) | kd_ask "$ks_t" take 14400 >"$KDS/said" 2>"$KDS/why" && grep -qx "taken $(cat "$kd_out/sig")" "$KDS/said"; then
 			kd_says dump ok "dump $kd_n is at $ks_t, whole: $(sed -n 's/^count //p' "$kd_out/list" | sed 's/|/: /' | paste -sd, - | sed 's/,/, /g')"
 		else kd_says dump fail "$ks_t did not take dump $kd_n, and keeps the ones it had: $(cat "$KDS/why" "$KDS/said" | grep -v '^$' | tail -n 1 | tr -cd '[:print:]' | cut -c1-200)"; fi
 	done
@@ -3550,6 +3595,7 @@ kd_make() {
 		grep '^count .*|[0-9]*$\|^lsn \|^timeline ' "$KDS/told"
 		echo "for $(openssl x509 -noout -fingerprint -sha256 -in "$KD/for.pem" | sed 's/^.*=//; s/://g' | tr A-F a-f)"
 		echo "proof $(printf '%s' "$km_word" | sha256sum | cut -c1-64)"
+		cat "$KDS/ids"
 		(cd "$kd_out" && sha256sum word piece.*)
 	} >"$kd_out/list"
 	kd_sign "$kd_out/list" >"$kd_out/sig"; echo >>"$kd_out/sig"; rm -f "$KDS/script" "$KDS/told"
@@ -3572,19 +3618,29 @@ kd_clocks() {
 kd_dates() {
 	[ -n "${kd_vault:-}" ] || return 1
 	kt_not=$(kd_all | awk '$1 == "dump" && $3 != "ours" { n++ } END { print n + 0 }')
-	{ while read -r ku_is ku_t _ <&4; do [ ! -e "$KDS/at/$ku_t" ] || kd_of "$ku_t" | awk -v t="$ku_t" -v is="$ku_is" '$1 == "dump" { n++; if ($3 == "ours") { if (!old) old = $5; new = $5; low = low ? low : $4; last = "ours" } else last = "no" } END { print "target", is, t, n + 0, old + 0, new + 0, last ? last : "none" }'; done 4<"$KD/targets"; } >>"$KDS/result.new"
+	{ while read -r ku_t _ <&4; do [ ! -e "$KDS/at/$ku_t" ] || kd_of "$ku_t" | awk -v t="$ku_t" '$1 == "dump" { n++; if ($3 == "ours") { if (!old) old = $5; new = $5; low = low ? low : $4; last = "ours" } else last = "no" } END { print "target", t, n + 0, old + 0, new + 0, last ? last : "none" }'; done 4<"$KD/targets"; } >>"$KDS/result.new"
 	if [ "$kt_not" != 0 ]; then kd_says dates fail "$kt_not dumps at the targets are not ours: their signature is not of this vault's hosts. No date is stated"; return 1; fi
 	if ! kd_place; then kd_says dates warn "on which day an erased person's key is in no dump any more is not written down: this release of the keyring has no place for it"; return 0; fi
 	if [ -s "$KDS/at/.silent" ]; then kd_says dates warn "a target does not answer, so nobody's date is stated today: $(cut -d' ' -f2 "$KDS/at/.silent" | paste -sd' ' -)"; return 1; fi
 	[ -z "$kd_odd" ] || { kd_says dates warn "nobody's date is stated today: $kd_odd"; return 1; }
+	! grep -qx unsure "$KDS/ids" || grep -qx sure "$KDS/ids" || { kd_says dates warn "nobody's date is stated: this host does not know which targets there were before, and no dump says it. If all of their dumps are deleted: estate.sh keyring-dumps gone unknown"; return 1; }
+	kt_away=$(kd_away | sed 's/\([^ ]*\) \(.*\)/\2, which had the id \1/' | paste -sd';' -)
+	[ -z "$kt_away" ] || { kd_says dates warn "nobody's date is stated: dumps are kept where nobody answers: $kt_away. Mount that disk, or put the target back. When all dumps there are deleted: estate.sh keyring-dumps gone <id>"; return 1; }
+	kt_back=$(kd_all | sed -n 's/^id //p' | while read -r kt_i; do ! grep -qx "gone $kt_i" "$KDS/ids" || echo "$kt_i"; done | paste -sd' ' -)
+	[ -z "$kt_back" ] || { kd_says dates fail "nobody's date is stated: a target answers whose dumps were said to be deleted, $kt_back. Delete them, and give it a new id"; return 1; }
+	kt_two=$(kd_all | awk '$1 == "dump" { if (($4 in g) && g[$4] != $6) print $4; g[$4] = $6 }' | sort -un | paste -sd' ' -)
+	[ -z "$kt_two" ] || { kd_says dates fail "nobody's date is stated: two dumps of ours have the number $kt_two, as after a restore. Delete the older of the two at its target"; return 1; }
 	kt_low=$(kd_all | awk '$1 == "dump" { if (!m || $4 < m) m = $4 } END { print m + 0 }')
 	[ "$kt_low" != 0 ] || { kd_says dates warn "the targets keep no dump, so no date is stated"; return 1; }
 	kd_q <<-SQL || { kd_says dates fail "the dates could not be written down"; return 1; }
-		UPDATE vault_dump SET older_gone_at = clock_timestamp() WHERE older_gone_at IS NULL AND number <= $kt_low AND begun_at <= clock_timestamp()
-			AND NOT EXISTS (SELECT 1 FROM erasure_event WHERE id = ANY (erasures) AND erased_at > clock_timestamp()) AND NOT EXISTS (SELECT 1 FROM purge_event WHERE id = ANY (purges) AND purged_at > clock_timestamp());
+		DO \$\$ DECLARE d bigint; BEGIN
+			FOR d IN SELECT number FROM vault_dump WHERE older_gone_at IS NULL AND number <= $kt_low ORDER BY number LOOP
+				BEGIN UPDATE vault_dump SET older_gone_at = clock_timestamp() WHERE number = d; EXCEPTION WHEN restrict_violation THEN NULL; END;
+			END LOOP;
+		END \$\$;
 	SQL
-	# What was recorded by a clock that was ahead gets its date when that time has come: the vault
-	# takes no date from before. Nobody else waits for it.
+	# Row by row, as the vault refuses a date from before the dump was recorded: what a clock that was
+	# ahead wrote down gets its date when that time has come, and nobody else waits for it.
 	kt_wait=$(echo "SELECT cardinality(erasures) + cardinality(purges) || ' of dump ' || number || ', recorded at ' || to_char(begun_at AT TIME ZONE 'UTC', 'YYYY-MM-DD') FROM vault_dump WHERE older_gone_at IS NULL AND number <= $kt_low AND cardinality(erasures) + cardinality(purges) > 0 ORDER BY number" | kd_q | paste -sd';' -) || kt_wait=""
 	[ -z "$kt_wait" ] || kd_says dates warn "a clock was ahead when these were written down, so they get their date only after that day: $kt_wait"
 	kd_says dates ok "$(kd_q <<-'SQL'
@@ -3592,23 +3648,6 @@ kd_dates() {
 		  FROM erasure_event e LEFT JOIN vault_dump d ON e.id = ANY (d.erasures);
 	SQL
 	)"
-}
-
-# kd_logs: Postgres's own log files, of 30 days ago and more. They are no backup, so age decides, but
-# not by a clock that seems wrong.
-kd_logs() {
-	[ -z "$kd_odd" ] || { kd_says logs warn "no log file was deleted: $kd_odd"; return 0; }
-	kg_now=$(kd_now) kg_n=0
-	for kg_c in $(kd_here); do
-		kg_d=$(pg_data_of "$kg_c")/log; [ -d "$kg_d" ] || continue
-		kg_last=$(ls -t "$kg_d" | head -n 1)
-		for kg_f in "$kg_d"/postgresql-*.log; do
-			[ -f "$kg_f" ] && [ "$(basename "$kg_f")" != "$kg_last" ] || continue
-			[ $((kg_now - $(stat -c %Y "$kg_f"))) -gt 2592000 ] || continue
-			rm -f "$kg_f" && kg_n=$((kg_n + 1))
-		done
-	done
-	kd_says logs ok "$kg_n log files of the database older than 30 days were deleted"
 }
 
 # kd_files <lib.sh>: the program, its unit and its timer; without a certificate and a target none.
@@ -3619,7 +3658,7 @@ kd_files() {
 	fi
 	pkg_install openssh-client util-linux
 	[ -s "$KD/login" ] || { ssh-keygen -q -t ed25519 -N '' -C "keyring-day@$(uname -n)" -f "$KD/login.new" && mv "$KD/login.new.pub" "$KD/login.pub" && sync "$KD/login.new" && mv "$KD/login.new" "$KD/login"; } || fail "no login for the dumps' target could be made"
-	awk '{ t = $2; sub(/^[^@]*@/, "", t); if (t ~ /:/) { p = t; sub(/^.*:/, "", p); sub(/:[^:]*$/, "", t); t = "[" t "]:" p } print t, $3, $4 }' "$KD/targets" | put_file "$KD/known_hosts" 0600
+	awk '{ t = $1; sub(/^[^@]*@/, "", t); if (t ~ /:/) { p = t; sub(/^.*:/, "", p); sub(/:[^:]*$/, "", t); t = "[" t "]:" p } print t, $2, $3 }' "$KD/targets" | put_file "$KD/known_hosts" 0600
 	mkdir -p "$(dirname "$KD_BIN")"
 	{
 		echo '#!/bin/sh'; echo '# Written by the Artio estate installer: lib.sh, and the keyring'"'"'s day.'; echo 'set -eu'
@@ -3628,7 +3667,7 @@ kd_files() {
 	} | put_file "$KD_BIN" 0755
 	put_file /etc/systemd/system/xogta-keyring-day.service 0644 <<-EOF
 		[Unit]
-		Description=the keyring's day: its dump, the 30 days, old log files
+		Description=the keyring's day: its dump, and the 30 days
 		After=network-online.target postgresql.service
 		Wants=network-online.target
 		StartLimitIntervalSec=12h

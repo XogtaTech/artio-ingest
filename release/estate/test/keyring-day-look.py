@@ -9,17 +9,19 @@ people themselves. From that alone it says who is in which dump. Then it compare
 """
 import concurrent.futures, json, os, subprocess, sys
 
+WORK = os.environ["WORK"]  # where keyring-day-box.sh keeps its notes
+
 DAY = 86400
 day, base, state = int(sys.argv[1]), int(sys.argv[2]), sys.argv[3]
 KEEP = 30
 targets = ["/srv/t1", "/srv/t2"]
 old = json.load(open(state)) if os.path.exists(state) else {"kept": {}, "gone": {}, "sigs": []}
 people = {}  # name -> key; one line for each: name, key, day of the erasure or -, before or after the dump
-for line in open("/tmp/people"):
+for line in open(f"{WORK}/people"):
     name, key = line.split()
     people[name] = key
 erased = {}
-for line in open("/tmp/erased"):
+for line in open(f"{WORK}/erased"):
     name, d, when = line.split()
     erased[name] = (int(d), when)  # the last one counts: after a restore a person is erased again
 faults = []
@@ -42,8 +44,6 @@ kept, holds = {}, {}
 for t in targets:
     kept[t] = sorted((n for n in os.listdir(t) if n.isdigit()), key=int)
 jobs = [(t, n) for t in targets for n in kept[t]]
-false = open("/tmp/false").read().split() if os.path.exists("/tmp/false") else []  # that the test sent itself
-jobs = [j for j in jobs if f"{j[0]}/{j[1]}" not in false]
 with concurrent.futures.ThreadPoolExecutor(6) as pool:
     for (t, n), who in zip(jobs, pool.map(lambda j: opened(f"{j[0]}/{j[1]}"), jobs)):
         holds[t, n] = who
