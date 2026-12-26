@@ -241,8 +241,8 @@ all_there "after failing back"
 say "the keyring's day, as docs/ESTATE.md sets it up"
 # The operator's box is the target too. The time is half a day away, so that only this test starts it.
 must verify; grep -q "nobody takes its daily backup from here" "$W/out" || die "verify does not say that nobody takes the keyring's backups"
-on op 'systemctl enable --now ssh >/dev/null 2>&1; useradd -m -p "*" dumps; install -d -o dumps -m 0700 /srv/keyring-dumps /home/dumps/.ssh; openssl rand -hex 16 >/srv/keyring-dumps/id; chown dumps /srv/keyring-dumps/id
-	cd /work; sh estate.sh keyring-dumps target >/usr/local/lib/keyring-dumps.sh
+on op 'systemctl enable --now ssh >/dev/null 2>&1; useradd -m -p "*" dumps; install -d -o dumps -m 0700 /srv/keyring-dumps /home/dumps/.ssh
+	cd /work; sh estate.sh keyring-dumps target >/usr/local/lib/keyring-dumps.sh; su dumps -s /bin/sh -c "sh /usr/local/lib/keyring-dumps.sh /srv/keyring-dumps setup"
 	openssl req -x509 -newkey rsa:3072 -nodes -days 9 -subj /CN=holder -addext keyUsage=critical,keyEncipherment -keyout holder.key -out dumps-holder.pem 2>/dev/null
 	cat >>estate.inventory <<X
 KEYRING_DUMPS_FOR=dumps-holder.pem
@@ -268,6 +268,17 @@ on op 'cd /work && sh estate.sh keyring-dumps check /srv/keyring-dumps/1 && word
 on op 'cp -r /srv/keyring-dumps/1 /root/false && sed -i "s/^count erased.*/count erased|0/" /root/false/list && cd /work && ! sh estate.sh keyring-dumps check /root/false' >"$W/out" 2>&1 && grep -q "NOT a dump of this estate" "$W/out" || die "a list that was changed"
 must keyring-dumps run; grep -q "has today's dump already" <(on kr 'cat /var/lib/xogta/keyring-day/result') || die "a second run on a day"
 ok "the keyring's day on installed hosts: a dump at the target, checked, opened, and its word given back; the second run of the day finds it"
+# Another disk in the target's place. Its first one is waited for until somebody says that its dumps are deleted.
+on op 'mv /srv/keyring-dumps /srv/first-disk; install -d -o dumps -m 0700 /srv/keyring-dumps; cp -a /srv/first-disk/. /srv/keyring-dumps; su dumps -s /bin/sh -c "sh /usr/local/lib/keyring-dumps.sh /srv/keyring-dumps setup"' || die "a second setup"
+first=$(on op 'cut -d" " -f1 /srv/first-disk/id')
+must keyring-dumps run; grep -q "nobody's date is stated: dumps are kept where nobody answers: .*$first" "$W/out" || die "a disk that was replaced is not waited for"
+estate keyring-dumps gone 0123456789abcdef0123456789abcdef && die "an id that nobody waits for is given up"
+grep -q "nobody waits for a target with the id" "$W/out" || die "why an id is not given up"
+estate keyring-dumps gone unknown && die "it is said of unknown targets, and there are none"
+must keyring-dumps gone "$first" --by "The Operator"; must keyring-dumps run
+on kr 'grep "^dates ok" /var/lib/xogta/keyring-day/result && [ "$(su postgres -c "psql -d keyring -XqtAc \"SELECT said_by FROM dump_word WHERE target = '"'$first'"'\"")" = The.Operator ]' >/dev/null || { on kr 'cat /var/lib/xogta/keyring-day/result' >&2; die "the word is not in the vault, or the dates do not go on"; }
+on kr-sb "grep -q '^gone $first .*Z The.Operator\$' /var/lib/xogta/keyring-day/ids" || die "the standby's host does not know the word"
+ok "another disk at the target: no date until somebody says that the first one's dumps are deleted, and then their word is in the vault"
 
 sql() { on cu "su postgres -c \"psql -d tokenization -qtA\"" <<<"$1"; }
 

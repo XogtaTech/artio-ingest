@@ -534,14 +534,23 @@ people erased in the last 30 days too. The installer can only warn when both are
 for this and room for 31 dumps. On such a host, as root:
 
     useradd -m dumps && install -d -o dumps -m 0700 /srv/keyring-dumps
-    openssl rand -hex 16 >/srv/keyring-dumps/id && chown dumps /srv/keyring-dumps/id
-
-**The second line is for one time, with the disk mounted that the dumps are to be on.** The id says that it is that disk. Without it the target
-refuses, so a disk that is not mounted one day is no target that keeps nothing. Another id is another target. Never copy one to another disk.
 
 On the operator's machine, print its program and put it there as `/usr/local/lib/keyring-dumps.sh`:
 
     sh estate.sh keyring-dumps target >keyring-dumps.sh
+
+Then once, on the target, with the disk mounted that the dumps are to be on:
+
+    su dumps -s /bin/sh -c 'sh /usr/local/lib/keyring-dumps.sh /srv/keyring-dumps setup'
+
+That gives the directory an id. Without it the target refuses, so a disk that is not mounted one day does not count as one that
+keeps nothing. The id fits this one directory: in a copy made by `cp`, `rsync` or `tar` it does not, and the target refuses as well.
+
+**To move a target to a new disk:** mount it, copy the dumps there, and run `setup` there again. It is a new target then. (With one target and
+no dumps copied the run sees none from before. Then it asks for your word on `unknown` targets as well.) The old
+disk still has its dumps, so no date is written down until you have deleted them and said so (`keyring-dumps gone`, below). Two
+targets from one image get an id each, by `setup` on each. **A copy of a whole disk, block by block,** or of a virtual machine, has the same id and it
+fits: `setup` refuses there until you have removed the file `id`. While both answer, no date is written down. A copy that nobody asks is one that nobody but you knows of.
 
 In the inventory, with the target's own `/etc/ssh/ssh_host_ed25519_key.pub`, which you read there and not over the network:
 
@@ -578,10 +587,14 @@ oldest are. **No date is written down while there may be dumps where nobody answ
 replaced, a target that you took out of the inventory. The run names it, with its id. When you have deleted all dumps
 there, say so, and the dates go on:
 
-    sh estate.sh keyring-dumps gone <id>
+    sh estate.sh keyring-dumps gone <id> [--by <your name>]
 
-The numbers can have a gap: after a restore or a failover the next dump goes on 1,000 higher while a target is silent,
-as that one may have a number that nobody here knows. Two dumps with one number, and no date is written down.
+Who said it and when is kept in the vault and in each dump's list, and the answer to an erasure names it when a date relies on it.
+When all that the vault knew of its targets is lost, the run says that it does not know which ones there were. Then the id is `unknown`, and
+you say it of all targets that there ever were.
+
+The numbers of the dumps can have gaps: while a target is silent the next one goes on 1,000 higher, as that one may have a number
+that nobody here knows. Two dumps with one number, and no date is written down.
 
 **A dump that nobody has opened is none to count on.** Now and then copy one from a target, and see that it is ours:
 

@@ -22,7 +22,7 @@
 #                          the holder of that certificate (see "backup-keys" below)
 #   sh estate.sh keyring-dumps [target | logins <directory> | run | check <directory> |
 #                          open <directory> --key <private key> [--to <new directory>] |
-#                          opened <word> | gone <id>]
+#                          opened <word> | gone <id> [--by <who>]]
 #                          the keyring's daily dumps: what is kept, and what their
 #                          target and whoever can open them need (see "keyring-dumps")
 #   sh estate.sh replication custody|keyring
@@ -2623,9 +2623,10 @@ before-restore )
 	# Places of another database server: a dump brings the names of the ones it was taken on.
 	kd_rules "$CL"
 	su postgres -c "psql -p $PORT -U $KD_OWNER -d keyring -XqAtc \"SELECT concat(kind, chr(58), name, chr(32), about) FROM clean_place WHERE system_id <> (SELECT system_identifier::text FROM pg_control_system())\"" ;;
+day-away ) echo "now $(kd_date "$(kd_now)")"; [ ! -e "$KDS/counts" ] || { kd_away | sed "s/^/away /"; echo "unsure $(kd_unsure)"; } ;;
 day-gone )
 	mkdir -p "$KDS"; touch "$KDS/ids"
-	gone_ids() { cat "$KDS/ids"; case $ID in unknown ) echo sure ;; * ) echo "gone $ID" ;; esac; }
+	gone_ids() { cat "$KDS/ids"; echo "$WORD"; }
 	put_output "$KDS/ids" 0600 "" gone_ids ;;
 day-login ) cat "$KD/login.pub" 2>/dev/null || true ;;
 day-run ) systemctl start xogta-keyring-day.service || true; cat "$KDS/result" 2>/dev/null | grep -v "^at \|^target " || true ;;
@@ -3871,7 +3872,7 @@ dumps_said() {
 	[ "$ds_bad" = no ] || echo keyring >>"$STATE/.verify-failed"
 }
 
-DUMPS_USAGE="usage: estate.sh keyring-dumps [target | logins <directory there> | run | check <directory of a dump> | open <directory of a dump> --key <private key> [--to <new directory>] | opened <word> | gone <id>]"
+DUMPS_USAGE="usage: estate.sh keyring-dumps [target | logins <directory there> | run | check <directory of a dump> | open <directory of a dump> --key <private key> [--to <new directory>] | opened <word> | gone <id> [--by <who>]]"
 # cmd_keyring_dumps: open and target need no inventory: whoever runs them has only this file.
 cmd_keyring_dumps() {
 	case ${1:-} in
@@ -3902,13 +3903,18 @@ cmd_keyring_dumps() {
 			printf '%s %s\n' "$(date -u +%s)" "$ko_n" >>"$STATE/keyring-dumps.opened"; on_disk "$STATE/keyring-dumps.opened"
 			say "recorded: dump $ko_n opens"; return ;;
 		gone )
-			[ $# = 2 ] || fail "$DUMPS_USAGE"
+			[ $# = 2 ] || { [ $# = 4 ] && [ "$3" = --by ] && [ -n "$4" ]; } || fail "$DUMPS_USAGE"
 			case $2 in unknown ) ;; *[!0-9a-f]* ) fail "the id of a target has 32 letters and digits, 0 to 9 and a to f. The run says it" ;; * ) [ "${#2}" = 32 ] || fail "the id of a target has 32 letters and digits" ;; esac
-			promote_sides keyring
-			audit "keyring: $(printf %s "${USER:-unknown}" | tr -cd 'A-Za-z0-9._-') says that all dumps at the target with the id $2 are deleted"
+			pair_state keyring; [ -n "${V:-}" ] || fail "keyring: which host has the vault is not known just now: estate.sh verify"
+			ko_l=$(ask_side "$V" ACT=day-away) || fail "keyring: $(at "$V") did not say which targets it waits for. Nothing was recorded"
+			ko_u=$(printf '%s\n' "$ko_l" | sed -n 's/^unsure \([0-9][0-9]*\)$/\1/p')
+			ko_by=$(printf %s "${4:-${USER:-unknown}}" | tr ' ' . | tr -cd 'A-Za-z0-9._-' | cut -c1-64); ko_by="$(printf '%s\n' "$ko_l" | sed -n 's/^now //p') ${ko_by:-unknown}"
+			if [ "$2" = unknown ]; then [ -n "$ko_u" ] || fail "the last run knew which targets there were, so there is nothing to say of others. Nothing was recorded"; ko_w="sure $ko_u $ko_by"
+			else printf '%s\n' "$ko_l" | grep -q "^away $2 " || fail "nobody waits for a target with the id $2, by the last run on $(at "$V"): estate.sh keyring-dumps run names the ones that are waited for. Nothing was recorded"; ko_w="gone $2 $ko_by"; fi
+			audit "keyring: said by ${ko_by#* }: all dumps at the target with the id $2 are deleted"
 			for ko_s in A B; do
 				[ "$ko_s" = A ] || [ "$B_PUB" != "$A_PUB" ] || continue
-				side $ko_s ACT=day-gone ID="$2" || fail "keyring: $(of $ko_s NAME) was not told. Run this again"
+				side $ko_s ACT=day-gone WORD="'$ko_w'" || fail "keyring: $(of $ko_s NAME) was not told. Run this again"
 			done
 			say "recorded. From the next run on nobody waits for it, and the dates go on"; return ;;
 	esac
@@ -3975,9 +3981,20 @@ now() { date -u +%s; }
 day() { date -u -d "@$1" +%Y-%m-%d; }
 no() { echo "refused: $*" >&2; exit 1; }
 cd "${1:?usage: keyring-dumps.sh <directory>}"
-# The id is on the disk with the dumps, made there by hand, once. Without it this is an empty mount
-# point, or no target at all, and that it keeps nothing must not be an answer.
-id=$(head -c 32 id 2>/dev/null | grep -x "[0-9a-f]\{32\}") || no "there is no id in $PWD: the disk with the dumps is not mounted, or this target was not set up to its end"
+# The id is on the disk with the dumps, made there once, by "setup". Without it this is an empty
+# mount point, or no target at all, and that it keeps nothing must not be an answer. It has the
+# number of its own file and when that was made, which no copy of the file has: what was copied
+# here is another place, and the dumps in the first one are not gone. A copy of a whole disk has both.
+own() { stat -c "%i %W" "$1" | sed "s/ [^0-9].*/ 0/"; }
+fits() { read -r id id_n id_w <id && [ "$(printf "%s\n" "$id" | grep -xc "[0-9a-f]\{32\}")" = 1 ] && set -- $(own id) && [ "$id_n" = "$1" ] && { [ "$id_w" = "$2" ] || [ "$id_w" = 0 ] || [ "$2" = 0 ]; }; } 2>/dev/null
+if [ "${2:-}" = setup ]; then
+	[ -O . ] || no "run this as the user who owns $PWD"
+	! fits || no "$PWD has its id already: $id"
+	umask 077; : >id.new; echo "$(od -An -N16 -tx1 /dev/urandom | tr -d " \n") $(own id.new)" >id.new; sync id.new; mv id.new id; sync .
+	fits || no "the id that was made in $PWD does not fit it"; echo "$PWD is a target now, with the id $id"; exit
+fi
+[ -e id ] || no "there is no id in $PWD: the disk with the dumps is not mounted, or this target was not set up"
+fits || no "the id in $PWD is not of this directory: it came here with a copy, and the dumps in the first place count on. If this is to be the target now, give it an id of its own, here: sh $0 $PWD setup"
 exec 9>.lock; flock -w 900 9 || no "another command has been at work here for 15 minutes"
 numbers() { ls | grep -x '"'"'[1-9][0-9]*'"'"' | sort -n; }
 begun=$(now) last=$(numbers | tail -n 1)
