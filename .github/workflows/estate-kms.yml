@@ -31,7 +31,7 @@ concurrency:
 
 env:
   # The products the vault roles are built from. Moved with the release that needs them.
-  KEYRING_REF: v1.7.0
+  KEYRING_REF: v1.7.1
   CUSTODY_REF: v1.7.0
 
 jobs:
