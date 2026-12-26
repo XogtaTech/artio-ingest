@@ -2165,6 +2165,16 @@ pair_host() {
 	[ "$rc" = 0 ] || echo "$name" >>"$STATE/.verify-failed"
 }
 
+# release_host: which release each role of a host is, and whether that is the inventory's. In the
+# middle of an upgrade the hosts differ, so it is no failure.
+release_host() {
+	rh=$(ssh -o StrictHostKeyChecking=accept-new -o ConnectTimeout=10 "$SSH_USER@$3" "for r in $(echo "$2" | tr , ' '); do v=\$(readlink /opt/xogta/\$r/current) || v=none; echo \"\$r \${v##*/}\"; done" </dev/null 2>/dev/null) || rh="$2 unknown"
+	printf '%s\n' "$rh" | while read -r rh_r rh_v; do
+		[ "$rh_v" = "$VERSION" ] && rh_not="" || rh_not="  <- the inventory has $VERSION"
+		printf '  %-8s %-10s %s%s\n' "$1" "$rh_r" "$rh_v" "$rh_not"
+	done
+}
+
 # What serves on a vault's host, asked there: a pair of databases in order says nothing of it.
 # One line for each service that is not up and ready, with what its journal said last.
 SERVE_SCRIPT='
@@ -2187,6 +2197,16 @@ for s in $SERVICES; do
 		sleep "${READY_PAUSE:-2}"
 	done
 done
+# That each is ready does not say that they understand each other: after a cut in the middle of an
+# upgrade they can be of two releases. A look-up of a card goes through the gateway, tokenize and
+# hmacsvc. It is a number for tests, writes nothing, and what comes back is not shown.
+who=""; [ "$bad" != 0 ] || [ -z "$LOOKUP" ] || who=$(jq -r "[to_entries[] | select(.value.capabilities | index(\"api:lookup\")) | .key][0] // empty" /etc/xogta/custody/gw-principals.json) || who=""
+if [ -n "$who" ]; then
+	said=$(printf "authorization: Bearer %s\n" "$who" | curl -s --max-time 30 -w "\n%{http_code}" --cacert /etc/xogta/tls/ca.pem --cert /etc/xogta/tls/host.crt --key /etc/xogta/tls/host.key \
+		-H content-type:application/json -H @- -d "{\"pans\":[\"4000000000000002\"]}" "https://$THIS_BIND_IP:${GATEWAY_PORT:-8443}/v1/lookup")
+	code=$(printf "%s\n" "$said" | tail -n 1)
+	[ "$code" = 200 ] || { bad=1; echo "custody: each service is ready, and a request through all of them is not answered ($code)  <- $(for u in gateway tokenize hmacsvc; do echo "$u: $(journalctl -u "xogta-tok-$u" -n 100 -o cat --no-pager 2>/dev/null | grep "ERROR\|error" | tail -n 1 | cut -c 1-160)"; done | grep ": ." | paste -sd" " -)"; }
+fi
 # What a service logs in with, and what the database has: sessions that are open go on when the two
 # differ, and none can be opened.
 for f in $DSNS; do
@@ -2199,15 +2219,15 @@ done
 exit $bad
 '
 serve_host() {
-	name=$1 roles=$2 public=$3 services="" dsns=""
+	name=$1 roles=$2 public=$3 services="" dsns="" lookup=""
 	! has_role "$roles" keyring || dsns=/etc/xogta/keyring/dsn
 	! has_role "$roles" custody || dsns="$dsns /etc/xogta/custody/vaultsvc-dsn"
 	# One whose KMS does not open its keys is named above.
 	if has_role "$roles" keyring; then case " $keys_bad " in *" keyring "* ) ;; * ) services="xogta-artio-keyringd:${KEYRING_ADMIN_PORT:-18091}" ;; esac; fi
-	if has_role "$roles" custody; then case " $keys_bad " in *" custody "* ) ;; * ) services="$services xogta-tok-hmacsvc: xogta-tok-vaultsvc:9465 xogta-tok-tokenize:9466 xogta-tok-gateway:9464" ;; esac; fi
+	if has_role "$roles" custody; then case " $keys_bad " in *" custody "* ) ;; * ) lookup=yes services="$services xogta-tok-hmacsvc: xogta-tok-vaultsvc:9465 xogta-tok-tokenize:9466 xogta-tok-gateway:9464" ;; esac; fi
 	[ -n "$dsns" ] || return 0
 	rc=0
-	out=$(printf '%s' "$SERVE_SCRIPT" | ssh -o StrictHostKeyChecking=accept-new -o ConnectTimeout=10 "$SSH_USER@$public" "SERVICES='$services' DSNS='$dsns' sh -s" 2>/dev/null) || rc=$?
+	out=$(printf '%s' "$SERVE_SCRIPT" | ssh -o StrictHostKeyChecking=accept-new -o ConnectTimeout=10 "$SSH_USER@$public" "SERVICES='$services' DSNS='$dsns' LOOKUP=$lookup sh -s" 2>/dev/null) || rc=$?
 	[ "$rc" = 0 ] || { printf '%s\n' "${out:-it did not say whether its services are ready}" | sed "s/^/  $name  /"; echo "$name" >>"$STATE/.verify-failed"; }
 }
 
@@ -2266,6 +2286,8 @@ cmd_verify() {
 		secrets_bad=$(paste -sd' ' - <"$STATE/.verify-failed")
 		rm -f "$STATE/.verify-failed"
 	else say "every host holds only its roles' secrets"; fi
+	step "the release on each host"
+	hosts_each release_host
 	step "each vault's keys open, where a KMS keeps them"
 	hosts_each keys_host
 	keys_bad=""
@@ -2757,6 +2779,12 @@ esac
 # an earlier release lacks what this script calls, and would be left half done.
 promote_on() {
 	h=$1; shift
+	# All of it becomes one line for a shell there, as root, and some of it was read there, as the name
+	# of a directory that postgres can make: plain characters, or anything in one pair of quotes.
+	for po_a in "$@"; do
+		case ${po_a#*=} in "'"*"'" ) po_v=${po_a#*=\'}; case ${po_v%\'} in *"'"* ) ;; * ) continue ;; esac ;; *[!A-Za-z0-9._:/@%+,=-]* ) ;; * ) continue ;; esac
+		warn "nothing was run on $h: a value has characters in it that a shell would read: $(printf '%s' "$po_a" | LC_ALL=C tr -cd ' -~' | cut -c1-120)"; return 1
+	done
 	# Read first: without it nothing may run there, and nothing be reported as done.
 	[ -n "$RELEASE_LIB" ] || RELEASE_LIB=$(release_lib) || return 1
 	printf 'set -eu\n%s\n%s' "$RELEASE_LIB" "$PROMOTE_SCRIPT" | ssh -o StrictHostKeyChecking=accept-new -o ConnectTimeout=10 "$SSH_USER@$h" "env $* HOLD='${HOLD:-}' sh -s"
@@ -3597,7 +3625,9 @@ vault_of() {
 	(PGUSER=${rest%%:*} rest=${rest#*:}; PGPASSWORD=${rest%%@*} rest=${rest#*@}; at=${rest%%/*} rest=${rest#*/}
 		PGHOST=${at%:*} PGPORT=${at##*:} PGDATABASE=${rest%%\?*} PGSSLMODE=verify-full PGSSLROOTCERT=/etc/xogta/tls/ca.pem
 		export PGUSER PGPASSWORD PGHOST PGPORT PGDATABASE PGSSLMODE PGSSLROOTCERT
-		psql -qtAc "SELECT vault_id FROM vault_state")
+		id_is=$(psql -XqtAc "SELECT vault_id FROM vault_state") || exit 1
+		# The login owns that table, and this goes into the list of a copy: an id, and nothing else.
+		[ "${#id_is}" = 36 ] || exit 1; case $id_is in *[!0-9a-f-]* ) exit 1 ;; esac; echo "$id_is")
 }
 '
 

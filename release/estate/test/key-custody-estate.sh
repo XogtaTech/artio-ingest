@@ -261,8 +261,11 @@ ONLY="kr cu" must install
 all_there "with what was lost put back"
 
 say "the upgrade of a custody with cards, cut while its k_index is proved"
-# As a database of 1.0.0.103 is: without the three tables, and with cards.
-on cu 'systemctl stop xogta-tok-gateway xogta-tok-tokenize xogta-tok-vaultsvc xogta-tok-hmacsvc'
+# As a database of 1.0.0.103 is: without the three tables, and with cards. What served
+# them goes on until the units are switched. (That one is of this release here, so its tokenize asks for
+# the record when Postgres is restarted. One of 1.0.0.103 does not know it, and serves.)
+as_before() { [ "$(on cu 'systemctl show xogta-tok-hmacsvc -p MainPID --value')" = "$hmac" ] && on cu 'cd /etc/systemd/system && [ -e xogta-tok-gateway.service.new ]' || die "what served the cards was changed $1"; }
+hmac=$(on cu 'systemctl show xogta-tok-hmacsvc -p MainPID --value')
 sql "DROP TABLE key_version, index_key_check, custody_vault"
 # Which vault it is comes new with them, so what was copied of the other one is put away.
 on op 'mv /work/estate-state/cu/copy-custody /root/'
@@ -275,12 +278,29 @@ docker exec -d "$N-cu" bash /root/hold.sh
 (ONLY=cu estate install) & cut=$!
 on cu 'for i in $(seq 900); do ! pgrep -f "[t]ok-rotate prove" >/dev/null || exit 0; sleep 0.3; done; exit 1' || die "the install did not come to the proof"
 sleep 2; on cu 'pgrep -f "[t]ok-rotate prove" >/dev/null' || die "the proof did not wait for the cards: this shows nothing"
-if [ -n "$(ask cu lookup "$CARDS" | jq -c '.tokens // empty' 2>/dev/null)" ]; then die "custody serves before its k_index is proved"; fi
+as_before "while the k_index is proved"
 on cu 'pkill -9 -f "[i]nstall.sh --role"; pkill -9 -f "[r]ole/setup.sh"; pkill -9 -f "[t]ok-rotate prove"; touch /root/let-go; pkill -f "[p]g_sleep"; true'
 if wait "$cut"; then die "an install that was killed says that it went through"; fi
 sql "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE query LIKE '%pg_sleep%' AND pid <> pg_backend_pid()" >/dev/null
 [ "$(sql "SELECT count(*) FROM index_key_check")" = 0 ] || die "a proof that was cut is recorded"
+as_before "after the proof was cut"
+ok "an upgrade cut while the k_index is proved: what was there is as it was, before and after"
+# And the power goes just after the new units are there. Nobody runs the install again.
+# (systemd gives a service in these containers no credential, so the Vault's key for the start is where the
+# role puts it on a host that cannot encrypt one.)
+(ONLY=cu estate install) & cut=$!
+on cu 'cd /etc/systemd/system; u=xogta-tok-gateway.service.new; for i in $(seq 60000); do [ ! -e $u ] || break; sleep 0.01; done; while [ -e $u ]; do sleep 0.005; done' || die "the install did not come to its units"
+docker kill "$N-cu" >/dev/null; if wait "$cut"; then die "an install whose host lost its power says that it went through"; fi
+docker start "$N-cu" >/dev/null; sleep 3
+on cu 'systemd-creds decrypt --name=vault-unseal /etc/xogta/vault-unseal.cred /etc/xogta/vault-unseal.key && systemctl start xogta-vault-unseal xogta-tok-gateway'
+for i in $(seq 40); do [ "$(ask cu lookup "$CARDS" | jq -c '.tokens // empty' 2>/dev/null)" != "$TOKENS" ] || break; sleep 3; done
+known "after a power cut just after the switch"
+ok "an upgrade whose host loses its power just after the switch: custody serves again by itself, $((i * 3)) s after"
+on cu 'rm /etc/xogta/vault-unseal.key'
+# What an install leaves that is killed between the record and the end of the proof: the hmacsvc for it.
+on cu 'systemd-run -q --unit=xogta-tok-prove sleep 7200 && systemctl is-active -q xogta-tok-prove'
 ONLY=cu must install
+on cu '! systemctl is-active -q xogta-tok-prove && [ ! -e /run/systemd/system/xogta-tok-prove.service ]' || die "the hmacsvc for a proof outlives the install"
 all_there "an upgrade that was cut, and run again"
 
 say "two KMSs, and who may do what in them"
