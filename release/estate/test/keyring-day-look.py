@@ -88,10 +88,9 @@ for name, (d, when) in erased.items():
         # erased on day d before the dump: all but that day's have the key then, and on the 30th day
         # none has. Erased after it: one day later.
         last = d + KEEP - (1 if when == "before" else 0)
-        # Of people erased again after a restore the older dumps can lack the key already.
-        if (day >= last) == inside[name] and not (day < last and name in os.environ.get("REDONE", "").split()):
+        if (day >= last) == inside[name]:
             bad(f"{name}: erased on day {d} {when} the dump; on day {day} a dump {'has' if inside[name] else 'has not'} the key")
-        if when == "before" and day == d and name not in os.environ.get("REDONE", "").split():
+        if when == "before" and day == d:
             for t in targets:
                 n = sum(name in holds[t, k] for k in kept[t])
                 if n != len(kept[t]) - 1:
