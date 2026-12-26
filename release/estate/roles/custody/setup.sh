@@ -259,6 +259,12 @@ vault_reset() {
 	vault_init
 }
 
+# vault_says <vault's words>...: what Vault answers. A pipe behind it hides that it did not answer, and an
+# empty role id or secret id leaves the services down. So it is asked by itself, and the install ends here.
+vault_says() {
+	vs_a=$(vault "$@") && [ -n "$vs_a" ] || fail "Vault did not answer \"vault $*\" (above). Run the install again"
+	printf '%s\n' "$vs_a" | tr -d '\r'
+}
 # vault_unseal opens this host's Vault with the key at hand.
 vault_unseal() {
 	printf '{"key":"%s"}' "$VAULT_UNSEAL_KEY" |
@@ -366,10 +372,15 @@ if [ -n "$VAULT_ROOT_TOKEN" ]; then
 	# However this ends, the root token does not outlive it. One that an install which was
 	# killed left behind goes now: nobody has it, and it would never expire.
 	trap 'vault token revoke -self >/dev/null 2>&1 || true; rm -f "$OPERATOR_ENV"' EXIT
-	mine=$(vault token lookup -format=json | jq -r .data.accessor)
-	for a in $(vault list -format=json auth/token/accessors | jq -r '.[]'); do
+	it_says=$(vault_says token lookup -format=json); mine=$(printf '%s\n' "$it_says" | jq -r .data.accessor)
+	[ -n "$mine" ] && [ "$mine" != null ] || fail "Vault did not say which token this is. Run the install again"
+	it_says=$(vault_says list -format=json auth/token/accessors)
+	for a in $(printf '%s\n' "$it_says" | jq -r '.[]'); do
 		[ "$a" != "$mine" ] || continue
-		if vault token lookup -format=json -accessor "$a" 2>/dev/null | jq -e '.data.policies | index("root")' >/dev/null; then
+		it_says=$(vault token lookup -format=json -accessor "$a" 2>&1) ||
+			{ case $it_says in *"invalid accessor"* ) continue ;; esac # it has ended since the list was made
+			warn "what the Vault token with the accessor $a may do could not be asked. If it is there still, and is a root token of an earlier install that was killed, revoke it: vault token revoke -accessor $a"; continue; }
+		if printf '%s\n' "$it_says" | jq -e '.data.policies | index("root")' >/dev/null; then
 			vault token revoke -accessor "$a" >/dev/null
 			logger -t xogta-custody "revoked an earlier root token, accessor $a"
 		fi
@@ -398,8 +409,8 @@ path "auth/approle/role/tok-*" { capabilities = ["create", "update", "read"] }
 POLICY
 	vault write auth/approle/role/xogta-installer token_policies=xogta-installer \
 		token_ttl=30m token_max_ttl=1h secret_id_ttl=0 >/dev/null
-	VAULT_INSTALLER_ROLE_ID=$(vault read -field=role_id auth/approle/role/xogta-installer/role-id | tr -d '\r')
-	VAULT_INSTALLER_SECRET_ID=$(vault write -f -field=secret_id auth/approle/role/xogta-installer/secret-id | tr -d '\r')
+	VAULT_INSTALLER_ROLE_ID=$(vault_says read -field=role_id auth/approle/role/xogta-installer/role-id)
+	VAULT_INSTALLER_SECRET_ID=$(vault_says write -f -field=secret_id auth/approle/role/xogta-installer/secret-id)
 	write_secret_env "$HANDOFF_ENV" "VAULT_UNSEAL_KEY=$VAULT_UNSEAL_KEY" \
 		"VAULT_INSTALLER_ROLE_ID=$VAULT_INSTALLER_ROLE_ID" "VAULT_INSTALLER_SECRET_ID=$VAULT_INSTALLER_SECRET_ID"
 	handoff=yes
@@ -583,10 +594,10 @@ for role in hmac vault rotate; do
 	vault write "auth/approle/role/tok-$role" \
 		token_policies="tok-$role" token_ttl=1h token_max_ttl=4h >/dev/null
 done
-HMAC_RID=$(vault read -field=role_id auth/approle/role/tok-hmac/role-id | tr -d '\r')
-VAULT_RID=$(vault read -field=role_id auth/approle/role/tok-vault/role-id | tr -d '\r')
-HMAC_SID=$(vault write -f -field=secret_id auth/approle/role/tok-hmac/secret-id | tr -d '\r')
-VAULT_SID=$(vault write -f -field=secret_id auth/approle/role/tok-vault/secret-id | tr -d '\r')
+HMAC_RID=$(vault_says read -field=role_id auth/approle/role/tok-hmac/role-id)
+VAULT_RID=$(vault_says read -field=role_id auth/approle/role/tok-vault/role-id)
+HMAC_SID=$(vault_says write -f -field=secret_id auth/approle/role/tok-hmac/secret-id)
+VAULT_SID=$(vault_says write -f -field=secret_id auth/approle/role/tok-vault/secret-id)
 say "policies and AppRoles issued: one identity per service"
 
 step "postgres $PG_VERSION"
@@ -814,7 +825,7 @@ write_secret_env /etc/xogta/custody-runtime.env \
 unit_flag() { sed -n "s/.* -$2 \([0-9a-z_,]*\).*/ -$2 \1/p" "/etc/systemd/system/xogta-tok-$1.service" 2>/dev/null | head -n 1; }
 versions_of() { # the newest there is
 	if [ -e "$KMS_STATE" ]; then set_versions "$1" | tail -n 1
-	else vault kv metadata get -format=json "secret/tokenization/$1" | jq -r .data.current_version; fi
+	else vo_m=$(vault_says kv metadata get -format=json "secret/tokenization/$1") && printf '%s\n' "$vo_m" | jq -r .data.current_version; fi
 }
 hmac_args=$(unit_flag hmacsvc key-version)
 if [ -n "${K_INDEX_VERSION:-}" ]; then
@@ -840,7 +851,8 @@ newest=$(versions_of dek)
 case $newest in "" | *[!0-9]* ) fail "it cannot be told which versions of the DEK there are ('$newest'). Nothing was changed" ;; esac
 if [ -z "$vault_args" ] && [ "$newest" != 1 ] && [ ! -e "$KMS_STATE" ]; then
 	# Not one that was deleted: vaultsvc does not start without a version that it is told.
-	deks=$(vault kv metadata get -format=json secret/tokenization/dek | jq -r '.data.versions | to_entries[] | select((.value.destroyed or (.value.deletion_time // "") != "") | not) | .key' | sort -n | paste -sd, -)
+	it_says=$(vault_says kv metadata get -format=json secret/tokenization/dek)
+	deks=$(printf '%s\n' "$it_says" | jq -r '.data.versions | to_entries[] | select((.value.destroyed or (.value.deletion_time // "") != "") | not) | .key' | sort -n | paste -sd, -)
 	[ -n "$deks" ] || fail "Vault does not say which versions of the DEK it has. Nothing was changed"
 	vault_args=" -dek-versions $deks"
 fi

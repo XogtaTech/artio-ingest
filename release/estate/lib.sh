@@ -1444,7 +1444,7 @@ pg_history() {
 pg_facts() {
 	pf_1=$(pg_facts_now "$1")
 	case "$(printf '%s\n' "$pf_1" | xargs) " in
-		*" log=lost "* | *" log=unknown "* | *"kind=damaged "* | *"kind=unread "* ) case $pf_1 in *up=yes* ) sleep 1; pf_1=$(pg_facts_now "$1") ;; esac ;;
+		*" log=lost "* | *" log=unknown "* | *" follows=unknown "* | *"kind=damaged "* | *"kind=unread "* ) case $pf_1 in *up=yes* ) sleep 1; pf_1=$(pg_facts_now "$1") ;; esac ;;
 	esac
 	printf '%s\n' "$pf_1"
 }
@@ -1502,12 +1502,13 @@ pg_dir_facts() {
 		case $df_rc in 0 ) echo log=ok ;; 1 ) echo log=lost ;; * ) echo log=unknown ;; esac
 		if pg_startable "$1" "${3:-}"; then echo startable=yes; else printf 'startable=no\nstartwhy=%s\n' "$fo_why"; fi
 		if [ -n "${2:-}" ]; then
-			if [ "$(df_ask 'SELECT pg_is_wal_replay_paused()' "$2")" = t ]; then echo follows=paused
-			elif [ "$(df_ask 'SELECT status FROM pg_stat_wal_receiver' "$2")" = streaming ]; then echo follows=streaming
-			else echo follows=no; fi
+			# One that cannot be asked has not said "no".
+			df_f=$(su postgres -c "psql -p $2 -Atqc \"SELECT CASE WHEN pg_is_wal_replay_paused() THEN 'paused' WHEN (SELECT status FROM pg_stat_wal_receiver) = 'streaming' THEN 'streaming' ELSE 'no' END\"" 2>&1) && df_f=$(printf '%s\n' "$df_f" | tail -n 1) || df_f="failed: $(printf '%s\n' "$df_f" | grep -v '^$' | tail -n 1 | cut -c1-200)"
+			case $df_f in paused | streaming | no ) echo "follows=$df_f" ;; * ) printf 'follows=unknown\nfollowswhy=%s\n' "$df_f" ;; esac
 		fi
 	else
 		echo kind=primary
+		[ -z "${2:-}" ] || echo "attached=$(df_ask "SELECT sync_state FROM pg_stat_replication WHERE application_name = 'standby1' AND state = 'streaming'" "$2" | head -n 1)"
 		[ -z "${2:-}" ] || echo "slot=$(df_ask "SELECT restart_lsn FROM pg_replication_slots WHERE slot_name = 'standby1'" "$2")"
 	fi
 }

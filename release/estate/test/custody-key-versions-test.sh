@@ -10,7 +10,7 @@ set -eu
 HERE=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 mkdir "$T/bin" "$T/units"
-sed -n '/^unit_flag() {/,/^say "keys in use/p' "$HERE/../roles/custody/setup.sh" | sed "s#/etc/systemd/system#$T/units#" >"$T/part"
+sed -n '/^vault_says() {/,/^}/p; /^unit_flag() {/,/^say "keys in use/p' "$HERE/../roles/custody/setup.sh" | sed "s#/etc/systemd/system#$T/units#" >"$T/part"
 [ "$(wc -l <"$T/part")" -gt 10 ] || { echo "FAIL the part that decides is gone"; exit 1; }
 printf '#!/bin/sh\nfor a in "$@"; do last=$a; done\nprintf %s "{\\"data\\":{\\"current_version\\":$(cat "%s/$(basename "$last")"),\\"versions\\":$(cat "%s/versions")}}"\n' "'%s'" "$T" "$T" | sed "s/printf '%s' /printf '%s' /" >"$T/bin/vault"
 printf '#!/bin/sh\ncat "%s/journal" 2>/dev/null\n' "$T" >"$T/bin/journalctl"
