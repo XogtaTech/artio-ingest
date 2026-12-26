@@ -5,7 +5,8 @@
 #   sh estate.sh push      copy each host its release and its configuration
 #   sh estate.sh install   run install.sh on each host, in dependency order
 #   sh estate.sh status    ask each host what it is running
-#   sh estate.sh verify    check each host holds only its roles' secrets
+#   sh estate.sh verify    check each host holds only its roles' secrets, and that each vault is in order. With
+#                          --whole-log it reads all of the vaults' logs since their last checkpoints, and not the ends
 #   sh estate.sh unseal    unseal the custody host's Vault (VAULT_UNSEAL=manual)
 #   sh estate.sh harvest   copy every log, metric and artifact to this machine
 #   sh estate.sh promote custody|keyring [--old-primary-is-down=powered-off|isolated]
@@ -2261,11 +2262,14 @@ each_vault() {
 	done
 }
 one_vault() {
+	# The whole log since the last checkpoint can be tens of GB after a load, on each side.
+	[ "${WHOLE_LOG:-no}" = yes ] || LOG_END=yes
 	pair_state "$1"
 	case " ${ONLY:-$A_NAME} " in *" $A_NAME "* | *" $B_NAME "* ) ;; * ) return 0 ;; esac
 	case $CAN in
 		ok* )
 			echo "  $1: $SAY"
+			[ "$(of "$(other "$V")" read)" != end ] || echo "  $1: of the log only the end was read, which is what a promotion needs. A restart after a crash needs all of it since the last checkpoint: estate.sh verify --whole-log looks at that"
 			[ -n "$dsn" ] || { echo "  ->  Run estate.sh install$([ "$V" = A ] || echo ", which says to fail back first")"; echo "$1" >>"$STATE/.verify-failed"; } ;;
 		* )
 			echo "  $1: $SAY"; echo "$1" >>"$STATE/.verify-failed"
@@ -2297,6 +2301,7 @@ operator_holds() {
 }
 
 cmd_verify() {
+	case "$*" in "" ) ;; --whole-log ) WHOLE_LOG=yes ;; * ) fail "usage: estate.sh verify [--whole-log]" ;; esac
 	load_inventory
 	step "each host holds only its roles' secrets"
 	rm -f "$STATE/.verify-failed"
@@ -3033,7 +3038,7 @@ plain() { tool tr -cd 'A-Za-z0-9 ._:/,@()=\n-' | tool sed -E '/^(tl|end|did|hist
 # answer. After any other failure nobody knows what is there (unread).
 facts() {
 	f_rc=0
-	f_out=$(ask_side "$1" ACT=facts LOST_PRIMARY="${2:-}" DSN_FILES="'$([ "$1" = B ] || echo "$DSN_FILES")'") || f_rc=$?
+	f_out=$(ask_side "$1" ACT=facts LOST_PRIMARY="${2:-}" LOG_END="${LOG_END:-}" DSN_FILES="'$([ "$1" = B ] || echo "$DSN_FILES")'") || f_rc=$?
 	if [ "$f_rc" = 0 ] && [ -n "$f_out" ]; then printf '%s\n' "$f_out" | plain; return; fi
 	if [ "$f_rc" = 255 ]; then echo kind=unreachable; else echo kind=unread; fi
 	echo "why=ended with $f_rc$(why_asked)" | plain

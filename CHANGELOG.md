@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+- Estate installer: when a vault's primary is lost, `promote --old-primary-is-down` reads the end of the standby's log and not all of
+  it since the last checkpoint, when the end proves that nothing is missing. After the promotion it makes a checkpoint before it
+  restarts anything, and stops when it cannot. docs/ESTATE.md, "Failing a vault over".
+- Estate installer: `verify` and `status` read the end of a vault's log on both sides, and say so. `verify --whole-log` reads all of it since the last checkpoint.
+
 ## v1.11.2 — 2026-12-26
 
 ### Security

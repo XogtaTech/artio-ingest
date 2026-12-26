@@ -1550,6 +1550,8 @@ pg_timeline() {
 # that proves enough. A promotion needs no more: it has replayed the rest. The records have to
 # lead from the segment before to where it is, and to all that it received, with its last
 # transaction among them. Else, and for whatever is restarted, it is all of it.
+# With LOG_END=yes, for verify, the same of a standby that runs, by the same proof; and of a primary that runs from the
+# segment before where it is, as it says itself how far that is.
 # 1 when its control file does not say, and 2, with lg_why, when its log could not be read.
 pg_log() {
 	lg_ctl=$(pg_control "$1") || return 1
@@ -1576,11 +1578,15 @@ pg_log() {
 	lg_rc=0; lg_tl=$(pg_timeline "$1" "$lg_ctl") || lg_rc=$?
 	[ "$lg_rc" = 0 ] || { lg_why=$lg_tl; return "$lg_rc"; }
 	lg_from=${lg_tl#* } lg_tl=${lg_tl%% *}
-	if [ "${LOST_PRIMARY:-}" = yes ] && [ -n "$lg_time" ] && sf_size=$(pg_seg_size "$1") &&
-		lg_got=$(su postgres -c "psql -p $2 -Atqc 'SELECT pg_last_wal_receive_lsn() WHERE pg_is_in_recovery()'" 2>/dev/null) && [ -n "$lg_got" ]; then
-		lg_n=$((0x$(lsn "$lg_did") / sf_size - 1)); [ "$lg_n" -ge 1 ] || lg_n=1; lg_n=$((lg_n * sf_size))
-		if pg_wal_read "$1" "$lg_tl" "$(later "$lg_from" "$(printf '%X/%X' $((lg_n / 4294967296)) $((lg_n % 4294967296)))")" &&
-			[ "$lg_leads/$lg_has" = yes/yes ] && [ "$(lsn "$(later "$lg_end" "$lg_got")")" = "$(lsn "$lg_end")" ]; then lg_read=end; return 0; fi
+	if [ -n "${LOST_PRIMARY:-}${LOG_END:-}" ] && [ -n "${2:-}" ] && sf_size=$(pg_seg_size "$1"); then
+		lg_n=$((0x$(lsn "${lg_now:-$lg_did}") / sf_size - 1)); [ "$lg_n" -ge 1 ] || lg_n=1; lg_n=$((lg_n * sf_size))
+		lg_near=$(later "$lg_from" "$(printf '%X/%X' $((lg_n / 4294967296)) $((lg_n % 4294967296)))")
+		if [ -n "$lg_now" ]; then
+			if pg_wal_read "$1" "$lg_tl" "$lg_near"; then lg_read=end; lg_end=$(later "$(later "$lg_cp" "$lg_end")" "$lg_now"); return 0; fi
+		elif [ -n "$lg_time" ] && lg_got=$(su postgres -c "psql -p $2 -Atqc 'SELECT pg_last_wal_receive_lsn() WHERE pg_is_in_recovery()'" 2>/dev/null) && [ -n "$lg_got" ]; then
+			if pg_wal_read "$1" "$lg_tl" "$lg_near" &&
+				[ "$lg_leads/$lg_has" = yes/yes ] && [ "$(lsn "$(later "$lg_end" "$lg_got")")" = "$(lsn "$lg_end")" ]; then lg_read=end; return 0; fi
+		fi
 	fi
 	pg_wal_read "$1" "$lg_tl" "$lg_from" || return 2
 	lg_end=$(later "$(later "$lg_cp" "$lg_end")" "${lg_now:-0/0}")

@@ -2280,6 +2280,12 @@ a person who is erased later. Such a key opens only together with the KEK, and o
 keyring overwrites the old file. Until then count these blocks among the places where an erased person's wrapped key can still be, as an
 image of the host's disk is.
 
+**A vault's log.** To say that a vault's standby can take over, `verify` and `status` read the end of the log on both sides, from the segment
+before the last record, and say that it was the end. A promotion needs no more, and it takes the same time after a big load as on a quiet day. When the end does not prove it, all of
+the log since the last checkpoint is read. A restart after a crash needs all of that. To see that it is there, which reads as much as the log is long:
+
+    sh estate.sh verify --whole-log
+
 `estate.sh verify` asks each vault's services whether they are ready. Through custody's it sends one look-up of a number for
 tests (4000000000000002) as well, as the first caller that may look up, `source-system` in the installer's own list. It writes no
 card, and leaves one line in the gateway's audit, `api request` by that caller.
