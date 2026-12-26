@@ -49,6 +49,7 @@ case \$s in *pg_stat_wal_receiver* ) [ ! -e "$T/\$H.away" ] || exit 255
 * ) echo ok ;; esac
 STUB
 mkdir units; READY_PAUSE=0; export READY_PAUSE
+printf '#!/bin/sh\nexit 1\n' >bin/psql; chmod +x bin/psql
 printf '#!/bin/sh\ncat "%s/$2.is" 2>/dev/null || echo active; [ ! -e "%s/$2.is" ]\n' "$T" "$T" >bin/systemctl
 printf '#!/bin/sh\nfor a; do u=$a; done; case $u in *:18091/* ) cat "%s/18091.code" 2>/dev/null || printf 200 ;; * ) cat "%s/custody.code" 2>/dev/null || printf 200 ;; esac\n' "$T" "$T" >bin/curl
 printf '#!/bin/sh\necho "Started x."; echo "level ERROR: this database has no key_version"; echo "$2.service: Scheduled restart job, restart counter is at 9."\n' >bin/journalctl

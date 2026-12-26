@@ -16,7 +16,9 @@
   - What the superuser still does in a vault's database is about roles, rights and the catalogs,
     and takes no name from anywhere but Postgres's own catalog.
   - Custody's database belongs to `postgres`. Its login keeps SELECT, INSERT, UPDATE and DELETE,
-    and can make nothing there. An upgrade changes that too; no table is rewritten.
+    and can make nothing there, nothing temporary either. An upgrade changes that too; no table
+    is rewritten. Each install sets the rights there: what the login gave to others goes, and a
+    role that you made keeps the right to read.
   - If custody's database has a trigger, or something that belongs to no superuser, an install
     stops before it changes anything, with the old release running, and prints what to remove.
     `key-custody` looks as well, before it takes the login that may alter tables. Custody's own
@@ -25,6 +27,9 @@
   - Both vaults: an install stops when a login of the vault is a superuser already, or has
     another right that Artio never gave it, and says to take the host for lost. docs/ESTATE.md
     says what to do then, and how to give a login a new password.
+  - When the password that is kept on the vault's host is not the one the login has, as after a
+    restore from an older copy, an install gives the login a new one and not the old one back.
+    `verify` says when the two differ.
   - Settings that the login made for its database or for itself are taken away. With one of
     them it could keep an install from connecting.
   - The keyring's dump is restored by the owner of the database.

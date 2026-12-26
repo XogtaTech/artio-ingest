@@ -286,6 +286,9 @@ made, are left alone. So are Artio's own tables when they belong to the login, a
 leave them: the install gives them back to `postgres`. If you made what it names, make it again as a superuser, or in another database. If
 nobody knows it, take the login for stolen, and give the vault a new password.
 
+**Each install sets the rights in custody's database again**, to what Artio's logins need. A role that you made there keeps the
+right to read where it has it, and nothing more; the install names it. Nobody but the owner can make temporary tables there.
+
 **A new password for a login.** The vault's database has to be on its own host, and not failed over. This takes the old one
 away where the installer keeps it, and an install without it makes another:
 
@@ -295,6 +298,11 @@ away where the installer keeps it, and an install without it makes another:
     ssh -n root@$CU 'sed -i "/^PG_APP_PASS=/d" /etc/xogta/custody-pg.env'
 
 Then `sh estate.sh install`.
+
+An older copy of the vault's files, or custody's backup, has the old password. It does not come back with them:
+when what is kept on the host is not what the login has in the database, an install takes neither and makes a new one.
+`verify` says when the two differ. **But a database that is restored from a base backup, as custody's is, has its old password
+too**: give it a new one as above, before you open that vault.
 
 ### When a login has become more than that
 
@@ -308,7 +316,7 @@ covered his tracks.
 
 1. Take both off the network. Keep their disks for whoever investigates.
 2. Restore the vault on new hosts ("Restoring it on new hosts", below) from a backup that is older than the theft.
-3. Custody's old password comes back with its backup: give it a new one, as above, before you open the vault again.
+3. Custody's old password comes back with its backup, in the database as well: give it a new one, as above, before you open the vault again.
 4. The KEKs, and what opens custody's Vault, are in files that the account `postgres` cannot read. Whether somebody got further on
    that host, its database cannot tell. If you cannot rule it out, rotate those keys too.
 

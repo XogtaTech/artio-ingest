@@ -2187,16 +2187,27 @@ for s in $SERVICES; do
 		sleep "${READY_PAUSE:-2}"
 	done
 done
+# What a service logs in with, and what the database has: sessions that are open go on when the two
+# differ, and none can be opened.
+for f in $DSNS; do
+	[ -s "$f" ] || continue
+	d=$(cat "$f"); d=${d#*://}; u=${d%%:*} d=${d#*:}; w=${d%%@*} d=${d#*@}; at=${d%%/*} d=${d#*/}
+	case $(PGPASSWORD=$w PGCONNECT_TIMEOUT=5 psql -X "host=${at%:*} port=${at##*:} dbname=${d%%\?*} user=$u sslmode=require" -Atqc "SELECT 1" 2>&1 </dev/null) in *"password authentication failed"* )
+		bad=1; echo "the password of $u in $f is not the one it has in the database  <- estate.sh install gives it a new one, when the database is on this host" ;;
+	esac
+done
 exit $bad
 '
 serve_host() {
-	name=$1 roles=$2 public=$3 services=""
+	name=$1 roles=$2 public=$3 services="" dsns=""
+	! has_role "$roles" keyring || dsns=/etc/xogta/keyring/dsn
+	! has_role "$roles" custody || dsns="$dsns /etc/xogta/custody/vaultsvc-dsn"
 	# One whose KMS does not open its keys is named above.
 	if has_role "$roles" keyring; then case " $keys_bad " in *" keyring "* ) ;; * ) services="xogta-artio-keyringd:${KEYRING_ADMIN_PORT:-18091}" ;; esac; fi
 	if has_role "$roles" custody; then case " $keys_bad " in *" custody "* ) ;; * ) services="$services xogta-tok-hmacsvc: xogta-tok-vaultsvc:9465 xogta-tok-tokenize:9466 xogta-tok-gateway:9464" ;; esac; fi
-	[ -n "$services" ] || return 0
+	[ -n "$dsns" ] || return 0
 	rc=0
-	out=$(printf '%s' "$SERVE_SCRIPT" | ssh -o StrictHostKeyChecking=accept-new -o ConnectTimeout=10 "$SSH_USER@$public" "SERVICES='$services' sh -s" 2>/dev/null) || rc=$?
+	out=$(printf '%s' "$SERVE_SCRIPT" | ssh -o StrictHostKeyChecking=accept-new -o ConnectTimeout=10 "$SSH_USER@$public" "SERVICES='$services' DSNS='$dsns' sh -s" 2>/dev/null) || rc=$?
 	[ "$rc" = 0 ] || { printf '%s\n' "${out:-it did not say whether its services are ready}" | sed "s/^/  $name  /"; echo "$name" >>"$STATE/.verify-failed"; }
 }
 

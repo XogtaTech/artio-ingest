@@ -191,6 +191,7 @@ else
 	write_secret_env /etc/xogta/keyring-db.env "PG_APP_PASS=$PG_APP_PASS"
 fi
 [ -n "$primary_at" ] || { vault_roles "$PG_PORT"; vault_settings "$PG_PORT" keyring; }
+[ -n "$primary_at" ] || pg_password_fits "$PG_PORT" keyring keyvault_app "$PG_APP_PASS" || { PG_APP_PASS=$(rand_hex 24); write_secret_env /etc/xogta/keyring-db.env "PG_APP_PASS=$PG_APP_PASS"; }
 [ -n "$primary_at" ] || pg_app_role "$PG_PORT" keyring keyvault_app "$PG_APP_PASS"
 
 ensure_user keyvault

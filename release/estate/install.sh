@@ -194,7 +194,7 @@ main() {
 	# "current" names. So over a vault that is there the links change when its role is through,
 	# or has written a unit for this version.
 	later=no
-	case $role in keyring | custody ) [ "$skip_setup" = yes ] || [ ! -e "$install_dir/current" ] || later=yes ;; esac
+	case $role in keyring | custody ) [ "$skip_setup" = yes ] || { [ ! -e "$install_dir/current" ] && [ ! -L "$install_dir/current" ]; } || later=yes ;; esac
 	[ "$later" = yes ] || in_use
 	say "installed $role $version into $dest"
 
