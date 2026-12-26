@@ -377,8 +377,9 @@ if [ -n "$VAULT_ROOT_TOKEN" ]; then
 	it_says=$(vault_says list -format=json auth/token/accessors)
 	for a in $(printf '%s\n' "$it_says" | jq -r '.[]'); do
 		[ "$a" != "$mine" ] || continue
-		it_says=$(vault token lookup -format=json -accessor "$a" 2>/dev/null) ||
-			{ warn "what the Vault token with the accessor $a may do could not be asked. If it is there still, and is a root token of an earlier install that was killed, revoke it: vault token revoke -accessor $a"; continue; }
+		it_says=$(vault token lookup -format=json -accessor "$a" 2>&1) ||
+			{ case $it_says in *"invalid accessor"* ) continue ;; esac # it has ended since the list was made
+			warn "what the Vault token with the accessor $a may do could not be asked. If it is there still, and is a root token of an earlier install that was killed, revoke it: vault token revoke -accessor $a"; continue; }
 		if printf '%s\n' "$it_says" | jq -e '.data.policies | index("root")' >/dev/null; then
 			vault token revoke -accessor "$a" >/dev/null
 			logger -t xogta-custody "revoked an earlier root token, accessor $a"

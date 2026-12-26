@@ -79,7 +79,7 @@ for f in ca.pem host.crt host.key; do
 done
 
 step "packages"
-pkg_install ca-certificates curl openssl stunnel4
+pkg_install ca-certificates curl openssl perl stunnel4 # perl is for pg_scram
 
 step "network"
 net_setup "$TRANSPORT"
@@ -241,21 +241,20 @@ db_password() {
 		kc_secret artio-orchestra-postgres-auth password "$db_pass"
 	fi
 }
-# db_password_in: the database takes its password from the Secret at its first start alone. Here it gets the one of the
-# Secret again, over the socket in its own pod, which cures a host where an earlier installer made a new one.
+# db_password_in: the database takes its password from the Secret at its first start alone. So here, when the Secret's does not
+# log in, it gets that one, over the socket in its own pod, and the Master starts again with it. That cures a host
+# where an earlier installer made a new one. What is sent is what Postgres keeps of it, as a statement can get into its log.
 db_password_in() {
-	printf "ALTER ROLE \"artio-orchestra\" PASSWORD '%s';\n" "$(printf '%s' "$db_pass" | sed "s/'/''/g")" |
-		kc exec -i artio-orchestra-postgres-0 -- psql -q -v ON_ERROR_STOP=1 -U artio-orchestra -d artio-orchestra -f - >/dev/null
+	db_password # once more, as another install may have written it meanwhile
+	if printf '%s\n' "$db_pass" | kc exec -i artio-orchestra-postgres-0 -- sh -c 'IFS= read -r PGPASSWORD; export PGPASSWORD
+		exec psql -h "$(hostname -i | cut -d" " -f1)" -U artio-orchestra -d artio-orchestra -Atqc "SELECT 1"' >/dev/null 2>&1; then return 0; fi
+	di_v=$(pg_scram "$db_pass") || return 1
+	printf "ALTER ROLE \"artio-orchestra\" PASSWORD '%s';\n" "$di_v" |
+		kc exec -i artio-orchestra-postgres-0 -- psql -q -v ON_ERROR_STOP=1 -U artio-orchestra -d artio-orchestra -f - >/dev/null || return 1
+	say "the database had another password than its Secret, and has that one now"
+	kc rollout restart deployment -l app.kubernetes.io/instance=artio-orchestra-master >/dev/null 2>&1 || true # there is none at a first install
 }
 db_password
-# Inside the cluster the database is reached over the pod network of this one
-# host, so it runs without TLS: the chart's TLS wants a server certificate for
-# a cluster DNS name, which this estate's CA does not issue. An Agent on
-# another host reaches it over TLS ("agents" below).
-dsn="postgresql://artio-orchestra:$db_pass@artio-orchestra-postgres-rw.$ARTIO_ORCHESTRA_NS.svc:5432/artio-orchestra?sslmode=disable"
-kc_secret artio-orchestra-master-postgres dsn "$dsn"
-kc_secret artio-orchestra-bus-database dsn "$dsn"
-unset dsn
 # Where alerts go: the inventory's ALERT_CHANNELS_FILE, which estate.sh checked
 # and pushed here (docs/ESTATE.md, "Alerts"). Without one the delivery worker
 # still refuses to start with no channel at all, so it gets one that no job
@@ -292,8 +291,16 @@ helm upgrade --install artio-orchestra-postgres "$CHARTS/postgres" \
 	{ kc get pods; fail "the control plane's database did not become ready"; }
 pods_ready artio-orchestra-postgres 600 || { kc get pods; fail "the control plane's database pods are not Ready"; }
 db_password_in || fail "the control plane's database did not take its password (above). Run this again"
-unset db_pass
 say "database up"
+
+# Inside the cluster the database is reached over the pod network of this one
+# host, so it runs without TLS: the chart's TLS wants a server certificate for
+# a cluster DNS name, which this estate's CA does not issue. An Agent on
+# another host reaches it over TLS ("agents" below).
+dsn="postgresql://artio-orchestra:$db_pass@artio-orchestra-postgres-rw.$ARTIO_ORCHESTRA_NS.svc:5432/artio-orchestra?sslmode=disable"
+kc_secret artio-orchestra-master-postgres dsn "$dsn"
+kc_secret artio-orchestra-bus-database dsn "$dsn"
+unset db_pass dsn
 
 step "master"
 # A request on a mesh address is believed about who sends it only when no host

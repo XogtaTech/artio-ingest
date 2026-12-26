@@ -94,9 +94,10 @@ vault() {
 	case "$*" in *"$(cat "$T/down")"* ) echo "Error: connection refused" >&2; return 2 ;; esac
 	case "$*" in
 		"token lookup -format=json" ) echo '{"data":{"accessor":"mine"}}' ;;
-		"list "* ) echo '["mine","older","gone","other"]' ;;
+		"list "* ) echo '["mine","older","gone","ended","other"]' ;;
 		*"-accessor older"* ) echo '{"data":{"policies":["root"]}}' ;;
-		*"-accessor gone"* ) return 2 ;;
+		*"-accessor gone"* ) echo "dial tcp: connection refused" >&2; return 2 ;;
+		*"-accessor ended"* ) printf 'Code: 400. Errors:\n\n* 1 error occurred:\n\t* invalid accessor\n' >&2; return 2 ;;
 		*"-accessor other"* ) echo '{"data":{"policies":["tok-hmac"]}}' ;;
 		*"-field="* ) printf 'an-id\r\n' ;;
 	esac
@@ -108,19 +109,21 @@ an_id() { id=$(vault_says read -field=role_id x); echo "went on with '$id'"; }
 as_a_role an_id; if [ $e_rc = 0 ]; then bad "custody goes on without an id"; else grep -q "Vault did not answer" "$T/out" && ok "  and one that it does not give ends the install" || bad "an id that is missing"; fi
 sed -n '/^	it_says=$(vault_says token lookup/,/^	done/p' "$HERE/../roles/custody/setup.sh" >"$T/tokens"; [ "$(wc -l <"$T/tokens")" -gt 9 ] || { echo "FAIL the piece about old root tokens is gone"; exit 1; }
 tokens() { : >"$T/asked"; echo "$1" >"$T/down"; as_a_role . "$T/tokens"; }
-tokens nothing; [ $e_rc = 0 ] && [ "$(grep '^token revoke' "$T/asked")" = "token revoke -accessor older" ] && grep -q "accessor gone may do could not be asked" "$T/out" && ok "custody: an older root token is revoked, no other, and one that cannot be asked about is named" || bad "older root tokens"
+tokens nothing; [ $e_rc = 0 ] && [ "$(grep '^token revoke' "$T/asked")" = "token revoke -accessor older" ] && grep -q "accessor gone may do could not be asked" "$T/out" && ! grep -q "accessor ended" "$T/out" && ok "custody: an older root token is revoked, no other, and one that cannot be asked about is named" || bad "older root tokens"
 tokens "list "; if [ $e_rc = 0 ]; then bad "custody goes on without the list of tokens"; else [ -z "$(grep '^token revoke' "$T/asked")" ] && ok "  and without the list the install ends" || bad "the list of tokens"; fi
 
 # Orchestra. The cluster's answers.
-eval "$(piece orchestra db_password)"; eval "$(piece orchestra db_password_in)"
+eval "$(piece orchestra db_password)"; eval "$(piece orchestra db_password_in)"; eval "$(sed -n '/^pg_scram() {/,/^}/p' "$HERE/../lib.sh")"
 rand_hex() { echo made-anew; }; kc_secret() { echo "secret $*" >>"$T/asked"; }
 kc() {
-	case $1 in get ) [ "$cluster" != down ] || { echo "The connection to the server was refused" >&2; return 1; }; printf '%s' "$secret" ;; exec ) cat >"$T/sql" ;; esac
+	case $1 in get ) [ "$cluster" != down ] || { echo "The connection to the server was refused" >&2; return 1; }; printf '%s' "$secret" ;; rollout ) echo "again $*" >>"$T/asked" ;;
+		exec ) case "$*" in *PGPASSWORD* ) IFS= read -r said; [ "$said" = "$database" ] ;; * ) cat >"$T/sql" ;; esac ;; esac
 }
-password() { : >"$T/asked"; cluster=$1 secret=$2; as_a_role all_of_it; }
+password() { : >"$T/asked"; rm -f "$T/sql"; cluster=$1 secret=$2 database=${3:-}; as_a_role all_of_it; }
 # shellcheck disable=SC2154 # set by db_password
 all_of_it() { db_pass=""; db_password; echo "=$db_pass"; db_password_in; }
-password up "$(printf 'the "old'"'"'one' | base64)"; [ $e_rc = 0 ] && grep -qx "=the \"old'one" "$T/out" && [ ! -s "$T/asked" ] && grep -qx "ALTER ROLE \"artio-orchestra\" PASSWORD 'the \"old''one';" "$T/sql" && ok "orchestra: the password that is there stays, and the database gets that one" || bad "a password that is there"
+password up "$(printf the-one | base64)" the-one; [ $e_rc = 0 ] && grep -qx "=the-one" "$T/out" && [ ! -s "$T/asked" ] && [ ! -e "$T/sql" ] && ok "orchestra: the password that is there stays, and a database that has it is left alone" || bad "a password that is there"
+password up "$(printf the-one | base64)" another; [ $e_rc = 0 ] && grep -q "PASSWORD 'SCRAM-SHA-256[$]4096:" "$T/sql" && ! grep -q the-one "$T/sql" && grep -q "^again rollout restart deployment" "$T/asked" && ok "  one that has another gets it, not in the clear, and the Master starts again" || bad "a database with another password"
 password up ""; [ $e_rc = 0 ] && grep -qx "=made-anew" "$T/out" && grep -q "^secret artio-orchestra-postgres-auth password made-anew" "$T/asked" && ok "  a new one is made when there is none" || bad "no password yet"
 password down ""; if [ $e_rc = 0 ]; then bad "orchestra makes a new password though the cluster did not answer"; else [ ! -s "$T/asked" ] && grep -q "Nothing was changed" "$T/out" && ok "  and not when the cluster does not answer" || bad "a cluster that does not answer"; fi
 [ "$fails" = 0 ]
