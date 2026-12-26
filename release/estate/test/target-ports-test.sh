@@ -40,9 +40,9 @@ export HOME SEAWEEDFS_CONF_DIR DATA MASTER_PORT VOLUME_PORT S3_PORT METRICS_PORT
 mkdir -p "$T/data" "$T/conf" "$T/logs"
 openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj /CN=store -addext "subjectAltName=IP:$THIS_BIND_IP" \
 	-keyout "$T/conf/tls.key" -out "$T/conf/tls.crt" 2>/dev/null
-eval "$(sed -n '/^cat >"$DATA\/conf\/s3.json"/,/^EOF$/p' "$ROLE")"
 # shellcheck disable=SC1091 # beside this test, functions only
 . "$HERE/../lib.sh"
+eval "$(sed -n '/^put_file "$DATA\/conf\/s3.json"/,/^EOF$/p' "$ROLE" | sed 's/ seaweed:seaweed / root:root /')"; [ -s "$DATA/conf/s3.json" ] || { echo "FAIL the role's lines for s3.json are gone"; exit 1; }
 if command -v store_internal_tls >/dev/null 2>&1; then store_internal_tls "$T/conf/internal" root; fi
 run=$(sed -n '/^ExecStart=\/usr\/local\/bin\/weed/,/[^\\]$/p' "$ROLE" | sed 's/^ExecStart=\/usr\/local\/bin\/weed//; s/\\$//' | tr '\n' ' ')
 eval "\"$WEED\" $run" >"$T/out" 2>&1 &

@@ -75,9 +75,9 @@ storage_prepare "$DATA" stripe
 step "object store"
 ensure_user seaweed
 install -d -o seaweed -g seaweed -m 0750 "$DATA/data" "$DATA/catalog" "$DATA/conf" "$DATA/logs"
-install -o seaweed -g seaweed -m 0644 "$TLS/host.crt" "$DATA/conf/tls.crt"
-install -o seaweed -g seaweed -m 0640 "$TLS/host.key" "$DATA/conf/tls.key"
-install -o seaweed -g seaweed -m 0644 "$TLS/ca.pem" "$DATA/conf/ca.pem"
+copy_file "$TLS/host.crt" "$DATA/conf/tls.crt" 0644 seaweed:seaweed
+copy_file "$TLS/host.key" "$DATA/conf/tls.key" 0640 seaweed:seaweed
+copy_file "$TLS/ca.pem" "$DATA/conf/ca.pem" 0644 seaweed:seaweed
 
 if [ ! -x /usr/local/bin/weed ]; then
 	# A pinned release, checked against the sha256 below (of the release's
@@ -101,31 +101,31 @@ if [ ! -x /usr/local/bin/weed ]; then
 	# behind a proxy got a fifth of it), and neither was 15 when GitHub served
 	# it at 30 KB/s and every retry started again from nothing. Each try now
 	# resumes where the last stopped; an HTTP error (no such release) is final.
-	rm -f /tmp/weed.tgz
+	weed_d=$(mktemp -d)
 	url="https://github.com/seaweedfs/seaweedfs/releases/download/$tag/linux_$arch.tar.gz"
 	n=0
-	until curl -fsSL -C - --connect-timeout 20 --max-time 900 -o /tmp/weed.tgz "$url"; do
+	until curl -fsSL -C - --connect-timeout 20 --max-time 900 -o "$weed_d/weed.tgz" "$url"; do
 		rc=$?
 		n=$((n + 1))
 		[ "$rc" -ne 22 ] && [ "$n" -lt 8 ] || fail "could not download seaweedfs $tag (curl $rc)"
-		say "  seaweedfs: try $n stopped at $(du -h /tmp/weed.tgz 2>/dev/null | cut -f1) (curl $rc); resuming"
+		say "  seaweedfs: try $n stopped at $(du -h "$weed_d/weed.tgz" 2>/dev/null | cut -f1) (curl $rc); resuming"
 		sleep 5
 	done
-	got=$(sha256sum /tmp/weed.tgz | awk '{print $1}')
+	got=$(sha256sum "$weed_d/weed.tgz" | awk '{print $1}')
 	if [ "$got" != "$want" ]; then
-		rm -f /tmp/weed.tgz
+		rm -f "$weed_d/weed.tgz"
 		fail "$url has sha256 $got, not $want"
 	fi
-	tar xzf /tmp/weed.tgz -C /tmp
-	install -m 0755 /tmp/weed /usr/local/bin/weed
-	rm -f /tmp/weed.tgz /tmp/weed
+	tar xzf "$weed_d/weed.tgz" -C "$weed_d"
+	install -m 0755 "$weed_d/weed" /usr/local/bin/weed
+	rm -rf "$weed_d"
 	say "seaweedfs $tag installed"
 fi
 
 # The credentials the sources present. One identity, allowed to read and write
 # the landing bucket and nothing else: it makes no bucket and no identity, and
 # sees no other bucket.
-cat >"$DATA/conf/s3.json" <<EOF
+put_file "$DATA/conf/s3.json" 0600 seaweed:seaweed <<EOF
 {
   "identities": [
     {
@@ -136,8 +136,6 @@ cat >"$DATA/conf/s3.json" <<EOF
   ]
 }
 EOF
-chown seaweed:seaweed "$DATA/conf/s3.json"
-chmod 0600 "$DATA/conf/s3.json"
 store_internal_tls "$DATA/conf/internal" seaweed
 
 # Closed is: installed by a release that keeps everybody but root and the store
