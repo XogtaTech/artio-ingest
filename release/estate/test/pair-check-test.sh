@@ -37,21 +37,23 @@ case \$* in
 	*ACT=sums* ) [ ! -e "$T/\$H.nosums" ] || exit 1; printf '2 aa\n3 bb\nmark\n'; exit ;;
 	*ACT=tail* ) echo commits=0; exit ;;
 	*ACT=reach* ) if [ -e "$T/\$H.cut" ]; then echo "Connection timed out"; else echo reached; fi; exit ;;
-	*ACT=copies* ) [ ! -e "$T/\$H.nocopies" ] || exit 1; exit ;;
+	*ACT=copies* ) [ ! -e "$T/\$H.nocopies" ] || exit 1; [ ! -e "$T/\$H.copies" ] || cat "$T/\$H.copies"; exit ;;
 	*ACT=* ) exit ;;
+	*readlink\ /opt/xogta* ) case \$H in kr ) echo "keyring \$(cat "$T/kr.release" 2>/dev/null || echo 1.0.0)" ;; kr-sb ) echo standby 1.0.0 ;; * ) echo source 1.0.0 ;; esac; exit ;;
 	*key-custody.sh*asked* ) cat "$T/\$H.keys" 2>/dev/null || echo rc=0; exit ;;
 	*vault-unseal.cred* ) [ ! -e "$T/\$H.quiet" ] || exit 255; [ ! -e "$T/\$H.nokey" ]; exit ;;
 esac
 case \$s in *pg_stat_wal_receiver* ) [ ! -e "$T/\$H.away" ] || exit 255
 	printf '%s' "\$s" | sed "s|/etc/xogta/estate.conf|$T/etc/\$H|" | sh ;;
+*/opt/xogta/*/current* ) exit ;;
 *"/ready"* ) for a; do last=\$a; done; eval "export \${last% sh -s}"
-	printf '%s' "\$s" | sed "s|/etc/xogta/estate.conf|$T/etc/\$H|; s|/etc/systemd/system|$T/units|" | sh ;;
+	printf '%s' "\$s" | sed "s|/etc/xogta/estate.conf|$T/etc/\$H|; s|/etc/systemd/system|$T/units|; s|/etc/xogta/custody|$T/custody-etc|g" | sh ;;
 * ) echo ok ;; esac
 STUB
 mkdir units; READY_PAUSE=0; export READY_PAUSE
 printf '#!/bin/sh\nexit 1\n' >bin/psql; chmod +x bin/psql
 printf '#!/bin/sh\ncat "%s/$2.is" 2>/dev/null || echo active; [ ! -e "%s/$2.is" ]\n' "$T" "$T" >bin/systemctl
-printf '#!/bin/sh\nfor a; do u=$a; done; case $u in *:18091/* ) cat "%s/18091.code" 2>/dev/null || printf 200 ;; * ) cat "%s/custody.code" 2>/dev/null || printf 200 ;; esac\n' "$T" "$T" >bin/curl
+printf '#!/bin/sh\nfor a; do u=$a; done; case $u in */v1/lookup ) cat >"%s/lookup.sent"; printf "{}\\n"; cat "%s/lookup.code" 2>/dev/null || printf 200 ;; *:18091/* ) cat "%s/18091.code" 2>/dev/null || printf 200 ;; * ) cat "%s/custody.code" 2>/dev/null || printf 200 ;; esac\n' "$T" "$T" "$T" "$T" >bin/curl; printf '#!/bin/sh\necho token-of-a-reader\n' >bin/jq
 printf '#!/bin/sh\necho "Started x."; echo "level ERROR: this database has no key_version"; echo "$2.service: Scheduled restart job, restart counter is at 9."\n' >bin/journalctl
 printf '#!/bin/sh\ncat "%s/$H.clusters"\n' "$T" >bin/pg_lsclusters
 printf '#!/bin/sh\ncat >/dev/null; cat "%s/$H.answer"\n' "$T" >bin/su
@@ -88,6 +90,9 @@ check "one in use that does not is a failure" "$(verify) $(says 'does not open t
 echo 'ssh: connect to host' >kr.keys
 check "and so is no answer" "$(verify)" 1
 rm kr.keys
+# Which release each host is, of which an upgrade that stopped half-way leaves two.
+check "each host's release" "$(verify) $(says '^  kr       keyring    1.0.0$') $(says '^  kr-sb    standby    1.0.0$') $(says 'source     1.0.0$')" "0 1 1 1"
+echo 0.9.9 >kr.release; check "  one of another release is named, and no failure" "$(verify) $(says '^  kr       keyring    0.9.9  <- the inventory has 1.0.0$')" "0 1"; rm kr.release
 # The databases are in order, and the service is not.
 touch units/xogta-artio-keyringd.service; check "a service that is up and ready" "$(verify) $(says 'every service answers that it is ready')" "0 1"
 printf 503 >18091.code; check "  one that is not ready is a failure, with its name and its journal" "$(verify) $(says 'kr  service xogta-artio-keyringd: active, and not ready (503)  <- level ERROR: this database has no key_version$') $(says 'a vault does not serve on: kr ')" "1 1 1"
@@ -175,4 +180,33 @@ cu-sb  standby  203.0.113.12  10.0.0.12  STANDBY_OF=custody
 INV
 cp kr.facts src.facts; touch src.nosums
 check "verify goes on to custody when the keyring's logs could not be compared" "$(verify) $(says 'keyring: the logs of the two sides could not be compared') $(says 'custody: cu/custody is the vault.s primary, and cu-sb/custody_standby follows it')" "1 1 1"
+# Each service of custody is ready, and a request goes through them.
+cat >estate.inventory <<'INV'
+ESTATE_NAME=lab
+VERSION=1.0.0
+TRANSPORT=wireguard
+HOSTS="
+cu     custody  203.0.113.11  10.0.0.11
+cu-sb  standby  203.0.113.12  10.0.0.12  STANDBY_OF=custody
+"
+INV
+rm -f units/*; for u in hmacsvc vaultsvc tokenize gateway; do touch "units/xogta-tok-$u.service"; done; mkdir custody-etc; echo '{}' >custody-etc/gw-principals.json
+verify >rc; check "a look-up goes through custody's services, with its token not on the command line" "$(cat rc) $(cat lookup.sent 2>/dev/null) $(says 'every service answers that it is ready')" "$(cat rc) authorization: Bearer token-of-a-reader 1"
+printf 502 >lookup.code; verify >rc; check "  and one that no service answers is a failure, with every service ready" "$(cat rc) $(says 'a request through all of them is not answered (502)')" "1 1"; rm lookup.code
+# What goes into the one line that a vault's host runs as root: the name of a directory is from there.
+bad='/srv/pg/postgresql/17/custody.stale-1$(touch\${IFS}ran)'
+(
+	# shellcheck disable=SC2034 # read by the piece of estate.sh
+	RELEASE_LIB=: PROMOTE_SCRIPT='echo "=$DIR"' SSH_USER=root; warn() { echo "$*"; }
+	eval "$(sed -n '/^promote_on() {/,/^}/p' "$HERE/../estate.sh")"; ssh() { shift 5; sh -c "$*"; }
+	said() { promote_on h ACT=x DIR="$1" 2>&1; }
+	[ "$(said /srv/a.b:1)/$(said "'two words'")/$(said "''")" = "=/srv/a.b:1/=two words/=" ] || exit 1
+	for v in "$bad" "'a'\$(touch ran)'b'" 'x;touch ran' 'x`touch ran`' 'x>ran' 'a b' "'"; do said "$v" | grep -q "^nothing was run on h" || exit 1; done
+	[ ! -e ran ]
+) >out 2>&1 && check "a value with a command in it runs nothing on a vault's host" 1 1 || check "a value with a command in it runs nothing on a vault's host" 0 1
+# The id of a vault, for the list of a copy of its keys: from a table that the vault's login owns.
+eval "$(sed -n '/^vault_of() {/,/^}/p' "$HERE/../estate.sh")"; echo 'postgres://u:p@h:1/d?x=y' >dsn
+printf '#!/bin/sh\ncat "%s/id"\n' "$T" >bin/psql
+echo 01234567-89ab-cdef-0123-456789abcdef >id; check "the id of a vault" "$(vault_of dsn)" 01234567-89ab-cdef-0123-456789abcdef
+printf '01234567-89ab-cdef-0123-456789abcdef\ncount 0\n' >id; check "  and more than an id is none" "$(vault_of dsn || echo none)" none
 [ "$fails" = 0 ] || exit 1

@@ -65,7 +65,11 @@ pkg_install() {
 		done
 		apt_quiet update; APT_UPDATED=1
 	fi
-	apt_quiet install -y --no-install-recommends "$@" >/dev/null
+	apt_quiet install -y --no-install-recommends "$@" >/dev/null || {
+		# A host that reaches no package archive, and has all of them: it can go on with these.
+		for pi_p in "$@"; do dpkg-query -W -f='${Status}\n' "$pi_p" 2>/dev/null | grep -qx "install ok installed" || return 1; done
+		warn "these packages are here and could not be brought up to date (above), as when no package archive answers: $*. This goes on with the versions that are here"
+	}
 	# dpkg syncs the files of a package, and not what its scripts make.
 	sync
 }
@@ -2698,11 +2702,11 @@ WITH objects AS (
 	SELECT c.oid, relkind, relowner, relacl AS acl FROM pg_class c WHERE relkind IN ('r', 'p', 'v', 'm', 'f', 'S') AND (relnamespace = 'public'::regnamespace OR c.oid IN ($CUSTODY_TABLES))
 		AND NOT EXISTS (SELECT 1 FROM pg_depend WHERE classid = 'pg_class'::regclass AND objid = c.oid AND deptype = 'e')
 ), acls AS (
-	SELECT oid, relkind, relowner, acl FROM objects WHERE acl IS NOT NULL UNION ALL SELECT oid, relkind, relowner, attacl FROM objects JOIN pg_attribute ON attrelid = oid WHERE attacl IS NOT NULL
+	SELECT oid, relkind, relowner, acl, NULL AS col FROM objects WHERE acl IS NOT NULL UNION ALL SELECT oid, relkind, relowner, attacl, quote_ident(attname) FROM objects JOIN pg_attribute ON attrelid = oid WHERE attacl IS NOT NULL
 ), has AS (
-	SELECT CASE relkind WHEN 'S' THEN 'SEQUENCE ' ELSE 'TABLE ' END || oid::regclass AS name, grantee, grantee >= 16384 AND pg_get_userbyid(grantee) NOT IN ('tok_app', 'tok_keys', 'keyvault_app', 'replicator') AS other,
+	SELECT CASE relkind WHEN 'S' THEN 'SEQUENCE ' ELSE 'TABLE ' END || oid::regclass AS name, col, grantee, bool_or(privilege_type = 'SELECT') AS reads, grantee >= 16384 AND pg_get_userbyid(grantee) NOT IN ('tok_app', 'tok_keys', 'keyvault_app', 'replicator') AS other,
 		bool_or(privilege_type <> 'SELECT' OR is_grantable) AS more, bool_or(is_grantable) AS options, string_agg(DISTINCT privilege_type, ', ') FILTER (WHERE privilege_type <> 'SELECT') AS rights
-	FROM acls, aclexplode(acl) WHERE grantee <> relowner GROUP BY 1, 2
+	FROM acls, aclexplode(acl) WHERE grantee <> relowner GROUP BY 1, 2, 3
 )
 SQL
 }
@@ -2720,9 +2724,14 @@ GRANT CONNECT ON DATABASE tokenization TO tok_app;
 SELECT format('REVOKE %s ON SCHEMA public FROM %s CASCADE', CASE WHEN stays THEN 'CREATE' ELSE 'ALL' END, who), CASE WHEN stays THEN format('REVOKE GRANT OPTION FOR USAGE ON SCHEMA public FROM %s CASCADE', who) END
 FROM (SELECT DISTINCT CASE grantee WHEN 0 THEN 'PUBLIC' ELSE quote_ident(pg_get_userbyid(grantee)) END AS who, $cs_stays AS stays FROM pg_namespace, aclexplode(nspacl) WHERE nspname = 'public' AND grantee <> nspowner) w \\gexec
 GRANT USAGE ON SCHEMA public TO tok_app;
-$(custody_acl) SELECT CASE WHEN other AND rights IS NULL THEN NULL WHEN other THEN format('REVOKE %s ON %s FROM %s CASCADE', rights, name, who) ELSE format('REVOKE ALL ON %s FROM %s CASCADE', name, who) END,
-	CASE WHEN other AND options THEN format('REVOKE GRANT OPTION FOR SELECT ON %s FROM %s CASCADE', name, who) END
-FROM (SELECT *, CASE grantee WHEN 0 THEN 'PUBLIC' ELSE quote_ident(pg_get_userbyid(grantee)) END AS who FROM has) h WHERE more OR NOT other \\gexec
+-- All of it is worked out before the first is run. A role can have its right to read from another
+-- one, and loses it with that one's option to give it: so whoever may read is given it again, last.
+$(custody_acl), who AS (SELECT *, CASE grantee WHEN 0 THEN 'PUBLIC' ELSE quote_ident(pg_get_userbyid(grantee)) END AS who FROM has)
+SELECT line FROM (
+	SELECT 1 AS o, CASE WHEN other THEN format('REVOKE %s ON %s FROM %s CASCADE', rights, name, who) ELSE format('REVOKE ALL ON %s FROM %s CASCADE', name, who) END AS line FROM who WHERE NOT other OR rights IS NOT NULL
+	UNION ALL SELECT 1, format('REVOKE GRANT OPTION FOR SELECT ON %s FROM %s CASCADE', name, who) FROM who WHERE other AND options
+	UNION ALL SELECT 2, format('GRANT SELECT%s ON %s TO %s', ' (' || col || ')', name, who) FROM who WHERE other AND reads
+) l ORDER BY o \\gexec
 SELECT format('GRANT SELECT, INSERT, UPDATE, DELETE ON %s TO tok_app', oid::regclass) FROM ($CUSTODY_TABLES) t \\gexec
 SELECT format('GRANT SELECT, USAGE ON SEQUENCE %s TO tok_app', objid::regclass) FROM pg_depend JOIN pg_class c ON c.oid = objid AND relkind = 'S' WHERE classid = 'pg_class'::regclass AND refclassid = classid AND deptype IN ('a', 'i') AND refobjid IN ($CUSTODY_TABLES) \\gexec
 ${1:+REVOKE INSERT, UPDATE, DELETE ON public.custody_vault, public.index_key_check, public.key_version FROM tok_app;
