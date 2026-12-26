@@ -416,8 +416,14 @@ ONLY=kr refuses "an install without the file that says so, for the keyring" "No 
 ONLY=cu refuses "the same for custody" "is missing. Restore it" install
 on kr 'ls /etc/xogta/keyring/kek* 2>/dev/null' && die "a KEK was made"
 on kr 'mv /root/keyring-kms.env /etc/xogta/'; on cu 'mv /root/custody-kms.env /etc/xogta/'
+was=$(on kr 'cat /etc/xogta/keyring-db.env'; on cu 'grep PG_APP_PASS /etc/xogta/custody-pg.env')
+as_written new-password /work "1i\\
+KR=$NET.11 CU=$NET.13
+p"
 must install # all four hosts
 all_there "after an install over it"
+now=$(on kr 'cat /etc/xogta/keyring-db.env'; on cu 'grep PG_APP_PASS /etc/xogta/custody-pg.env'); [ "$(printf '%s\n' "$was" "$now" | grep PASS | sort -u | wc -l)" -eq 4 ] || die "the logins of the vaults' databases have no new passwords"
+ok "both logins have a new password, as docs/ESTATE.md says"
 # Renewed logins.
 for who in keyring custody-hmac custody-vault; do vk a write -f -field=secret_id "auth/approle/role/$who/secret-id" | on op "cat >/work/estate-kms/vault-a/$who/secret-id"; done
 for v in keyring custody; do must key-custody $v identity vault-a; done

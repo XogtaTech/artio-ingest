@@ -1452,7 +1452,9 @@ harvest_host() {
 	# Everything else in one remote tar: facts that describe the machine, the
 	# configuration as installed (redacted), Postgres's own logs, and whatever
 	# the runs have written so far.
-	ssh "$SSH_USER@$public" '
+	# lib.sh on stdin, for vault_sql: no tables are read as the superuser.
+	release_lib | ssh "$SSH_USER@$public" '
+		eval "$(cat)"
 		set -u
 		t=$(mktemp -d)
 		{
@@ -1513,8 +1515,8 @@ harvest_host() {
 			su postgres -c "psql -p $port -d postgres -qAtc \"SELECT name||chr(9)||setting FROM pg_settings\"" >"$t/pgstats/$cl-settings.tsv" 2>/dev/null
 			su postgres -c "psql -p $port -d postgres -qAtc \"SELECT * FROM pg_stat_replication\"" >"$t/pgstats/$cl-replication.tsv" 2>/dev/null
 			for db in keyring tokenization cards; do
-				su postgres -c "psql -p $port -d $db -qAtc \"SELECT relname||chr(9)||n_live_tup||chr(9)||pg_total_relation_size(relid) FROM pg_stat_user_tables\"" >"$t/pgstats/$cl-$db-tables.tsv" 2>/dev/null
-				su postgres -c "psql -p $port -d $db -qAtc \"SELECT calls||chr(9)||total_exec_time||chr(9)||rows||chr(9)||left(query, 200) FROM pg_stat_statements WHERE query !~* \$\$password\$\$ ORDER BY total_exec_time DESC LIMIT 200\"" >"$t/pgstats/$cl-$db-statements.tsv" 2>/dev/null
+				PG_VERSION=$v; vault_sql "$port" "$db" "SELECT relname||chr(9)||n_live_tup||chr(9)||pg_total_relation_size(relid) FROM pg_stat_user_tables" >"$t/pgstats/$cl-$db-tables.tsv" 2>/dev/null
+				vault_sql "$port" "$db" "SELECT calls||chr(9)||total_exec_time||chr(9)||rows||chr(9)||left(query, 200) FROM pg_stat_statements WHERE query !~* \$\$password\$\$ ORDER BY total_exec_time DESC LIMIT 200" >"$t/pgstats/$cl-$db-statements.tsv" 2>/dev/null
 			done
 		done
 		# Whatever the runs wrote: manifests, timings, stage output.
@@ -2088,7 +2090,7 @@ keys_host() {
 			"s=/opt/xogta/$v/current/role/key-custody.sh; if [ -r \$s ]; then sh \$s asked 2>&1; elif [ -e /etc/xogta/$v-kms.env ]; then echo 'an EARLIER RELEASE was installed over a vault whose keys are in a KMS, and knows nothing of them: install this release again'; false; fi; echo rc=\$?" 2>&1 </dev/null) || true
 		printf '%s\n' "$kh" | sed -e '/^rc=/d' -e '/^$/d' -e "s/^/  $v: /"
 		case $kh in *rc=0 ) ;; * ) echo "$v" >>"$STATE/.verify-failed" ;; esac
-		case $kh in *"previous one: WARNING"* ) warn "$v: THE PREVIOUS KMS DOES NOT OPEN THE KEYS (above). Without it there is no way back, and no key can be rotated" ;; esac
+		case $kh in *"previous one: WARNING, not retired and "* ) warn "$v: THE PREVIOUS KMS DOES NOT OPEN THE KEYS (above). Without it there is no way back, and no key can be rotated" ;; esac
 	done
 }
 
@@ -2134,6 +2136,13 @@ EOF
 		wrong="${wrong:+$wrong; }NONE OF THE SETTINGS IN /etc/postgresql/$v/$cl/conf.d IS IN FORCE, its address and TLS among them: run estate.sh install, which mends that" ;; esac; fi
 	old=$(grep -alsE "DETAIL:  .*(arameters: .1 = |Failing row contains|Key [(])|ROLE .*PASSWORD .[0-9a-f]{8}" "$(readlink -f "/var/lib/postgresql/$v/$cl")"/log/* | xargs)
 	[ -z "$old" ] || echo "  $cl: PEOPLE'\''S KEYS OR CARDS ARE IN ITS LOG, from before 1.0.0.104. Delete these files (docs/ESTATE.md, \"Logs of the databases\"): $old"
+	room=$(df -Pk "$(readlink -f "/var/lib/postgresql/$v/$cl")" 2>/dev/null | awk "NR == 2 { print \$4, \$5 + 0, \$6 }") || room=""
+	if [ -n "$room" ]; then
+		left=${room%% *} full=${room#* }; on=${full#* } full=${full%% *}
+		# A new piece of the log of Postgres is 16 MB. Without room for one it writes nothing.
+		if [ "$left" -lt 16384 ]; then wrong="${wrong:+$wrong; }THE DISK UNDER $on IS FULL, so it can write nothing more. Make room there, or make the disk larger"
+		elif [ "$full" -ge 90 ]; then echo "  $cl: WARNING, the disk under $on is $full% full, $((left / 1024)) MB are left. When it is full, the vault can write nothing more: make room there, or make the disk larger"; fi
+	fi
 	case ",$listen," in *",$THIS_BIND_IP,"* )
 		ss -ltnH "sport = :$port" | awk "{ print \$4 }" | grep -qxF "$THIS_BIND_IP:$port" ||
 			wrong="${wrong:+$wrong; }IT DOES NOT LISTEN on $THIS_BIND_IP:$port, so no other host reaches it: systemctl restart $unit" ;;
@@ -2154,6 +2163,52 @@ pair_host() {
 	[ "$rc" = 255 ] && out="  databases: unreachable"
 	printf '%s\n' "$out" | sed "s/^ */  $name  /"
 	[ "$rc" = 0 ] || echo "$name" >>"$STATE/.verify-failed"
+}
+
+# What serves on a vault's host, asked there: a pair of databases in order says nothing of it.
+# One line for each service that is not up and ready, with what its journal said last.
+SERVE_SCRIPT='
+. /etc/xogta/estate.conf
+bad=0
+for s in $SERVICES; do
+	u=${s%%:*} p=${s#*:} n=0
+	[ -e "/etc/systemd/system/$u.service" ] || continue # nothing of the vault is installed yet
+	while :; do
+		is=$(systemctl is-active "$u") && [ -z "$p" ] && break
+		code=$(curl -s -o /dev/null -w "%{http_code}" --max-time 5 "http://$THIS_BIND_IP:$p/ready")
+		[ "$is" != active ] || [ "$code" != 200 ] || break
+		n=$((n + 1)) # it may have been started a moment ago
+		if [ "$n" -gt 5 ]; then
+			bad=1
+			why=$(journalctl -u "$u" -n 100 -o cat --no-pager 2>/dev/null | grep -v "^\(Start\|Stop\|.*: \(Scheduled restart\|Main process\|Failed with\|Deactivated\|Consumed\)\)" | tail -n 1 | cut -c 1-300)
+			echo "service $u: $is$([ "$is" != active ] || echo ", and not ready ($code)")  <- ${why:-journalctl -u $u says nothing}"
+			break
+		fi
+		sleep "${READY_PAUSE:-2}"
+	done
+done
+# What a service logs in with, and what the database has: sessions that are open go on when the two
+# differ, and none can be opened.
+for f in $DSNS; do
+	[ -s "$f" ] || continue
+	d=$(cat "$f"); d=${d#*://}; u=${d%%:*} d=${d#*:}; w=${d%%@*} d=${d#*@}; at=${d%%/*} d=${d#*/}
+	case $(PGPASSWORD=$w PGCONNECT_TIMEOUT=5 psql -X "host=${at%:*} port=${at##*:} dbname=${d%%\?*} user=$u sslmode=require" -Atqc "SELECT 1" 2>&1 </dev/null) in *"password authentication failed"* )
+		bad=1; echo "the password of $u in $f is not the one it has in the database  <- estate.sh install gives it a new one, when the database is on this host" ;;
+	esac
+done
+exit $bad
+'
+serve_host() {
+	name=$1 roles=$2 public=$3 services="" dsns=""
+	! has_role "$roles" keyring || dsns=/etc/xogta/keyring/dsn
+	! has_role "$roles" custody || dsns="$dsns /etc/xogta/custody/vaultsvc-dsn"
+	# One whose KMS does not open its keys is named above.
+	if has_role "$roles" keyring; then case " $keys_bad " in *" keyring "* ) ;; * ) services="xogta-artio-keyringd:${KEYRING_ADMIN_PORT:-18091}" ;; esac; fi
+	if has_role "$roles" custody; then case " $keys_bad " in *" custody "* ) ;; * ) services="$services xogta-tok-hmacsvc: xogta-tok-vaultsvc:9465 xogta-tok-tokenize:9466 xogta-tok-gateway:9464" ;; esac; fi
+	[ -n "$dsns" ] || return 0
+	rc=0
+	out=$(printf '%s' "$SERVE_SCRIPT" | ssh -o StrictHostKeyChecking=accept-new -o ConnectTimeout=10 "$SSH_USER@$public" "SERVICES='$services' DSNS='$dsns' sh -s" 2>/dev/null) || rc=$?
+	[ "$rc" = 0 ] || { printf '%s\n' "${out:-it did not say whether its services are ready}" | sed "s/^/  $name  /"; echo "$name" >>"$STATE/.verify-failed"; }
 }
 
 # each_vault: whose each vault is, what to run when it is not in order, and the copies of
@@ -2218,15 +2273,23 @@ cmd_verify() {
 		keys_bad=$(paste -sd' ' - <"$STATE/.verify-failed")
 		rm -f "$STATE/.verify-failed"
 	fi
+	step "each vault's services are ready"
+	hosts_each serve_host
+	serve_bad=""
+	if [ -s "$STATE/.verify-failed" ]; then
+		serve_bad=$(paste -sd' ' - <"$STATE/.verify-failed")
+		rm -f "$STATE/.verify-failed"
+	else say "every service answers that it is ready"; fi
 	step "each vault's database has its standby and listens on its address"
 	hosts_each pair_host
 	each_vault
 	if [ -s "$STATE/.verify-failed" ]; then
 		failed=$(paste -sd' ' - <"$STATE/.verify-failed")
 		rm -f "$STATE/.verify-failed"
-		fail "a vault's database is not as it should be: $failed (above, after the arrow)${secrets_bad:+. The secrets check failed on: $secrets_bad}"
+		fail "a vault's database is not as it should be: $failed (above, after the arrow)${serve_bad:+. Not serving: $serve_bad}${secrets_bad:+. The secrets check failed on: $secrets_bad}"
 	fi
 	[ -z "$secrets_bad" ] || fail "secrets check failed on: $secrets_bad${keys_bad:+. The keys were not opened in: $keys_bad}"
+	[ -z "$serve_bad" ] || fail "a vault does not serve on: $serve_bad (above)${keys_bad:+. The keys were not opened in: $keys_bad}"
 	[ -z "$keys_bad" ] || fail "a KMS does not open the keys of: $keys_bad (above). A vault that runs goes on, and does not come up again after a restart"
 	verify_alerts
 }
@@ -2503,10 +2566,11 @@ sums ) pg_wal_sums "$(side_dir)" "$TL" "$AT" "$COUNT" ;;
 list ) pg_wal_list "$(side_dir)" "$TL" "$SEGMENT" ;;
 pieces ) pg_wal_pieces "$(side_dir)" "$TL" "$SEGMENT" "$OFFSET" "$LENGTH" "$SIZE" ;;
 tail ) pg_tail "$(side_dir)" "$TL" "$AT" "$UPTO" "$([ -z "${CL:-}" ] || [ -z "$(q "SELECT 1")" ] || echo "$PORT")" ;;
+socket-login ) pg_socket_login "$PORT" ;;
 names )
 	# The tables that these files are, by a database that answers.
 	for r in $FILES; do
-		n=$(su postgres -c "psql -p $PORT -d $DB -qtAc \"SELECT pg_filenode_relation(0, ${r#*/}) FROM pg_database WHERE datname = current_database() AND oid = ${r%/*}\"" 2>/dev/null) || n=""
+		n=$(vault_sql "$PORT" "$DB" "SELECT pg_filenode_relation(0, ${r#*/}) FROM pg_database WHERE datname = current_database() AND oid = ${r%/*}" 2>/dev/null) || n=""
 		echo "$r ${n:--}"
 	done ;;
 fence )
@@ -2614,6 +2678,8 @@ serve )
 	doing="restart"
 	[ "$again" = no ] || pg_ctlcluster "$PG_VERSION" "$CL" restart >/dev/null || fail "$CL did not start again"
 	pg_in_force "$CL"
+	# For a backup of the side that is the primary now. Nothing here waits for it.
+	pg_socket_login "$PORT" || echo "who logs in over the socket could not be set; the next install does that"
 	# It may still be starting, or finishing its promotion.
 	doing="the slot for its standby" n=0 first=""
 	until [ "$(q "SELECT count(*) FROM pg_replication_slots WHERE slot_name = '"'"'standby1'"'"'")" = 1 ]; do
@@ -2672,7 +2738,7 @@ fingerprint )
 	# What the keys are checked by, read from this side: the vault id and the
 	# first rows each key opens. The same on both sides, or the side that differs
 	# would not open with the keys the other was checked with.
-	q() { su postgres -c "psql -p $PORT -d $DB -qtAc \"$1\""; }
+	q() { vault_sql "$PORT" "$DB" "$1"; }
 	case $DB in
 	keyring )
 		q "SELECT md5(string_agg(x, chr(10) ORDER BY x)) FROM (SELECT vault_id::text AS x FROM vault_state UNION ALL (SELECT subject_id || dek_version || md5(dek_ct) FROM subject WHERE dek_ct IS NOT NULL AND shredded_at IS NULL ORDER BY subject_id LIMIT 5) UNION ALL (SELECT subject_id || dek_version || md5(dek_ct) FROM retained_copy ORDER BY subject_id LIMIT 5)) s" ;;
@@ -3100,8 +3166,12 @@ up=no
 kind=none
 "* ) echo no ;; * ) echo unknown ;; esac
 }
-# dump_of <A|B>: the command that saves that side's rows, as root on its host.
-dump_of() { echo "umask 077; su postgres -c 'pg_dump -Fc -p $(of "$1" PORT) $DB' >/root/$vault-$(of "$1" CL).dump"; }
+# dump_of <A|B>: the command that saves that side's rows, as root on its host. As the vault's
+# login, which can log in like that from here on, if it could not before.
+dump_of() {
+	ask_side "$1" ACT=socket-login >/dev/null 2>&1 || true
+	echo "umask 077; su postgres -c 'pg_dump -Fc -p $(of "$1" PORT) -U $APPROLE $DB' >/root/$vault-$(of "$1" CL).dump"
+}
 # why_not <A|B>, and make_able: why a standby cannot take over, and what changes that.
 why_not() {
 	if [ "$(of "$1" log)" = lost ]; then echo "the log it would need to start again was written over"

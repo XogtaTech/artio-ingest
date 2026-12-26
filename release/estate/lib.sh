@@ -54,8 +54,15 @@ pkg_install() {
 		done
 		# What a power cut left half installed is finished first: apt does nothing else
 		# until it is. A configuration file that is there stays as it is.
-		dpkg --force-confold --configure -a </dev/null >/tmp/dpkg.log 2>&1 ||
-			{ tail -5 /tmp/dpkg.log >&2; fail "a package that was being installed could not be finished: dpkg --configure -a"; }
+		# dpkg does not wait for its lock, as apt-get is told to above.
+		pi_n=0
+		until LC_ALL=C dpkg --force-confold --configure -a </dev/null >/tmp/dpkg.log 2>&1; do
+			pi_by=$(grep -m 1 "lock was locked by another process" /tmp/dpkg.log) ||
+				{ tail -5 /tmp/dpkg.log >&2; fail "a package that was being installed could not be finished: dpkg --configure -a"; }
+			[ "$pi_n" -lt "${PKG_LOCK_TRIES:-120}" ] || fail "another process has held the lock of dpkg for $((pi_n * 5)) seconds, so no package was installed: $pi_by. See what it does (ps -p <pid>), and run this again when it is through"
+			[ $((pi_n % 12)) != 0 ] || say "  waiting for whoever installs packages here now: $pi_by"
+			pi_n=$((pi_n + 1)); sleep 5
+		done
 		apt_quiet update; APT_UPDATED=1
 	fi
 	apt_quiet install -y --no-install-recommends "$@" >/dev/null
@@ -427,8 +434,49 @@ comes_up() {
 	return 1
 }
 
+# In a vault's database the superuser runs nothing that the vault's own login can have put
+# there: a function, a view or a trigger of somebody who has that login would run as the
+# superuser. SET ROLE is no help, as such a function takes it back. So there are two ways in:
+#
+# vault_sql   reads and writes the tables, as the login itself.
+# local_db    is the superuser, for roles, rights and the catalogs. Every name comes from
+#             pg_catalog, or has its schema: the owner of a database can set another search_path
+#             for all who connect to it, and one that the client asks for goes before that.
 local_db() { # local_db <port> <database> <query>, as postgres on this host
-	printf '%s' "$3" | su postgres -c "psql -p $1 -d $2 -qtA -v ON_ERROR_STOP=1"
+	printf '%s' "$3" | su postgres -c "PGOPTIONS='-c search_path=pg_catalog -c lock_timeout=30s' psql -X -p $1 -d $2 -qtA -v ON_ERROR_STOP=1"
+}
+vault_sql() { # vault_sql <port> <database> <query>
+	pg_socket_login "$1" || return 1
+	printf '%s' "$3" | su postgres -c "psql -X -p $1 -U $(login_of "$2") -d $2 -qtA -v ON_ERROR_STOP=1"
+}
+login_of() { case $1 in keyring ) echo keyvault_app ;; tokenization ) echo tok_app ;; cards ) echo src_app ;; esac; }
+
+# pg_socket_login <port>: the system account postgres may log in over the socket as the login
+# of a vault, without its password, which a standby's host does not have. No other account may:
+# not one of a service either. pg_tls writes the rule for a new cluster and one copied anew.
+# Whoever needs it puts it there too, so a host of an earlier release has it in time.
+pg_socket_login() {
+	so_c=$(pg_lsclusters -h | awk -v v="$PG_VERSION" -v p="$1" '$1 == v && $3 == p { print $2 }')
+	# Another's cluster on this host is left as it is.
+	case $so_c in keyring | custody | keyring_standby | custody_standby | source ) ;; * ) return 1 ;; esac
+	pg_socket_rule "$so_c" || return 1
+	# Written is not in force: a run can end between the two.
+	so_n=0
+	while case $(su postgres -c "PGCONNECT_TIMEOUT=5 psql -X -p $1 -U keyvault_app -d postgres -Atqc 'SELECT 1'" 2>&1) in *"authentication failed"* | *"no pg_hba.conf entry"* ) ;; * ) false ;; esac; do
+		so_n=$((so_n + 1)); [ "$so_n" -le 10 ] || return 1
+		pg_ctlcluster "$PG_VERSION" "$so_c" reload >/dev/null 2>&1 || true
+		sleep 1
+	done
+}
+pg_socket_rule() {
+	so_d=/etc/postgresql/$PG_VERSION/$1 so_rule="local all keyvault_app,tok_app,src_app peer map=xogta-vault"
+	so_map() { sed '/^xogta-vault /d' "$so_d/pg_ident.conf" && printf 'xogta-vault postgres %s\n' keyvault_app tok_app src_app; }
+	# First: the rule that Debian comes with would refuse it, and the first that fits counts.
+	so_hba() { printf '%s\n' "$so_rule"; [ ! -s "$so_d/pg_hba.conf" ] || grep -vxF "$so_rule" "$so_d/pg_hba.conf"; }
+	[ "$(grep -c '^xogta-vault postgres ' "$so_d/pg_ident.conf" 2>/dev/null)" = 3 ] ||
+		put_output "$so_d/pg_ident.conf" 0640 postgres:postgres so_map
+	[ "$(head -n 1 "$so_d/pg_hba.conf")" = "$so_rule" ] ||
+		put_output "$so_d/pg_hba.conf" 0640 postgres:postgres so_hba
 }
 
 # db_elsewhere <dsn file>: host:port of the vault's database when it is on another
@@ -517,6 +565,26 @@ install_unit() {
 	# and systemd would refuse the restart that follows.
 	systemctl reset-failed "$name" >/dev/null 2>&1 || true
 	systemctl enable "$name" >/dev/null 2>&1 || true
+}
+
+# unit_new <name>, and units_in <name>...: a vault's units, written beside the ones that are there
+# and put in their place together, with the release that "current" names. A power cut while they
+# are written leaves the old services with each other. Custody's of two releases do not talk.
+unit_new() { put_file "/etc/systemd/system/$1.new" 0644; }
+units_in() {
+	for ui_u in "$@"; do mv -fT "/etc/systemd/system/$ui_u.new" "/etc/systemd/system/$ui_u"; done
+	if [ -n "${XOGTA_INSTALL_DIR:-}" ]; then
+		# shellcheck disable=SC2154 # the role's own directory, in the version that it is of
+		ln -sfn "$(readlink -f "$here/..")" "$XOGTA_INSTALL_DIR/current.new"
+		mv -fT "$XOGTA_INSTALL_DIR/current.new" "$XOGTA_INSTALL_DIR/current"
+		sync "$XOGTA_INSTALL_DIR"
+	fi
+	sync /etc/systemd/system
+	systemctl daemon-reload
+	for ui_u in "$@"; do
+		systemctl reset-failed "$ui_u" >/dev/null 2>&1 || true # as in install_unit
+		systemctl enable "$ui_u" >/dev/null 2>&1 || true
+	done
 }
 
 # wait_http polls a URL until it answers 200, or gives up. A service that is
@@ -1166,6 +1234,8 @@ pg_tune() {
 		# The statement and its time, and never its parameters: those of a slow batch are people's
 		# identifiers with their wrapped keys, or sealed card numbers. Nor the row that an error is
 		# about, which is in the DETAIL that terse leaves out.
+		# What it says is read here, a refused password for one.
+		printf "lc_messages = 'C'\n"
 		printf 'log_parameter_max_length = 0\n'
 		printf 'log_parameter_max_length_on_error = 0\n'
 		printf 'log_error_verbosity = terse\n'
@@ -1259,7 +1329,7 @@ pg_scram() {
 		[ -n "$1" ] && [ -n "$ps_v" ] || fail "the verifier of a database password could not be made (above). Nothing was changed. It needs Digest::SHA and MIME::Base64, which are in the package perl: apt-get install perl"
 	printf '%s\n' "$ps_v"
 }
-pg_own() { su postgres -c "PGOPTIONS='-c synchronous_commit=local' psql -p $1 $2"; }
+pg_own() { su postgres -c "PGOPTIONS='-c synchronous_commit=local -c search_path=pg_catalog' psql -X -p $1 $2"; }
 
 # A vault opens once: its service starts for the first time, and takes people or cards.
 # Everything that service needs is there before, and is on the disk: a power cut before
@@ -1974,17 +2044,17 @@ holds_rows() {
 	printf '%s\n' "$hr_l" | awk '{print $1, $2}' | grep -q "^$PG_VERSION $1$" ||
 		fail "$1 on this host is a cluster of another Postgres version than $PG_VERSION, so no key was made. Upgrade it, or set PG_VERSION"
 	pg_ctlcluster "$PG_VERSION" "$1" start >/dev/null 2>&1 || true # it may be up
-	hr_ask() {
-		printf '%s' "$2" | su postgres -c "psql -p $hr_port -d $1 -qtA -v ON_ERROR_STOP=1" 2>/dev/null ||
+	hr_ask() { # hr_ask <local_db|vault_sql> <database> <query>
+		"$1" "$hr_port" "$2" "$3" 2>/dev/null ||
 			fail "the database $hr_db on port $hr_port could not be asked whether it holds data, so no key was made. Bring it up, and run this again"
 	}
-	hr_there=$(hr_ask postgres "SELECT count(*) FROM pg_database WHERE datname = '$hr_db'") || exit 1
+	hr_there=$(hr_ask local_db postgres "SELECT count(*) FROM pg_database WHERE datname = '$hr_db'") || exit 1
 	[ "$hr_there" != 0 ] || return 1
 	shift 3
 	for t in "$@"; do
-		hr_there=$(hr_ask "$hr_db" "SELECT to_regclass('public.$t') IS NOT NULL") || exit 1
+		hr_there=$(hr_ask vault_sql "$hr_db" "SELECT to_regclass('public.$t') IS NOT NULL") || exit 1
 		[ "$hr_there" != f ] || continue
-		hr_there=$(hr_ask "$hr_db" "SELECT EXISTS (SELECT 1 FROM $t)") || exit 1
+		hr_there=$(hr_ask vault_sql "$hr_db" "SELECT EXISTS (SELECT 1 FROM $t)") || exit 1
 		[ "$hr_there" = f ] || return 0
 	done
 	return 1
@@ -2438,12 +2508,47 @@ pg_tls() {
 			printf 'hostssl all all 127.0.0.1/32 scram-sha-256\n'
 		} | add_to_file "$hba"
 	fi
+	pg_socket_rule "$cluster"
 }
 
-# pg_app_role <port> <db> <role> <password>: the account a service connects as.
-# Not postgres: a service that owns the cluster can drop it.
+# pg_password_fits <port> <db> <role> <password>: false when the login has another password in the
+# database than the one that is kept on this host. A copy of the vault's files can bring an old
+# one back, which somebody may have stolen: that one is not to be given to the login again.
+pg_password_fits() {
+	! pg_password_refused "$@" || {
+		warn "the password of $3 that is kept here is not the one it has in the database, as after a restore from an older copy. It gets a new one"
+		return 1
+	}
+}
+pg_password_refused() {
+	# A login that is not there yet is refused with the same words.
+	[ "$(local_db "$1" postgres "SELECT count(*) FROM pg_authid WHERE rolname = '$3' AND rolpassword IS NOT NULL")" = 1 ] || return 1
+	case $(PGPASSWORD=$4 PGCONNECT_TIMEOUT=5 psql -X "host=localhost port=$1 dbname=$2 user=$3 sslmode=require" -Atqc 'SELECT 1' 2>&1 </dev/null) in *"password authentication failed"* ) ;; * ) return 1 ;; esac
+}
+# dsn_with <dsn> <login> <password>: that DSN with this login. By the shell itself: what is given to
+# sed, or to any other program, is seen by everybody on the host who runs ps.
+dsn_with() { printf '%s\n' "${1%%://*}://$2:$3@${1#*@}"; }
+
+# pg_password_new <port> <role> <password> <file>...: after pg_app_role. When that gave the login
+# another password, the services' files get it at once, as an install can end before it comes to
+# them, and whoever is in with the old one is put out.
+pg_password_new() {
+	[ "$PASS_IS_NEW" = yes ] || return 0
+	pn_port=$1 pn_role=$2 pn_pass=$3; shift 3
+	for pn_f in "$@"; do
+		[ -s "$pn_f" ] || continue
+		pn_dsn=$(cat "$pn_f") || return 1
+		dsn_with "$pn_dsn" "$pn_role" "$pn_pass" | put_file "$pn_f" 0400 "$(stat -c %U:%G "$pn_f")"
+	done
+	unset pn_pass pn_dsn
+	local_db "$pn_port" postgres "SELECT count(pg_terminate_backend(pid, 5000)) FROM pg_stat_activity WHERE usename = '$pn_role'" >/dev/null
+}
+
+# pg_app_role <port> <db> <role> <password> [postgres]: the account a service connects as.
+# Not postgres: a service that owns the cluster can drop it. It owns its database, unless the
+# last word says that postgres does.
 pg_app_role() {
-	port=$1 db=$2 role=$3 pass=$4
+	port=$1 db=$2 role=$3 pass=$4 owner=${5:-$3}
 	# The password goes in on stdin, never as an argument: a psql command line
 	# is visible in ps to every account on the box.
 	su postgres -c "psql -p $port -qtAc \"SELECT 1 FROM pg_roles WHERE rolname='$role'\"" | grep -q 1 ||
@@ -2454,12 +2559,13 @@ pg_app_role() {
 	# configured with the new one: the database then refuses its own
 	# application with "password authentication failed", which looks like a
 	# configuration error and is really a stale role.
+	PASS_IS_NEW=no; ! pg_password_refused "$port" "$db" "$role" "$pass" || PASS_IS_NEW=yes
 	scram=$(pg_scram "$pass") || exit 1
 	printf "ALTER ROLE %s LOGIN PASSWORD '%s';\n" "$role" "$scram" |
 		pg_own "$port" "-q -v ON_ERROR_STOP=1" >/dev/null
 	su postgres -c "psql -p $port -qtAc \"SELECT 1 FROM pg_database WHERE datname='$db'\"" | grep -q 1 ||
-		su postgres -c "PGOPTIONS='-c synchronous_commit=local' createdb -p $port -O $role $db"
-	pg_own "$port" "-d $db -qc \"GRANT ALL ON SCHEMA public TO $role\"" >/dev/null
+		su postgres -c "PGOPTIONS='-c synchronous_commit=local' createdb -p $port -O $owner $db"
+	[ "$owner" = postgres ] || pg_own "$port" "-d $db -qc \"GRANT ALL ON SCHEMA public TO $role\"" >/dev/null
 	# pg_stat_replication shows its columns as NULL to an unprivileged caller,
 	# and both vaults read it to decide whether they may mint at all: without
 	# this they see a standby with no sync_state and refuse to start. This is
@@ -2469,27 +2575,191 @@ pg_app_role() {
 
 # pg_wait_attached <port> [tries]: wait for the standby to be streaming at all,
 # synchronously or not. This is the state the primary can reach on its own.
-# Table privileges for an application role whose tables it does not own.
-#
-# GRANT ALL ON SCHEMA public lets a role create objects; it says nothing about
-# objects that already exist. Artio Custody's schema is generated and applied as
-# postgres, so every table belongs to postgres, and the service — connecting as
-# tok_app — was refused by the first table it touched:
-#
-#   pgstore: reading watermark: ERROR: permission denied for table delta_watermark
-#
-# The default privileges line matters as much as the grants: partitions and
-# tables created by postgres after this point would otherwise arrive
-# unreadable, and the failure would come back at some later run.
-pg_grant_app() {
-	port=$1 db=$2 role=$3
-	pg_own "$port" "-d $db -q -v ON_ERROR_STOP=1" >/dev/null <<SQL
-GRANT USAGE ON SCHEMA public TO $role;
-GRANT ALL ON ALL TABLES IN SCHEMA public TO $role;
-GRANT ALL ON ALL SEQUENCES IN SCHEMA public TO $role;
-ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public GRANT ALL ON TABLES TO $role;
-ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public GRANT ALL ON SEQUENCES TO $role;
+# vault_roles <port>: ends this when a login of the vaults has more than it was given. Until
+# v1.11.0 a stolen one could become the superuser, and what that one did here nobody can tell.
+vault_roles() {
+	ro_not=$(local_db "$1" postgres "SELECT rolname || concat_ws(', ', CASE WHEN rolsuper THEN ' is a superuser' END, CASE WHEN rolcreaterole THEN ' may make roles' END, CASE WHEN rolcreatedb THEN ' may make databases' END,
+	CASE WHEN rolbypassrls THEN ' sees every row' END, CASE WHEN rolreplication AND rolname <> 'replicator' THEN ' may copy the whole database' END) FROM pg_roles
+	WHERE rolname IN ('keyvault_app', 'tok_app', 'tok_keys', 'replicator') AND (rolsuper OR rolcreaterole OR rolcreatedb OR rolbypassrls OR rolreplication AND rolname <> 'replicator')
+UNION ALL SELECT m.rolname || ' is a member of ' || r.rolname FROM pg_auth_members a JOIN pg_roles m ON m.oid = a.member JOIN pg_roles r ON r.oid = a.roleid
+	WHERE m.rolname IN ('keyvault_app', 'tok_app', 'tok_keys', 'replicator') AND NOT (r.rolname = 'pg_read_all_stats' AND m.rolname <> 'replicator') AND NOT (r.rolname = 'postgres' AND m.rolname = 'tok_keys')") ||
+		fail "the database on port $1 did not say what its logins may do. Nothing was changed. Run this again"
+	[ -z "$ro_not" ] || fail "a login of the vault has rights that Artio never gave it:
+$ro_not
+Take this host for lost: somebody was the superuser of its Postgres, or can be. Nothing was changed, and nothing here mends it. What to do is in docs/ESTATE.md, \"When a login has become more than that\""
+	ro_su=$(local_db "$1" postgres "SELECT string_agg(rolname, ' ') FROM pg_roles WHERE rolsuper AND oid <> 10") || ro_su=""
+	[ -z "$ro_su" ] || warn "the Postgres on port $1 has superusers that Artio did not make: $ro_su. They were left as they are. If nobody here made them, take this host for lost (docs/ESTATE.md, \"When a login has become more than that\")"
+}
+
+# vault_settings <port> <database>: takes away what was set for a vault's database or for its
+# login. The login can set both, and with them keep everybody from connecting, or have their
+# sessions begin with another search_path. Asked in the database postgres, where it can set nothing.
+vault_settings() {
+	[ "$(local_db "$1" postgres "SELECT pg_is_in_recovery()")" = f ] || return 0
+	se_is=$(local_db "$1" postgres "SELECT string_agg(c, ', ') FROM pg_db_role_setting s, unnest(setconfig) c WHERE setdatabase = (SELECT oid FROM pg_database WHERE datname = '$2') OR setrole = (SELECT oid FROM pg_roles WHERE rolname = '$(login_of "$2")')") || return 1
+	[ -n "$se_is" ] || return 0
+	warn "$2 or its login $(login_of "$2") had settings of its own, which Artio does not set. They are taken away: $se_is"
+	pg_own "$1" "-q -v ON_ERROR_STOP=1" >/dev/null <<SQL
+ALTER DATABASE $2 RESET ALL;
+ALTER ROLE $(login_of "$2") RESET ALL;
+ALTER ROLE $(login_of "$2") IN DATABASE $2 RESET ALL;
 SQL
+}
+
+# custody_ours <port>: ends this when custody's database has something in it that a login can have
+# put there. What belongs to a superuser, and extensions with all of theirs, is taken for what it
+# is. Artio's own tables may belong to the login, as a rotation could leave them until v1.11.0:
+# custody_takeover takes those over. But they have no trigger, rule or policy, and no function in
+# a check, a default or an index but three of Postgres's own, and its casts. It reads the
+# catalogs alone, and waits for no lock on a table, which somebody can hold for hours. Postgres
+# takes one to print an expression, so what is read is the expression as it is stored, where
+# functions are numbers: those of others begin at 16384.
+custody_ours() {
+	co_not=$(local_db "$1" tokenization "SELECT line FROM ($(custody_look)) l ORDER BY o, line") || fail "custody's database did not say what is in it, so nothing was done with it. Run this again"
+	[ -z "$co_not" ] || fail "in custody's database is something that Artio did not put there, and that the services' login could have: code that would run with other rights than its own. ${2:-Nothing was changed.} Find out whose it is before anything else, and keep a copy of it: somebody may have the password of tok_app (docs/ESTATE.md, \"What a stolen login of a vault's database can do\"). To remove it, as root on this host, run
+  su postgres -c \"PGOPTIONS='-c search_path=pg_catalog' psql -X -p $1 -d tokenization\"
+and there what of this is to go. Never with CASCADE, which would take cards along. A line that begins with -- is for you to decide:
+$co_not
+Then run this again. It can name something more that this was in front of"
+}
+# Custody's own tables: the names that tok-schemagen and a rotation give them, and the partitions
+# of these, whatever they are called.
+CUSTODY_TABLES="WITH RECURSIVE named AS (SELECT oid FROM pg_class WHERE relnamespace = 'public'::regnamespace AND relkind IN ('r', 'p') AND relname ~ '^((pan_index|vault)(_v[0-9]+)?(_p[0-9]+)?|delta_watermark(_v[0-9]+)?|reveal_(grant_(window|span|slot|rate)|run_count)|export_approval|custody_vault|index_key_check|key_version)\$'
+	UNION SELECT inhrelid FROM pg_inherits JOIN named ON inhparent = named.oid) SELECT oid FROM named"
+custody_look() {
+	cat <<SQL
+WITH tables AS (
+	SELECT c.oid, c.oid::regclass::text AS name, c.oid IN ($CUSTODY_TABLES) AS ours, NOT rolsuper AS theirs,
+		CASE relkind WHEN 'p' THEN true ELSE coalesce((pg_stat_file(pg_relation_filepath(c.oid), true)).size, 0) > 0 END AS rows, relispartition
+	FROM pg_class c JOIN pg_namespace n ON n.oid = relnamespace JOIN pg_roles r ON r.oid = relowner WHERE relkind IN ('r', 'p') AND (c.oid IN ($CUSTODY_TABLES) OR NOT rolsuper)
+), expressions AS (
+	SELECT conrelid AS t, format('ALTER TABLE %s DROP CONSTRAINT %I;', conrelid::regclass, conname) AS line, contype IN ('p', 'u', 'n') AS fine, conbin::text AS tree FROM pg_constraint WHERE coninhcount = 0
+	UNION ALL SELECT adrelid, format('ALTER TABLE %s ALTER COLUMN %I DROP DEFAULT;', adrelid::regclass, attname), false, adbin::text FROM pg_attrdef JOIN pg_attribute ON attrelid = adrelid AND attnum = adnum
+), lines AS (
+	SELECT 1 AS o, format('DROP TRIGGER %s;', (pg_identify_object('pg_trigger'::regclass, oid, 0)).identity) AS line FROM pg_trigger WHERE NOT tgisinternal AND tgparentid = 0
+	UNION ALL SELECT 1, format('DROP %s %s;', upper(i.type), i.identity) FROM pg_policy p JOIN tables ON polrelid = tables.oid, pg_identify_object('pg_policy'::regclass, p.oid, 0) i
+	UNION ALL SELECT 1, format('DROP RULE %I ON %s;', rulename, name) FROM pg_rewrite JOIN tables ON ev_class = tables.oid
+	UNION ALL SELECT 1, line FROM expressions JOIN tables ON t = tables.oid WHERE NOT fine AND (tree IS NULL OR regexp_replace(tree, ':location [0-9]+', '', 'g') ~ ':[a-z_]+ [0-9]{5,}' OR EXISTS
+		(SELECT 1 FROM regexp_matches(tree, ':funcid ([0-9]+)', 'g') f WHERE f[1]::oid NOT IN (SELECT unnest(ARRAY['octet_length(bytea)', 'now()', 'gen_random_uuid()']::regprocedure[])::oid UNION SELECT castfunc FROM pg_cast WHERE oid < 16384)))
+	UNION ALL SELECT 1, format('DROP INDEX %s;', indexrelid::regclass) FROM pg_index JOIN tables ON indrelid = tables.oid JOIN pg_class c ON c.oid = indexrelid
+		WHERE NOT c.relispartition AND (indexprs IS NOT NULL OR indpred IS NOT NULL OR EXISTS (SELECT 1 FROM unnest(indclass::oid[]) x WHERE x >= 16384))
+	UNION ALL SELECT DISTINCT 2, format('-- %s has a column of a type that is not one of Postgres. See what it is; Artio has no such column', name) FROM pg_attribute JOIN tables ON attrelid = tables.oid WHERE atttypid >= 16384 AND NOT attisdropped
+	UNION ALL SELECT 2, format('-- %s has rows, belongs to the login, and is not one of Artio''s tables. See whose they are. If somebody needs them, take them to a database of their own, and then this away', name) FROM tables WHERE theirs AND NOT ours AND rows AND NOT relispartition
+	UNION ALL SELECT 4, format('DROP TABLE %s;', name) FROM tables WHERE theirs AND NOT ours AND NOT rows AND NOT relispartition
+	UNION ALL SELECT CASE i.type WHEN 'view' THEN 3 WHEN 'type' THEN 5 WHEN 'schema' THEN 7 ELSE 6 END, format('DROP %s %s;', upper(i.type), i.identity)
+	FROM pg_shdepend d JOIN pg_roles r ON r.oid = refobjid AND NOT rolsuper, pg_identify_object(d.classid, d.objid, d.objsubid) i
+	WHERE dbid = (SELECT oid FROM pg_database WHERE datname = current_database()) AND refclassid = 'pg_authid'::regclass AND deptype = 'o' AND classid NOT IN ('pg_default_acl'::regclass, 'pg_largeobject'::regclass)
+		AND NOT (classid = 'pg_class'::regclass AND (objid IN (SELECT oid FROM tables) OR EXISTS (SELECT 1 FROM pg_depend p WHERE p.classid = d.classid AND p.objid = d.objid AND p.refclassid = d.classid AND p.deptype IN ('a', 'i'))))
+		AND NOT (classid = 'pg_namespace'::regclass AND i.identity = 'public')
+	UNION ALL SELECT 8, CASE WHEN EXISTS (SELECT 1 FROM pg_class c WHERE c.relnamespace <> n.oid AND relname = 'pan_index' AND relkind = 'p') THEN 'ALTER SCHEMA public RENAME TO public_set_aside;' ELSE 'ALTER SCHEMA public OWNER TO pg_database_owner;' END
+	FROM pg_namespace n JOIN pg_roles r ON r.oid = nspowner WHERE nspname = 'public' AND rolname <> 'pg_database_owner' AND NOT rolsuper
+	UNION ALL SELECT DISTINCT 9, format('ALTER SCHEMA %I RENAME TO public;', nspname) FROM pg_class c JOIN pg_namespace n ON n.oid = relnamespace WHERE relname = 'pan_index' AND relkind = 'p' AND nspname NOT IN ('public', 'public_set_aside')
+	UNION ALL SELECT 1, format('ROLLBACK PREPARED %L;', gid) FROM pg_prepared_xacts WHERE database = current_database()
+) SELECT o, regexp_replace(line, '[[:cntrl:]]', '?', 'g') AS line FROM lines
+SQL
+}
+
+# custody_rights <port> [keys]: the database and its tables belong to postgres, and the services
+# log in as tok_app, which reads and writes rows and makes nothing. Up to v1.11.0 it owned the
+# database and could make triggers. What tables come later get the same by the default
+# privileges. With "keys", when the services have written which vault this is and what k_index
+# was, they only read that from here on. They write down which versions of the keys they use, and
+# none may say that one was retired: rotate and tok-keys do both of those, with a login that
+# exists while they run (key-custody.sh, database_login).
+custody_rights() {
+	# What a session of it began while it still could, and has not committed, would come after
+	# the look. So once the rights are gone every session of it ends, if they were not in
+	# order: the services connect again. If they were, only one that has a lock which no read
+	# or write of rows takes, as one can be left when an install ended just here. So does a
+	# session of anybody else but a superuser that makes something: the login can have let it.
+	cr_all=$(local_db "$1" tokenization "SELECT pg_get_userbyid(datdba) <> 'postgres' OR has_database_privilege('tok_app', oid, 'CREATE, TEMPORARY') OR has_schema_privilege('tok_app', 'public', 'CREATE')
+	OR EXISTS (SELECT 1 FROM pg_class WHERE relkind IN ('r', 'p') AND oid >= 16384 AND (relowner = 'tok_app'::regrole OR has_table_privilege('tok_app', oid, 'TRIGGER, TRUNCATE, REFERENCES'))) FROM pg_database WHERE datname = current_database()") || return 1
+	cr_ends() {
+		local_db "$1" postgres "SELECT count(pg_terminate_backend(pid, 5000)) FROM pg_stat_activity a JOIN pg_roles r ON r.oid = usesysid AND NOT rolsuper WHERE datname = 'tokenization' AND ('$cr_all' = 't' AND usename = 'tok_app' OR EXISTS
+(SELECT 1 FROM pg_locks l WHERE l.pid = a.pid AND (locktype = 'object' OR usename = 'tok_app' AND locktype = 'relation' AND mode IN ('ShareUpdateExclusiveLock', 'ShareRowExclusiveLock', 'ExclusiveLock', 'AccessExclusiveLock'))))" >/dev/null
+	}
+	cr_who=$(local_db "$1" tokenization "$(custody_acl) SELECT pg_get_userbyid(grantee) || CASE WHEN bool_or(more) THEN ' had more than the right to read in custody''s database, ' || coalesce(string_agg(DISTINCT rights, ', '), 'and could give it to others') || '. That is taken away' ELSE ' may read in custody''s database. That is left as it is' END FROM has WHERE other GROUP BY grantee") || return 1
+	[ -z "$cr_who" ] || printf '%s\n' "$cr_who" | while read -r cr_l; do warn "the role $cr_l"; done
+	cr_n=0 cr_done=no
+	until [ "$cr_done" = yes ] || [ "$cr_n" -ge 5 ]; do
+		cr_n=$((cr_n + 1))
+		cr_ends "$1" && custody_grants "$@" && cr_ends "$1" && custody_takeover "$@" && cr_done=yes || sleep 1
+	done
+	[ "$cr_done" = yes ] || warn "custody's tables may be held by: $(local_db "$1" tokenization "SELECT string_agg(DISTINCT format('%s (pid %s, %s, since %s)', usename, a.pid, state, xact_start), ', ') FROM pg_locks l JOIN pg_stat_activity a ON a.pid = l.pid WHERE locktype = 'relation' AND relation IN ($CUSTODY_TABLES) AND a.pid <> pg_backend_pid()")"
+	# Also where that failed: what is there can be the reason, and is what somebody has to see.
+	custody_ours "$1" "Only the rights of tok_app were taken away."
+	[ "$cr_done" = yes ]
+}
+# custody_acl: who has a right on what in custody's schema, but for its owner, as the start of a
+# query. "other" is a role that is none of Artio's nor of Postgres's: somebody here made it.
+custody_acl() {
+	cat <<SQL
+WITH objects AS (
+	SELECT c.oid, relkind, relowner, relacl AS acl FROM pg_class c WHERE relkind IN ('r', 'p', 'v', 'm', 'f', 'S') AND (relnamespace = 'public'::regnamespace OR c.oid IN ($CUSTODY_TABLES))
+		AND NOT EXISTS (SELECT 1 FROM pg_depend WHERE classid = 'pg_class'::regclass AND objid = c.oid AND deptype = 'e')
+), acls AS (
+	SELECT oid, relkind, relowner, acl FROM objects WHERE acl IS NOT NULL UNION ALL SELECT oid, relkind, relowner, attacl FROM objects JOIN pg_attribute ON attrelid = oid WHERE attacl IS NOT NULL
+), has AS (
+	SELECT CASE relkind WHEN 'S' THEN 'SEQUENCE ' ELSE 'TABLE ' END || oid::regclass AS name, grantee, grantee >= 16384 AND pg_get_userbyid(grantee) NOT IN ('tok_app', 'tok_keys', 'keyvault_app', 'replicator') AS other,
+		bool_or(privilege_type <> 'SELECT' OR is_grantable) AS more, bool_or(is_grantable) AS options, string_agg(DISTINCT privilege_type, ', ') FILTER (WHERE privilege_type <> 'SELECT') AS rights
+	FROM acls, aclexplode(acl) WHERE grantee <> relowner GROUP BY 1, 2
+)
+SQL
+}
+# custody_set [keys]: the rights in custody's database, as statements: everything goes from everybody
+# but the owner, and then each of Artio's logins gets what it needs. They are set and not
+# subtracted, as the login could give rights to others while it owned something. A role that
+# somebody here made keeps SELECT where it has it. Nobody has TEMP: a function can be made there.
+custody_set() {
+	# Everybody, and a role that somebody here made, may still connect and name what is there.
+	cs_stays="(grantee = 0 OR grantee >= 16384 AND pg_get_userbyid(grantee) NOT IN ('tok_app', 'tok_keys', 'keyvault_app', 'replicator'))"
+	cat <<SQL
+SELECT format('REVOKE %s ON DATABASE tokenization FROM %s CASCADE', CASE WHEN stays THEN 'CREATE, TEMPORARY' ELSE 'ALL' END, who), CASE WHEN stays THEN format('REVOKE GRANT OPTION FOR CONNECT ON DATABASE tokenization FROM %s CASCADE', who) END
+FROM (SELECT 'PUBLIC' AS who, true AS stays UNION SELECT CASE grantee WHEN 0 THEN 'PUBLIC' ELSE quote_ident(pg_get_userbyid(grantee)) END, $cs_stays FROM pg_database, aclexplode(datacl) WHERE datname = 'tokenization' AND grantee <> datdba) w \\gexec
+GRANT CONNECT ON DATABASE tokenization TO tok_app;
+SELECT format('REVOKE %s ON SCHEMA public FROM %s CASCADE', CASE WHEN stays THEN 'CREATE' ELSE 'ALL' END, who), CASE WHEN stays THEN format('REVOKE GRANT OPTION FOR USAGE ON SCHEMA public FROM %s CASCADE', who) END
+FROM (SELECT DISTINCT CASE grantee WHEN 0 THEN 'PUBLIC' ELSE quote_ident(pg_get_userbyid(grantee)) END AS who, $cs_stays AS stays FROM pg_namespace, aclexplode(nspacl) WHERE nspname = 'public' AND grantee <> nspowner) w \\gexec
+GRANT USAGE ON SCHEMA public TO tok_app;
+$(custody_acl) SELECT CASE WHEN other AND rights IS NULL THEN NULL WHEN other THEN format('REVOKE %s ON %s FROM %s CASCADE', rights, name, who) ELSE format('REVOKE ALL ON %s FROM %s CASCADE', name, who) END,
+	CASE WHEN other AND options THEN format('REVOKE GRANT OPTION FOR SELECT ON %s FROM %s CASCADE', name, who) END
+FROM (SELECT *, CASE grantee WHEN 0 THEN 'PUBLIC' ELSE quote_ident(pg_get_userbyid(grantee)) END AS who FROM has) h WHERE more OR NOT other \\gexec
+SELECT format('GRANT SELECT, INSERT, UPDATE, DELETE ON %s TO tok_app', oid::regclass) FROM ($CUSTODY_TABLES) t \\gexec
+SELECT format('GRANT SELECT, USAGE ON SEQUENCE %s TO tok_app', objid::regclass) FROM pg_depend JOIN pg_class c ON c.oid = objid AND relkind = 'S' WHERE classid = 'pg_class'::regclass AND refclassid = classid AND deptype IN ('a', 'i') AND refobjid IN ($CUSTODY_TABLES) \\gexec
+${1:+REVOKE INSERT, UPDATE, DELETE ON public.custody_vault, public.index_key_check, public.key_version FROM tok_app;
+GRANT INSERT (kind, version, check_value, used), UPDATE (used) ON public.key_version TO tok_app;}
+SELECT format('ALTER DEFAULT PRIVILEGES FOR ROLE %I%s REVOKE ALL ON %s FROM %s', pg_get_userbyid(defaclrole), CASE WHEN defaclnamespace <> 0 THEN ' IN SCHEMA ' || defaclnamespace::regnamespace ELSE '' END,
+	CASE defaclobjtype WHEN 'r' THEN 'TABLES' WHEN 'S' THEN 'SEQUENCES' WHEN 'f' THEN 'FUNCTIONS' WHEN 'T' THEN 'TYPES' ELSE 'SCHEMAS' END, CASE grantee WHEN 0 THEN 'PUBLIC' ELSE quote_ident(pg_get_userbyid(grantee)) END)
+FROM (SELECT DISTINCT defaclrole, defaclnamespace, defaclobjtype, grantee FROM pg_default_acl, aclexplode(defaclacl) WHERE defaclrole IN ('postgres'::regrole, 'tok_app'::regrole) AND grantee <> defaclrole) d \\gexec
+ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO tok_app;
+ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public GRANT SELECT, USAGE ON SEQUENCES TO tok_app;
+SQL
+}
+custody_grants() {
+	{
+		printf "SET lock_timeout = '10s';\nBEGIN;\nSELECT 'ALTER DATABASE tokenization OWNER TO postgres' FROM pg_database WHERE datname = 'tokenization' AND pg_get_userbyid(datdba) <> 'postgres' \\\\gexec\n"
+		custody_set "${2:-}"
+		echo 'COMMIT;'
+	} | pg_own "$1" "-d tokenization -q -v ON_ERROR_STOP=1" >/dev/null
+}
+# custody_takeover <port> [keys]: Artio's own tables that belong to the login go to postgres, all of
+# them or none: a partition can have been put in while that waited. They are looked at under the
+# lock that the change of the owner takes, and
+# before anybody sees it: once they are the superuser's, his autovacuum runs what an index has.
+custody_takeover() {
+	[ "$(local_db "$1" tokenization "SELECT count(*) FROM pg_class WHERE relowner = 'tok_app'::regrole AND oid IN ($CUSTODY_TABLES)")" != 0 ] || return 0
+	{
+		cat <<SQL
+SET lock_timeout = '10s';
+BEGIN;
+SELECT format('ALTER TABLE %s OWNER TO postgres', oid::regclass) FROM pg_class WHERE relowner = 'tok_app'::regrole AND oid IN ($CUSTODY_TABLES) \\gexec
+SELECT EXISTS (SELECT 1 FROM ($(custody_look)) l) OR EXISTS (SELECT 1 FROM pg_class JOIN pg_roles r ON r.oid = relowner WHERE pg_class.oid IN ($CUSTODY_TABLES) AND NOT rolsuper) AS found \\gset
+\\if :found
+DO \$\$ BEGIN RAISE EXCEPTION 'what belongs to tok_app was not taken over, as something is there that Artio did not make'; END \$\$;
+\\endif
+SQL
+		custody_set "${2:-}"
+		echo 'COMMIT;'
+	} | pg_own "$1" "-d tokenization -q -v ON_ERROR_STOP=1" >/dev/null
 }
 
 pg_wait_attached() {
@@ -2536,9 +2806,9 @@ pg_wait_sync() {
 # difference between minting tens of thousands a second and hundreds.
 pg_prewarm_all() {
 	port=$1 db=$2
-	su postgres -c "psql -p $port -d $db -qc 'CREATE EXTENSION IF NOT EXISTS pg_prewarm'" >/dev/null 2>&1 || return 0
-	su postgres -c "psql -p $port -d $db -qtAc \"SELECT sum(pg_prewarm(relid)) FROM pg_stat_user_tables\"" >/dev/null 2>&1 || true
-	su postgres -c "psql -p $port -d $db -qtAc \"SELECT sum(pg_prewarm(indexrelid)) FROM pg_stat_user_indexes\"" >/dev/null 2>&1 || true
+	local_db "$port" "$db" 'CREATE EXTENSION IF NOT EXISTS pg_prewarm SCHEMA public' >/dev/null 2>&1 || return 0
+	vault_sql "$port" "$db" 'SELECT sum(public.pg_prewarm(relid::regclass)) FROM pg_stat_user_tables' >/dev/null 2>&1 || true
+	vault_sql "$port" "$db" 'SELECT sum(public.pg_prewarm(indexrelid::regclass)) FROM pg_stat_user_indexes' >/dev/null 2>&1 || true
 }
 
 # ----------------------------------------------------------------- metrics --

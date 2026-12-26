@@ -59,13 +59,21 @@ PG_STANDBY_PORT=${CUSTODY_PG_STANDBY_PORT:-5433}
 CONF=/etc/xogta/custody
 STATE=/var/lib/tokenization
 RUN=/run/tokenization
-# The version's own directory, in the units too: an install of another release that stops
-# half-way has changed "current" and not the units, and they need their own programs.
-BIN=$(readlink -f "$XOGTA_INSTALL_DIR/current")/bin
+# The version's own directory, in the units too: install.sh changes "current" only when this is
+# through, and each unit needs the programs that it was written for.
+BIN=$(readlink -f "$here/..")/bin
 
 # shellcheck disable=SC2034 # read by given_up in lib.sh
 OF_VAULT=custody
 vault_opening custody /var/lib/vault/core
+# Before anything is touched, where the database answers. The step "schema and shards" looks
+# again, where it must, and once nothing can be added any more.
+if [ -z "$(db_elsewhere "$CONF/vaultsvc-dsn")" ] && [ "$(local_db "$PG_PORT" postgres "SELECT count(*) FROM pg_database WHERE datname = 'tokenization'" 2>/dev/null)" = 1 ]; then
+	vault_roles "$PG_PORT"
+	vault_settings "$PG_PORT" tokenization
+	pg_socket_login "$PG_PORT" || true # for whoever has to look inside, if this ends here
+	custody_ours "$PG_PORT" "Nothing was changed, and the release that was here runs on."
+fi
 tls_prepare
 
 step "packages"
@@ -329,7 +337,7 @@ elif [ -z "$VAULT_UNSEAL_KEY" ] && vault status -format=json 2>/dev/null | jq -e
   estate.sh supplies it from estate-state/<host>/vault-operator.env (VAULT_UNSEAL=manual), or this host
   keeps it in $UNSEAL_CRED (VAULT_UNSEAL=local). Restore that file, or unseal by hand and re-run.
   If this host has never held real keys — a failed first install, which is the usual cause — recover with:
-      XOGTA_VAULT_RESET=yes sh /opt/xogta/custody/current/role/setup.sh"
+      XOGTA_VAULT_RESET=yes sh $here/setup.sh"
 fi
 # opened: the key at hand has opened this Vault just now. While it is open nobody can tell.
 opened=no
@@ -646,7 +654,11 @@ fi
 gate_files custody "$here/lib.sh"
 if [ -n "$primary_at" ]; then gate_on custody "$here/lib.sh"
 elif [ -z "${CUSTODY_STANDBY_IP:-}" ]; then gate_on custody_standby "$here/lib.sh"; fi
-[ -n "$primary_at" ] || pg_app_role "$PG_PORT" tokenization tok_app "$PG_APP_PASS"
+[ -n "$primary_at" ] || { vault_roles "$PG_PORT"; vault_settings "$PG_PORT" tokenization; }
+[ -n "$primary_at" ] || pg_password_fits "$PG_PORT" tokenization tok_app "$PG_APP_PASS" || { PG_APP_PASS=$(rand_hex 24); write_secret_env /etc/xogta/custody-pg.env "PG_REPL_PASS=$PG_REPL_PASS" "PG_APP_PASS=$PG_APP_PASS"; }
+[ -n "$primary_at" ] || { pg_app_role "$PG_PORT" tokenization tok_app "$PG_APP_PASS" postgres; pg_password_new "$PG_PORT" tok_app "$PG_APP_PASS" "$CONF/tokenize-dsn" "$CONF/vaultsvc-dsn"; }
+# Before anything is written there.
+[ -n "$primary_at" ] || custody_rights "$PG_PORT" || fail "the rights of tok_app in custody's database could not be set (above). Run this again"
 # Each of vaultsvc and tokenize opens its own pool from this DSN. Unset, pgx
 # takes max(4, NumCPU). The rule is keyring's (its README, "Sizing the
 # connection pool"): the pool must exceed the concurrent callers. Artio Custody runs
@@ -672,17 +684,18 @@ step "schema and shards"
 # applying it to a database that already has the tables stops the install with
 # "relation \"pan_index\" already exists" — and everything after it, including
 # the grants, never runs.
+# The names in it have no schema. In public nobody but postgres makes anything (custody_rights).
+schema_in() { su postgres -c "PGOPTIONS='-c search_path=public' psql -X -p $PG_PORT -d tokenization -q -v ON_ERROR_STOP=1"; }
 if [ -n "$primary_at" ]; then
 	say "the schema is the one of the database on $primary_at"
-elif su postgres -c "psql -p $PG_PORT -d tokenization -qtAc \"SELECT 1 FROM pg_tables WHERE schemaname='public' AND tablename='pan_index'\"" | grep -q 1; then
+elif local_db "$PG_PORT" tokenization "SELECT 1 FROM pg_tables WHERE schemaname = 'public' AND tablename = 'pan_index'" | grep -q 1; then
 	say "schema already present; leaving it alone"
 else
-	"$BIN/tok-schemagen" -partitions "$PARTITIONS" |
-		su postgres -c "psql -p $PG_PORT -d tokenization -q -v ON_ERROR_STOP=1" >/dev/null
+	"$BIN/tok-schemagen" -partitions "$PARTITIONS" | schema_in >/dev/null
 fi
 # The three tables a database from an earlier release lacks; safe to apply again.
 [ -n "$primary_at" ] || "$BIN/tok-schemagen" -key-custody |
-	su postgres -c "psql -p $PG_PORT -d tokenization -q -v ON_ERROR_STOP=1" >/dev/null 2>&1 ||
+	schema_in >/dev/null 2>&1 ||
 	fail "could not add the key custody tables to the database"
 custody_put() { printf '%s\n' "$2" | put_file "$CONF/$1" 0400 tok:tok; }
 cus_db() {
@@ -692,7 +705,7 @@ cus_db() {
 		rm -f "$CONF/restore-dsn"
 		return $rc
 	fi
-	local_db "$PG_PORT" tokenization "$1"
+	vault_sql "$PG_PORT" tokenization "$1"
 }
 if [ ! -f "$STATE/shards/.initialised" ]; then
 	"$BIN/tok-shardinit" -dir "$STATE/shards" -partitions "$PARTITIONS" >/dev/null
@@ -702,9 +715,6 @@ if [ ! -f "$STATE/shards/.initialised" ]; then
 	touch "$STATE/shards/.initialised"
 fi
 chown -R tok:tok "$STATE/shards"
-# After the tables exist, not before: pg_app_role runs while the database is
-# empty, so it can only grant on the schema.
-[ -n "$primary_at" ] || pg_grant_app "$PG_PORT" tokenization tok_app
 say "schema for $PARTITIONS partitions, shard files laid out"
 
 step "reveal"
@@ -835,7 +845,7 @@ vault_args="$vault_args$(unit_flag vaultsvc current-dek)"
 tokenize_args="$(unit_flag tokenize dual-write-table)$(unit_flag tokenize dual-write-key-version)"
 say "keys in use: hmacsvc$hmac_args; vaultsvc${vault_args:- -dek-versions 1}"
 
-install_unit xogta-tok-hmacsvc.service <<EOF
+unit_new xogta-tok-hmacsvc.service <<EOF
 [Unit]
 Description=xogtatech custody HMAC service (k_index)
 After=vault.service xogta-vault-unseal.service
@@ -868,7 +878,7 @@ RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
 WantedBy=multi-user.target
 EOF
 
-install_unit xogta-tok-vaultsvc.service <<EOF
+unit_new xogta-tok-vaultsvc.service <<EOF
 [Unit]
 Description=xogtatech custody vault service (DEK, sealed card numbers)
 After=postgresql@$PG_VERSION-custody.service xogta-vault-unseal.service
@@ -910,7 +920,7 @@ RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
 WantedBy=multi-user.target
 EOF
 
-install_unit xogta-tok-tokenize.service <<EOF
+unit_new xogta-tok-tokenize.service <<EOF
 [Unit]
 Description=xogtatech custody tokenize service
 After=xogta-tok-vaultsvc.service xogta-tok-hmacsvc.service
@@ -947,7 +957,7 @@ EOF
 # one would stop it at startup. It needs none, because it reads no credential
 # from a variable or its command line at all: its principals and upstream
 # credentials come only from the two files above, mode 0600 and owned by tok.
-install_unit xogta-tok-gateway.service <<EOF
+unit_new xogta-tok-gateway.service <<EOF
 [Unit]
 Description=xogtatech custody gateway (the only door off this host)
 After=xogta-tok-tokenize.service
@@ -991,6 +1001,7 @@ step "firewall"
 fw_apply "$TRANSPORT" "$PRIVATE_CIDR" "${SSH_PORT:-22}" "$MESH_PORT"
 
 step "open"
+units_in xogta-tok-hmacsvc.service xogta-tok-vaultsvc.service xogta-tok-tokenize.service xogta-tok-gateway.service
 vault_opens custody
 systemctl restart xogta-vault-unseal.service
 systemctl restart xogta-tok-hmacsvc.service
@@ -1023,14 +1034,7 @@ for probe in 9464:gateway 9465:vaultsvc 9466:tokenize; do
 	say "$name ready"
 done
 if [ -z "$primary_at" ]; then
-	# Which vault this is and what k_index was: written by now, and from here on
-	# for the services to read. They write down which versions of the keys they use, and
-	# none may say that one was retired: rotate and tok-keys do both of those, with a login
-	# that exists while they run (key-custody.sh, database_login).
-	local_db "$PG_PORT" tokenization "BEGIN;
-REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON custody_vault, index_key_check, key_version FROM tok_app;
-GRANT INSERT (kind, version, check_value, used), UPDATE (used) ON key_version TO tok_app;
-COMMIT" >/dev/null
+	custody_rights "$PG_PORT" keys || fail "the rights of tok_app in custody's database could not be set (above). Run this again"
 	pg_prewarm_all "$PG_PORT" tokenization
 fi
 if [ ! -e "$KMS_STATE" ]; then warn "k_index and the DEK are in this host's Vault, /var/lib/vault, and nowhere else. If they are lost, no token can be opened again. Copy that directory, and the unseal key estate.sh keeps, to where you keep such keys (docs/ESTATE.md, \"What each host generates for itself\")"; fi

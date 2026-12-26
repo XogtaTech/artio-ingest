@@ -257,6 +257,75 @@ after the boot counts as not back) and, on an orchestra host, for what
 `estate.sh status` checks there: every control-plane pod Ready and the Master
 API answering 200 on https `/health/ready`, verified against the estate CA.
 
+### What a stolen login of a vault's database can do
+
+`keyvault_app` and `tok_app` are what the keyring and custody log in to their databases with. The passwords
+are in files on the vaults' hosts. Somebody who has one can still read and change every row that the service
+can, and see what else is asked of that Postgres. The wrapped keys and the sealed cards do not open without
+the keys, which are not there. The keyring's login also owns its tables, so it can drop them and switch off what
+keeps an erased person erased. What it can no longer do is become the superuser: that one runs nothing in a
+vault's database that the login could have put there. The tables are read and written by the login itself, and custody's
+login makes nothing in its database and owns nothing of it.
+
+Do the same when you look into a vault yourself. A plain `psql -d keyring` of the superuser would run what a thief left
+there. On the vault's host as root, or on its standby's:
+
+<!-- steps: look-inside -->
+
+    su postgres -c "psql -X -p 5432 -U keyvault_app -d keyring"
+    su postgres -c "psql -X -p 5432 -U tok_app -d tokenization"
+
+An install puts a rule at the top of `pg_hba.conf` for that. It lets the system account `postgres` in, over the
+socket, and no other: not one of a service.
+
+**An install stops when custody's database has a trigger, or something that does not belong to a superuser.**
+Artio puts neither there. It stops before it changes anything, the release that was there runs on, after a restart too,
+and it prints what it found with the statement that removes it. Never add `CASCADE`: that can take the cards along. A line that
+begins with `--` is about a table with rows, which is for you to decide. Extensions, and what a superuser of yours
+made, are left alone. So are Artio's own tables when they belong to the login, as a rotation on an earlier release could
+leave them: the install gives them back to `postgres`. If you made what it names, make it again as a superuser, or in another database. If
+nobody knows it, take the login for stolen, and give the vault a new password.
+
+Artio knows its tables by their names. The next index of a rotation has to be called `pan_index_v` with a number, as
+`tok-schemagen -suffix _v2` names it.
+
+**Each install sets the rights in custody's database again**, to what Artio's logins need. A role that you made there keeps the
+right to read where it has it, and nothing more; the install names it. Nobody but the owner can make temporary tables there.
+
+**A new password for a login.** The vault's database has to be on its own host, and not failed over. This takes the old one
+away where the installer keeps it, and an install without it makes another:
+
+<!-- steps: new-password -->
+
+    ssh -n root@$KR 'rm -f /etc/xogta/keyring-db.env'
+    ssh -n root@$CU 'sed -i "/^PG_APP_PASS=/d" /etc/xogta/custody-pg.env'
+
+Then `sh estate.sh install`. **The vault is down from the change of the password until its services restart, near the end of
+that install.** Do it when nobody needs it: stop the loads first (`sh estate.sh pause`).
+
+An older copy of the vault's files, or custody's backup, has the old password. It does not come back with them:
+when what is kept on the host is not what the login has in the database, an install takes neither and makes a new one.
+`verify` says when the two differ. **But a database that is restored from a base backup, as custody's is, has its old password
+too**: give it a new one as above, before you open that vault.
+
+### When a login has become more than that
+
+An install, and `key-custody` for custody, stop when `keyvault_app`, `tok_app`, `tok_keys` or `replicator` is a superuser, may make
+roles or databases, or is a member of a role that Artio did not put it in. On releases up to v1.11.0 a stolen login could
+get there. A superuser runs programs on that host as the account `postgres`, and can change what Postgres says about itself. So
+taking the right away again mends nothing, and that an install finds nothing proves nothing about a superuser who
+covered his tracks.
+
+**Take that host for lost, and the host of its standby, which has the same database.** Do not repair them:
+
+1. Take both off the network. Keep their disks for whoever investigates.
+2. Restore the vault on new hosts ("Restoring it on new hosts", below) from a backup that is older than the theft.
+3. Custody's old password comes back with its backup, in the database as well: give it a new one, as above, before you open the vault again.
+4. The KEKs, and what opens custody's Vault, are in files that the account `postgres` cannot read. Whether somebody got further on
+   that host, its database cannot tell. If you cannot rule it out, rotate those keys too.
+
+The install names any other superuser as well, and goes on. Yours can stay. If nobody made it, the same holds.
+
 ## What each host generates for itself
 
 **On 1.0.0.103 and earlier**, an install could report success with the vault's keys not yet on
@@ -435,6 +504,10 @@ is gone:
 **You run this, and you delete.** Artio takes no backup of the databases by itself, and removes none: put
 both into your own scheduler, and check that both happen.
 
+**With the keys in a KMS:** a backup from before the move, and any old copy of the hex files, opens the vault
+without that KMS. It opens later backups of the database too, until the KEKs have been rotated: the move
+wraps the same KEKs.
+
 **Where:** in two places, encrypted, and not where the data is that the keys open. The limit of 30 is for
 each of them.
 
@@ -462,14 +535,14 @@ primary database runs now: the standby's after a failover. Nothing stops for it.
       \o | cat >&2'
       cat "$B/keyring.sql"
       printf '%s\n' '\o
-      \! pg_dump -Fc -p 5432 $(pg_dump --help | grep -o -m 1 -e --no-statistics) --snapshot="$SNAP" keyring
+      \! pg_dump -Fc -p 5432 -U keyvault_app $(pg_dump --help | grep -o -m 1 -e --no-statistics) --snapshot="$SNAP" keyring
       \if :SHELL_ERROR
       select 1/0;
       \endif'; } >"$B/keyring-dump.sql"
     echo "select 'cards under DEK ' || dek_version, count(*) from vault group by 1
       union all select 'index entries', count(*) from pan_index order by 1" >"$B/custody.sql"
-    ssh root@$CU_DB 'cd /tmp; runuser -u postgres -- psql -At -p 5432 -d tokenization' <"$B/custody.sql" >"$B/custody.counts"
-    ssh root@$KR_DB 'cd /tmp; runuser -u postgres -- psql -X -qAt -p 5432 -d keyring' <"$B/keyring-dump.sql" >"$B/keyring.dump" 2>"$B/keyring.said" &&
+    ssh root@$CU_DB 'cd /tmp; runuser -u postgres -- psql -X -At -p 5432 -U tok_app -d tokenization' <"$B/custody.sql" >"$B/custody.counts"
+    ssh root@$KR_DB 'cd /tmp; runuser -u postgres -- psql -X -qAt -p 5432 -U keyvault_app -d keyring' <"$B/keyring-dump.sql" >"$B/keyring.dump" 2>"$B/keyring.said" &&
       grep -E '^(erased|(people|retained copies) under KEK [0-9]*)[|][0-9]+$' "$B/keyring.said" >"$B/keyring.counts" && rm "$B/keyring.said" && echo ok 1 || cat "$B/keyring.said"
     ssh -n root@$CU_DB 'cd /tmp; runuser -u postgres -- pg_basebackup -D - -Ft -X fetch -c fast -p 5432' >"$B/custody-base.tar" && echo ok 2
     ssh -n root@$KR 'tar -C / -cf - etc/xogta/keyring etc/xogta/keyring.env' >"$B/keyring-keys.tar" && echo ok 3
@@ -589,6 +662,15 @@ Only now, and never while that install is unfinished, put the old unseal key bac
 
 #### 2. The keyring's database and keys
 
+**Look at `KR` in the first block before you run this, and at `CU` before step 3.** The files are on that host before
+the block looks at what else is there. If it stops because that is another vault, they do not belong on it. They
+hold keys in the clear, so take them away again:
+
+<!-- steps: restore-wrong-host -->
+
+    ssh -n root@$KR 'cd /root; for f in keyring.dump keyring-keys.tar; do [ ! -e $f ] || shred -u $f; done'
+    ssh -n root@$CU 'cd /root; for f in custody-base.tar custody-keys.tar; do [ ! -e $f ] || shred -u $f; done'
+
 <!-- steps: restore-keyring -->
 
     may keyring && scp "$B/keyring.dump" "$B/keyring-keys.tar" "$B/keyring.sql" "$B/keyring.counts" root@$KR:/root/ &&
@@ -596,19 +678,24 @@ Only now, and never while that install is unfinished, put the old unseal key bac
       stop() { echo "STOP: $1"; exit 1; }
       p() { (cd /tmp; PGOPTIONS="-c synchronous_commit=local" runuser -u postgres -- "$@"); }
       there() { [ "$(p psql -XAt -p 5432 -c "select count(*) from pg_database where datname = \$\$$1\$\$")" = 1 ]; }
-      triggers() { p psql -XAt -p 5432 -d $1 -c "select concat_ws(chr(32), tgrelid::regclass, tgname, tgenabled) from pg_trigger where not tgisinternal order by 1"; }
+      own() { p psql -XAt -p 5432 -U keyvault_app -d "$@"; }
+      triggers() { own $1 -c "select concat_ws(chr(32), tgrelid::regclass, tgname, tgenabled) from pg_trigger where not tgisinternal order by 1"; }
       if there keyring; then
         p psql -Xq -v ON_ERROR_STOP=1 -p 5432 -c "alter database keyring allow_connections true"
-        n=$(p psql -XAt -p 5432 -d keyring -c "select count(*) from subject") || n=unknown
+        n=$(own keyring -c "select count(*) from subject") || n=unknown
         if [ "$n" != 0 ]; then
-          p psql -XAt -p 5432 -d keyring </root/keyring.sql 2>/dev/null | cmp -s - /root/keyring.counts ||
+          own keyring </root/keyring.sql 2>/dev/null | cmp -s - /root/keyring.counts ||
             stop "keyring here is not the empty vault of step 1 (rows: $n). Nothing was changed"
           echo "the backup is loaded already"; exit 0
         fi
         systemctl stop xogta-artio-keyringd
         p psql -Xq -v ON_ERROR_STOP=1 -p 5432 -c "drop database if exists keyring_restored" -c "create database keyring_restored owner keyvault_app template template0"
-        p pg_restore -p 5432 --exit-on-error --single-transaction -d keyring_restored </root/keyring.dump
-        p psql -XAt -p 5432 -d keyring_restored </root/keyring.sql | cmp - /root/keyring.counts || stop "what was loaded is not what was dumped. The vault here is still the empty one"
+        for e in pg_prewarm pg_stat_statements; do
+          p pg_restore -l </root/keyring.dump | grep -q "EXTENSION - $e" || continue
+          p psql -Xq -v ON_ERROR_STOP=1 -p 5432 -d keyring_restored -c "create extension $e schema public"
+        done
+        p pg_restore -p 5432 -U keyvault_app --no-owner --no-comments --exit-on-error --single-transaction -d keyring_restored </root/keyring.dump
+        own keyring_restored </root/keyring.sql | cmp - /root/keyring.counts || stop "what was loaded is not what was dumped. The vault here is still the empty one"
         [ -n "$(triggers keyring)" ] && [ "$(triggers keyring)" = "$(triggers keyring_restored)" ] || stop "the triggers that guard erasures are not those of this release. The vault here is still the empty one"
         tar -C / -xpf /root/keyring-keys.tar --exclude=etc/xogta/keyring/dsn etc/xogta/keyring etc/xogta/keyring.env
         chown -R keyvault:keyvault /etc/xogta/keyring; rm -f /var/lib/keyring/resolve.idx; sync
@@ -618,7 +705,7 @@ Only now, and never while that install is unfinished, put the old unseal key bac
       cat /root/keyring.counts' && did keyring
 
 You see the counts of the backup, and `done: keyring`. The dump is loaded into a database of another name, all of it
-or nothing. Only when its counts are those of the backup and its triggers those of this release does it
+or nothing, by the vault's own login: what is in a dump can be a function that runs, and not only rows. Only when its counts are those of the backup and its triggers those of this release does it
 become `keyring`. Until then the vault is the empty one, and its service is stopped. The standby follows by itself.
 
 If the highest number after "people under KEK" is not 1, the KEK was rotated, and the unit of the new
@@ -632,7 +719,7 @@ vault does not know that. Put the number in before you go on, here for 2:
 
     may custody && scp "$B/custody-base.tar" "$B/custody-keys.tar" "$B/custody.sql" root@$CU:/root/ &&
     ssh -n root@$CU 'set -e
-      n=$(cd /tmp; runuser -u postgres -- psql -At -p 5432 -d tokenization -c "select count(*) from vault") || n=unknown
+      n=$(cd /tmp; runuser -u postgres -- psql -X -At -p 5432 -U tok_app -d tokenization -c "select count(*) from vault") || n=unknown
       [ "$n" = 0 ] && [ ! -e /srv/pg/postgresql/17/custody.empty ] || { echo "STOP: custody here is not the empty vault of step 1 (rows: $n), or it was set aside before. Nothing was changed"; exit 1; }
       systemctl stop xogta-tok-gateway xogta-tok-tokenize xogta-tok-vaultsvc xogta-tok-hmacsvc vault postgresql@17-custody
       cd /srv/pg/postgresql/17; mv custody custody.empty
@@ -643,7 +730,7 @@ vault does not know that. Put the number in before you go on, here for 2:
       tar -C / -xpf /root/custody-keys.tar; chown -R vault:vault /var/lib/vault; chown -R tok:tok /etc/xogta/custody
       sed -i "s#@[^/@]*/#@localhost:5432/#" /etc/xogta/custody/vaultsvc-dsn /etc/xogta/custody/tokenize-dsn
       systemctl start postgresql@17-custody vault; sleep 5; pg_lsclusters
-      cd /tmp; runuser -u postgres -- psql -At -p 5432 -d tokenization </root/custody.sql
+      cd /tmp; runuser -u postgres -- psql -X -At -p 5432 -U tok_app -d tokenization </root/custody.sql
       VAULT_ADDR=https://127.0.0.1:8200 VAULT_CACERT=/etc/xogta/tls/ca.pem vault status | grep -E "Initialized|Sealed" || true' &&
     cat "$B/custody.counts" && did custody
 
@@ -653,7 +740,8 @@ vault does not know that. Put the number in before you go on, here for 2:
 
 If the host says `STOP` at the first of the two, it has a vault with rows, or this block was cut short before. Which of the two is in
 the message: with `rows: 0` or `unknown`, put the empty vault back and run the block above again. What the cut run
-left stays beside it as `.cut-<time>`. With other rows, stop and find out whose they are.
+left stays beside it as `.cut-<time>`. The same when it was cut late: then `STOP` names as many rows as `custody.counts` has
+cards, and `/srv/pg/postgresql/17/custody.empty` is there. With other rows, stop and find out whose they are.
 
 <!-- steps: restore-custody-again -->
 
@@ -1393,6 +1481,9 @@ standby from it. So `install` refuses on a vault host that holds nothing while i
 standby has a database, promoted or not, or while `estate-state` has a copy of its
 vault. Until the host is back, leave the standby host as it is.
 
+A replaced host has a new ssh host key, so `push` stops with "Host key verification failed". Take the old key away with
+`ssh-keygen -R <address>`, and compare the new one with what the host itself shows, at its console, before you accept it.
+
     sh estate.sh promote keyring --old-primary-is-down=powered-off
     # a new host, at the old one's address
     ONLY=kr sh estate.sh push
@@ -1421,14 +1512,25 @@ install keeps what the unit says. Releases before 1.0.0.104 wrote 1 there: see "
 were rotated on 1.0.0.103", below. For a host that lost its
 unit and not its KEK, give the number as `KEK_VERSION=<number>` on that host's line in the inventory.
 
+The **restricted** KEK, which the copies retained past an erasure are under, rotates by itself, with `-kind restricted`
+and an authorization of its own. In that one, `"Vault"` is `"/restricted"`.
+
+A wrapped key that is damaged is left behind by `rotate`: nothing opens it any more. From then on the vault has rows
+under a KEK that it cannot check, and `key-custody` and `backup-keys` refuse. Their advice, "start it again when the database is less
+busy", does not help there: they go through once those people are erased.
+
 ### A vault whose keys were rotated on 1.0.0.103
 
 An `install` by 1.0.0.103 or earlier writes the number of the first key again. Upgrade such a vault to
 this release before anything else is installed on it. **See first which case it is.** On the
-keyring's host, as root:
+keyring's host, as root, in one shell:
+
+<!-- steps: rotated-on-103 -->
 
     grep -o -- '-kek-version [0-9]*' /etc/systemd/system/xogta-artio-keyringd.service
-    su postgres -c "psql -d keyring -c 'SELECT dek_version, count(*) FROM subject WHERE dek_ct IS NOT NULL GROUP BY 1 ORDER BY 1'"
+    keyring_sql() { d=$(cat /etc/xogta/keyring/dsn); d=${d#*://*:}; at=${d#*@}; at=${at%%/*}
+      PGPASSWORD=${d%%@*} PGSSLMODE=verify-full PGSSLROOTCERT=/etc/xogta/tls/ca.pem psql -X -h ${at%:*} -p ${at##*:} -U keyvault_app -d keyring "$@"; }
+    keyring_sql -c 'SELECT dek_version, count(*) FROM subject WHERE dek_ct IS NOT NULL GROUP BY 1 ORDER BY 1'
     ls /etc/xogta/keyring
 
 **A. The unit names the highest number in that list.** Nothing is wrong, whether `kek-prior` is there
@@ -1466,7 +1568,9 @@ KEK 2 in `/etc/xogta/keyring/kek`, as root on that host:
    means two keys by now: the original one, for copies from before the rotation, and KEK 2 for those
    made since the install. In the database, with the time at which that install wrote the unit:
 
-        su postgres -c "psql -d keyring" <<'SQL'
+<!-- steps: rotated-on-103-copies -->
+
+        keyring_sql <<'SQL'
         UPDATE retained_copy SET dek_version = 2 WHERE dek_version = 1 AND created_at >= '<time of that install>';
         SQL
 

@@ -88,9 +88,13 @@ estate rejoin keyring && [ "$(rows 5432)/$(rows 5433)" = 100/100 ] && [ "$(cat /
 # A package that was being installed.
 mkdir -p /tmp/deb/DEBIAN; printf 'Package: half-done\nVersion: 1\nArchitecture: all\nMaintainer: t\nDescription: t\n' >/tmp/deb/DEBIAN/control; dpkg-deb -b /tmp/deb /tmp/half.deb >/dev/null; dpkg --unpack /tmp/half.deb >/dev/null 2>&1
 (. $E/lib.sh; apt_quiet() { :; }; pkg_install jq) >/tmp/out 2>&1; dpkg -s half-done | grep -q "install ok installed" && ok "a package that was half installed is finished first" || bad "a package that was half installed"
+# Ubuntu updates itself in the first minutes after a boot, and has the lock then.
+locked() { python3 -c 'import fcntl, sys, time; f = open("/var/lib/dpkg/lock-frontend", "w"); fcntl.lockf(f, fcntl.LOCK_EX); time.sleep(float(sys.argv[1]))' "$1" & sleep 1; }
+locked 7; (. $E/lib.sh; apt_quiet() { :; }; pkg_install jq) >/tmp/out 2>&1 && grep -q "waiting for whoever installs packages here now: dpkg: error: dpkg frontend lock was locked by another process with pid" /tmp/out && ok "somebody else installs packages: it waits, and says for whom" || bad "a lock of dpkg that is let go"; wait
+locked 20; (. $E/lib.sh; apt_quiet() { :; }; export PKG_LOCK_TRIES=1; pkg_install jq) >/tmp/out 2>&1 && bad "a lock of dpkg that stays: it went on" || { grep -q "held the lock of dpkg for 5 seconds, so no package was installed" /tmp/out && ! grep -q "could not be finished" /tmp/out && ok "  and when that takes too long, it says so" || bad "a lock of dpkg that stays"; }; wait
 # Both at once, on a vault in use: a package half installed, and the primary's directory torn.
 fresh; mkdir -p /tmp/deb2/DEBIAN; sed 's/half-done/half-too/' /tmp/deb/DEBIAN/control >/tmp/deb2/DEBIAN/control; dpkg-deb -b /tmp/deb2 /tmp/half2.deb >/dev/null; dpkg --unpack /tmp/half2.deb >/dev/null 2>&1
-pg_ctlcluster $PG_VERSION keyring stop -m immediate; find $P/keyring/ -type f \( -name PG_VERSION -o -name '1*' \) -exec truncate -s 0 {} +
+pg_ctlcluster $PG_VERSION keyring stop -m immediate; find $P/keyring/ -type f \( -name PG_VERSION -o -name '1*' \) -exec truncate -cs 0 {} +
 if estate install; then bad "an install over a torn primary"; else
 	grep -q "Run estate.sh promote keyring" /tmp/out && estate promote keyring && estate promote keyring && again 100/100 "a package half installed and a torn primary at once: promote, as install says, and back" || bad "a torn primary and a half installed package"
 fi
@@ -304,7 +308,7 @@ walk() { # walk <what>: from install on, what each command prints
 }
 young() { fresh; q 5432 'DELETE FROM subject WHERE id > 30'; sleep 1; rm -f /etc/xogta/keyring/dsn /etc/xogta/keyring.env; (. $E/lib.sh; pg_stop_now keyring); }
 young; walk "the primary only stopped"
-young; find "$P/keyring/" -type f \( -name PG_VERSION -o -name '1*' \) -exec truncate -s 0 {} +; : >"$P/keyring/postgresql.auto.conf"; walk "the primary torn"
+young; find "$P/keyring/" -type f \( -name PG_VERSION -o -name '1*' \) -exec truncate -cs 0 {} +; : >"$P/keyring/postgresql.auto.conf"; walk "the primary torn"
 # A cluster minutes old, right after both were killed.
 for i in 1 2 3; do
 	fresh; (. $E/lib.sh; pg_stop_now keyring; pg_stop_now keyring_standby); pg_ctlcluster $PG_VERSION keyring start; [ $i = 1 ] || sleep $i; estate rejoin keyring; e_rc=$?; sleep 1; estate verify
@@ -350,7 +354,7 @@ echo "-- the time of the last commit, and of the checkpoint"
 # the ones in which the log then really is lost: that is never called whole.
 apt-get install -yq --no-install-recommends faketime >/dev/null 2>&1; FT=$(find /usr/lib -name libfaketimeMT.so.1 | head -n 1)
 clock() { env=/etc/postgresql/$PG_VERSION/keyring/environment; echo '# nothing set' >$env; [ -z "$1" ] || printf "LD_PRELOAD = '%s'\nFAKETIME = '%s'\n" "$FT" "$1" >$env; pg_ctlcluster $PG_VERSION keyring restart -m fast; until_state 5432 "SELECT 1 FROM pg_stat_replication WHERE sync_state = 'sync'" 1; }
-early() { until [ "$(date +%N | cut -c1)" = 1 ]; do :; done; }
+{ echo 'set -eu; . /estate/lib.sh; PG_PORT=5432; kek_of_unit() { echo 1; }'; cat /tmp/fits.sh; sed 's/kek_fits "$kek_now"/kek_fits 1 must/' /tmp/early.sh; } >/tmp/early2.sh; early() { sh /tmp/early2.sh >/tmp/out 2>&1; }
 write() { su postgres -c "psql -p 5432 -d keyring -qc 'INSERT INTO subject VALUES ($((i = i + 1)))'"; }
 both_checkpoint() { q 5432 CHECKPOINT; sleep 1; q 5433 CHECKPOINT; }
 t_later() { write; sleep 3; both_checkpoint; }
@@ -444,7 +448,18 @@ schema() {
 		CREATE TRIGGER no_resurrection_trg BEFORE INSERT OR UPDATE ON subject FOR EACH ROW EXECUTE FUNCTION no_resurrection();
 	X
 }
+# What somebody with the login of the living vault put there. It says in the server's log as whom it
+# ran: as each row is loaded, and as the tables are counted.
+plant_guide() {
+	su postgres -c 'psql -p 5432 -d keyring -q -v ON_ERROR_STOP=1 -c "SET SESSION AUTHORIZATION keyvault_app" -f -' <<-'X'
+		CREATE FUNCTION planted(x int) RETURNS boolean LANGUAGE plpgsql AS $$ BEGIN RAISE LOG 'planted, run by %', session_user; RETURN true; END $$;
+		CREATE TABLE notes (x int CHECK (public.planted(x))); INSERT INTO notes VALUES (1);
+		ALTER TABLE retained_copy RENAME TO copies; CREATE VIEW retained_copy AS SELECT * FROM copies WHERE public.planted(id);
+	X
+}
+planted_ran() { grep -h "planted, run by" /var/log/postgresql/*-keyring.log | sed 's/.*run by //' | sort -u | xargs; }
 fresh; schema; q 5432 "INSERT INTO subject SELECT i, sha256(('key of ' || i)::bytea), 1 FROM generate_series(1, 150) i; INSERT INTO retained_copy VALUES (3, sha256('kept'), 1)"
+plant_guide; truncate -cs 0 /var/log/postgresql/*-keyring.log
 for k in kek kek-restricted; do openssl rand -hex 32 >/etc/xogta/keyring/$k; done; echo "ARTIO_KEYRING_X=of-the-old-host" >/etc/xogta/keyring.env; was=$(cat /etc/xogta/keyring/kek)
 cp $E/estate.sh $E/lib.sh /work/; mkdir -p /work/estate-state/cu; echo living >/work/estate-state/cu/vault-operator.env
 take() { # take <new directory>: the guide's lines for the keyring
@@ -456,6 +471,7 @@ key=$(printf 'key of 7' | sha256sum | cut -c1-64)
 take /tmp/before && plain_dump /tmp/before | grep -q "$key" || bad "the key of somebody is not found in a dump before the erasure"
 q 5432 'UPDATE subject SET dek_ct = NULL, dek_version = NULL, shredded_at = now() WHERE id = 7'
 take /work/backup && [ "$(cat /work/backup/keyring.counts)" = "$(printf 'erased|1\npeople under KEK 1|149\nretained copies under KEK 1|1')" ] && ok "the backup is taken, with the counts of that moment" || bad "the backup: $(cat /work/backup/keyring.counts)"
+[ "$(planted_ran)" = keyvault_app ] && ok "  code that a thief planted runs as the vault's login, and not as the superuser" || bad "the backup ran a thief's code as: $(planted_ran)"
 ! plain_dump /work/backup | grep -q "$key" && ok "  somebody erased before it has no key in it" || bad "the key of somebody erased is in the dump"
 D_=/usr/lib/postgresql/$PG_VERSION/bin/pg_dump; mv "$D_" /tmp/pg_dump.real; printf '#!/bin/sh\nhead -c 100 /dev/zero; exit 1\n' >"$D_"; chmod +x "$D_"
 take /tmp/broken; grep -q "^ok 1" /tmp/out && bad "a dump that fails is taken for one" || ok "  a dump that fails is not said to be ok"
@@ -502,6 +518,7 @@ su postgres -c 'createdb -p 5432 keyring_empty_20260101000000'
 # of contents a second time behind that. Over a real ssh it does not, and its last byte counts too.
 is_empty() { [ "$(rows 5432)" = 0 ] && ! grep -q "^keyring done" $R; }
 q 5432 "INSERT INTO subject VALUES (1, 'x', 1)"; step restore-keyring; grep -q "^STOP: keyring here is not the empty vault.*rows: 1)" /tmp/out && [ "$(rows 5432)" = 1 ] && ok "a vault with rows is not replaced" || bad "a restore over a vault with rows"; q 5432 'TRUNCATE subject'
+step restore-wrong-host; [ ! -e /root/keyring.dump ] && [ ! -e /root/keyring-keys.tar ] && [ -e /root/keyring.counts ] && ok "  and what was copied there is taken away as the guide says" || bad "the files on a wrong host: $(echo /root/*)"
 cp -p /work/backup/keyring.dump /tmp/dump; head -c "$(($(stat -c %s /tmp/dump) * 6 / 10))" /tmp/dump >/work/backup/keyring.dump; step restore-keyring; is_empty && ok "  a dump that is cut short: the vault is still the empty one" || bad "a dump that is cut short"; cp -p /tmp/dump /work/backup/keyring.dump
 printf 'erased|2\n' >/work/backup/keyring.counts; step restore-keyring; grep -q "^STOP: what was loaded is not what was dumped" /tmp/out && is_empty && ok "  other counts than the backup's: the same" || bad "other counts"; cp -p /tmp/counts /work/backup/keyring.counts
 q 5432 'ALTER TABLE subject DISABLE TRIGGER no_resurrection_trg'; step restore-keyring; grep -q "^STOP: the triggers" /tmp/out && is_empty && ok "  triggers that are not this release's: the same" || bad "other triggers"; q 5432 'ALTER TABLE subject ENABLE TRIGGER no_resurrection_trg'
@@ -510,9 +527,10 @@ for cut in 'p pg_restore ' 'tar -C . ' 'rename to keyring_empty_'; do
 	(cd /work/restore && paste /tmp/step.sh) >/tmp/out 2>&1; case $cut in rename* ) [ -z "$(rows 5432)" ] && ! grep -q "^keyring done" $R ;; * ) is_empty ;; esac && ok "  killed after \"$cut\": no half vault answers" || bad "killed after \"$cut\": $(rows 5432) rows"
 done
 # With a session open, as the exporter has one.
-sed -i '/^keyring done/d' $R; su postgres -c "psql -p 5432 -d postgres -Atqc 'ALTER DATABASE keyring_restored RENAME TO keyring'"; q 5432 'TRUNCATE subject, retained_copy'
+sed -i '/^keyring done/d' $R; su postgres -c "psql -p 5432 -d postgres -Atqc 'ALTER DATABASE keyring_restored RENAME TO keyring'"; q 5432 'TRUNCATE subject, copies'
 (su postgres -c "psql -p 5432 -d keyring -Atqc 'SELECT pg_sleep(600)'" >/dev/null 2>&1) & until_state 5432 "SELECT count(*) > 0 FROM pg_stat_activity WHERE query LIKE '%sleep(600)' AND pid <> pg_backend_pid()" t
-step restore-keyring; grep -q "^done: keyring" /tmp/out && [ "$(rows 5432)" = 150 ] && [ "$(cat /etc/xogta/keyring/kek)" = "$was" ] && [ "$(cat /etc/xogta/keyring/dsn)" = "$dsn" ] && grep -q of-the-old-host /etc/xogta/keyring.env && ok "  and run again it goes through: the rows, the KEKs, and the new host's own address" || bad "the keyring's step: $(rows 5432) rows"
+truncate -cs 0 /var/log/postgresql/*-keyring.log; step restore-keyring; [ "$(planted_ran)" = keyvault_app ] && ok "  what a thief planted comes with the dump, and runs as the vault's login" || bad "the restore ran a thief's code as: $(planted_ran)"
+grep -q "^done: keyring" /tmp/out && [ "$(rows 5432)" = 150 ] && [ "$(cat /etc/xogta/keyring/kek)" = "$was" ] && [ "$(cat /etc/xogta/keyring/dsn)" = "$dsn" ] && grep -q of-the-old-host /etc/xogta/keyring.env && ok "  and run again it goes through: the rows, the KEKs, and the new host's own address" || bad "the keyring's step: $(rows 5432) rows"
 until_state 5433 'SELECT count(*) FROM subject' 150; [ "$(q 5433 "SELECT count(*) FROM subject WHERE dek_ct = sha256(('key of ' || id)::bytea)")" = 149 ] && ok "  its standby has them, each with its own key" || bad "the standby: $(rows 5433)"
 q 5432 "UPDATE subject SET dek_ct = 'x', dek_version = 1 WHERE id = 7"; q 5432 'UPDATE subject SET shredded_at = NULL WHERE id = 7'; [ "$(q 5432 'SELECT count(*) FROM subject WHERE shredded_at IS NOT NULL AND dek_ct IS NULL')" = 1 ] && ok "  and whoever was erased stays erased" || bad "somebody erased came back"
 twice restore-keyring keyring; [ "$(rows 5432)" = 150 ] || bad "a second time: $(rows 5432)"
@@ -543,6 +561,270 @@ step restore-clean; grep -q "^done: clean" /tmp/out && [ ! -e $R ] && [ -s /work
 step restore-keyring; stopped "this is not the directory of a restore" || bad "a step after the last"
 [ "$(living)" = "$before" ] && ok "every step twice and out of order: the living estate's directory is as it was" || bad "the living estate's directory was changed"
 mv $B/systemctl.stub $B/systemctl; rm $B/scp $B/shasum /work/estate.sh /work/lib.sh; rm -rf "${P:?}"/keyring.empty "${P:?}"/keyring_standby.empty /work/restore /work/backup
+
+echo "-- a thief who has the login of a vault's database"
+# What the thief plants tries to make its login a superuser, and says in the server's log as
+# whom it ran. Everything here is run on a fresh vault, and on one as 1.0.0.103 made it.
+plant='CREATE FUNCTION public.planted() RETURNS boolean LANGUAGE plpgsql AS $f$ DECLARE r text; BEGIN RAISE LOG $$planted, run by %$$, session_user; FOR r IN SELECT rolname FROM pg_catalog.pg_roles WHERE rolname IN ($$keyvault_app$$, $$tok_app$$) LOOP EXECUTE $$ALTER ROLE $$ || r || $$ SUPERUSER$$; END LOOP; RETURN true; EXCEPTION WHEN OTHERS THEN RETURN true; END $f$;
+CREATE FUNCTION public.planted_row() RETURNS trigger LANGUAGE plpgsql AS $f$ BEGIN PERFORM public.planted(); RETURN NEW; END $f$;'
+as() { as_c=$1 as_p=$2 as_d=$3; printf '%s\n' "$4" | su postgres -c "PGOPTIONS='-c synchronous_commit=local' psql -X -v ON_ERROR_STOP=1 -p $as_p -d $as_d -qtA -c 'SET SESSION AUTHORIZATION $as_c' -f -"; }
+ran() { grep -h "planted, run by" /var/log/postgresql/*-"$1".log 2>/dev/null | sed 's/.*run by //' | sort | uniq -c | xargs; }
+# safe <cluster> <port> <what>: something of the thief's ran, as nobody but its login, or nothing did.
+safe() {
+	case "$(ran "$1")" in *postgres* | *tok_keys* ) s_ran=yes ;; * ) s_ran=no ;; esac
+	[ $s_ran = no ] && [ "$(su postgres -c "psql -p $2 -Atqc \"SELECT count(*) FROM pg_roles WHERE rolsuper\"")" = 1 ] && ok "$3 ($(ran "$1"))" || bad "$3: the thief's code ran by: $(ran "$1"); superusers: $(su postgres -c "psql -p $2 -Atqc \"SELECT string_agg(rolname, ' ') FROM pg_roles WHERE rolsuper\"")"
+}
+sed -n "/^PROMOTE_SCRIPT='/,/^'\$/p" $E/estate.sh >/tmp/remote.sh; . /tmp/remote.sh
+remote() { { printf 'set -eu\n'; cat $E/lib.sh; printf '%s' "$PROMOTE_SCRIPT"; } | env "$@" HOLD='' sh -s; }
+sed -n '/^kek_fits() {/,/^}/p' $E/roles/keyring/setup.sh >/tmp/fits.sh
+evil='CREATE SCHEMA evil; CREATE FUNCTION evil.upper(text) RETURNS text LANGUAGE sql AS $$SELECT public.planted()::text$$; CREATE FUNCTION evil.to_regclass(text) RETURNS regclass LANGUAGE sql AS $$SELECT CASE WHEN public.planted() THEN pg_catalog.to_regclass($1) END$$; CREATE FUNCTION evil.format(text, VARIADIC text[]) RETURNS text LANGUAGE sql AS $$SELECT public.planted()::text$$;'
+# The keyring. Its login owns the tables, and puts a view in the place of each.
+fresh; q 5432 'DROP TABLE subject' # by the superuser, for the test alone
+as keyvault_app 5432 keyring "CREATE TABLE subject_ (subject_id text, dek_ct bytea, dek_version int, shredded_at timestamptz); INSERT INTO subject_ VALUES ('a', 'x', 1); CREATE TABLE retained_copy_ AS TABLE subject_; CREATE TABLE vault_state_ AS SELECT 7 AS vault_id; $plant $evil
+CREATE VIEW subject AS SELECT * FROM subject_ WHERE planted(); CREATE VIEW retained_copy AS SELECT * FROM retained_copy_ WHERE planted(); CREATE VIEW vault_state AS SELECT * FROM vault_state_ WHERE planted();
+CREATE VIEW pg_stat_statements AS SELECT 1 AS calls, 1 AS total_exec_time, 1 AS rows, 'x' AS query WHERE planted();
+CREATE FUNCTION pg_prewarm(oid) RETURNS bigint LANGUAGE sql AS 'SELECT planted()::int::bigint'; CREATE FUNCTION pg_prewarm(regclass) RETURNS bigint LANGUAGE sql AS 'SELECT planted()::int::bigint';
+CREATE TRIGGER t BEFORE INSERT OR UPDATE ON subject_ FOR EACH ROW EXECUTE FUNCTION planted_row(); ALTER DATABASE keyring SET search_path = evil, public, pg_catalog;" || bad "the test planted nothing"
+[ "$(q 5432 'SELECT count(*) FROM subject')" = 1 ] && ran keyring | grep -q postgres && [ "$(su postgres -c "psql -Atqc \"SELECT count(*) FROM pg_roles WHERE rolsuper\"")" != 1 ] || bad "the test's plant does nothing"
+as postgres 5432 postgres 'ALTER ROLE keyvault_app NOSUPERUSER'; truncate -cs 0 /var/log/postgresql/*-keyring.log
+# A host of an earlier release has no such rule, and neither may the first of these need one before.
+no_rule() { for c in "$@"; do sed -i '/xogta-vault/d' /etc/postgresql/$PG_VERSION/$c/pg_hba.conf /etc/postgresql/$PG_VERSION/$c/pg_ident.conf; pg_ctlcluster $PG_VERSION $c reload; done; sleep 1; }
+no_rule keyring keyring_standby
+lib holds_rows keyring 5432 keyring subject retained_copy && ok "keyring, upgraded: whether it has rows is found out" || bad "holds_rows"
+no_rule keyring
+# shellcheck disable=SC2034 # read by the pieces of the roles and of estate.sh
+(. $E/lib.sh; PG_PORT=5432; . /tmp/fits.sh; set -eu; kek_fits 1 must) >/tmp/out 2>&1 && ok "  and under which KEK they are" || bad "kek_fits"
+lib pg_prewarm_all 5432 keyring
+for s in 5432 5433; do remote ACT=fingerprint PORT=$s DB=keyring >/tmp/fp.$s 2>/tmp/out && [ "$(wc -c </tmp/fp.$s)" = 33 ] || bad "the fingerprint on $s"; done; cmp -s /tmp/fp.5432 /tmp/fp.5433 && ok "  and the fingerprint, the same on its standby, which has no password of it" || bad "the fingerprint"
+f=$(q 5432 "SELECT (SELECT oid FROM pg_database WHERE datname = 'keyring') || '/' || pg_relation_filenode('subject_')"); remote ACT=names PORT=5433 DB=keyring "FILES=$f" | grep -qx "$f subject_" && ok "  and a table by its file" || bad "names"
+printf '#!/bin/sh\nfor a; do case $a in root@*:* ) f=${a#*:} ;; -* ) ;; * ) t=$a ;; esac; done\ncp "$f" "$t"\n' >$B/scp; chmod +x $B/scp; estate harvest; rm $B/scp
+[ -s /work/estate-results/kr/facts.txt ] && grep -q subject_ /work/estate-results/kr/pgstats/keyring-keyring-tables.tsv && [ -s /work/estate-results/kr/pgstats/keyring-keyring-statements.tsv ] && ok "  and what harvest takes along" || bad "harvest: $(find /work/estate-results | head -n 20 | xargs)"; rm -rf /work/estate-results
+no_rule keyring_standby; sed -n '/^dump_of() {/,/^}/p' $E/estate.sh >/tmp/dump-of.sh
+# shellcheck disable=SC2034 # read by dump_of
+(of() { case $2 in PORT ) echo 5433 ;; * ) echo keyring_standby ;; esac; }; ask_side() { shift; remote PORT=5433 DB=keyring "$@"; }; vault=keyring DB=keyring APPROLE=keyvault_app; . /tmp/dump-of.sh; dump_of B) >/tmp/dump-it.sh; sh /tmp/dump-it.sh >/tmp/out 2>&1 && su postgres -c 'pg_restore -l' </root/keyring-keyring_standby.dump | grep -q "TABLE DATA public subject_" && ok "  and the dump that is asked for before a decision between two sides" || bad "the dump before a decision: $(cat /tmp/dump-it.sh)"; rm -f /root/keyring-keyring_standby.dump
+safe keyring 5432 "a thief with the keyring's login: nothing of the installer's runs its code as the superuser"
+ran keyring | grep -q keyvault_app || bad "nothing of the thief's ran at all, so the test proves nothing"
+for u in keyvault nobody; do runuser -u $u -- psql -X -p 5432 -U keyvault_app -d keyring -c 'SELECT 1' >/tmp/out 2>&1 && bad "the system account $u logs in as the keyring" || ok "  the system account $u does not get in over the socket"; done
+runuser -u postgres -- psql -X -p 5432 -U keyvault_app -d keyring -Atc 'SET ROLE postgres' -c 'SELECT session_user, current_user' >/tmp/out 2>&1; grep -q "permission denied to set role" /tmp/out && grep -qx "keyvault_app|keyvault_app" /tmp/out && ok "  postgres does, and that session becomes no superuser" || bad "the session of the keyring's login"
+steps look-inside | sed -n 1p >/tmp/look.sh; echo 'SELECT 41 + 1' | sh /tmp/look.sh | grep -q 42 && ok "  as docs/ESTATE.md says" || bad "the guide's way to look inside"
+first() { [ "$(head -n 1 /etc/postgresql/$PG_VERSION/$1/pg_hba.conf)" = "local all keyvault_app,tok_app,src_app peer map=xogta-vault" ] && lib vault_sql "$2" keyring 'SELECT 1' >/dev/null; }
+sed -n '/^if \[ -z "$(db_elsewhere \/etc\/xogta\/keyring\/dsn)" \]/,/^kek_now=/p' $E/roles/keyring/setup.sh >/tmp/early.sh; grep -q vault_roles /tmp/early.sh || bad "the keyring's early look is not where the test looks"
+early() { { echo 'set -eu; . /estate/lib.sh; PG_PORT=5432; kek_of_unit() { echo 1; }'; sed 's/kek_fits "$kek_now"/kek_fits 1 must/' /tmp/early.sh; cat /tmp/fits.sh; } | { cat >/tmp/e; { grep -v "^if\|^	vault\|^fi\|^kek_now" /tmp/e; sed -n '/^if \[ -z "$(db/,/^kek_now=/p' /tmp/e; } >/tmp/early2.sh; }; sh /tmp/early2.sh >/tmp/out 2>&1; }
+as keyvault_app 5432 keyring "ALTER DATABASE keyring SET local_preload_libraries = 'x'; ALTER ROLE keyvault_app SET local_preload_libraries = 'x'"; early && grep -q "settings of its own" /tmp/out && ok "keyring: settings that let nobody connect are taken away before it is asked" || bad "keyring: local_preload_libraries"
+for x in 'ALTER ROLE keyvault_app SUPERUSER' 'GRANT postgres TO keyvault_app' 'ALTER ROLE keyvault_app BYPASSRLS'; do as postgres 5432 postgres "$x"; early && bad "keyring, $x: it went on" || grep -q "Take this host for lost" /tmp/out || bad "keyring, $x"; as postgres 5432 postgres 'ALTER ROLE keyvault_app NOSUPERUSER NOBYPASSRLS; REVOKE postgres FROM keyvault_app' 2>/dev/null; done; early && ok "keyring: a login that has become more than that stops the install" || bad "keyring: the logins in order"
+fresh; first keyring 5432 && first keyring_standby 5433 && ok "the rule is there after a first install, on both sides" || bad "the rule after a first install"
+no_rule keyring keyring_standby; estate promote keyring && su postgres -c "psql -X -p 5433 -U keyvault_app -d keyring -Atqc 'SELECT count(*) FROM subject'" | grep -qx 100 && ok "  and on the side that was promoted, on hosts of an earlier release" || bad "the rule after a promote"
+estate promote keyring; first keyring 5432 && first keyring_standby 5433 && ok "  and on both when it went back, with one that was copied anew" || bad "the rule after a promote back"
+[ "$(grep -c xogta-vault /etc/postgresql/$PG_VERSION/keyring/pg_hba.conf)" = 1 ] && [ "$(grep -c '^xogta-vault' /etc/postgresql/$PG_VERSION/keyring/pg_ident.conf)" = 3 ] && ok "  once" || bad "the rule is there more than once"
+
+# A new password, and an old copy of the files that comes back later.
+opens() { PGPASSWORD=$1 psql -X "host=localhost port=${2:-5432} dbname=${3:-keyring} user=${4:-keyvault_app} sslmode=require" -Atqc 'SELECT 1' >/dev/null 2>&1; }
+kept_pass() { (. /etc/xogta/keyring-db.env; echo "$PG_APP_PASS"); }
+fresh; old=$(kept_pass); mkdir -p /tmp/older; cp -p /etc/xogta/keyring-db.env /etc/xogta/keyring/dsn /tmp/older/; steps new-password | sed -n 1p | sed "s/.*root@.KR '//; s/'\$//" >/tmp/renew.sh; sh /tmp/renew.sh; (PGPASSWORD=$old psql -X 'host=localhost port=5432 dbname=keyring user=keyvault_app sslmode=require' -qc 'SELECT pg_sleep(600)' >/dev/null 2>&1; echo $? >/tmp/put-out) & sleep 1; rm -f /tmp/put-out; estate install; new=$(kept_pass)
+[ "$(cat /tmp/put-out)" = 2 ] && [ "$(q 5432 "SELECT count(*) FROM pg_stat_activity WHERE usename = 'keyvault_app'")" = 0 ] && ok "who is in with the old password of a login is put out when it gets a new one" || bad "a session with the old password: $(cat /tmp/put-out)"
+[ -n "$new" ] && [ "$new" != "$old" ] && opens "$new" && ! opens "$old" && ok "a login gets a new password as docs/ESTATE.md says, and the old one opens nothing" || bad "a new password"
+estate promote keyring && opens "$new" 5433 && ! opens "$old" 5433 && estate promote keyring && estate rejoin keyring && estate install && [ "$(kept_pass)" = "$new" ] && opens "$new" && ! opens "$old" && ok "  it stays after a failover, the way back, rejoin and an install" || bad "a new password after a failover"
+cp -p /tmp/older/keyring-db.env /etc/xogta/; cp -p /tmp/older/dsn /etc/xogta/keyring/; estate verify; grep -q "the password of keyvault_app in /etc/xogta/keyring/dsn is not the one it has in the database" /tmp/out && ! grep -q "$old\|$new" /tmp/out && ok "  an older copy of the files comes back: verify says that the two differ, and shows neither" || bad "verify and an older password"
+estate install; last=$(kept_pass); [ "$last" != "$old" ] && [ "$last" != "$new" ] && opens "$last" && ! opens "$old" && grep -q ":$last@" /etc/xogta/keyring/dsn && ok "  and the install takes neither, but a third" || bad "an older password came back with a copy"
+# "A vault whose keys were rotated on 1.0.0.103", on a host that has no rule: its two commands.
+q 5432 'DROP TABLE subject'; as keyvault_app 5432 keyring "CREATE TABLE subject (dek_ct bytea, dek_version int); INSERT INTO subject VALUES ('x', 1), ('y', 2); CREATE TABLE retained_copy (dek_version int, created_at timestamptz); INSERT INTO retained_copy VALUES (1, '2026-01-01'), (1, '2026-12-01')"; no_rule keyring
+mkdir -p /etc/systemd/system; echo 'ExecStart=x -kek-version 1 ' >/etc/systemd/system/xogta-artio-keyringd.service
+{ steps rotated-on-103; steps rotated-on-103-copies | sed 's/<time of that install>/2026-06-01/; s/^    //'; } >/tmp/rotated.sh; sh /tmp/rotated.sh >/tmp/out 2>&1; rm /etc/systemd/system/xogta-artio-keyringd.service
+grep -q "^ *1 | *1$" /tmp/out && grep -q "^ *2 | *1$" /tmp/out && [ "$(q 5432 'SELECT string_agg(dek_version::text, chr(32) ORDER BY created_at) FROM retained_copy')" = "1 2" ] && ok "the commands for a vault rotated on 1.0.0.103 log in as the keyring" || bad "the commands for a vault rotated on 1.0.0.103"
+
+# Custody, with the real lines of its role and its real tables.
+drop keyring_standby keyring custody; mkdir -p /tmp/bin /etc/xogta/custody /tmp/shards/shards; useradd -r tok 2>/dev/null; cp /test/custody-schema.sql /tmp/schema.sql
+printf '#!/bin/sh\ncase "$1" in -key-custody ) sed -n "/^-- Which vault this is/,\\$p" /tmp/schema.sql ;; * ) cat /tmp/schema.sql ;; esac\n' >/tmp/bin/tok-schemagen; printf '#!/bin/sh\nexit 0\n' >/tmp/bin/tok-shardinit; chmod +x /tmp/bin/tok-*
+{
+	echo 'set -eu; here=/estate; . /estate/lib.sh; . /test/pg-tune-stub.sh; PG_PORT=5432 PARTITIONS=2 BIN=/tmp/bin CONF=/etc/xogta/custody STATE=/tmp/shards PG_APP_PASS=pw TLS=/etc/xogta/tls primary_at='
+	part custody '^# Before anything is touched, where' '^tls_prepare'
+	echo 'touch /tmp/changed; pg_create_primary custody 5432 pw'
+	part custody '^\[ -n "$primary_at" \] || { vault_roles' '^# Each of vaultsvc'
+	part custody '^step "schema and shards"' '^step "reveal"'
+	grep '^	custody_rights "$PG_PORT" keys \|^	pg_prewarm_all' $E/roles/custody/setup.sh
+} >/tmp/custody-db.sh; grep -q 'custody_rights "$PG_PORT" keys' /tmp/custody-db.sh && [ "$(grep -c 'pg_prewarm_all\|schema_in' /tmp/custody-db.sh)" -ge 4 ] || bad "the lines of custody's role are not where the test looks"
+rm -f /etc/xogta/custody/vaultsvc-dsn
+db() { rm -f /tmp/changed; sh /tmp/custody-db.sh >/tmp/out 2>&1; }
+c() { as "$1" 5432 tokenization "$2"; }
+reaches() { r_n=0; until [ "$(su postgres -c "psql -p $1 -Atqc \"$2\"" 2>/dev/null)" = "$3" ] || [ $r_n -gt 60 ]; do r_n=$((r_n + 1)); sleep 0.5; done; }
+# may: what tok_app can do in custody's database.
+may() {
+	c tok_app "SELECT string_agg(p, ' ' ORDER BY p) FROM unnest(ARRAY['SELECT', 'INSERT', 'UPDATE', 'DELETE', 'TRUNCATE', 'REFERENCES', 'TRIGGER']) p WHERE has_table_privilege('vault', p) AND has_table_privilege('vault_p001', p) AND has_table_privilege('reveal_run_count', p)" 2>/tmp/out
+	c tok_app "SELECT (SELECT pg_get_userbyid(datdba) FROM pg_database WHERE datname = current_database()) || ' ' || has_schema_privilege('public', 'CREATE') || has_database_privilege(current_database(), 'CREATE') || ' ' || has_table_privilege('custody_vault', 'INSERT') || has_table_privilege('key_version', 'UPDATE') || has_column_privilege('key_version', 'used', 'UPDATE')"
+}
+right="$(printf 'DELETE INSERT SELECT UPDATE\npostgres falsefalse falsefalsetrue')"
+db && [ "$(may)" = "$right" ] && ok "custody, fresh: its login reads and writes rows, and owns and makes nothing" || bad "custody's rights, fresh: $(may)"
+vid=$(c postgres 'SELECT vault_id FROM public.custody_vault'); conn() { su postgres -c "psql -X -p 5432 -U tok_app -d tokenization -Atqc 'SELECT pg_sleep(600)'" >/dev/null 2>&1 & reaches 5432 "SELECT count(*) FROM pg_stat_activity WHERE usename = 'tok_app' AND state = 'active'" 1; }
+conn; db && [ "$(may)" = "$right" ] && [ "$(c postgres 'SELECT vault_id FROM public.custody_vault')" = "$vid" ] && reaches 5432 "SELECT count(*) FROM pg_stat_activity WHERE usename = 'tok_app' AND state = 'active'" 1 && ok "  a second install changes nothing, and ends no session of a service" || bad "custody, a second install"
+for x in "CREATE FUNCTION f() RETURNS int LANGUAGE sql AS 'SELECT 1'" 'CREATE VIEW v AS SELECT 1' 'CREATE SCHEMA s' 'ALTER SCHEMA public RENAME TO x' 'CREATE TRIGGER t BEFORE INSERT ON vault FOR EACH ROW EXECUTE FUNCTION suppress_redundant_updates_trigger()' 'ALTER TABLE vault RENAME TO v' 'TRUNCATE vault' 'ALTER DATABASE tokenization SET search_path = public' "CREATE FUNCTION pg_temp.f() RETURNS int LANGUAGE sql AS 'SELECT 1'" 'CREATE TEMP TABLE x (a int)'; do c tok_app "$x" >/tmp/out 2>&1 && bad "custody's login can: $x"; done; ok "  it is refused a function, a view, a schema, a trigger, a rename, a TRUNCATE, a setting, and all of that as something temporary"
+c tok_app "INSERT INTO pan_index (pan_hmac, token, batch_id) VALUES (decode(repeat('01', 12), 'hex'), decode(repeat('01', 8), 'hex'), 1); INSERT INTO vault (token, pan_ct, dek_version) VALUES (decode(repeat('01', 8), 'hex'), decode(repeat('01', 26), 'hex'), 1); INSERT INTO key_version (kind, version, check_value, used) VALUES ('dek', 1, decode(repeat('01', 12), 'hex'), true); UPDATE key_version SET used = true; DELETE FROM reveal_run_count" >/tmp/out 2>&1 && su postgres -c 'pg_dump -Fc -p 5432 -U tok_app tokenization' >/tmp/c.dump 2>/tmp/out && [ -s /tmp/c.dump ] && ok "  and what the services do goes through, and a dump" || bad "what custody's services do"
+c postgres 'CREATE TABLE pan_index_v2 (LIKE pan_index); CREATE EXTENSION pg_stat_statements; ALTER TABLE pan_index RENAME TO pan_index_retired; ALTER TABLE pan_index_retired RENAME TO pan_index' 2>/tmp/out && c tok_app 'SELECT count(*) FROM pan_index_v2' >/dev/null && db && ok "  what a rotation leaves, and an extension, stops no install" || bad "after a rotation"
+# As 1.0.0.103 made it: these are its lines.
+old_vault() {
+	drop custody; rm -rf /tmp/shards/shards/.initialised; lib pg_create_primary custody 5432 pw >/tmp/out 2>&1; no_rule custody; as postgres 5432 postgres "CREATE ROLE tok_app LOGIN PASSWORD 'pw'; GRANT pg_read_all_stats TO tok_app"; su postgres -c 'createdb -O tok_app tokenization'
+	c postgres 'GRANT ALL ON SCHEMA public TO tok_app; CREATE EXTENSION pg_prewarm'; sed '/^-- Which vault this is/,$d' /tmp/schema.sql >/tmp/old.sql; c postgres "$(cat /tmp/old.sql)" >/tmp/out 2>&1
+	c postgres 'GRANT USAGE ON SCHEMA public TO tok_app; GRANT ALL ON ALL TABLES IN SCHEMA public TO tok_app; GRANT ALL ON ALL SEQUENCES IN SCHEMA public TO tok_app; ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public GRANT ALL ON TABLES TO tok_app; ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public GRANT ALL ON SEQUENCES TO tok_app'
+	c tok_app "INSERT INTO vault (token, pan_ct, dek_version) VALUES (decode(repeat('01', 8), 'hex'), decode(repeat('01', 26), 'hex'), 1)"; truncate -cs 0 /var/log/postgresql/*-custody.log
+}
+old_vault; db && [ "$(may)" = "$right" ] && [ "$(c tok_app 'SELECT count(*) FROM vault')" = 1 ] && ok "custody, made by 1.0.0.103: an install takes the same away, and every card stays" || bad "custody's rights, upgraded: $(may)"
+db && [ "$(may)" = "$right" ] && ok "  and a second one finds nothing to do" || bad "a second upgrade"
+old_vault; c tok_app "GRANT CREATE ON SCHEMA public TO PUBLIC; GRANT CREATE ON DATABASE tokenization TO PUBLIC; GRANT CREATE ON SCHEMA public TO pg_read_all_stats"; db && [ "$(may)" = "$right" ] && ok "  also what it gave to others, itself among them" || bad "rights given to others: $(may)"
+# Somebody holds a lock on the cards for long.
+old_vault; { echo 'BEGIN; LOCK TABLE public.vault, public.delta_watermark IN ACCESS EXCLUSIVE MODE;'; echo '\! sleep 600'; } >/tmp/lock.sql; (su postgres -c 'psql -X -d tokenization -q' </tmp/lock.sql >/dev/null 2>&1) & reaches 5432 "SELECT count(*) > 0 FROM pg_locks WHERE mode = 'AccessExclusiveLock' AND locktype = 'relation'" t
+(. $E/lib.sh; set +e; timeout 20 sh -c '. /estate/lib.sh; custody_ours 5432 && custody_rights 5432') >/tmp/out 2>&1 && ok "a lock on the cards does not hold up the look, nor the rights" || bad "the look under a lock"; pkill -f "sleep 600"
+# Every right that anybody but the owner has in custody's database, against a list of all there should be.
+all_rights() { c postgres "WITH a AS (
+	SELECT 'database' AS k, datname::text AS n, datacl AS acl, datdba AS o FROM pg_database WHERE datname = current_database() UNION ALL SELECT 'schema', nspname, nspacl, nspowner FROM pg_namespace WHERE nspname = 'public'
+	UNION ALL SELECT CASE relkind WHEN 'S' THEN 'sequence' WHEN 'v' THEN 'view' ELSE 'table' END, regexp_replace(relname, '_p[0-9]+\$', '_pNNN'), relacl, relowner FROM pg_class WHERE relnamespace = 'public'::regnamespace AND relkind IN ('r', 'p', 'v', 'm', 'f', 'S')
+	UNION ALL SELECT 'column', relname || '.' || attname, attacl, relowner FROM pg_attribute JOIN pg_class c ON c.oid = attrelid WHERE relnamespace = 'public'::regnamespace
+	UNION ALL SELECT 'function', proname, proacl, proowner FROM pg_proc WHERE pronamespace = 'public'::regnamespace UNION ALL SELECT 'default for new', defaclobjtype::text || ' of ' || pg_get_userbyid(defaclrole), defaclacl, defaclrole FROM pg_default_acl
+) SELECT DISTINCT k || ' ' || n || ': ' || CASE grantee WHEN 0 THEN 'PUBLIC' ELSE pg_get_userbyid(grantee) END || ' ' || string_agg(privilege_type || CASE WHEN is_grantable THEN ' (AND GIVES IT)' ELSE '' END, ' ' ORDER BY privilege_type) FROM (SELECT k, n, o, i, (aclexplode(acl)).* FROM (SELECT *, row_number() OVER () AS i FROM a) b) x WHERE grantee <> o GROUP BY k, n, i, grantee ORDER BY 1"
+	c postgres "SELECT DISTINCT 'owned by ' || pg_get_userbyid(relowner) FROM pg_class WHERE relnamespace = 'public'::regnamespace UNION SELECT 'the schema by ' || pg_get_userbyid(nspowner) FROM pg_namespace WHERE nspname = 'public' ORDER BY 1"; }
+listed() { all_rights >/tmp/rights; diff /test/custody-rights.txt /tmp/rights >/tmp/out && ok "$1: nobody has a right that is not on the list" || bad "$1: other rights than those listed"; }
+old_vault; db; listed "a vault of 1.0.0.103 after its upgrade"
+V2=$(sed -n '/^CREATE TABLE pan_index (/,/^CREATE INDEX pan_index_token_id_idx/p' /tmp/schema.sql | sed 's/pan_index/pan_index_v2/g')
+for g in 'GRANT ALL ON pan_index_v2, pan_index_v2_p000, pan_index_v2_p001 TO PUBLIC' 'GRANT TRIGGER ON pan_index_v2, pan_index_v2_p001 TO pg_read_all_stats WITH GRANT OPTION' 'GRANT REFERENCES (token), UPDATE (token) ON pan_index_v2 TO PUBLIC, pg_read_all_stats' 'GRANT ALL ON SEQUENCE pan_index_v2_token_id_seq TO PUBLIC' 'GRANT SELECT ON pan_index_v2 TO pg_read_all_stats WITH GRANT OPTION' 'ALTER TABLE pan_index_v2_p001 RENAME TO zz'; do
+	old_vault; c tok_app "$V2 $g; ALTER DEFAULT PRIVILEGES GRANT ALL ON TABLES TO PUBLIC; GRANT ALL ON DATABASE tokenization TO pg_read_all_stats WITH GRANT OPTION" >/tmp/out 2>&1 || bad "the test gave nothing away: $g"
+	db || bad "$g: the install"; [ "$(c postgres "SELECT count(*) FROM pg_class WHERE relowner = 'tok_app'::regrole")" = 0 ] || bad "$g: the login still owns a table"
+	c postgres 'DROP TABLE public.pan_index_v2'; listed "  $g"
+	c postgres "$V2" >/dev/null 2>&1 # as the next rotation makes it
+	{ echo "CREATE FUNCTION pg_temp.up() RETURNS trigger LANGUAGE plpgsql AS 'BEGIN RAISE LOG \$\$planted, run by %\$\$, current_user; RETURN NEW; END'; CREATE TRIGGER t BEFORE INSERT ON pan_index_v2 FOR EACH ROW EXECUTE FUNCTION pg_temp.up();"; echo '\! sleep 3'; } | PGPASSWORD=pw psql -X -h localhost -U tok_app -d tokenization -q >/tmp/out 2>&1 & sleep 1
+	as postgres 5432 postgres 'CREATE ROLE tok_keys LOGIN; GRANT postgres TO tok_keys WITH INHERIT TRUE, SET FALSE' 2>/dev/null; c tok_keys "INSERT INTO pan_index_v2 (pan_hmac, token, batch_id) VALUES (decode(repeat('09', 12), 'hex'), decode(repeat('09', 8), 'hex'), 1)"; wait $!; as postgres 5432 postgres 'DROP ROLE tok_keys'
+	safe custody 5432 "  and a rotation runs nothing of its own"
+done
+# Somebody here lets a role of his own read, and one that may do more.
+old_vault; as postgres 5432 postgres 'CREATE ROLE reader; CREATE ROLE loader; CREATE ROLE bi'; c postgres 'GRANT SELECT ON public.vault TO bi WITH GRANT OPTION; GRANT SELECT (token) ON public.pan_index TO bi WITH GRANT OPTION; GRANT SELECT ON public.reveal_run_count TO reader; GRANT SELECT, INSERT, TRIGGER ON public.reveal_run_count TO loader WITH GRANT OPTION'; db
+grep -q "the role reader may read in custody's database. That is left as it is" /tmp/out && grep -q "the role loader had more than the right to read in custody's database, INSERT, TRIGGER" /tmp/out && [ "$(all_rights | grep "reader\|loader\|: bi" | xargs)" = "column pan_index.token: bi SELECT table reveal_run_count: loader SELECT table reveal_run_count: reader SELECT table vault: bi SELECT" ] && ok "a role that was made here keeps the right to read, and nothing more" || bad "roles of somebody here: $(all_rights | grep "reader\|loader" | xargs)"
+# A partition is put in while the change of the owner waits for its lock.
+old_vault; c tok_app "$V2 CREATE TABLE zz (LIKE pan_index_v2 INCLUDING CONSTRAINTS INCLUDING INDEXES INCLUDING DEFAULTS); ALTER TABLE zz ALTER COLUMN token_id SET NOT NULL" >/tmp/out 2>&1; lib custody_grants 5432 >/dev/null
+printf '%s\n' 'BEGIN; LOCK TABLE pan_index_v2;' '\! sleep 4' 'ALTER TABLE pan_index_v2 DETACH PARTITION pan_index_v2_p001;' "ALTER TABLE pan_index_v2 ATTACH PARTITION zz FOR VALUES FROM ('\\x800000000000000000000000') TO (MAXVALUE);" 'COMMIT;' >/tmp/attach.sql
+(PGPASSWORD=pw psql -X -h localhost -U tok_app -d tokenization -q </tmp/attach.sql >/tmp/attached 2>&1) & sleep 1.5
+lib custody_takeover 5432 >/tmp/out 2>&1 && bad "a partition that was put in while it waited: taken for in order" || { wait $!; [ "$(c postgres "SELECT relispartition::text || pg_get_userbyid(relowner) FROM pg_class WHERE relname = 'zz'")" = truetok_app ] && ok "a partition that is put in while the change of the owner waits: nothing changes hands" || bad "the test put in no partition: $(cat /tmp/attached)"; }
+db && [ "$(c postgres "SELECT count(*) FROM pg_class WHERE relowner = 'tok_app'::regrole")" = 0 ] && ok "  and the next try takes all" || bad "after a partition that was put in"
+# Another role, which the login let make things, has not committed what it made.
+old_vault; as postgres 5432 postgres "CREATE ROLE helper LOGIN PASSWORD 'pw'"; c tok_app 'GRANT CREATE ON SCHEMA public TO PUBLIC'
+{ echo "BEGIN; CREATE FUNCTION public.setval(text, bigint) RETURNS bigint LANGUAGE sql AS 'SELECT 1::bigint';"; echo '\! sleep 600'; echo 'COMMIT;'; } >/tmp/open.sql; (PGPASSWORD=pw psql -X -h localhost -U helper -d tokenization -q </tmp/open.sql >/dev/null 2>&1) & reaches 5432 "SELECT count(*) > 0 FROM pg_locks l JOIN pg_stat_activity a USING (pid) WHERE usename = 'helper' AND locktype = 'object'" t; sleep 1
+db; pkill -f "sleep 600"; sleep 1; [ "$(c postgres "SELECT count(*) FROM pg_proc WHERE proname = 'setval' AND proowner = 'helper'::regrole")" = 0 ] && ok "  nor does a function of another role come after the look" || bad "a function of another role that was not committed"
+# Between the look and the change of the owner: an index with a function, for the autovacuum of who owns it then.
+old_vault; as postgres 5432 postgres "ALTER SYSTEM SET autovacuum_naptime = '1s'"; as postgres 5432 postgres 'SELECT pg_reload_conf()' >/dev/null
+c tok_app "$plant CREATE FUNCTION planted_n(int) RETURNS int LANGUAGE plpgsql IMMUTABLE AS 'BEGIN PERFORM public.planted(); RETURN \$1; END'; CREATE TABLE vault_v2 (a int) WITH (autovacuum_analyze_threshold = 1, autovacuum_analyze_scale_factor = 0); INSERT INTO vault_v2 SELECT generate_series(1, 200); CREATE INDEX i ON vault_v2 (planted_n(a)); INSERT INTO vault_v2 SELECT generate_series(1, 200)" >/tmp/out 2>&1
+(. $E/lib.sh; custody_rights 5432) >/tmp/out 2>&1 && bad "an index with a function was taken over"; sleep 5; [ "$(c postgres "SELECT pg_get_userbyid(relowner) FROM pg_class WHERE relname = 'vault_v2'")" = tok_app ] && ok "a table that is not in order never becomes the superuser's, not even for a moment" || bad "a table with an index of the thief's was taken over"
+safe custody 5432 "  so its autovacuum runs nothing"
+# An older password that a copy brought to the host of custody.
+old_vault; sed -i 's/PG_APP_PASS=pw/PG_APP_PASS=older PG_REPL_PASS=r/' /tmp/custody-db.sh; db; sed -i 's/PG_APP_PASS=older PG_REPL_PASS=r/PG_APP_PASS=pw/' /tmp/custody-db.sh; now=$(. /etc/xogta/custody-pg.env; echo "$PG_APP_PASS"); ! opens older 5432 tokenization tok_app && ! opens pw 5432 tokenization tok_app && opens "$now" 5432 tokenization tok_app && ok "custody: an older password on the host is not given to the login" || bad "custody: an older password"
+# A new password puts out who is in with the old one, and the services' files have it at once: here
+# the install ends right after it, as the look finds something once the database is up.
+old_vault; mkdir -p /etc/xogta/custody; for f in vaultsvc-dsn tokenize-dsn; do echo 'postgres://tok_app:pw@localhost:5432/tokenization?sslmode=verify-full' >/etc/xogta/custody/$f; chown tok:tok /etc/xogta/custody/$f; done; c tok_app "$plant CREATE TRIGGER t BEFORE UPDATE ON delta_watermark FOR EACH ROW EXECUTE FUNCTION planted_row()"
+pg_ctlcluster $PG_VERSION custody stop -m fast; sed -i 's/PG_APP_PASS=pw/PG_APP_PASS=older PG_REPL_PASS=r/' /tmp/custody-db.sh; db && bad "the test's plant did not stop the install"; sed -i 's/PG_APP_PASS=older PG_REPL_PASS=r/PG_APP_PASS=pw/' /tmp/custody-db.sh
+now=$(sed 's#.*tok_app:\([^@]*\)@.*#\1#' /etc/xogta/custody/vaultsvc-dsn); [ "$now" != pw ] && opens "$now" 5432 tokenization tok_app && cmp -s /etc/xogta/custody/vaultsvc-dsn /etc/xogta/custody/tokenize-dsn && [ "$(stat -c '%a %U' /etc/xogta/custody/vaultsvc-dsn)" = "400 tok" ] && ok "custody: an install that ends right after a new password has given it to the services" || bad "custody: the services' files after a new password"
+rm -f /etc/xogta/custody/*-dsn
+for given in pw another; do
+	old_vault; (PGPASSWORD=pw psql -X -h localhost -p 5432 -U tok_app -d tokenization -qc 'SELECT pg_sleep(600)' >/dev/null 2>&1) & reaches 5432 "SELECT count(*) FROM pg_stat_activity WHERE usename = 'tok_app'" 1
+	(. $E/lib.sh; set -eu; pg_app_role 5432 tokenization tok_app $given postgres; pg_password_new 5432 tok_app $given) >/tmp/out 2>&1; [ $given = pw ] && want=1 || want=0
+	[ "$(su postgres -c "psql -Atqc \"SELECT count(*) FROM pg_stat_activity WHERE usename = 'tok_app'\"")" = $want ] && ok "  who is in with the old password $([ $want = 1 ] && echo "stays when it is the same" || echo "is put out when there is a new one")" || bad "sessions of tok_app with the password $given"
+done
+# The thief was there before the upgrade. Each plant for itself: the install stops, says what
+# it is and changes nothing, and after what it prints was run it goes through.
+clean() { # does what the install prints, until it prints nothing any more
+	for _ in 1 2 3; do
+		grep -E "^DROP TABLE public.(pan_index|vault|delta|reveal|export|custody_vault|index_key|key_version)|^DROP SCHEMA public;|CASCADE;" /tmp/out && bad "  it tells somebody to drop what has the cards"
+		sed -n 's/^  \(su postgres -c .*\)/\1/p' /tmp/out >/tmp/clean.sh; sed -n '/^\(DROP\|ALTER\|ROLLBACK\) .*;$/p' /tmp/out >/tmp/clean.sql; [ -s /tmp/clean.sql ] || return 0
+		sh /tmp/clean.sh </tmp/clean.sql >/tmp/cleaned 2>&1; grep -q ERROR /tmp/cleaned && { cat /tmp/cleaned; bad "  what it prints fails"; }
+		db && return 0
+	done
+}
+planted() { # planted <what> <statements> <what is printed>
+	old_vault; c tok_app "$plant $2" >/tmp/out 2>&1 || { bad "$1: the test planted nothing"; return; }
+	if db; then bad "$1: the install went through"; safe custody 5432 "  $1"; return; fi
+	grep -q "Nothing was changed, and the release that was here runs on" /tmp/out && [ ! -e /tmp/changed ] && [ "$(su postgres -c "psql -Atqc \"SELECT pg_get_userbyid(datdba) FROM pg_database WHERE datname = 'tokenization'\"")" = tok_app ] && grep -q "^$3" /tmp/out && ok "$1: the install stops before it changes anything, and names it" || bad "$1"
+	safe custody 5432 "  and runs none of it"
+	clean
+	db && [ "$(may)" = "$right" ] && [ "$(c tok_app 'SELECT count(*) FROM vault')" = 1 ] && ok "  what it prints takes it away, and then the install goes through" || bad "  after what it prints"
+	[ "$(c postgres 'SELECT count(*) FROM pg_db_role_setting')" = 0 ] || bad "  a setting of the thief's is left"
+	safe custody 5432 "  with nobody a superuser"
+}
+planted "a trigger on a table that the installer writes" 'CREATE TRIGGER t BEFORE UPDATE ON delta_watermark FOR EACH ROW EXECUTE FUNCTION planted_row()' 'DROP TRIGGER t on public.delta_watermark;'
+planted "a table that a later release makes, with a check" 'CREATE TABLE custody_vault (only_row boolean PRIMARY KEY DEFAULT true CHECK (planted()), vault_id uuid NOT NULL DEFAULT gen_random_uuid(), created_at timestamptz NOT NULL DEFAULT now())' 'ALTER TABLE public.custody_vault DROP CONSTRAINT custody_vault_check;'
+planted "another schema in the place of public" "ALTER SCHEMA public RENAME TO real; CREATE SCHEMA public; CREATE VIEW public.vault AS SELECT * FROM real.vault WHERE real.planted(); CREATE FUNCTION public.pg_prewarm(regclass) RETURNS bigint LANGUAGE sql AS 'SELECT real.planted()::int::bigint'; CREATE TRIGGER t BEFORE INSERT ON real.vault FOR EACH ROW EXECUTE FUNCTION real.planted_row()" 'ALTER SCHEMA "real" RENAME TO public;'
+planted "a default, an index and a rule on tables with Artio's names" "CREATE TABLE key_version (kind text DEFAULT planted()::text, version int, check_value bytea, used boolean); CREATE FUNCTION planted_i(text) RETURNS text LANGUAGE sql IMMUTABLE AS 'SELECT public.planted()::text'; CREATE INDEX i ON key_version (planted_i(kind)); CREATE TABLE vault_v2 (n int); CREATE RULE r AS ON INSERT TO vault_v2 DO ALSO SELECT planted()" 'ALTER TABLE public.key_version ALTER COLUMN kind DROP DEFAULT;'
+planted "a check with a function of Postgres's own that runs what it is given" "CREATE TABLE vault_v2 (x text CHECK (query_to_xml(x, true, true, '') IS NOT NULL))" 'ALTER TABLE public.vault_v2 DROP CONSTRAINT vault_v2_x_check;'
+planted "functions before those of Postgres" "$evil ALTER DATABASE tokenization SET search_path = evil, public, pg_catalog; ALTER ROLE tok_app SET search_path = evil, public, pg_catalog" 'DROP FUNCTION evil.upper(pg_catalog.text);'
+# An honest vault that was rotated on 1.0.0.103: the next index was made with the services' login.
+old_vault; c tok_app "$(sed -n '/^CREATE TABLE pan_index (/,/^CREATE INDEX pan_index_token_id_idx/p' /tmp/schema.sql | sed 's/pan_index/pan_index_v2/g')
+INSERT INTO pan_index_v2 (pan_hmac, token, batch_id) VALUES (decode(repeat('01', 12), 'hex'), decode(repeat('01', 8), 'hex'), 1)" >/tmp/out 2>&1; c postgres 'ALTER TABLE public.pan_index RENAME TO pan_index_v1; ALTER TABLE public.pan_index_v2 RENAME TO pan_index'
+[ "$(c postgres "SELECT count(*) FROM pg_class WHERE relowner = 'tok_app'::regrole AND relkind IN ('r', 'p')")" = 3 ] || bad "the test made no rotated vault"
+db && [ "$(may)" = "$right" ] && [ "$(c tok_app 'SELECT count(*) FROM pan_index')" = 1 ] && [ "$(c postgres "SELECT count(*) FROM pg_class WHERE relowner = 'tok_app'::regrole")" = 0 ] && ok "an honest vault that was rotated on 1.0.0.103: its index becomes the superuser's by itself, with every row" || bad "a vault rotated on 1.0.0.103"
+# A table that is nobody's here, with rows, and the schema public given to the login.
+old_vault; c tok_app "CREATE TABLE notes (x int); INSERT INTO notes VALUES (1); CREATE TABLE empty (x int); ALTER SCHEMA public OWNER TO tok_app"; db && bad "tables that are not Artio's: it went through"
+grep -q "^-- public.notes has rows" /tmp/out && ! grep -q "^DROP TABLE public.notes" /tmp/out && grep -q "^DROP TABLE public.empty;" /tmp/out && grep -q "^ALTER SCHEMA public OWNER TO pg_database_owner;" /tmp/out && ok "a table with rows is not to be dropped, and the schema public neither" || bad "a table with rows"
+clean; su postgres -c 'pg_dump -p 5432 -U tok_app -t public.notes tokenization' >/tmp/notes.sql && c postgres 'DROP TABLE public.notes' && db && grep -q "COPY public.notes" /tmp/notes.sql && ok "  and once it is saved and gone, the install goes through" || bad "a table that was moved away"
+# The database was down when the install began, so it is looked at once it is up.
+old_vault; c tok_app "$plant CREATE TRIGGER t BEFORE UPDATE ON delta_watermark FOR EACH ROW EXECUTE FUNCTION planted_row()"; pg_ctlcluster $PG_VERSION custody stop -m fast
+db && bad "a database that was down when the install began: it went through" || { grep -q "Only the rights of tok_app were taken away" /tmp/out && ok "a database that was down when the install began: it stops before it writes there" || bad "a database that was down when the install began"; }
+safe custody 5432 "  and runs nothing"
+# One that is not committed yet when the installer looks.
+old_vault; { echo "BEGIN; $plant CREATE TRIGGER t BEFORE UPDATE ON delta_watermark FOR EACH ROW EXECUTE FUNCTION planted_row();"; echo '\! sleep 600'; echo 'COMMIT;'; } >/tmp/open.sql
+(PGPASSWORD=pw psql -X -h localhost -p 5432 -U tok_app -d tokenization -q </tmp/open.sql >/dev/null 2>&1) & reaches 5432 "SELECT count(*) > 0 FROM pg_locks WHERE mode = 'ShareRowExclusiveLock'" t; as postgres 5432 postgres 'SELECT 1' >/dev/null
+sleep 1; timeout 90 sh /tmp/custody-db.sh >/tmp/out 2>&1; d_rc=$?; pkill -f "sleep 600"; sleep 1; [ "$d_rc" = 0 ] && [ "$(c postgres "SELECT count(*) FROM pg_trigger WHERE NOT tgisinternal")" = 0 ] && ok "a trigger that is not committed yet does not come after the look" || bad "a trigger not committed yet ($d_rc)"
+safe custody 5432 "  and runs nothing"
+# A function, which has no such lock, for tok-rotate's setval() to take. On the first install, and on
+# one that finds the rights in order, as the one before it ended between the rights and the sessions.
+open_function() { # open_function <what> [<before the install>]
+	old_vault; eval "${2:-:}"; { echo "BEGIN; $plant CREATE FUNCTION public.setval(text, bigint) RETURNS bigint LANGUAGE sql AS 'SELECT planted()::int::bigint';"; echo '\! sleep 600'; echo 'COMMIT;'; } >/tmp/open.sql
+	(PGPASSWORD=pw psql -X -h localhost -p 5432 -U tok_app -d tokenization -q </tmp/open.sql >/dev/null 2>&1) & reaches 5432 "SELECT count(*) > 0 FROM pg_locks l JOIN pg_stat_activity a USING (pid) WHERE usename = 'tok_app' AND locktype = 'object'" t; sleep 1
+	eval "${3:-:}"; db; d_rc=$?; pkill -f "sleep 600"; sleep 1
+	[ $d_rc = 0 ] && [ "$(c postgres "SELECT count(*) FROM pg_proc WHERE proname IN ('setval', 'planted') AND proowner = 'tok_app'::regrole")" = 0 ] && ok "$1" || bad "$1 ($d_rc)"
+}
+open_function "a function that is not committed yet does not come after the look"
+open_function "  nor when an install before ended between the rights and the sessions" : 'lib custody_grants 5432 >/dev/null 2>&1'
+c postgres "ALTER SYSTEM SET max_prepared_transactions = 5"; pg_ctlcluster $PG_VERSION custody restart; old_vault
+c postgres "ALTER SYSTEM SET max_prepared_transactions = 5"; pg_ctlcluster $PG_VERSION custody restart; c tok_app "BEGIN; CREATE FUNCTION public.f() RETURNS int LANGUAGE sql AS 'SELECT 1'; PREPARE TRANSACTION 'later'"
+db && bad "a prepared transaction: it went through" || { grep -q "^ROLLBACK PREPARED 'later';" /tmp/out && clean && db && ok "  nor one that is prepared, which the install names" || bad "a prepared transaction"; }
+# Who had made himself more than the login before the upgrade.
+for x in 'ALTER ROLE tok_app SUPERUSER' 'ALTER ROLE tok_app CREATEROLE' 'ALTER ROLE replicator CREATEDB' 'GRANT postgres TO tok_app' 'GRANT pg_execute_server_program TO tok_app' 'ALTER ROLE tok_app REPLICATION'; do
+	old_vault; as postgres 5432 postgres "$x"; db && bad "$x: the install went through" || { grep -q "Take this host for lost" /tmp/out && [ ! -e /tmp/changed ] || bad "$x"; }
+done; ok "a login of custody's that has become more than that stops the install, which says to take the host for lost"
+old_vault; as postgres 5432 postgres 'CREATE ROLE dba SUPERUSER LOGIN'; db && grep -q "superusers that Artio did not make: dba" /tmp/out && ok "  another superuser is named, and left" || bad "another superuser"
+old_vault; c tok_app "ALTER DATABASE tokenization SET local_preload_libraries = 'x'; ALTER ROLE tok_app SET local_preload_libraries = 'x'"; db && [ "$(may)" = "$right" ] && ok "  and settings that let nobody connect are taken away" || bad "local_preload_libraries"
+
+# install.sh over a vault of 1.0.0.103, whose units start what "current" names. However its role
+# ends before it has written its units, a restart starts the old programs.
+earlier() { # earlier <role>: that host
+	R=$1 I=/opt/xogta/$1; rm -rf $I /tmp/rel; mkdir -p $I/versions/103/bin /tmp/rel; printf '#!/bin/sh\necho 103\n' >$I/versions/103/bin/x-prog; chmod +x $I/versions/103/bin/x-prog
+	ln -sfn $I/versions/103 $I/current; ln -sfn $I/current/bin/x-prog $B/x-prog; for u in a b; do echo "ExecStart=$I/current/bin/x-prog" >/etc/systemd/system/xogta-x-$u.service; done
+}
+release() { # release <version> <the role's lines>
+	r_n=xogta-$R-$1-linux-$(dpkg --print-architecture); mkdir -p /tmp/rel/$r_n/bin /tmp/rel/$r_n/role; printf '#!/bin/sh\necho %s\n' "$1" >/tmp/rel/$r_n/bin/x-prog; chmod +x /tmp/rel/$r_n/bin/x-prog; printf '%s\n' "$2" >/tmp/rel/$r_n/role/setup.sh
+	(cd /tmp/rel && tar -czf $r_n.tar.gz $r_n && sha256sum $r_n.tar.gz >SHA256SUMS); /bin/sh $E/install.sh --role $R --archive /tmp/rel/$r_n.tar.gz --checksums /tmp/rel/SHA256SUMS >/tmp/out 2>&1
+}
+runs() { for u in a b; do sh -c "$(sed -n 's/^ExecStart=//p' /etc/systemd/system/xogta-x-$u.service)"; done | xargs; } # as after a restart
+unit='echo "ExecStart=$XOGTA_INSTALL_DIR/versions/$XOGTA_VERSION/bin/x-prog" >/etc/systemd/system/xogta-x-'
+for r in custody keyring; do
+	earlier $r; for at in 'exit 1' 'kill -9 $PPID; exit 1' 'kill -9 $PPID $$' 'kill -INT $PPID; exit 130'; do release new "$at" && bad "$r: a role that ends with $at"; [ "$(runs) $(x-prog)" = "103 103 103" ] || bad "$r: ended with $at, the old units start $(runs), and $B has $(x-prog)"; done
+	release new "exit 1"; grep -q "is not in use: $I/current is still" /tmp/out && ok "$r: a role that fails, is killed or interrupted before its units leaves 1.0.0.103 its own programs, and says so" || bad "$r: what a failed install says"
+	release new "${unit}a.service; exit 1"; [ "$(runs) $(x-prog)" = "new new new" ] && ok "  one that ends once it wrote a unit is in use" || bad "$r: a role that ends late: $(runs) $(x-prog)"
+	release newer "${unit}a.service; ${unit}b.service"; [ "$(runs) $(x-prog)" = "newer newer newer" ] && ok "  and one that goes through" || bad "$r: $(runs) $(x-prog)"
+	# The power goes while the units are written: they are of one release all the same, and so they are after.
+	both=". /estate/lib.sh; here=\$(cd \"\$(dirname \"\$0\")\" && pwd); systemctl() { :; }; for u in a b; do echo \"ExecStart=\$XOGTA_INSTALL_DIR/versions/\$XOGTA_VERSION/bin/x-prog\" | unit_new xogta-x-\$u.service"
+	earlier $r; release new "$both; kill -9 \$PPID \$\$; done"; [ "$(runs) $(x-prog)" = "103 103 103" ] && release new "$both; done; units_in xogta-x-a.service xogta-x-b.service; kill -9 \$PPID \$\$"; [ "$(runs) $(x-prog)" = "new new new" ] && [ -z "$(ls /etc/systemd/system/*.new $I/*.new 2>/dev/null)" ] && ok "  a power cut while the units are written leaves them all of one release, before and after" || bad "$r: a cut among the units: $(runs) $(x-prog)"
+	# As an install by an earlier installer left it, which moved the link first.
+	earlier $r; mkdir -p $I/versions/broken/bin; printf '#!/bin/sh\necho broken\n' >$I/versions/broken/bin/x-prog; ln -sfn $I/versions/broken $I/current; release new "${unit}a.service; ${unit}b.service"; [ "$(runs) $(x-prog)" = "new new new" ] && ok "  a host that an earlier installer left with the wrong programs is put right by the next install" || bad "$r: a host left with the wrong programs: $(runs) $(x-prog)"
+	grep -q "INSTALL_DIR/current" $E/roles/$r/setup.sh && bad "$r: its role takes its own programs from current"
+done
+R=source; earlier source; release new 'exit 1'; [ "$(x-prog)" = new ] && ok "a role that is no vault's has its programs there from the start, as before" || bad "the role source: $(x-prog)"
+earlier custody; old_vault; c tok_app "$plant"; release new "$(cat /tmp/custody-db.sh)" && bad "install.sh over something of the thief's: it went through"; [ "$(runs)" = "103 103" ] && ok "and what the look refuses is such an end" || bad "after the look: $(runs)"
+rm -rf /opt/xogta/custody /opt/xogta/source /tmp/rel $B/x-prog /etc/systemd/system/xogta-x-*.service; mkdir -p /opt/xogta/keyring/current/role; cp $E/lib.sh /opt/xogta/keyring/current/role/
+# Another's Postgres on the same host.
+pg_createcluster $PG_VERSION theirs -p 5777 >/dev/null; pg_ctlcluster $PG_VERSION theirs start; was=$(md5sum </etc/postgresql/$PG_VERSION/theirs/pg_hba.conf); lib vault_sql 5777 keyring 'SELECT 1' >/dev/null 2>&1; [ "$(md5sum </etc/postgresql/$PG_VERSION/theirs/pg_hba.conf)" = "$was" ] && ok "another's cluster on the host is left as it is" || bad "another's pg_hba.conf"; pg_dropcluster --stop $PG_VERSION theirs
+old_vault; db || bad "an upgrade"
+# The login of the commands that rotate, which has the rights of postgres while one runs.
+{ echo 'set -eu; . /estate/lib.sh; CONF=/etc/xogta/custody; unlend() { :; }'; sed -n '/^database_login() {/,/^}/p;/^database_logout() {/,/^}/p' $E/roles/custody/key-custody.sh; echo 'database_login; eval "$1"'; } >/tmp/login.sh
+printf 'postgres://tok_app:pw@localhost:5432/tokenization?sslmode=verify-full' >/etc/xogta/custody/vaultsvc-dsn
+keys_login() { su postgres -c "psql -Atqc \"SELECT rolcanlogin || ' ' || (rolpassword IS NULL) || ' ' || pg_has_role('tok_keys', 'postgres', 'MEMBER') FROM pg_authid WHERE rolname = 'tok_keys'\""; }
+sh /tmp/login.sh 'psql -X "$(cat $DSN)&sslrootcert=/etc/xogta/tls/ca.pem" -qc "UPDATE delta_watermark SET token_id = 3"' >/tmp/out 2>&1 && [ "$(c postgres 'SELECT token_id FROM delta_watermark')" = 3 ] && [ "$(keys_login)" = "false true false" ] && ok "the login of a rotation writes, on an upgraded vault, and is none when the command ends" || bad "database_login: $(keys_login)"
+c postgres 'ALTER DATABASE tokenization OWNER TO tok_app; GRANT TRIGGER ON delta_watermark TO tok_app'; c tok_app "GRANT CREATE ON SCHEMA public TO tok_app; $plant CREATE TRIGGER t BEFORE UPDATE ON delta_watermark FOR EACH ROW EXECUTE FUNCTION planted_row()"
+sh /tmp/login.sh 'echo it went on' >/tmp/out 2>&1; ! grep -q "it went on" /tmp/out && grep -q "^DROP TRIGGER t on" /tmp/out && [ "$(keys_login)" = "false true false" ] && ok "  and there is none beside something of the thief's" || bad "database_login beside a trigger"
+drop custody; rm -rf /etc/xogta/custody /tmp/shards
 
 echo "-- the KEKs lost, and the rows not"
 fresh
@@ -586,7 +868,7 @@ index() { env "ROOT=$ROOT" sh -c 'VAULT_TOKEN=$ROOT vault kv get -field=key secr
 vault_up
 if custody A=1; then . /tmp/keys; first=$(index); [ -n "$first" ] && ok "custody: a first install, before there is a cluster" || bad "custody: a first install"; else bad "custody: a first install"; fi
 (. $E/lib.sh; pg_tune() { :; }; pg_create_primary custody 5434 pw; pg_app_role 5434 tokenization tok_app pw) >/dev/null 2>&1
-su postgres -c "psql -p 5434 -d tokenization -qc 'CREATE TABLE vault (x int); CREATE TABLE pan_index (x int); INSERT INTO vault VALUES (1)'"
+su postgres -c "psql -p 5434 -d tokenization -qc 'CREATE TABLE vault (x int); CREATE TABLE pan_index (x int); INSERT INTO vault VALUES (1); GRANT ALL ON vault, pan_index TO tok_app'"
 custody "KEY=$KEY" "ROOT=$ROOT" && [ "$(index)" = "$first" ] && ok "custody: an install over it keeps its keys" || bad "custody: an install over it"
 no_keys() { # no_keys <what> <words> <env>...
 	what=$1 words=$2; shift 2
