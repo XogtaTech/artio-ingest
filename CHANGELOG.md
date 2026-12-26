@@ -29,6 +29,7 @@
     says what to do then, and how to give a login a new password.
   - When the password that is kept on the vault's host is not the one the login has, as after a
     restore from an older copy, an install gives the login a new one and not the old one back.
+    Whoever is in with the old one is put out then.
     `verify` says when the two differ.
   - Settings that the login made for its database or for itself are taken away. With one of
     them it could keep an install from connecting.

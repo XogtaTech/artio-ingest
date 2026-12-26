@@ -286,6 +286,9 @@ made, are left alone. So are Artio's own tables when they belong to the login, a
 leave them: the install gives them back to `postgres`. If you made what it names, make it again as a superuser, or in another database. If
 nobody knows it, take the login for stolen, and give the vault a new password.
 
+Artio knows its tables by their names. The next index of a rotation has to be called `pan_index_v` with a number, as
+`tok-schemagen -suffix _v2` names it.
+
 **Each install sets the rights in custody's database again**, to what Artio's logins need. A role that you made there keeps the
 right to read where it has it, and nothing more; the install names it. Nobody but the owner can make temporary tables there.
 

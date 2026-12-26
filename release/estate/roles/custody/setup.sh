@@ -656,7 +656,7 @@ if [ -n "$primary_at" ]; then gate_on custody "$here/lib.sh"
 elif [ -z "${CUSTODY_STANDBY_IP:-}" ]; then gate_on custody_standby "$here/lib.sh"; fi
 [ -n "$primary_at" ] || { vault_roles "$PG_PORT"; vault_settings "$PG_PORT" tokenization; }
 [ -n "$primary_at" ] || pg_password_fits "$PG_PORT" tokenization tok_app "$PG_APP_PASS" || { PG_APP_PASS=$(rand_hex 24); write_secret_env /etc/xogta/custody-pg.env "PG_REPL_PASS=$PG_REPL_PASS" "PG_APP_PASS=$PG_APP_PASS"; }
-[ -n "$primary_at" ] || pg_app_role "$PG_PORT" tokenization tok_app "$PG_APP_PASS" postgres
+[ -n "$primary_at" ] || { pg_app_role "$PG_PORT" tokenization tok_app "$PG_APP_PASS" postgres; pg_password_new "$PG_PORT" tok_app "$PG_APP_PASS" "$CONF/tokenize-dsn" "$CONF/vaultsvc-dsn"; }
 # Before anything is written there.
 [ -n "$primary_at" ] || custody_rights "$PG_PORT" || fail "the rights of tok_app in custody's database could not be set (above). Run this again"
 # Each of vaultsvc and tokenize opens its own pool from this DSN. Unset, pgx

@@ -1234,6 +1234,8 @@ pg_tune() {
 		# The statement and its time, and never its parameters: those of a slow batch are people's
 		# identifiers with their wrapped keys, or sealed card numbers. Nor the row that an error is
 		# about, which is in the DETAIL that terse leaves out.
+		# What it says is read here, a refused password for one.
+		printf "lc_messages = 'C'\n"
 		printf 'log_parameter_max_length = 0\n'
 		printf 'log_parameter_max_length_on_error = 0\n'
 		printf 'log_error_verbosity = terse\n'
@@ -2513,12 +2515,29 @@ pg_tls() {
 # database than the one that is kept on this host. A copy of the vault's files can bring an old
 # one back, which somebody may have stolen: that one is not to be given to the login again.
 pg_password_fits() {
-	# A login that is not there yet is refused with the same words.
-	[ "$(local_db "$1" postgres "SELECT count(*) FROM pg_authid WHERE rolname = '$3' AND rolpassword IS NOT NULL")" = 1 ] || return 0
-	case $(PGPASSWORD=$4 PGCONNECT_TIMEOUT=5 psql -X "host=localhost port=$1 dbname=$2 user=$3 sslmode=require" -Atqc 'SELECT 1' 2>&1 </dev/null) in *"password authentication failed"* )
+	! pg_password_refused "$@" || {
 		warn "the password of $3 that is kept here is not the one it has in the database, as after a restore from an older copy. It gets a new one"
-		return 1 ;;
-	esac
+		return 1
+	}
+}
+pg_password_refused() {
+	# A login that is not there yet is refused with the same words.
+	[ "$(local_db "$1" postgres "SELECT count(*) FROM pg_authid WHERE rolname = '$3' AND rolpassword IS NOT NULL")" = 1 ] || return 1
+	case $(PGPASSWORD=$4 PGCONNECT_TIMEOUT=5 psql -X "host=localhost port=$1 dbname=$2 user=$3 sslmode=require" -Atqc 'SELECT 1' 2>&1 </dev/null) in *"password authentication failed"* ) ;; * ) return 1 ;; esac
+}
+# pg_password_new <port> <role> <password> <file>...: after pg_app_role. When that gave the login
+# another password, the services' files get it at once, as an install can end before it comes to
+# them, and whoever is in with the old one is put out.
+pg_password_new() {
+	[ "$PASS_IS_NEW" = yes ] || return 0
+	pn_port=$1 pn_role=$2 pn_pass=$3; shift 3
+	for pn_f in "$@"; do
+		[ -s "$pn_f" ] || continue
+		pn_dsn=$(sed "s#://$pn_role:[^@]*@#://$pn_role:$pn_pass@#" "$pn_f") || return 1
+		printf '%s\n' "$pn_dsn" | put_file "$pn_f" 0400 "$(stat -c %U:%G "$pn_f")"
+	done
+	unset pn_pass pn_dsn
+	local_db "$pn_port" postgres "SELECT count(pg_terminate_backend(pid, 5000)) FROM pg_stat_activity WHERE usename = '$pn_role'" >/dev/null
 }
 
 # pg_app_role <port> <db> <role> <password> [postgres]: the account a service connects as.
@@ -2536,6 +2555,7 @@ pg_app_role() {
 	# configured with the new one: the database then refuses its own
 	# application with "password authentication failed", which looks like a
 	# configuration error and is really a stale role.
+	PASS_IS_NEW=no; ! pg_password_refused "$port" "$db" "$role" "$pass" || PASS_IS_NEW=yes
 	scram=$(pg_scram "$pass") || exit 1
 	printf "ALTER ROLE %s LOGIN PASSWORD '%s';\n" "$role" "$scram" |
 		pg_own "$port" "-q -v ON_ERROR_STOP=1" >/dev/null
@@ -2600,7 +2620,7 @@ Then run this again. It can name something more that this was in front of"
 }
 # Custody's own tables: the names that tok-schemagen and a rotation give them, and the partitions
 # of these, whatever they are called.
-CUSTODY_TABLES="WITH RECURSIVE named AS (SELECT oid FROM pg_class WHERE relnamespace = 'public'::regnamespace AND relkind IN ('r', 'p') AND relname ~ '^((pan_index|vault)(_v[0-9]+)?(_p[0-9]+)?|delta_watermark|reveal_(grant_(window|span|slot|rate)|run_count)|export_approval|custody_vault|index_key_check|key_version)\$'
+CUSTODY_TABLES="WITH RECURSIVE named AS (SELECT oid FROM pg_class WHERE relnamespace = 'public'::regnamespace AND relkind IN ('r', 'p') AND relname ~ '^((pan_index|vault)(_v[0-9]+)?(_p[0-9]+)?|delta_watermark(_v[0-9]+)?|reveal_(grant_(window|span|slot|rate)|run_count)|export_approval|custody_vault|index_key_check|key_version)\$'
 	UNION SELECT inhrelid FROM pg_inherits JOIN named ON inhparent = named.oid) SELECT oid FROM named"
 custody_look() {
 	cat <<SQL
@@ -2646,12 +2666,13 @@ custody_rights() {
 	# What a session of it began while it still could, and has not committed, would come after
 	# the look. So once the rights are gone every session of it ends, if they were not in
 	# order: the services connect again. If they were, only one that has a lock which no read
-	# or write of rows takes, as one can be left when an install ended just here.
+	# or write of rows takes, as one can be left when an install ended just here. So does a
+	# session of anybody else but a superuser that makes something: the login can have let it.
 	cr_all=$(local_db "$1" tokenization "SELECT pg_get_userbyid(datdba) <> 'postgres' OR has_database_privilege('tok_app', oid, 'CREATE, TEMPORARY') OR has_schema_privilege('tok_app', 'public', 'CREATE')
 	OR EXISTS (SELECT 1 FROM pg_class WHERE relkind IN ('r', 'p') AND oid >= 16384 AND (relowner = 'tok_app'::regrole OR has_table_privilege('tok_app', oid, 'TRIGGER, TRUNCATE, REFERENCES'))) FROM pg_database WHERE datname = current_database()") || return 1
 	cr_ends() {
-		local_db "$1" postgres "SELECT count(pg_terminate_backend(pid, 5000)) FROM pg_stat_activity a WHERE usename = 'tok_app' AND datname = 'tokenization' AND ('$cr_all' = 't' OR EXISTS
-(SELECT 1 FROM pg_locks l WHERE l.pid = a.pid AND (locktype = 'object' OR locktype = 'relation' AND mode IN ('ShareUpdateExclusiveLock', 'ShareRowExclusiveLock', 'ExclusiveLock', 'AccessExclusiveLock'))))" >/dev/null
+		local_db "$1" postgres "SELECT count(pg_terminate_backend(pid, 5000)) FROM pg_stat_activity a JOIN pg_roles r ON r.oid = usesysid AND NOT rolsuper WHERE datname = 'tokenization' AND ('$cr_all' = 't' AND usename = 'tok_app' OR EXISTS
+(SELECT 1 FROM pg_locks l WHERE l.pid = a.pid AND (locktype = 'object' OR usename = 'tok_app' AND locktype = 'relation' AND mode IN ('ShareUpdateExclusiveLock', 'ShareRowExclusiveLock', 'ExclusiveLock', 'AccessExclusiveLock'))))" >/dev/null
 	}
 	cr_who=$(local_db "$1" tokenization "$(custody_acl) SELECT pg_get_userbyid(grantee) || CASE WHEN bool_or(more) THEN ' had more than the right to read in custody''s database, ' || coalesce(string_agg(DISTINCT rights, ', '), 'and could give it to others') || '. That is taken away' ELSE ' may read in custody''s database. That is left as it is' END FROM has WHERE other GROUP BY grantee") || return 1
 	[ -z "$cr_who" ] || printf '%s\n' "$cr_who" | while read -r cr_l; do warn "the role $cr_l"; done
@@ -2660,6 +2681,7 @@ custody_rights() {
 		cr_n=$((cr_n + 1))
 		cr_ends "$1" && custody_grants "$@" && cr_ends "$1" && custody_takeover "$@" && cr_done=yes || sleep 1
 	done
+	[ "$cr_done" = yes ] || warn "custody's tables may be held by: $(local_db "$1" tokenization "SELECT string_agg(DISTINCT format('%s (pid %s, %s, since %s)', usename, a.pid, state, xact_start), ', ') FROM pg_locks l JOIN pg_stat_activity a ON a.pid = l.pid WHERE locktype = 'relation' AND relation IN ($CUSTODY_TABLES) AND a.pid <> pg_backend_pid()")"
 	# Also where that failed: what is there can be the reason, and is what somebody has to see.
 	custody_ours "$1" "Only the rights of tok_app were taken away."
 	[ "$cr_done" = yes ]
@@ -2694,7 +2716,7 @@ GRANT CONNECT ON DATABASE tokenization TO tok_app;
 SELECT format('REVOKE %s ON SCHEMA public FROM %s CASCADE', CASE WHEN stays THEN 'CREATE' ELSE 'ALL' END, who), CASE WHEN stays THEN format('REVOKE GRANT OPTION FOR USAGE ON SCHEMA public FROM %s CASCADE', who) END
 FROM (SELECT DISTINCT CASE grantee WHEN 0 THEN 'PUBLIC' ELSE quote_ident(pg_get_userbyid(grantee)) END AS who, $cs_stays AS stays FROM pg_namespace, aclexplode(nspacl) WHERE nspname = 'public' AND grantee <> nspowner) w \\gexec
 GRANT USAGE ON SCHEMA public TO tok_app;
-$(custody_acl) SELECT CASE WHEN other THEN format('REVOKE %s ON %s FROM %s CASCADE', rights, name, who) ELSE format('REVOKE ALL ON %s FROM %s CASCADE', name, who) END,
+$(custody_acl) SELECT CASE WHEN other AND rights IS NULL THEN NULL WHEN other THEN format('REVOKE %s ON %s FROM %s CASCADE', rights, name, who) ELSE format('REVOKE ALL ON %s FROM %s CASCADE', name, who) END,
 	CASE WHEN other AND options THEN format('REVOKE GRANT OPTION FOR SELECT ON %s FROM %s CASCADE', name, who) END
 FROM (SELECT *, CASE grantee WHEN 0 THEN 'PUBLIC' ELSE quote_ident(pg_get_userbyid(grantee)) END AS who FROM has) h WHERE more OR NOT other \\gexec
 SELECT format('GRANT SELECT, INSERT, UPDATE, DELETE ON %s TO tok_app', oid::regclass) FROM ($CUSTODY_TABLES) t \\gexec
@@ -2716,7 +2738,8 @@ custody_grants() {
 	} | pg_own "$1" "-d tokenization -q -v ON_ERROR_STOP=1" >/dev/null
 }
 # custody_takeover <port> [keys]: Artio's own tables that belong to the login go to postgres, all of
-# them or none. They are looked at under the lock that the change of the owner takes, and
+# them or none: a partition can have been put in while that waited. They are looked at under the
+# lock that the change of the owner takes, and
 # before anybody sees it: once they are the superuser's, his autovacuum runs what an index has.
 custody_takeover() {
 	[ "$(local_db "$1" tokenization "SELECT count(*) FROM pg_class WHERE relowner = 'tok_app'::regrole AND oid IN ($CUSTODY_TABLES)")" != 0 ] || return 0
@@ -2725,7 +2748,7 @@ custody_takeover() {
 SET lock_timeout = '10s';
 BEGIN;
 SELECT format('ALTER TABLE %s OWNER TO postgres', oid::regclass) FROM pg_class WHERE relowner = 'tok_app'::regrole AND oid IN ($CUSTODY_TABLES) \\gexec
-SELECT count(*) > 0 AS found FROM ($(custody_look)) l \\gset
+SELECT EXISTS (SELECT 1 FROM ($(custody_look)) l) OR EXISTS (SELECT 1 FROM pg_class JOIN pg_roles r ON r.oid = relowner WHERE pg_class.oid IN ($CUSTODY_TABLES) AND NOT rolsuper) AS found \\gset
 \\if :found
 DO \$\$ BEGIN RAISE EXCEPTION 'what belongs to tok_app was not taken over, as something is there that Artio did not make'; END \$\$;
 \\endif
