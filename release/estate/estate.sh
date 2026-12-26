@@ -2165,6 +2165,41 @@ pair_host() {
 	[ "$rc" = 0 ] || echo "$name" >>"$STATE/.verify-failed"
 }
 
+# What serves on a vault's host, asked there: a pair of databases in order says nothing of it.
+# One line for each service that is not up and ready, with what its journal said last.
+SERVE_SCRIPT='
+. /etc/xogta/estate.conf
+bad=0
+for s in $SERVICES; do
+	u=${s%%:*} p=${s#*:} n=0
+	[ -e "/etc/systemd/system/$u.service" ] || continue # nothing of the vault is installed yet
+	while :; do
+		is=$(systemctl is-active "$u") && [ -z "$p" ] && break
+		code=$(curl -s -o /dev/null -w "%{http_code}" --max-time 5 "http://$THIS_BIND_IP:$p/ready")
+		[ "$is" != active ] || [ "$code" != 200 ] || break
+		n=$((n + 1)) # it may have been started a moment ago
+		if [ "$n" -gt 5 ]; then
+			bad=1
+			why=$(journalctl -u "$u" -n 100 -o cat --no-pager 2>/dev/null | grep -v "^\(Start\|Stop\|.*: \(Scheduled restart\|Main process\|Failed with\|Deactivated\|Consumed\)\)" | tail -n 1 | cut -c 1-300)
+			echo "service $u: $is$([ "$is" != active ] || echo ", and not ready ($code)")  <- ${why:-journalctl -u $u says nothing}"
+			break
+		fi
+		sleep "${READY_PAUSE:-2}"
+	done
+done
+exit $bad
+'
+serve_host() {
+	name=$1 roles=$2 public=$3 services=""
+	# One whose KMS does not open its keys is named above.
+	if has_role "$roles" keyring; then case " $keys_bad " in *" keyring "* ) ;; * ) services="xogta-artio-keyringd:${KEYRING_ADMIN_PORT:-18091}" ;; esac; fi
+	if has_role "$roles" custody; then case " $keys_bad " in *" custody "* ) ;; * ) services="$services xogta-tok-hmacsvc: xogta-tok-vaultsvc:9465 xogta-tok-tokenize:9466 xogta-tok-gateway:9464" ;; esac; fi
+	[ -n "$services" ] || return 0
+	rc=0
+	out=$(printf '%s' "$SERVE_SCRIPT" | ssh -o StrictHostKeyChecking=accept-new -o ConnectTimeout=10 "$SSH_USER@$public" "SERVICES='$services' sh -s" 2>/dev/null) || rc=$?
+	[ "$rc" = 0 ] || { printf '%s\n' "${out:-it did not say whether its services are ready}" | sed "s/^/  $name  /"; echo "$name" >>"$STATE/.verify-failed"; }
+}
+
 # each_vault: whose each vault is, what to run when it is not in order, and the copies of
 # it that are left.
 each_vault() {
@@ -2227,15 +2262,23 @@ cmd_verify() {
 		keys_bad=$(paste -sd' ' - <"$STATE/.verify-failed")
 		rm -f "$STATE/.verify-failed"
 	fi
+	step "each vault's services are ready"
+	hosts_each serve_host
+	serve_bad=""
+	if [ -s "$STATE/.verify-failed" ]; then
+		serve_bad=$(paste -sd' ' - <"$STATE/.verify-failed")
+		rm -f "$STATE/.verify-failed"
+	else say "every service answers that it is ready"; fi
 	step "each vault's database has its standby and listens on its address"
 	hosts_each pair_host
 	each_vault
 	if [ -s "$STATE/.verify-failed" ]; then
 		failed=$(paste -sd' ' - <"$STATE/.verify-failed")
 		rm -f "$STATE/.verify-failed"
-		fail "a vault's database is not as it should be: $failed (above, after the arrow)${secrets_bad:+. The secrets check failed on: $secrets_bad}"
+		fail "a vault's database is not as it should be: $failed (above, after the arrow)${serve_bad:+. Not serving: $serve_bad}${secrets_bad:+. The secrets check failed on: $secrets_bad}"
 	fi
 	[ -z "$secrets_bad" ] || fail "secrets check failed on: $secrets_bad${keys_bad:+. The keys were not opened in: $keys_bad}"
+	[ -z "$serve_bad" ] || fail "a vault does not serve on: $serve_bad (above)${keys_bad:+. The keys were not opened in: $keys_bad}"
 	[ -z "$keys_bad" ] || fail "a KMS does not open the keys of: $keys_bad (above). A vault that runs goes on, and does not come up again after a restart"
 	verify_alerts
 }

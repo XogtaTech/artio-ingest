@@ -30,10 +30,14 @@
   - The keyring's dump is restored by the owner of the database.
 
 ### Fixed
-- Estate installer: an install of the keyring or custody that was refused left the new release's
-  programs behind `/opt/xogta/<vault>/current`. The units of 1.0.0.103 and before start what is
-  there, so after a restart they ran new programs on a database that was not upgraded. The link
-  now changes when the install is through.
+- Estate installer: an install of the keyring or custody that ended early, for whatever reason, left
+  the new release's programs behind `/opt/xogta/<vault>/current`. The units of 1.0.0.103 and before
+  start what is there, so after a restart they ran new programs on a database that was not
+  upgraded, and the vault stayed down. The link now changes once the role has written its units.
+  A host that was left like that is put right by the next install.
+- Estate installer: `verify` said that all was well while a vault's service did not run or was not
+  ready. It now asks each of them, and fails with the name of the service and the last line of
+  its journal.
 - Estate installer: an install that began while Ubuntu updated itself, as in the first minutes after
   a boot, could end with "a package that was being installed could not be finished". It waits
   up to ten minutes for the lock, and says for whom.

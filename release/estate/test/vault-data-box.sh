@@ -91,7 +91,7 @@ mkdir -p /tmp/deb/DEBIAN; printf 'Package: half-done\nVersion: 1\nArchitecture: 
 # Ubuntu updates itself in the first minutes after a boot, and has the lock then.
 locked() { python3 -c 'import fcntl, sys, time; f = open("/var/lib/dpkg/lock-frontend", "w"); fcntl.lockf(f, fcntl.LOCK_EX); time.sleep(float(sys.argv[1]))' "$1" & sleep 1; }
 locked 7; (. $E/lib.sh; apt_quiet() { :; }; pkg_install jq) >/tmp/out 2>&1 && grep -q "waiting for whoever installs packages here now: dpkg: error: dpkg frontend lock was locked by another process with pid" /tmp/out && ok "somebody else installs packages: it waits, and says for whom" || bad "a lock of dpkg that is let go"; wait
-locked 20; (. $E/lib.sh; apt_quiet() { :; }; PKG_LOCK_TRIES=1; pkg_install jq) >/tmp/out 2>&1 && bad "a lock of dpkg that stays: it went on" || { grep -q "held the lock of dpkg for 5 seconds, so no package was installed" /tmp/out && ! grep -q "could not be finished" /tmp/out && ok "  and when that takes too long, it says so" || bad "a lock of dpkg that stays"; }; wait
+locked 20; (. $E/lib.sh; apt_quiet() { :; }; export PKG_LOCK_TRIES=1; pkg_install jq) >/tmp/out 2>&1 && bad "a lock of dpkg that stays: it went on" || { grep -q "held the lock of dpkg for 5 seconds, so no package was installed" /tmp/out && ! grep -q "could not be finished" /tmp/out && ok "  and when that takes too long, it says so" || bad "a lock of dpkg that stays"; }; wait
 # Both at once, on a vault in use: a package half installed, and the primary's directory torn.
 fresh; mkdir -p /tmp/deb2/DEBIAN; sed 's/half-done/half-too/' /tmp/deb/DEBIAN/control >/tmp/deb2/DEBIAN/control; dpkg-deb -b /tmp/deb2 /tmp/half2.deb >/dev/null; dpkg --unpack /tmp/half2.deb >/dev/null 2>&1
 pg_ctlcluster $PG_VERSION keyring stop -m immediate; find $P/keyring/ -type f \( -name PG_VERSION -o -name '1*' \) -exec truncate -cs 0 {} +
@@ -727,19 +727,30 @@ done; ok "a login of custody's that has become more than that stops the install,
 old_vault; as postgres 5432 postgres 'CREATE ROLE dba SUPERUSER LOGIN'; db && grep -q "superusers that Artio did not make: dba" /tmp/out && ok "  another superuser is named, and left" || bad "another superuser"
 old_vault; c tok_app "ALTER DATABASE tokenization SET local_preload_libraries = 'x'; ALTER ROLE tok_app SET local_preload_libraries = 'x'"; db && [ "$(may)" = "$right" ] && ok "  and settings that let nobody connect are taken away" || bad "local_preload_libraries"
 
-# install.sh over a vault of 1.0.0.103, whose units start what "current" names.
-old_vault; I=/opt/xogta/custody; rm -rf $I /tmp/rel; mkdir -p $I/versions/103/bin $I/versions/103/role /tmp/rel /tmp/units; printf '#!/bin/sh\necho 103\n' >$I/versions/103/bin/tok-x; chmod +x $I/versions/103/bin/tok-x; cp /tmp/rel/none $I 2>/dev/null
-ln -sfn $I/versions/103 $I/current; ln -sfn $I/current/bin/tok-x $B/tok-x; echo "ExecStart=$I/current/bin/tok-x" >/etc/systemd/system/xogta-tok-x.service
-release() { # release <version> <the role's lines>
-	r_n=xogta-custody-$1-linux-$(dpkg --print-architecture); mkdir -p /tmp/rel/$r_n/bin /tmp/rel/$r_n/role; printf '#!/bin/sh\necho %s\n' "$1" >/tmp/rel/$r_n/bin/tok-x; chmod +x /tmp/rel/$r_n/bin/tok-x; printf '%s\n' "$2" >/tmp/rel/$r_n/role/setup.sh
-	(cd /tmp/rel && tar -czf $r_n.tar.gz $r_n && sha256sum $r_n.tar.gz >SHA256SUMS); /bin/sh $E/install.sh --role custody --archive /tmp/rel/$r_n.tar.gz --checksums /tmp/rel/SHA256SUMS >/tmp/out 2>&1
+# install.sh over a vault of 1.0.0.103, whose units start what "current" names. However its role
+# ends before it has written its units, a restart starts the old programs.
+earlier() { # earlier <role>: that host
+	R=$1 I=/opt/xogta/$1; rm -rf $I /tmp/rel; mkdir -p $I/versions/103/bin /tmp/rel; printf '#!/bin/sh\necho 103\n' >$I/versions/103/bin/x-prog; chmod +x $I/versions/103/bin/x-prog
+	ln -sfn $I/versions/103 $I/current; ln -sfn $I/current/bin/x-prog $B/x-prog; for u in a b; do echo "ExecStart=$I/current/bin/x-prog" >/etc/systemd/system/xogta-x-$u.service; done
 }
-runs() { sh -c "$(sed -n 's/^ExecStart=//p' /etc/systemd/system/xogta-tok-x.service)"; }
-c tok_app "$plant"; release new "$(cat /tmp/custody-db.sh)" && bad "install.sh over something of the thief's: it went through"
-[ "$(runs)" = 103 ] && [ "$(tok-x)" = 103 ] && grep -q "is not in use" /tmp/out && ok "an install that is refused leaves 1.0.0.103's units their own programs, also after a restart" || bad "after a refusal the units of 1.0.0.103 start $(runs)"
-release new "set -e; echo ExecStart=\"\$XOGTA_INSTALL_DIR/versions/new/bin/tok-x\" >/etc/systemd/system/xogta-tok-x.service; exit 1"; [ "$(runs)" = new ] && [ "$(tok-x)" = new ] && ok "  one that ends after it wrote a unit for its version is in use" || bad "an install that ends late: $(runs) and $(tok-x)"
-release newer "exit 0" && [ "$(tok-x)" = newer ] && ok "  and so is one that goes through" || bad "an install that goes through: $(tok-x)"
-rm -rf $I /tmp/rel $B/tok-x /etc/systemd/system/xogta-tok-x.service
+release() { # release <version> <the role's lines>
+	r_n=xogta-$R-$1-linux-$(dpkg --print-architecture); mkdir -p /tmp/rel/$r_n/bin /tmp/rel/$r_n/role; printf '#!/bin/sh\necho %s\n' "$1" >/tmp/rel/$r_n/bin/x-prog; chmod +x /tmp/rel/$r_n/bin/x-prog; printf '%s\n' "$2" >/tmp/rel/$r_n/role/setup.sh
+	(cd /tmp/rel && tar -czf $r_n.tar.gz $r_n && sha256sum $r_n.tar.gz >SHA256SUMS); /bin/sh $E/install.sh --role $R --archive /tmp/rel/$r_n.tar.gz --checksums /tmp/rel/SHA256SUMS >/tmp/out 2>&1
+}
+runs() { for u in a b; do sh -c "$(sed -n 's/^ExecStart=//p' /etc/systemd/system/xogta-x-$u.service)"; done | xargs; } # as after a restart
+unit='echo "ExecStart=$XOGTA_INSTALL_DIR/versions/$XOGTA_VERSION/bin/x-prog" >/etc/systemd/system/xogta-x-'
+for r in custody keyring; do
+	earlier $r; for at in 'exit 1' 'kill -9 $PPID; exit 1' 'kill -9 $PPID $$' 'kill -INT $PPID; exit 130'; do release new "$at" && bad "$r: a role that ends with $at"; [ "$(runs) $(x-prog)" = "103 103 103" ] || bad "$r: ended with $at, the old units start $(runs), and $B has $(x-prog)"; done
+	release new "exit 1"; grep -q "is not in use: $I/current is still" /tmp/out && ok "$r: a role that fails, is killed or interrupted before its units leaves 1.0.0.103 its own programs, and says so" || bad "$r: what a failed install says"
+	release new "${unit}a.service; exit 1"; [ "$(runs) $(x-prog)" = "new new new" ] && ok "  one that ends once it wrote a unit is in use" || bad "$r: a role that ends late: $(runs) $(x-prog)"
+	release newer "${unit}a.service; ${unit}b.service"; [ "$(runs) $(x-prog)" = "newer newer newer" ] && ok "  and one that goes through" || bad "$r: $(runs) $(x-prog)"
+	# As an install by an earlier installer left it, which moved the link first.
+	earlier $r; mkdir -p $I/versions/broken/bin; printf '#!/bin/sh\necho broken\n' >$I/versions/broken/bin/x-prog; ln -sfn $I/versions/broken $I/current; release new "${unit}a.service; ${unit}b.service"; [ "$(runs) $(x-prog)" = "new new new" ] && ok "  a host that an earlier installer left with the wrong programs is put right by the next install" || bad "$r: a host left with the wrong programs: $(runs) $(x-prog)"
+	grep -q "INSTALL_DIR/current" $E/roles/$r/setup.sh && bad "$r: its role takes its own programs from current"
+done
+R=source; earlier source; release new 'exit 1'; [ "$(x-prog)" = new ] && ok "a role that is no vault's has its programs there from the start, as before" || bad "the role source: $(x-prog)"
+earlier custody; old_vault; c tok_app "$plant"; release new "$(cat /tmp/custody-db.sh)" && bad "install.sh over something of the thief's: it went through"; [ "$(runs)" = "103 103" ] && ok "and what the look refuses is such an end" || bad "after the look: $(runs)"
+rm -rf /opt/xogta/custody /opt/xogta/source /tmp/rel $B/x-prog /etc/systemd/system/xogta-x-*.service; mkdir -p /opt/xogta/keyring/current/role; cp $E/lib.sh /opt/xogta/keyring/current/role/
 # Another's Postgres on the same host.
 pg_createcluster $PG_VERSION theirs -p 5777 >/dev/null; pg_ctlcluster $PG_VERSION theirs start; was=$(md5sum </etc/postgresql/$PG_VERSION/theirs/pg_hba.conf); lib vault_sql 5777 keyring 'SELECT 1' >/dev/null 2>&1; [ "$(md5sum </etc/postgresql/$PG_VERSION/theirs/pg_hba.conf)" = "$was" ] && ok "another's cluster on the host is left as it is" || bad "another's pg_hba.conf"; pg_dropcluster --stop $PG_VERSION theirs
 old_vault; db || bad "an upgrade"
