@@ -567,6 +567,9 @@ the login can bring one false dump a day, and after 30 days the good ones are go
 and `verify` fails on the first day on which the newest is not. Then delete the false one at the target, and renew the login:
 remove `/etc/xogta/keyring-day/login` on both hosts and install.
 
+**The dates are the database's own,** by the clock of the primary's host. Who was erased while that clock was ahead gets the date
+only once that day has come; the run says so, and nobody else waits for it.
+
 **A day without a dump** moves the dates, as the older ones stay longer. `verify` says how old the newest and the
 oldest are. A target that you take out of the inventory still has its dumps: it is asked for them, and no new date is written down,
 until you have deleted them there and said so:

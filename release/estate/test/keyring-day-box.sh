@@ -52,7 +52,7 @@ for h in A B; do
 		echo "restrict,command=\"/bin/sh /usr/local/lib/$t-way.sh\" $(cat /etc/xogta/day-$h/login.pub)" >>/home/$t/.ssh/authorized_keys
 	done
 	{
-		echo 'set -eu'; cat $E/lib.sh; echo '. /etc/xogta/estate.conf; PATH=/usr/bin:$PATH'
+		echo 'set -eu'; sed 's/clock_timestamp()/public.clock_of_this_test()/g' $E/lib.sh; echo '. /etc/xogta/estate.conf; PATH=/usr/bin:$PATH'
 		echo "KD=/etc/xogta/day-$h KDS=/var/lib/xogta/day-$h KD_WAIT=1 KD_CLEAN_ARGS='-wait-others 40s -wait-readers 60s -wait-run 90s'"
 		# It is asked just before the row for a dump is written, and again between that and the snapshot.
 		echo "kd_now() { if [ -n \"\${kd_n:-}\" ] && ls -d \"\$KDS\"/out.* >/dev/null 2>&1; then w=between; else w=early; fi; now_and_then \$w; cat /tmp/clock-$h; }"
@@ -109,6 +109,7 @@ wrong )
 	echo "-- $LAST days, and what goes wrong on them"
 	day; look 0; export TROUBLE=""
 	trouble() { TROUBLE="$TROUBLE $1"; }
+	more() { [ "$1" -ge 30 ] && echo 30 || echo $(($1 + 1)); } # one comes, and from 30 on one goes
 	for d in $(seq 1 "$LAST"); do
 		clock "$d"
 		case $d in 2[5-9] ) TROUBLE="$TROUBLE $d"; continue ;; esac # both hosts are off
@@ -155,8 +156,8 @@ wrong )
 		17 ) : >/tmp/full-t1; trouble 17; day; rm /tmp/full-t1; [ "$(kept_at t1)" = "$was1" ] && says "t1.*did not take dump.*no room" && ok "day 17, a target is full: it keeps what it has, and says how much room there is" || { bad "a full target"; cat /tmp/ran-?; } ;;
 		20 ) estate promote keyring || bad "the way back"; PORT=5432; up 5432; day; says "nothing is left of an erased key" && ok "day 20, failed back: the clean-up needs nobody's word, as both servers are the same" || { bad "after failing back"; cat /tmp/ran-?; } ;;
 		30 ) day; says "log files" && ok "day 30, after five days with both hosts off: the $was1 dumps from before are all there but the one for the new" ; [ "$(kept_at t1)" -ge "$was1" ] || bad "after five days off: $(kept_at t1) of $was1" ;;
-		36 ) clock 76 "A B"; trouble 36; : >"$(readlink -f /var/lib/postgresql/$PG_VERSION/keyring)/log-probe"; day; [ "$(kept_at t1)" = 30 ] && says "nobody's date is stated today: this host's clock says" && says "no log file was deleted" && ok "day 36, the vault's clocks 40 days ahead: one dump comes, one goes, no date is stated and no log file deleted" || { bad "clocks that jump ahead"; cat /tmp/ran-?; } ;;
-		37 ) trouble 37; day; [ "$(kept_at t1)" = 30 ] || bad "clocks that are back" ;;
+		36 ) clock 76 "A B"; trouble 36; export AHEAD="day:after35 day:before36:76"; : >"$(readlink -f /var/lib/postgresql/$PG_VERSION/keyring)/log-probe"; day; [ "$(kept_at t1)" = "$(more "$was1")" ] && says "nobody's date is stated today: this host's clock says" && says "no log file was deleted" && ok "day 36, the vault's clocks 40 days ahead: one dump comes, one goes, no date is stated and no log file deleted" || { bad "clocks that jump ahead"; cat /tmp/ran-?; } ;;
+		37 ) trouble 37; day; [ "$(kept_at t1)" = "$(more "$was1")" ] || bad "clocks that are back" ;;
 		38 ) day; says "erasures are in no dump" && ok "day 38, the clocks are right again: the dates go on" || { bad "after clocks that jumped"; cat /tmp/ran-?; } ;;
 		40 ) clock 80 t1; trouble 40; day; [ "$(kept_at t1)" = 30 ] && says "that of a target" && ok "day 40, a target's clock 40 days ahead: one comes, one goes, and no date is stated" || { bad "a target's clock ahead"; cat /tmp/ran-?; } ;;
 		41 ) day; [ "$(kept_at t1)" = 30 ] && ! says "dump of .* already, by this host's clock" && ok "  and when it is right again it takes the day's as before" || bad "a target's clock that is back" ;;

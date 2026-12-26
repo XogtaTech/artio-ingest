@@ -3499,7 +3499,7 @@ kd_dump() {
 	# Which erasures this one is the first without. Written down before the snapshot: what is erased
 	# in between is the next dump's, though this one may lack it already.
 	if kd_place && ! kd_q <<-SQL
-		INSERT INTO vault_dump (number, begun_at, erasures, purges) SELECT $kd_n, to_timestamp($(kd_now)),
+		INSERT INTO vault_dump (number, begun_at, erasures, purges) SELECT $kd_n, clock_timestamp(),
 			ARRAY(SELECT id FROM erasure_event EXCEPT SELECT unnest(erasures) FROM vault_dump ORDER BY 1),
 			ARRAY(SELECT id FROM purge_event EXCEPT SELECT unnest(purges) FROM vault_dump ORDER BY 1);
 	SQL
@@ -3571,8 +3571,13 @@ kd_dates() {
 	kt_low=$(kd_all | awk '$1 == "dump" { if (!m || $4 < m) m = $4 } END { print m + 0 }')
 	[ "$kt_low" != 0 ] || { kd_says dates warn "the targets keep no dump, so no date is stated"; return 1; }
 	kd_q <<-SQL || { kd_says dates fail "the dates could not be written down"; return 1; }
-		UPDATE vault_dump SET older_gone_at = to_timestamp($(kd_now)) WHERE older_gone_at IS NULL AND number <= $kt_low;
+		UPDATE vault_dump SET older_gone_at = clock_timestamp() WHERE older_gone_at IS NULL AND number <= $kt_low AND begun_at <= clock_timestamp()
+			AND NOT EXISTS (SELECT 1 FROM erasure_event WHERE id = ANY (erasures) AND erased_at > clock_timestamp()) AND NOT EXISTS (SELECT 1 FROM purge_event WHERE id = ANY (purges) AND purged_at > clock_timestamp());
 	SQL
+	# What was recorded by a clock that was ahead gets its date when that time has come: the vault
+	# takes no date from before. Nobody else waits for it.
+	kt_wait=$(echo "SELECT cardinality(erasures) + cardinality(purges) || ' of dump ' || number || ', recorded at ' || to_char(begun_at AT TIME ZONE 'UTC', 'YYYY-MM-DD') FROM vault_dump WHERE older_gone_at IS NULL AND number <= $kt_low AND cardinality(erasures) + cardinality(purges) > 0 ORDER BY number" | kd_q | paste -sd';' -) || kt_wait=""
+	[ -z "$kt_wait" ] || kd_says dates warn "a clock was ahead when these were written down, so they get their date only after that day: $kt_wait"
 	kd_says dates ok "$(kd_q <<-'SQL'
 		SELECT format('%s erasures are in no dump that is kept any more; %s are not there yet', count(*) FILTER (WHERE d.older_gone_at IS NOT NULL), count(*) FILTER (WHERE d.older_gone_at IS NULL))
 		  FROM erasure_event e LEFT JOIN vault_dump d ON e.id = ANY (d.erasures);

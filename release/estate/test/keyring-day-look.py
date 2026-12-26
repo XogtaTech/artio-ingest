@@ -102,7 +102,9 @@ for name, (d, when) in erased.items():
     elif not inside[name]:
         # It is stated on the first day on which nothing keeps the vault from knowing it.
         trouble = [int(t) for t in os.environ.get("TROUBLE", "").split()]
-        first = next(x for x in range(old["gone"][name], day + 2) if x not in trouble)
+        # Recorded while the clock was ahead, it gets no date from before that.
+        ahead = max((int(until) for names, _, until in (x.rpartition(":") for x in [os.environ.get("AHEAD", "")] if x) if name in names.split()), default=0)
+        first = next(x for x in range(max(old["gone"][name], ahead), max(day, ahead) + 2) if x not in trouble)
         if states != (first if first <= day else None):
             bad(f"{name}: in no dump since day {old['gone'][name]}, the vault can know it on day {first}, and states {states}")
 
