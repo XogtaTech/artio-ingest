@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Security
+- Estate installer: a value with characters for a shell in it is no longer put into the command that runs on a host. The
+  name of a directory next to a database was, and the system user `postgres` can choose one. The id
+  of the vault goes into a copy of its keys only when it is one.
+
 ### Added
 - Estate installer: **the keyring's day.** Once a night, when the inventory names a certificate and one or two
   targets (`KEYRING_DUMPS_FOR`, `KEYRING_DUMPS_FINGERPRINT`, `KEYRING_DUMPS_TO`): what erased keys leave in Postgres's own files
@@ -19,6 +24,18 @@
   the vault's dumps, those made later too, until the KEKs are rotated: a move into a KMS wraps the same ones.
 - Estate installer: the standby's slot keeps the log from the moment it is made. The standby's archive has
   `artio-keyringd`, for the clean-up alone.
+
+### Fixed
+- Estate installer: custody's first upgrade from a release before v1.11.0 proves its k_index before the new services are put
+  in, while the old ones serve. A power cut in between left custody without cards until the install was run again.
+- Estate installer: a role of yours that read custody's tables by a right from another role of yours keeps that right,
+  as the install says.
+- Estate installer: `verify` sends one look-up through custody's services, which each being ready does not show, and
+  says which release each host has.
+- Estate installer: a view in the place of one of the keyring's tables ends the install with its name, and no longer with
+  "SQLSTATE 42809".
+- Estate installer: a host with all packages installed needs no package mirror.
+- docs/ESTATE.md: the restore looks at the two hosts before a backup is copied there.
 
 ## v1.11.1 — 2026-12-26
 

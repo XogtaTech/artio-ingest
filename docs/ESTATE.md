@@ -787,9 +787,8 @@ Only now, and never while that install is unfinished, put the old unseal key bac
 
 #### 2. The keyring's database and keys
 
-**Look at `KR` in the first block before you run this, and at `CU` before step 3.** The files are on that host before
-the block looks at what else is there. If it stops because that is another vault, they do not belong on it. They
-hold keys in the clear, so take them away again:
+Each of the next two steps looks at its host first, and copies nothing to one that has another vault. If you stop after that, for
+whatever reason, the files stay in `/root` there. They hold keys in the clear, so take them away:
 
 <!-- steps: restore-wrong-host -->
 
@@ -798,7 +797,15 @@ hold keys in the clear, so take them away again:
 
 <!-- steps: restore-keyring -->
 
-    may keyring && scp "$B/keyring.dump" "$B/keyring-keys.tar" "$B/keyring.sql" "$B/keyring.counts" root@$KR:/root/ &&
+    look_keyring() {
+      # 0 when there is none, or it is closed: this step was cut
+      n=$(ssh -n root@$KR 'cd /tmp; runuser -u postgres -- psql -XAt -p 5432 -d postgres -c "select count(*) from pg_database where datname = \$\$keyring\$\$ and datallowconn"' 2>/dev/null) || n=unknown
+      [ "$n" != 1 ] || n=$(ssh -n root@$KR 'cd /tmp; runuser -u postgres -- psql -XAt -p 5432 -U keyvault_app -d keyring -c "select count(*) from subject"' 2>/dev/null) || n=unknown
+      [ "$n" != unknown ] || { echo "STOP: the keyring on $KR does not say whether it is empty. Nothing was copied there. See that its database runs, and look at KR in the first block"; return 1; }
+      [ "$n" = 0 ] || ssh root@$KR 'cd /tmp; runuser -u postgres -- psql -XAt -p 5432 -U keyvault_app -d keyring' <"$B/keyring.sql" 2>/dev/null | cmp -s - "$B/keyring.counts" ||
+        { echo "STOP: the keyring on $KR has $n people, and is neither the empty vault of step 1 nor this backup. Nothing was copied there. Look at KR in the first block"; return 1; }
+    }
+    may keyring && look_keyring && scp "$B/keyring.dump" "$B/keyring-keys.tar" "$B/keyring.sql" "$B/keyring.counts" root@$KR:/root/ &&
     ssh -n root@$KR 'set -e
       stop() { echo "STOP: $1"; exit 1; }
       p() { (cd /tmp; PGOPTIONS="-c synchronous_commit=local" runuser -u postgres -- "$@"); }
@@ -842,7 +849,16 @@ vault does not know that. Put the number in before you go on, here for 2:
 
 <!-- steps: restore-custody -->
 
-    may custody && scp "$B/custody-base.tar" "$B/custody-keys.tar" "$B/custody.sql" root@$CU:/root/ &&
+    look_custody() {
+      n=$(ssh -n root@$CU 'cd /tmp; runuser -u postgres -- psql -XAt -p 5432 -U tok_app -d tokenization -c "select count(*) from vault"' 2>/dev/null) || n=unknown
+      aside=$(ssh -n root@$CU '[ ! -e /srv/pg/postgresql/17/custody.empty ] || echo yes')
+      [ "$n/$aside" != 0/ ] || return 0
+      if [ -n "$aside" ]; then echo "STOP: this step was cut on $CU before: the empty vault is set aside there. Run the block restore-custody-again below, and then this one again"
+      elif [ "$n" = unknown ]; then echo "STOP: custody on $CU does not say whether it is empty. Nothing was copied there. See that it runs, and look at CU in the first block"
+      else echo "STOP: custody on $CU has $n cards, and is not the empty vault of step 1. Nothing was copied there. Look at CU in the first block"; fi
+      return 1
+    }
+    may custody && look_custody && scp "$B/custody-base.tar" "$B/custody-keys.tar" "$B/custody.sql" root@$CU:/root/ &&
     ssh -n root@$CU 'set -e
       n=$(cd /tmp; runuser -u postgres -- psql -X -At -p 5432 -U tok_app -d tokenization -c "select count(*) from vault") || n=unknown
       [ "$n" = 0 ] && [ ! -e /srv/pg/postgresql/17/custody.empty ] || { echo "STOP: custody here is not the empty vault of step 1 (rows: $n), or it was set aside before. Nothing was changed"; exit 1; }
@@ -863,10 +879,8 @@ vault does not know that. Put the number in before you go on, here for 2:
 
     may unseal && sh estate.sh unseal && did unseal
 
-If the host says `STOP` at the first of the two, it has a vault with rows, or this block was cut short before. Which of the two is in
-the message: with `rows: 0` or `unknown`, put the empty vault back and run the block above again. What the cut run
-left stays beside it as `.cut-<time>`. The same when it was cut late: then `STOP` names as many rows as `custody.counts` has
-cards, and `/srv/pg/postgresql/17/custody.empty` is there. With other rows, stop and find out whose they are.
+If it says `STOP`, that host has another vault, or this block was cut short before. Which of the two is in the message. After a
+cut, however late, this puts the empty vault back. What the cut run left stays beside it as `.cut-<time>`:
 
 <!-- steps: restore-custody-again -->
 
@@ -2383,6 +2397,10 @@ reach them by a route other than the file:
     artio-orchestra signed-bundle verify run.signed-bundle.json --public-key agent.pub.pem
 
 ## Verifying an installation
+
+`estate.sh verify` asks each vault's services whether they are ready. Through custody's it sends one look-up of a number for
+tests (4000000000000002) as well, as the first caller that may look up, `source-system` in the installer's own list. It writes no
+card, and leaves one line in the gateway's audit, `api request` by that caller.
 
 `estate.sh status` reports each host's mesh handshakes, its `xogta-*` units and
 its Postgres clusters. For a vault's database it says which side it is, whether its
