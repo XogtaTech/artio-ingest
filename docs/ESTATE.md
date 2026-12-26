@@ -300,7 +300,8 @@ away where the installer keeps it, and an install without it makes another:
     ssh -n root@$KR 'rm -f /etc/xogta/keyring-db.env'
     ssh -n root@$CU 'sed -i "/^PG_APP_PASS=/d" /etc/xogta/custody-pg.env'
 
-Then `sh estate.sh install`.
+Then `sh estate.sh install`. **The vault is down from the change of the password until its services restart, near the end of
+that install.** Do it when nobody needs it: stop the loads first (`sh estate.sh pause`).
 
 An older copy of the vault's files, or custody's backup, has the old password. It does not come back with them:
 when what is kept on the host is not what the login has in the database, an install takes neither and makes a new one.

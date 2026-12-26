@@ -2525,6 +2525,10 @@ pg_password_refused() {
 	[ "$(local_db "$1" postgres "SELECT count(*) FROM pg_authid WHERE rolname = '$3' AND rolpassword IS NOT NULL")" = 1 ] || return 1
 	case $(PGPASSWORD=$4 PGCONNECT_TIMEOUT=5 psql -X "host=localhost port=$1 dbname=$2 user=$3 sslmode=require" -Atqc 'SELECT 1' 2>&1 </dev/null) in *"password authentication failed"* ) ;; * ) return 1 ;; esac
 }
+# dsn_with <dsn> <login> <password>: that DSN with this login. By the shell itself: what is given to
+# sed, or to any other program, is seen by everybody on the host who runs ps.
+dsn_with() { printf '%s\n' "${1%%://*}://$2:$3@${1#*@}"; }
+
 # pg_password_new <port> <role> <password> <file>...: after pg_app_role. When that gave the login
 # another password, the services' files get it at once, as an install can end before it comes to
 # them, and whoever is in with the old one is put out.
@@ -2533,8 +2537,8 @@ pg_password_new() {
 	pn_port=$1 pn_role=$2 pn_pass=$3; shift 3
 	for pn_f in "$@"; do
 		[ -s "$pn_f" ] || continue
-		pn_dsn=$(sed "s#://$pn_role:[^@]*@#://$pn_role:$pn_pass@#" "$pn_f") || return 1
-		printf '%s\n' "$pn_dsn" | put_file "$pn_f" 0400 "$(stat -c %U:%G "$pn_f")"
+		pn_dsn=$(cat "$pn_f") || return 1
+		dsn_with "$pn_dsn" "$pn_role" "$pn_pass" | put_file "$pn_f" 0400 "$(stat -c %U:%G "$pn_f")"
 	done
 	unset pn_pass pn_dsn
 	local_db "$pn_port" postgres "SELECT count(pg_terminate_backend(pid, 5000)) FROM pg_stat_activity WHERE usename = '$pn_role'" >/dev/null

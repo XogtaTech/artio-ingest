@@ -282,7 +282,7 @@ fi
 # old default of 72 must not keep it: the DSN is carried, the pool re-applied.
 if [ -s "$SECRETS/dsn" ]; then
 	# With the password as the database has it now: the file it was in may be new.
-	dsn=$(sed "s#^postgres://keyvault_app:[^@]*@#postgres://keyvault_app:$PG_APP_PASS@#" "$SECRETS/dsn")
+	dsn=$(dsn_with "$(cat "$SECRETS/dsn")" keyvault_app "$PG_APP_PASS")
 else
 	dsn="postgres://keyvault_app:$PG_APP_PASS@localhost:$PG_PORT/keyring?sslmode=verify-full&sslrootcert=$TLS/ca.pem"
 fi

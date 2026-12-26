@@ -77,7 +77,7 @@ ALTER ROLE tok_keys SET search_path = public, pg_temp;
 SELECT format('ALTER ROLE tok_keys LOGIN PASSWORD %L VALID UNTIL %L', '$dl_scram', now() + interval '12 hours') \\gexec
 " >/dev/null || fail "could not make the login that this needs in custody's database"
 	DSN=/run/xogta/database-login
-	(umask 077; mkdir -p /run/xogta; sed "s#^postgres://[^@]*@#postgres://tok_keys:$dl_pass@#" "$CONF/vaultsvc-dsn" >"$DSN")
+	(umask 077; mkdir -p /run/xogta; dsn_with "$(cat "$CONF/vaultsvc-dsn")" tok_keys "$dl_pass" >"$DSN")
 	unset dl_pass
 }
 database_logout() {
