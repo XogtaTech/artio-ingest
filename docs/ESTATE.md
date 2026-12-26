@@ -279,9 +279,40 @@ An install puts a rule at the top of `pg_hba.conf` for that. It lets the system 
 socket, and no other: not one of a service.
 
 **An install stops when custody's database has a trigger, or something that does not belong to a superuser.**
-Artio puts neither there. It stops before it changes anything, the release that was there runs on, and it prints
-what it found with the statement that removes it. Extensions, and what a superuser of yours made, are left alone. If you made
-it, make it again as a superuser, or in another database. If nobody knows it, take the login for stolen.
+Artio puts neither there. It stops before it changes anything, the release that was there runs on, after a restart too,
+and it prints what it found with the statement that removes it. Never add `CASCADE`: that can take the cards along. A line that
+begins with `--` is about a table with rows, which is for you to decide. Extensions, and what a superuser of yours
+made, are left alone. So are Artio's own tables when they belong to the login, as a rotation on an earlier release could
+leave them: the install gives them back to `postgres`. If you made what it names, make it again as a superuser, or in another database. If
+nobody knows it, take the login for stolen, and give the vault a new password.
+
+**A new password for a login.** The vault's database has to be on its own host, and not failed over. This takes the old one
+away where the installer keeps it, and an install without it makes another:
+
+<!-- steps: new-password -->
+
+    ssh -n root@$KR 'rm -f /etc/xogta/keyring-db.env'
+    ssh -n root@$CU 'sed -i "/^PG_APP_PASS=/d" /etc/xogta/custody-pg.env'
+
+Then `sh estate.sh install`.
+
+### When a login has become more than that
+
+An install, and `key-custody` for custody, stop when `keyvault_app`, `tok_app`, `tok_keys` or `replicator` is a superuser, may make
+roles or databases, or is a member of a role that Artio did not put it in. On releases up to v1.11.0 a stolen login could
+get there. A superuser runs programs on that host as the account `postgres`, and can change what Postgres says about itself. So
+taking the right away again mends nothing, and that an install finds nothing proves nothing about a superuser who
+covered his tracks.
+
+**Take that host for lost, and the host of its standby, which has the same database.** Do not repair them:
+
+1. Take both off the network. Keep their disks for whoever investigates.
+2. Restore the vault on new hosts ("Restoring it on new hosts", below) from a backup that is older than the theft.
+3. Custody's old password comes back with its backup: give it a new one, as above, before you open the vault again.
+4. The KEKs, and what opens custody's Vault, are in files that the account `postgres` cannot read. Whether somebody got further on
+   that host, its database cannot tell. If you cannot rule it out, rotate those keys too.
+
+The install names any other superuser as well, and goes on. Yours can stay. If nobody made it, the same holds.
 
 ## What each host generates for itself
 

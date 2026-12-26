@@ -65,9 +65,9 @@ XOGTA_GOGC=${XOGTA_GOGC:-800}
 
 # shellcheck disable=SC2034 # read by given_up in lib.sh
 OF_VAULT=keyring
-# The version's own directory, in the unit too: an install of another release that stops
-# half-way has changed "current" and not the unit, and that needs its own program.
-BIN=$(readlink -f "$XOGTA_INSTALL_DIR/current")/bin
+# The version's own directory, in the unit too: install.sh changes "current" only when this is
+# through, and the unit needs the program that it was written for.
+BIN=$(readlink -f "$here/..")/bin
 vault_opening keyring /etc/xogta/keyring/kek
 
 # kek_of_unit: the version of the KEK that the keyring's unit names, or a drop-in of it.
@@ -93,6 +93,10 @@ kek_fits() {
 		fail "this vault has keys under version $kf_max of the KEK, and its unit names version $1. An install by 1.0.0.103 or earlier writes that after a rotation, and whoever was taken in since is written under a wrong number. Nothing was changed. What to do is in docs/ESTATE.md, \"A vault whose keys were rotated on 1.0.0.103\""
 }
 # Before anything is touched, where the database answers.
+if [ -z "$(db_elsewhere /etc/xogta/keyring/dsn)" ] && [ "$(local_db "$PG_PORT" postgres "SELECT count(*) FROM pg_database WHERE datname = 'keyring'" 2>/dev/null)" = 1 ]; then
+	vault_roles "$PG_PORT"
+	vault_settings "$PG_PORT" keyring
+fi
 kek_now=$(kek_of_unit); [ -z "$kek_now" ] || kek_fits "$kek_now"
 tls_prepare
 
@@ -186,6 +190,7 @@ else
 	PG_APP_PASS=$(rand_hex 24)
 	write_secret_env /etc/xogta/keyring-db.env "PG_APP_PASS=$PG_APP_PASS"
 fi
+[ -n "$primary_at" ] || { vault_roles "$PG_PORT"; vault_settings "$PG_PORT" keyring; }
 [ -n "$primary_at" ] || pg_app_role "$PG_PORT" keyring keyvault_app "$PG_APP_PASS"
 
 ensure_user keyvault

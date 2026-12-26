@@ -181,12 +181,21 @@ main() {
 	mkdir -p "$install_dir/versions"
 	rm -rf "$dest"
 	cp -R "$unpacked" "$dest"
-	ln -sfn "$dest" "$install_dir/current"
-	mkdir -p "$bin_dir"
-	for f in "$install_dir/current/bin/"*; do
-		[ -f "$f" ] || continue
-		ln -sfn "$f" "$bin_dir/$(basename "$f")"
-	done
+	in_use() {
+		ln -sfn "$dest" "$install_dir/current"
+		mkdir -p "$bin_dir"
+		for f in "$install_dir/current/bin/"*; do
+			[ -f "$f" ] || continue
+			ln -sfn "$f" "$bin_dir/$(basename "$f")"
+		done
+	}
+	# The vaults' roles end where something is not as it has to be, and the release that was
+	# here goes on: after a restart too, when units of 1.0.0.103 and before start what
+	# "current" names. So over a vault that is there the links change when its role is through,
+	# or has written a unit for this version.
+	later=no
+	case $role in keyring | custody ) [ "$skip_setup" = yes ] || [ ! -e "$install_dir/current" ] || later=yes ;; esac
+	[ "$later" = yes ] || in_use
 	say "installed $role $version into $dest"
 
 	[ "$skip_setup" = yes ] && { say "skipping host setup (--skip-setup)"; exit 0; }
@@ -194,9 +203,15 @@ main() {
 	[ -r "$estate_conf" ] ||
 		fail "no estate description at $estate_conf; estate.sh writes it, or pass --estate-conf"
 
+	rc=0
 	XOGTA_ROLE=$role XOGTA_VERSION=$version XOGTA_INSTALL_DIR=$install_dir \
 		XOGTA_BIN_DIR=$bin_dir XOGTA_ESTATE_CONF=$estate_conf \
-		sh "$install_dir/current/role/setup.sh"
+		sh "$dest/role/setup.sh" || rc=$?
+	if [ "$later" = yes ]; then
+		if [ "$rc" = 0 ] || grep -qsF "$dest/" /etc/systemd/system/xogta-*.service; then in_use
+		else say "$role $version is not in use: $install_dir/current is still $(readlink "$install_dir/current")"; fi
+	fi
+	exit "$rc"
 }
 
 main "$@"

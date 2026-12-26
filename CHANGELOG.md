@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v1.11.1 — 2026-12-26
 
 ### Security
 - Estate installer: **a stolen login of a vault's database could become the superuser of its
@@ -19,10 +19,24 @@
     and can make nothing there. An upgrade changes that too; no table is rewritten.
   - If custody's database has a trigger, or something that belongs to no superuser, an install
     stops before it changes anything, with the old release running, and prints what to remove.
-    `key-custody` looks as well, before it takes the login that may alter tables.
+    `key-custody` looks as well, before it takes the login that may alter tables. Custody's own
+    tables that belong to its login, as after a rotation on 1.0.0.103, are taken over with
+    their rows.
+  - Both vaults: an install stops when a login of the vault is a superuser already, or has
+    another right that Artio never gave it, and says to take the host for lost. docs/ESTATE.md
+    says what to do then, and how to give a login a new password.
+  - Settings that the login made for its database or for itself are taken away. With one of
+    them it could keep an install from connecting.
   - The keyring's dump is restored by the owner of the database.
 
 ### Fixed
+- Estate installer: an install of the keyring or custody that was refused left the new release's
+  programs behind `/opt/xogta/<vault>/current`. The units of 1.0.0.103 and before start what is
+  there, so after a restart they ran new programs on a database that was not upgraded. The link
+  now changes when the install is through.
+- Estate installer: an install that began while Ubuntu updated itself, as in the first minutes after
+  a boot, could end with "a package that was being installed could not be finished". It waits
+  up to ten minutes for the lock, and says for whom.
 - Estate installer: `verify` said "THE PREVIOUS KMS DOES NOT OPEN THE KEYS" when that KMS opened
   them and only its CA certificate was about to end.
 - Estate installer: `verify` warns when the disk of a vault's database is 90% full, and fails when

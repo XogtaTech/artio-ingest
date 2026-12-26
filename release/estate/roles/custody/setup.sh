@@ -59,9 +59,9 @@ PG_STANDBY_PORT=${CUSTODY_PG_STANDBY_PORT:-5433}
 CONF=/etc/xogta/custody
 STATE=/var/lib/tokenization
 RUN=/run/tokenization
-# The version's own directory, in the units too: an install of another release that stops
-# half-way has changed "current" and not the units, and they need their own programs.
-BIN=$(readlink -f "$XOGTA_INSTALL_DIR/current")/bin
+# The version's own directory, in the units too: install.sh changes "current" only when this is
+# through, and each unit needs the programs that it was written for.
+BIN=$(readlink -f "$here/..")/bin
 
 # shellcheck disable=SC2034 # read by given_up in lib.sh
 OF_VAULT=custody
@@ -69,6 +69,8 @@ vault_opening custody /var/lib/vault/core
 # Before anything is touched, where the database answers. The step "schema and shards" looks
 # again, where it must, and once nothing can be added any more.
 if [ -z "$(db_elsewhere "$CONF/vaultsvc-dsn")" ] && [ "$(local_db "$PG_PORT" postgres "SELECT count(*) FROM pg_database WHERE datname = 'tokenization'" 2>/dev/null)" = 1 ]; then
+	vault_roles "$PG_PORT"
+	vault_settings "$PG_PORT" tokenization
 	custody_ours "$PG_PORT" "Nothing was changed, and the release that was here runs on."
 fi
 tls_prepare
@@ -334,7 +336,7 @@ elif [ -z "$VAULT_UNSEAL_KEY" ] && vault status -format=json 2>/dev/null | jq -e
   estate.sh supplies it from estate-state/<host>/vault-operator.env (VAULT_UNSEAL=manual), or this host
   keeps it in $UNSEAL_CRED (VAULT_UNSEAL=local). Restore that file, or unseal by hand and re-run.
   If this host has never held real keys — a failed first install, which is the usual cause — recover with:
-      XOGTA_VAULT_RESET=yes sh /opt/xogta/custody/current/role/setup.sh"
+      XOGTA_VAULT_RESET=yes sh $here/setup.sh"
 fi
 # opened: the key at hand has opened this Vault just now. While it is open nobody can tell.
 opened=no
@@ -651,6 +653,7 @@ fi
 gate_files custody "$here/lib.sh"
 if [ -n "$primary_at" ]; then gate_on custody "$here/lib.sh"
 elif [ -z "${CUSTODY_STANDBY_IP:-}" ]; then gate_on custody_standby "$here/lib.sh"; fi
+[ -n "$primary_at" ] || { vault_roles "$PG_PORT"; vault_settings "$PG_PORT" tokenization; }
 [ -n "$primary_at" ] || pg_app_role "$PG_PORT" tokenization tok_app "$PG_APP_PASS" postgres
 # Before anything is written there.
 [ -n "$primary_at" ] || custody_rights "$PG_PORT" || fail "the rights of tok_app in custody's database could not be set (above). Run this again"

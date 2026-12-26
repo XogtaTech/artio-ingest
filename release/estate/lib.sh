@@ -54,8 +54,15 @@ pkg_install() {
 		done
 		# What a power cut left half installed is finished first: apt does nothing else
 		# until it is. A configuration file that is there stays as it is.
-		dpkg --force-confold --configure -a </dev/null >/tmp/dpkg.log 2>&1 ||
-			{ tail -5 /tmp/dpkg.log >&2; fail "a package that was being installed could not be finished: dpkg --configure -a"; }
+		# dpkg does not wait for its lock, as apt-get is told to above.
+		pi_n=0
+		until LC_ALL=C dpkg --force-confold --configure -a </dev/null >/tmp/dpkg.log 2>&1; do
+			pi_by=$(grep -m 1 "lock was locked by another process" /tmp/dpkg.log) ||
+				{ tail -5 /tmp/dpkg.log >&2; fail "a package that was being installed could not be finished: dpkg --configure -a"; }
+			[ "$pi_n" -lt "${PKG_LOCK_TRIES:-120}" ] || fail "another process has held the lock of dpkg for $((pi_n * 5)) seconds, so no package was installed: $pi_by. See what it does (ps -p <pid>), and run this again when it is through"
+			[ $((pi_n % 12)) != 0 ] || say "  waiting for whoever installs packages here now: $pi_by"
+			pi_n=$((pi_n + 1)); sleep 5
+		done
 		apt_quiet update; APT_UPDATED=1
 	fi
 	apt_quiet install -y --no-install-recommends "$@" >/dev/null
@@ -436,7 +443,7 @@ comes_up() {
 #             pg_catalog, or has its schema: the owner of a database can set another search_path
 #             for all who connect to it, and one that the client asks for goes before that.
 local_db() { # local_db <port> <database> <query>, as postgres on this host
-	printf '%s' "$3" | su postgres -c "PGOPTIONS='-c search_path=pg_catalog' psql -X -p $1 -d $2 -qtA -v ON_ERROR_STOP=1"
+	printf '%s' "$3" | su postgres -c "PGOPTIONS='-c search_path=pg_catalog -c lock_timeout=30s' psql -X -p $1 -d $2 -qtA -v ON_ERROR_STOP=1"
 }
 vault_sql() { # vault_sql <port> <database> <query>
 	pg_socket_login "$1" || return 1
@@ -450,7 +457,9 @@ login_of() { case $1 in keyring ) echo keyvault_app ;; tokenization ) echo tok_a
 # Whoever needs it puts it there too, so a host of an earlier release has it in time.
 pg_socket_login() {
 	so_c=$(pg_lsclusters -h | awk -v v="$PG_VERSION" -v p="$1" '$1 == v && $3 == p { print $2 }')
-	[ -n "$so_c" ] && pg_socket_rule "$so_c" || return 1
+	# Another's cluster on this host is left as it is.
+	case $so_c in keyring | custody | keyring_standby | custody_standby | source ) ;; * ) return 1 ;; esac
+	pg_socket_rule "$so_c" || return 1
 	# Written is not in force: a run can end between the two.
 	so_n=0
 	while case $(su postgres -c "PGCONNECT_TIMEOUT=5 psql -X -p $1 -U keyvault_app -d postgres -Atqc 'SELECT 1'" 2>&1) in *"authentication failed"* | *"no pg_hba.conf entry"* ) ;; * ) false ;; esac; do
@@ -2510,23 +2519,82 @@ pg_app_role() {
 
 # pg_wait_attached <port> [tries]: wait for the standby to be streaming at all,
 # synchronously or not. This is the state the primary can reach on its own.
+# vault_roles <port>: ends this when a login of the vaults has more than it was given. Until
+# v1.11.0 a stolen one could become the superuser, and what that one did here nobody can tell.
+vault_roles() {
+	ro_not=$(local_db "$1" postgres "SELECT rolname || concat_ws(', ', CASE WHEN rolsuper THEN ' is a superuser' END, CASE WHEN rolcreaterole THEN ' may make roles' END, CASE WHEN rolcreatedb THEN ' may make databases' END,
+	CASE WHEN rolbypassrls THEN ' sees every row' END, CASE WHEN rolreplication AND rolname <> 'replicator' THEN ' may copy the whole database' END) FROM pg_roles
+	WHERE rolname IN ('keyvault_app', 'tok_app', 'tok_keys', 'replicator') AND (rolsuper OR rolcreaterole OR rolcreatedb OR rolbypassrls OR rolreplication AND rolname <> 'replicator')
+UNION ALL SELECT m.rolname || ' is a member of ' || r.rolname FROM pg_auth_members a JOIN pg_roles m ON m.oid = a.member JOIN pg_roles r ON r.oid = a.roleid
+	WHERE m.rolname IN ('keyvault_app', 'tok_app', 'tok_keys', 'replicator') AND NOT (r.rolname = 'pg_read_all_stats' AND m.rolname <> 'replicator') AND NOT (r.rolname = 'postgres' AND m.rolname = 'tok_keys')") ||
+		fail "the database on port $1 did not say what its logins may do. Nothing was changed. Run this again"
+	[ -z "$ro_not" ] || fail "a login of the vault has rights that Artio never gave it:
+$ro_not
+Take this host for lost: somebody was the superuser of its Postgres, or can be. Nothing was changed, and nothing here mends it. What to do is in docs/ESTATE.md, \"When a login has become more than that\""
+	ro_su=$(local_db "$1" postgres "SELECT string_agg(rolname, ' ') FROM pg_roles WHERE rolsuper AND oid <> 10") || ro_su=""
+	[ -z "$ro_su" ] || warn "the Postgres on port $1 has superusers that Artio did not make: $ro_su. They were left as they are. If nobody here made them, take this host for lost (docs/ESTATE.md, \"When a login has become more than that\")"
+}
+
+# vault_settings <port> <database>: takes away what was set for a vault's database or for its
+# login. The login can set both, and with them keep everybody from connecting, or have their
+# sessions begin with another search_path. Asked in the database postgres, where it can set nothing.
+vault_settings() {
+	[ "$(local_db "$1" postgres "SELECT pg_is_in_recovery()")" = f ] || return 0
+	se_is=$(local_db "$1" postgres "SELECT string_agg(c, ', ') FROM pg_db_role_setting s, unnest(setconfig) c WHERE setdatabase = (SELECT oid FROM pg_database WHERE datname = '$2') OR setrole = (SELECT oid FROM pg_roles WHERE rolname = '$(login_of "$2")')") || return 1
+	[ -n "$se_is" ] || return 0
+	warn "$2 or its login $(login_of "$2") had settings of its own, which Artio does not set. They are taken away: $se_is"
+	pg_own "$1" "-q -v ON_ERROR_STOP=1" >/dev/null <<SQL
+ALTER DATABASE $2 RESET ALL;
+ALTER ROLE $(login_of "$2") RESET ALL;
+ALTER ROLE $(login_of "$2") IN DATABASE $2 RESET ALL;
+SQL
+}
+
 # custody_ours <port>: ends this when custody's database has something in it that a login can have
-# put there: whatever belongs to nobody but superusers, and extensions with all of theirs, is
-# taken for what it is. The tables belong to postgres and none has a trigger, on every release.
-# It reads the catalogs alone.
+# put there. What belongs to a superuser, and extensions with all of theirs, is taken for what it
+# is. Artio's own tables may belong to the login, as a rotation could leave them until v1.11.0:
+# custody_grants takes those over. But they have no trigger, rule or policy, and no function in
+# a check, a default or an index but three of Postgres's own, and its casts. It reads the
+# catalogs alone, and waits for no lock on a table, which somebody can hold for hours. Postgres
+# takes one to print an expression, so what is read is the expression as it is stored, where
+# functions are numbers: those of others begin at 16384.
 custody_ours() {
-	co_not=$(local_db "$1" tokenization "SELECT regexp_replace(line, '[[:cntrl:]]', '?', 'g') FROM (
-SELECT 1 AS o, format('DROP TRIGGER %s;', (pg_identify_object('pg_trigger'::regclass, oid, 0)).identity) AS line FROM pg_trigger WHERE NOT tgisinternal AND tgparentid = 0
-UNION ALL SELECT CASE i.type WHEN 'view' THEN 2 WHEN 'table' THEN 3 WHEN 'type' THEN 4 WHEN 'schema' THEN 6 ELSE 5 END, format('DROP %s %s;', upper(i.type), i.identity) FROM pg_shdepend d JOIN pg_roles r ON r.oid = d.refobjid AND NOT r.rolsuper, pg_identify_object(d.classid, d.objid, d.objsubid) i
-	WHERE d.dbid = (SELECT oid FROM pg_database WHERE datname = current_database()) AND d.refclassid = 'pg_authid'::regclass AND d.deptype = 'o' AND d.classid NOT IN ('pg_default_acl'::regclass, 'pg_largeobject'::regclass)
-UNION ALL SELECT DISTINCT 7, format('ALTER SCHEMA %I RENAME TO public;', nspname) FROM pg_class c JOIN pg_namespace n ON n.oid = relnamespace WHERE relname IN ('vault', 'pan_index') AND relkind IN ('r', 'p') AND nspname <> 'public'
-) s ORDER BY o, line") || fail "custody's database did not say what is in it, so nothing was done with it. Run this again"
+	co_not=$(local_db "$1" tokenization "WITH tables AS (
+	SELECT c.oid, c.oid::regclass::text AS name, $CUSTODY_TABLE AS ours, NOT rolsuper AS theirs,
+		CASE relkind WHEN 'p' THEN true ELSE coalesce((pg_stat_file(pg_relation_filepath(c.oid), true)).size, 0) > 0 END AS rows, relispartition
+	FROM pg_class c JOIN pg_namespace n ON n.oid = relnamespace JOIN pg_roles r ON r.oid = relowner WHERE relkind IN ('r', 'p') AND ($CUSTODY_TABLE OR NOT rolsuper)
+), expressions AS (
+	SELECT conrelid AS t, format('ALTER TABLE %s DROP CONSTRAINT %I;', conrelid::regclass, conname) AS line, contype IN ('p', 'u', 'n') AS fine, conbin::text AS tree FROM pg_constraint WHERE coninhcount = 0
+	UNION ALL SELECT adrelid, format('ALTER TABLE %s ALTER COLUMN %I DROP DEFAULT;', adrelid::regclass, attname), false, adbin::text FROM pg_attrdef JOIN pg_attribute ON attrelid = adrelid AND attnum = adnum
+), lines AS (
+	SELECT 1 AS o, format('DROP TRIGGER %s;', (pg_identify_object('pg_trigger'::regclass, oid, 0)).identity) AS line FROM pg_trigger WHERE NOT tgisinternal AND tgparentid = 0
+	UNION ALL SELECT 1, format('DROP %s %s;', upper(i.type), i.identity) FROM pg_policy p JOIN tables ON polrelid = tables.oid, pg_identify_object('pg_policy'::regclass, p.oid, 0) i
+	UNION ALL SELECT 1, format('DROP RULE %I ON %s;', rulename, name) FROM pg_rewrite JOIN tables ON ev_class = tables.oid
+	UNION ALL SELECT 1, line FROM expressions JOIN tables ON t = tables.oid WHERE NOT fine AND (tree IS NULL OR regexp_replace(tree, ':location [0-9]+', '', 'g') ~ ':[a-z_]+ [0-9]{5,}' OR EXISTS
+		(SELECT 1 FROM regexp_matches(tree, ':funcid ([0-9]+)', 'g') f WHERE f[1]::oid NOT IN (SELECT unnest(ARRAY['octet_length(bytea)', 'now()', 'gen_random_uuid()']::regprocedure[])::oid UNION SELECT castfunc FROM pg_cast WHERE oid < 16384)))
+	UNION ALL SELECT 1, format('DROP INDEX %s;', indexrelid::regclass) FROM pg_index JOIN tables ON indrelid = tables.oid JOIN pg_class c ON c.oid = indexrelid
+		WHERE NOT c.relispartition AND (indexprs IS NOT NULL OR indpred IS NOT NULL OR EXISTS (SELECT 1 FROM unnest(indclass::oid[]) x WHERE x >= 16384))
+	UNION ALL SELECT DISTINCT 2, format('-- %s has a column of a type that is not one of Postgres. See what it is; Artio has no such column', name) FROM pg_attribute JOIN tables ON attrelid = tables.oid WHERE atttypid >= 16384 AND NOT attisdropped
+	UNION ALL SELECT 2, format('-- %s has rows, belongs to the login, and is not one of Artio''s tables. See whose they are. To keep it here: ALTER TABLE %s OWNER TO postgres', name, name) FROM tables WHERE theirs AND NOT ours AND rows AND NOT relispartition
+	UNION ALL SELECT 4, format('DROP TABLE %s;', name) FROM tables WHERE theirs AND NOT ours AND NOT rows AND NOT relispartition
+	UNION ALL SELECT CASE i.type WHEN 'view' THEN 3 WHEN 'type' THEN 5 WHEN 'schema' THEN 7 ELSE 6 END, format('DROP %s %s;', upper(i.type), i.identity)
+	FROM pg_shdepend d JOIN pg_roles r ON r.oid = refobjid AND NOT rolsuper, pg_identify_object(d.classid, d.objid, d.objsubid) i
+	WHERE dbid = (SELECT oid FROM pg_database WHERE datname = current_database()) AND refclassid = 'pg_authid'::regclass AND deptype = 'o' AND classid NOT IN ('pg_default_acl'::regclass, 'pg_largeobject'::regclass)
+		AND NOT (classid = 'pg_class'::regclass AND (objid IN (SELECT oid FROM tables) OR EXISTS (SELECT 1 FROM pg_depend p WHERE p.classid = d.classid AND p.objid = d.objid AND p.refclassid = d.classid AND p.deptype IN ('a', 'i'))))
+		AND NOT (classid = 'pg_namespace'::regclass AND i.identity = 'public')
+	UNION ALL SELECT 8, CASE WHEN EXISTS (SELECT 1 FROM pg_class c WHERE c.relnamespace <> n.oid AND relname = 'pan_index' AND relkind = 'p') THEN 'ALTER SCHEMA public RENAME TO public_set_aside;' ELSE 'ALTER SCHEMA public OWNER TO pg_database_owner;' END
+	FROM pg_namespace n JOIN pg_roles r ON r.oid = nspowner WHERE nspname = 'public' AND rolname <> 'pg_database_owner' AND NOT rolsuper
+	UNION ALL SELECT DISTINCT 9, format('ALTER SCHEMA %I RENAME TO public;', nspname) FROM pg_class c JOIN pg_namespace n ON n.oid = relnamespace WHERE relname = 'pan_index' AND relkind = 'p' AND nspname NOT IN ('public', 'public_set_aside')
+	UNION ALL SELECT 1, format('ROLLBACK PREPARED %L;', gid) FROM pg_prepared_xacts WHERE database = current_database()
+) SELECT regexp_replace(line, '[[:cntrl:]]', '?', 'g') FROM lines ORDER BY o, line") || fail "custody's database did not say what is in it, so nothing was done with it. Run this again"
 	[ -z "$co_not" ] || fail "in custody's database is something that Artio did not put there, and that the services' login could have: code that would run with other rights than its own. ${2:-Nothing was changed.} Find out whose it is before anything else, and keep a copy of it: somebody may have the password of tok_app (docs/ESTATE.md, \"What a stolen login of a vault's database can do\"). To remove it, as root on this host, run
   su postgres -c \"PGOPTIONS='-c search_path=pg_catalog' psql -X -p $1 -d tokenization\"
-and there what of this is to go, once more if one is refused because of another:
+and there what of this is to go. Never with CASCADE, which would take cards along. A line that begins with -- is for you to decide:
 $co_not
-Then run this again"
+Then run this again. It can name something more that this was in front of"
 }
+# The names that tok-schemagen gives custody's tables, with the _v2 of a rotation and the like.
+CUSTODY_TABLE="(nspname = 'public' AND relname ~ '^((pan_index|vault)(_[a-z0-9]+)*|delta_watermark|reveal_(grant_(window|span|slot|rate)|run_count)|export_approval|custody_vault|index_key_check|key_version)\$')"
 
 # custody_rights <port> [keys]: the database and its tables belong to postgres, and the services
 # log in as tok_app, which reads and writes rows and makes nothing. Up to v1.11.0 it owned the
@@ -2536,12 +2604,16 @@ Then run this again"
 # none may say that one was retired: rotate and tok-keys do both of those, with a login that
 # exists while they run (key-custody.sh, database_login).
 custody_rights() {
-	# Whatever a session of it began while it still could and has not committed is ended, before,
-	# as it would be waited for, and after, as it could still be committed. Such a statement
-	# holds a lock that no read or write of rows takes, so no other session is ended.
+	# What a session of it began while it still could, and has not committed, would come after
+	# the look. So once the rights are gone every session of it ends, if they were not in
+	# order: the services connect again. If they were, only one that has a lock which no read
+	# or write of rows takes, as one can be left when an install ended just here.
+	cr_all=$(local_db "$1" tokenization "SELECT pg_get_userbyid(datdba) <> 'postgres' OR has_database_privilege('tok_app', oid, 'CREATE')
+	OR EXISTS (SELECT 1 FROM pg_namespace WHERE nspname !~ '^pg_' AND has_schema_privilege('tok_app', oid, 'CREATE'))
+	OR EXISTS (SELECT 1 FROM pg_class WHERE relkind IN ('r', 'p') AND oid >= 16384 AND (relowner = 'tok_app'::regrole OR has_table_privilege('tok_app', oid, 'TRIGGER'))) FROM pg_database WHERE datname = current_database()") || return 1
 	cr_ends() {
-		local_db "$1" postgres "SELECT count(pg_terminate_backend(pid, 5000)) FROM pg_stat_activity a WHERE usename = 'tok_app' AND datname = 'tokenization' AND EXISTS
-(SELECT 1 FROM pg_locks l WHERE l.pid = a.pid AND mode IN ('ShareUpdateExclusiveLock', 'ShareRowExclusiveLock', 'ExclusiveLock', 'AccessExclusiveLock') AND locktype IN ('relation', 'object'))" >/dev/null
+		local_db "$1" postgres "SELECT count(pg_terminate_backend(pid, 5000)) FROM pg_stat_activity a WHERE usename = 'tok_app' AND datname = 'tokenization' AND ('$cr_all' = 't' OR EXISTS
+(SELECT 1 FROM pg_locks l WHERE l.pid = a.pid AND (locktype = 'object' OR locktype = 'relation' AND mode IN ('ShareUpdateExclusiveLock', 'ShareRowExclusiveLock', 'ExclusiveLock', 'AccessExclusiveLock'))))" >/dev/null
 	}
 	cr_n=0 cr_done=no
 	until [ "$cr_done" = yes ] || [ "$cr_n" -ge 5 ]; do
@@ -2554,14 +2626,12 @@ custody_rights() {
 	[ "$cr_done" = yes ]
 }
 custody_grants() {
-	# An owner can also have let others in, and set for its database what everybody's sessions
-	# there begin with, the superuser's too. Only an owner can, so it is looked at once.
+	# An owner can also have let others in. Only an owner can, so it is looked at once.
 	if [ "$(local_db "$1" postgres "SELECT pg_get_userbyid(datdba) FROM pg_database WHERE datname = 'tokenization'")" != postgres ]; then
 		pg_own "$1" "-q -v ON_ERROR_STOP=1" >/dev/null <<'SQL' || return 1
 SET lock_timeout = '10s';
 BEGIN;
 ALTER DATABASE tokenization OWNER TO postgres;
-ALTER DATABASE tokenization RESET ALL;
 SELECT format('REVOKE CREATE ON DATABASE tokenization FROM %s CASCADE', CASE grantee WHEN 0 THEN 'PUBLIC' ELSE quote_ident(pg_get_userbyid(grantee)) END)
 FROM pg_database, aclexplode(datacl) WHERE datname = 'tokenization' AND privilege_type = 'CREATE' AND grantee <> datdba \gexec
 COMMIT;
@@ -2572,6 +2642,7 @@ SET lock_timeout = '10s';
 BEGIN;
 SELECT format('REVOKE CREATE ON SCHEMA public FROM %s CASCADE', CASE grantee WHEN 0 THEN 'PUBLIC' ELSE quote_ident(pg_get_userbyid(grantee)) END)
 FROM pg_namespace, aclexplode(nspacl) WHERE nspname = 'public' AND privilege_type = 'CREATE' AND grantee <> nspowner \\gexec
+SELECT format('ALTER TABLE %s OWNER TO postgres', c.oid::regclass) FROM pg_class c JOIN pg_namespace n ON n.oid = relnamespace WHERE relkind IN ('r', 'p') AND relowner = 'tok_app'::regrole AND $CUSTODY_TABLE \\gexec
 GRANT USAGE ON SCHEMA public TO tok_app;
 REVOKE ALL ON ALL TABLES IN SCHEMA public FROM tok_app;
 REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM tok_app;

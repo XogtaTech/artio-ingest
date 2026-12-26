@@ -65,6 +65,7 @@ database_login() {
 	dl_port=$(sed -n 's#.*@localhost:\([0-9]*\)/.*#\1#p' "$CONF/vaultsvc-dsn")
 	[ -n "$dl_port" ] || fail "custody's database is on another host. Bring it back to this one first (estate.sh promote custody): this needs a login that is made on the database's own host"
 	# It has the rights of postgres, so nobody else's code may be where it writes.
+	vault_roles "$dl_port"
 	custody_rights "$dl_port" keys || fail "the rights of tok_app in custody's database could not be set (above)"
 	dl_pass=$(rand_hex 24); dl_scram=$(pg_scram "$dl_pass") || exit 1
 	trap 'database_logout; unlend' EXIT
@@ -72,6 +73,7 @@ database_login() {
 	local_db "$dl_port" postgres "DO \$\$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'tok_keys') THEN CREATE ROLE tok_keys NOLOGIN; END IF; END \$\$;
 GRANT postgres TO tok_keys WITH INHERIT TRUE, SET FALSE;
 GRANT pg_read_all_stats TO tok_keys;
+ALTER ROLE tok_keys SET search_path = public, pg_temp;
 SELECT format('ALTER ROLE tok_keys LOGIN PASSWORD %L VALID UNTIL %L', '$dl_scram', now() + interval '12 hours') \\gexec
 " >/dev/null || fail "could not make the login that this needs in custody's database"
 	DSN=/run/xogta/database-login
