@@ -201,6 +201,19 @@ for c in "$nl" "$tab" "$esc" "$del"; do
 	done
 done
 
+# No program gets a password as an argument, to put it into a file or to log in with it.
+argv=$(for f in "$ESTATE"/lib.sh "$ESTATE"/estate.sh "$ESTATE"/install.sh "$ESTATE"/roles/*/*.sh; do
+	# lk_pass is the name of a file.
+	sed -e 's/^[[:space:]]*#.*//' -e 's/\$lk_pass//g' "$f" | grep -nE '(^|[^[:alnum:]_/.-])(sed|awk|grep|tr|cut|perl|python3|openssl|env|psql|curl|jq)[[:space:]][^|)]*\$\{?([a-z_]*(pass|passwd|password|token|dsn|pw)|[A-Z0-9_]*(PASS|PASSWORD|TOKEN|DSN|SECRET))([^A-Za-z0-9_]|$)' | sed "s#^#${f#"$ESTATE"/}:#"
+done)
+if [ -z "$argv" ]; then ok "no program is given a password or a DSN as an argument"; else no "a password or a DSN is an argument: $argv"; fi
+# And as it runs: the file of a service gets its new password.
+mkdir -p "$tmp/spy"; for p in sed awk grep perl cat stat; do printf '#!/bin/sh\necho "%s $*" >>"%s/spied"\nexec %s "$@"\n' "$p" "$tmp" "$(command -v $p)" >"$tmp/spy/$p"; done; chmod +x "$tmp"/spy/*
+echo 'postgres://tok_app:old@localhost:5432/tokenization?sslmode=verify-full&x=a@b' >"$tmp/a-dsn"
+(PATH=$tmp/spy:$PATH; put_file() { cat >"$1.new"; }; local_db() { :; }; export PASS_IS_NEW=yes; pg_password_new 5432 tok_app "$pass" "$tmp/a-dsn") >/dev/null 2>&1
+if [ "$(cat "$tmp/a-dsn.new")" = "postgres://tok_app:$pass@localhost:5432/tokenization?sslmode=verify-full&x=a@b" ] && [ -s "$tmp/spied" ] && ! grep -qF -e "$pass" "$tmp/spied"; then ok "a service's DSN gets its new password, and no program sees it"
+else no "a new password in a DSN: $(cat "$tmp/spied")"; fi
+
 # The orchestra role creates its Secrets only through kube_secret.
 setup=$ESTATE/roles/orchestra/setup.sh
 if grep -n -e '--from-literal' -e '--docker-password' -e 'create secret docker-registry' "$setup"; then

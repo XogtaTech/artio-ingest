@@ -274,7 +274,7 @@ defined=$(grep -oE '^[a-z_][a-z0-9_]*\(\)' "$here/release/estate/lib.sh" | tr -d
 # host at the step that needed it.
 not_a_function="pg_createcluster pg_ctlcluster pg_lsclusters pg_dropcluster
 pg_basebackup pg_isready pg_dump pg_restore pg_config pg_upgrade pg_hba
-pg_stat_replication pg_stat_wal_receiver pg_read_all_stats pg_is_in_recovery
+pg_database pg_temp pg_stat_replication pg_stat_wal_receiver pg_read_all_stats pg_is_in_recovery
 pg_prewarm pg_roles pg_authid pg_replication_slots pg_tables pg_class pg_namespace
 tls_cert_file tls_key_file tls_min_version"
 

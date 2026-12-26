@@ -22,6 +22,14 @@ vault() {
 	for v in DSN:dsn KEK:kek KEK_RESTRICTED:kek-restricted API_TOKEN:api-token RESTRICTED_CAPABILITY:restricted-capability; do echo "ARTIO_KEYRING_${v%%:*}_FILE='$K/${v#*:}'"; done >/etc/xogta/keyring.env
 	run -migrate >/tmp/migrated 2>&1 || { tail -2 /tmp/migrated; exit 1; }
 	[ "$(q 5432 "SELECT to_regclass('vault_dump') IS NOT NULL")" = t ] || { echo "this keyring's schema has no vault_dump"; exit 1; }
+	# The table dates its rows by the clock of its database. Here that is the file of the host with the
+	# service, and of the function that guards the table nothing else is changed.
+	su postgres -c 'psql -p 5432 -d keyring -q -v ON_ERROR_STOP=1' <<-'X' || exit 1
+		GRANT pg_read_server_files TO keyvault_app; GRANT EXECUTE ON FUNCTION pg_read_file(text) TO keyvault_app;
+		CREATE FUNCTION public.clock_of_this_test() RETURNS timestamptz LANGUAGE sql AS $$SELECT to_timestamp(pg_read_file('/tmp/clock-A')::bigint)$$;
+		SELECT replace(pg_get_functiondef('vault_dump_is_evidence'::regproc), 'clock_timestamp()', 'public.clock_of_this_test()') \gexec
+	X
+	[ "$(q 5432 "SELECT count(*) FROM pg_proc WHERE proname = 'vault_dump_is_evidence' AND prosrc LIKE '%clock_of_this_test()%' AND prosrc NOT LIKE '%clock_timestamp%'")" = 1 ] || { echo "the clock of vault_dump is not the test's"; exit 1; }
 }
 # ---- the two targets, each a real sshd whose login can run the target's program alone
 mkdir -p /run/sshd; sh $E/estate.sh keyring-dumps target >/usr/local/lib/keyring-dumps.sh; ssh-keygen -q -t ed25519 -N '' -f /etc/ssh/targets
@@ -56,7 +64,7 @@ for h in A B; do
 done
 chown -R t1:t1 /home/t1; chown -R t2:t2 /home/t2; chmod 700 /home/t?/.ssh; chmod 600 /home/t?/.ssh/authorized_keys
 
-BASE=1767225600 # a midnight, UTC
+BASE=$(($(date +%s) / 86400 * 86400)) # today's midnight, UTC: the vault's own program dates an erasure by the real clock
 clock() { for c in ${2:-A B t1 t2}; do echo $((BASE + $1 * 86400 + 9000 + ${3:-0})) >/tmp/clock-$c; done; }
 day() { for h in ${1:-B A}; do sh /tmp/day-$h.sh >/tmp/ran-$h 2>&1 & done; wait_days; }
 wait_days() { n=0; while pgrep -f '/tmp/day-[AB].sh' >/dev/null; do n=$((n + 1)); [ $n -lt 1200 ] || { echo "a day does not end"; tail -3 /tmp/ran-?; exit 1; }; sleep 0.1; done; }

@@ -44,11 +44,19 @@ case \$* in
 esac
 case \$s in *pg_stat_wal_receiver* ) [ ! -e "$T/\$H.away" ] || exit 255
 	printf '%s' "\$s" | sed "s|/etc/xogta/estate.conf|$T/etc/\$H|" | sh ;;
+*"/ready"* ) for a; do last=\$a; done; eval "export \${last% sh -s}"
+	printf '%s' "\$s" | sed "s|/etc/xogta/estate.conf|$T/etc/\$H|; s|/etc/systemd/system|$T/units|" | sh ;;
 * ) echo ok ;; esac
 STUB
+mkdir units; READY_PAUSE=0; export READY_PAUSE
+printf '#!/bin/sh\nexit 1\n' >bin/psql; chmod +x bin/psql
+printf '#!/bin/sh\ncat "%s/$2.is" 2>/dev/null || echo active; [ ! -e "%s/$2.is" ]\n' "$T" "$T" >bin/systemctl
+printf '#!/bin/sh\nfor a; do u=$a; done; case $u in *:18091/* ) cat "%s/18091.code" 2>/dev/null || printf 200 ;; * ) cat "%s/custody.code" 2>/dev/null || printf 200 ;; esac\n' "$T" "$T" >bin/curl
+printf '#!/bin/sh\necho "Started x."; echo "level ERROR: this database has no key_version"; echo "$2.service: Scheduled restart job, restart counter is at 9."\n' >bin/journalctl
 printf '#!/bin/sh\ncat "%s/$H.clusters"\n' "$T" >bin/pg_lsclusters
 printf '#!/bin/sh\ncat >/dev/null; cat "%s/$H.answer"\n' "$T" >bin/su
 printf '#!/bin/sh\ncat "%s/$H.ss"\n' "$T" >bin/ss
+printf '#!/bin/sh\ncat "%s/$H.df" 2>/dev/null\n' "$T" >bin/df
 chmod +x bin/*; PATH=$T/bin:$PATH; export PATH
 echo "17 keyring 5432 online postgres /d /l" >kr.clusters
 echo "17 keyring_standby 5432 online,recovery postgres /d /l" >kr-sb.clusters
@@ -65,17 +73,30 @@ fails=0
 check() { if [ "$2" = "$3" ]; then echo "ok   $1"; else echo "FAIL $1: got '$2', want '$3'"; cat out; fails=$((fails + 1)); fi; }
 verify() { rc=0; sh "$HERE/../estate.sh" verify >out 2>&1 || rc=$?; echo "$rc"; }
 says() { grep -c -- "$1" out || true; }
+# disk <host> <KB left> <percent>
+disk() { printf 'Filesystem 1024-blocks Used Available Capacity Mounted on\n/dev/x 100 90 %s %s%% /srv/pg\n' "$2" "$3" >"$1.df"; }
 
 well
 check "a pair as it should be passes" "$(verify) $(says 'database keyring: primary, standby1 10.0.0.12 sync$') $(says '<-')" "0 1 0"
 # What its host says of the keys in the KMS, asked with every verify.
 printf 'keyring: vault-a: opens operational.1\nvault-b, the previous one: WARNING, not retired and it does not open\nrc=0\n' >kr.keys
 check "a previous KMS that does not open is said out loud, and is no failure" "$(verify) $(says 'THE PREVIOUS KMS DOES NOT OPEN')" "0 1"
+printf 'keyring: vault-a: opens operational.1\nvault-b, the previous one: WARNING, the last CA certificate that its KMS is verified with ends on 2027-01-31\nvault-b, the previous one: opens the same keys\nrc=0\n' >kr.keys
+check "  and one whose CA ends soon is not said to be one that does not" "$(verify) $(says 'PREVIOUS KMS DOES NOT OPEN') $(says 'CA certificate .* ends on')" "0 0 1"
 printf 'the KMS in use, vault-a, does not open all\nrc=1\n' >kr.keys
 check "one in use that does not is a failure" "$(verify) $(says 'does not open the keys of: keyring')" "1 1"
 echo 'ssh: connect to host' >kr.keys
 check "and so is no answer" "$(verify)" 1
 rm kr.keys
+# The databases are in order, and the service is not.
+touch units/xogta-artio-keyringd.service; check "a service that is up and ready" "$(verify) $(says 'every service answers that it is ready')" "0 1"
+printf 503 >18091.code; check "  one that is not ready is a failure, with its name and its journal" "$(verify) $(says 'kr  service xogta-artio-keyringd: active, and not ready (503)  <- level ERROR: this database has no key_version$') $(says 'a vault does not serve on: kr ')" "1 1 1"
+printf 'the KMS in use, vault-a, does not open all\nrc=1\n' >kr.keys; check "  but not beside a KMS that does not open its keys, which is said already" "$(verify) $(says 'service xogta') $(says 'does not open the keys of: keyring')" "1 0 1"; rm kr.keys 18091.code
+echo activating >xogta-artio-keyringd.is; check "  one that ends again and again is a failure" "$(verify) $(says 'service xogta-artio-keyringd: activating  <- level ERROR')" "1 1"; rm xogta-artio-keyringd.is
+disk kr 900000000 89; check "a disk that is 89 % full says nothing" "$(verify) $(says 'the disk')" "0 0"
+disk kr 9000000 90; check "  at 90 % there is a warning, and no failure" "$(verify) $(says 'keyring: WARNING, the disk under /srv/pg is 90% full, 8789 MB are left')" "0 1"
+disk kr-sb 9000 100; check "  one with no room for the log is a failure, on the standby as well" "$(verify) $(says 'database keyring_standby: .* <- THE DISK UNDER /srv/pg IS FULL')" "1 1"
+rm kr.df kr-sb.df
 touch no-greeting
 check "  and with no greeting on either host" "$(verify) $(says 'kr/keyring is the vault.s primary, and kr-sb/keyring_standby follows it')" "0 1"
 rm no-greeting; touch kr.nomark

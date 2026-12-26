@@ -65,9 +65,9 @@ XOGTA_GOGC=${XOGTA_GOGC:-800}
 
 # shellcheck disable=SC2034 # read by given_up in lib.sh
 OF_VAULT=keyring
-# The version's own directory, in the unit too: an install of another release that stops
-# half-way has changed "current" and not the unit, and that needs its own program.
-BIN=$(readlink -f "$XOGTA_INSTALL_DIR/current")/bin
+# The version's own directory, in the unit too: install.sh changes "current" only when this is
+# through, and the unit needs the program that it was written for.
+BIN=$(readlink -f "$here/..")/bin
 vault_opening keyring /etc/xogta/keyring/kek
 kd_busy
 
@@ -82,7 +82,7 @@ kek_fits() {
 	[ ! -e /etc/xogta/keyring-kms.env ] || return 0
 	kf_ask() {
 		if [ -n "${primary_at:-}" ]; then vault_db /etc/xogta/keyring/dsn "$1" 2>/dev/null
-		else su postgres -c "psql -p ${PG_PORT:-5432} -d keyring -qtAc \"$1\"" 2>/dev/null; fi
+		else vault_sql "${PG_PORT:-5432}" keyring "$1" 2>/dev/null; fi
 	}
 	kf_max=$(kf_ask "SELECT to_regclass('public.subject') IS NOT NULL AND to_regclass('public.retained_copy') IS NOT NULL") || kf_max=""
 	case $kf_max in
@@ -94,6 +94,10 @@ kek_fits() {
 		fail "this vault has keys under version $kf_max of the KEK, and its unit names version $1. An install by 1.0.0.103 or earlier writes that after a rotation, and whoever was taken in since is written under a wrong number. Nothing was changed. What to do is in docs/ESTATE.md, \"A vault whose keys were rotated on 1.0.0.103\""
 }
 # Before anything is touched, where the database answers.
+if [ -z "$(db_elsewhere /etc/xogta/keyring/dsn)" ] && [ "$(local_db "$PG_PORT" postgres "SELECT count(*) FROM pg_database WHERE datname = 'keyring'" 2>/dev/null)" = 1 ]; then
+	vault_roles "$PG_PORT"
+	vault_settings "$PG_PORT" keyring
+fi
 kek_now=$(kek_of_unit); [ -z "$kek_now" ] || kek_fits "$kek_now"
 tls_prepare
 
@@ -187,7 +191,9 @@ else
 	PG_APP_PASS=$(rand_hex 24)
 	write_secret_env /etc/xogta/keyring-db.env "PG_APP_PASS=$PG_APP_PASS"
 fi
-[ -n "$primary_at" ] || pg_app_role "$PG_PORT" keyring keyvault_app "$PG_APP_PASS"
+[ -n "$primary_at" ] || { vault_roles "$PG_PORT"; vault_settings "$PG_PORT" keyring; }
+[ -n "$primary_at" ] || pg_password_fits "$PG_PORT" keyring keyvault_app "$PG_APP_PASS" || { PG_APP_PASS=$(rand_hex 24); write_secret_env /etc/xogta/keyring-db.env "PG_APP_PASS=$PG_APP_PASS"; }
+[ -n "$primary_at" ] || { pg_app_role "$PG_PORT" keyring keyvault_app "$PG_APP_PASS"; pg_password_new "$PG_PORT" keyvault_app "$PG_APP_PASS" /etc/xogta/keyring/dsn; }
 
 ensure_user keyvault
 install -d -o keyvault -g keyvault -m 0750 "$STATE"
@@ -277,7 +283,7 @@ fi
 # old default of 72 must not keep it: the DSN is carried, the pool re-applied.
 if [ -s "$SECRETS/dsn" ]; then
 	# With the password as the database has it now: the file it was in may be new.
-	dsn=$(sed "s#^postgres://keyvault_app:[^@]*@#postgres://keyvault_app:$PG_APP_PASS@#" "$SECRETS/dsn")
+	dsn=$(dsn_with "$(cat "$SECRETS/dsn")" keyvault_app "$PG_APP_PASS")
 else
 	dsn="postgres://keyvault_app:$PG_APP_PASS@localhost:$PG_PORT/keyring?sslmode=verify-full&sslrootcert=$TLS/ca.pem"
 fi
@@ -372,7 +378,7 @@ else
 fi
 
 step "service"
-install_unit xogta-artio-keyringd.service <<EOF
+unit_new xogta-artio-keyringd.service <<EOF
 [Unit]
 Description=xogtatech keyring key vault
 After=network-online.target postgresql@$PG_VERSION-keyring.service
@@ -438,6 +444,7 @@ step "firewall"
 fw_apply "$TRANSPORT" "$PRIVATE_CIDR" "${SSH_PORT:-22}" "$MESH_PORT"
 
 step "open"
+units_in xogta-artio-keyringd.service
 vault_opens keyring
 systemctl restart xogta-artio-keyringd.service
 

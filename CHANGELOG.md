@@ -19,6 +19,66 @@
 - Estate installer: the standby's slot keeps the log from the moment it is made. The standby's archive has
   `artio-keyringd`, for the clean-up alone.
 
+## v1.11.1 — 2026-12-26
+
+### Security
+- Estate installer: **a stolen login of a vault's database could become the superuser of its
+  Postgres.** That login could put code of its own where the installer, or docs/ESTATE.md, then
+  worked as the superuser: another `pg_prewarm` for the warm-up at the end of each install, a view
+  in the place of a table that is counted, a trigger on custody's tables, a check in the dump that
+  a restore loads. Every release up to v1.11.0 has this. Upgrade each vault, and take the new
+  commands of docs/ESTATE.md for backups and restores.
+  - The vaults' tables are read and written by the vault's own login: by the installer, by
+    `promote`, `verify` and `harvest`, by the commands of the guide, and by the ones that
+    `promote` prints. It logs in over the socket, by a rule at the top of `pg_hba.conf` that lets
+    in the system account `postgres` and no other.
+  - What the superuser still does in a vault's database is about roles, rights and the catalogs,
+    and takes no name from anywhere but Postgres's own catalog.
+  - Custody's database belongs to `postgres`. Its login keeps SELECT, INSERT, UPDATE and DELETE,
+    and can make nothing there, nothing temporary either. An upgrade changes that too; no table
+    is rewritten. Each install sets the rights there: what the login gave to others goes, and a
+    role that you made keeps the right to read.
+  - If custody's database has a trigger, or something that belongs to no superuser, an install
+    stops before it changes anything, with the old release running, and prints what to remove.
+    `key-custody` looks as well, before it takes the login that may alter tables. Custody's own
+    tables that belong to its login, as after a rotation on 1.0.0.103, are taken over with
+    their rows.
+  - Both vaults: an install stops when a login of the vault is a superuser already, or has
+    another right that Artio never gave it, and says to take the host for lost. docs/ESTATE.md
+    says what to do then, and how to give a login a new password.
+  - When the password that is kept on the vault's host is not the one the login has, as after a
+    restore from an older copy, an install gives the login a new one and not the old one back.
+    Whoever is in with the old one is put out then.
+    `verify` says when the two differ.
+  - Settings that the login made for its database or for itself are taken away. With one of
+    them it could keep an install from connecting.
+  - The keyring's dump is restored by the owner of the database.
+
+### Fixed
+- Estate installer: an install of the keyring or custody that ended early, for whatever reason, left
+  the new release's programs behind `/opt/xogta/<vault>/current`. The units of 1.0.0.103 and before
+  start what is there, so after a restart they ran new programs on a database that was not
+  upgraded, and the vault stayed down. The link now changes once the role has written its units.
+  A host that was left like that is put right by the next install. The units of a vault are put
+  in their place together, so a power cut does not leave custody's services of two releases,
+  which do not understand each other.
+- Estate installer: `verify` said that all was well while a vault's service did not run or was not
+  ready. It now asks each of them, and fails with the name of the service and the last line of
+  its journal.
+- Estate installer: an install that began while Ubuntu updated itself, as in the first minutes after
+  a boot, could end with "a package that was being installed could not be finished". It waits
+  up to ten minutes for the lock, and says for whom.
+- Estate installer: `verify` said "THE PREVIOUS KMS DOES NOT OPEN THE KEYS" when that KMS opened
+  them and only its CA certificate was about to end.
+- Estate installer: `verify` warns when the disk of a vault's database is 90% full, and fails when
+  there is no room left to write.
+
+### Documentation
+- docs/ESTATE.md: what a stolen login of a vault's database can do; backups from before a move into
+  a KMS; the files of a backup on a wrong host; a restore of custody that was cut late; the
+  authorization for the restricted KEK; damaged keys left after a rotation; the ssh key of a
+  replaced host.
+
 ## v1.11.0 — 2026-12-25
 
 ### Fixed
