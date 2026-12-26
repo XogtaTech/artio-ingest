@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+- Estate installer: orchestra's install looks whether the cluster can have its image before it touches the Master that runs. When it
+  cannot, it names `/opt/xogta/images`; when the pod that looks for it does not start, it says what that waits for.
+
 ## v1.11.1 — 2026-12-26
 
 ### Security
