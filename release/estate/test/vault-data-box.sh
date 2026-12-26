@@ -583,7 +583,7 @@ fresh; q 5432 'DROP TABLE subject' # by the superuser, for the test alone
 as keyvault_app 5432 keyring "CREATE TABLE subject_ (subject_id text, dek_ct bytea, dek_version int, shredded_at timestamptz); INSERT INTO subject_ VALUES ('a', 'x', 1); CREATE TABLE retained_copy_ AS TABLE subject_; CREATE TABLE vault_state_ AS SELECT 7 AS vault_id; $plant $evil
 CREATE VIEW subject AS SELECT * FROM subject_ WHERE planted(); CREATE VIEW retained_copy AS SELECT * FROM retained_copy_ WHERE planted(); CREATE VIEW vault_state AS SELECT * FROM vault_state_ WHERE planted();
 CREATE VIEW pg_stat_statements AS SELECT 1 AS calls, 1 AS total_exec_time, 1 AS rows, 'x' AS query WHERE planted();
-CREATE FUNCTION pg_prewarm(oid) RETURNS bigint LANGUAGE sql AS 'SELECT planted()::int::bigint'; CREATE FUNCTION pg_prewarm(regclass) RETURNS bigint LANGUAGE sql AS 'SELECT planted()::int::bigint';
+CREATE FUNCTION pg_prewarm(oid) RETURNS bigint LANGUAGE sql AS 'SELECT public.planted()::int::bigint'; CREATE FUNCTION pg_prewarm(regclass) RETURNS bigint LANGUAGE sql AS 'SELECT public.planted()::int::bigint';
 CREATE TRIGGER t BEFORE INSERT OR UPDATE ON subject_ FOR EACH ROW EXECUTE FUNCTION planted_row(); ALTER DATABASE keyring SET search_path = evil, public, pg_catalog;" || bad "the test planted nothing"
 [ "$(q 5432 'SELECT count(*) FROM subject')" = 1 ] && ran keyring | grep -q postgres && [ "$(su postgres -c "psql -Atqc \"SELECT count(*) FROM pg_roles WHERE rolsuper\"")" != 1 ] || bad "the test's plant does nothing"
 as postgres 5432 postgres 'ALTER ROLE keyvault_app NOSUPERUSER'; truncate -cs 0 /var/log/postgresql/*-keyring.log
@@ -601,7 +601,7 @@ printf '#!/bin/sh\nfor a; do case $a in root@*:* ) f=${a#*:} ;; -* ) ;; * ) t=$a
 [ -s /work/estate-results/kr/facts.txt ] && grep -q subject_ /work/estate-results/kr/pgstats/keyring-keyring-tables.tsv && [ -s /work/estate-results/kr/pgstats/keyring-keyring-statements.tsv ] && ok "  and what harvest takes along" || bad "harvest: $(find /work/estate-results | head -n 20 | xargs)"; rm -rf /work/estate-results
 no_rule keyring_standby; sed -n '/^dump_of() {/,/^}/p' $E/estate.sh >/tmp/dump-of.sh
 # shellcheck disable=SC2034 # read by dump_of
-(of() { case $2 in PORT ) echo 5433 ;; * ) echo keyring_standby ;; esac; }; ask_side() { shift; remote PORT=5433 DB=keyring "$@"; }; vault=keyring DB=keyring APPROLE=keyvault_app; . /tmp/dump-of.sh; dump_of B) >/tmp/dump-it.sh; sh /tmp/dump-it.sh >/tmp/out 2>&1 && su postgres -c 'pg_restore -l' </root/keyring-keyring_standby.dump | grep -q "TABLE DATA public subject_" && ok "  and the dump that is asked for before a decision between two sides" || bad "the dump before a decision: $(cat /tmp/dump-it.sh)"; rm -f /root/keyring-keyring_standby.dump
+(of() { case $2 in PORT ) echo 5433 ;; * ) echo keyring_standby ;; esac; }; ask_side() { shift; remote PORT=5433 DB=keyring "$@"; }; vault=keyring DB=keyring APPROLE=keyvault_app; . /tmp/dump-of.sh; dump_of B) >/tmp/dump-it.sh; grep -q -- " -U keyvault_app keyring" /tmp/dump-it.sh && sh /tmp/dump-it.sh >/tmp/out 2>&1 && su postgres -c 'pg_restore -l' </root/keyring-keyring_standby.dump | grep -q "TABLE DATA public subject_" && ok "  and the dump that is asked for before a decision between two sides" || bad "the dump before a decision: $(cat /tmp/dump-it.sh)"; rm -f /root/keyring-keyring_standby.dump
 safe keyring 5432 "a thief with the keyring's login: nothing of the installer's runs its code as the superuser"
 ran keyring | grep -q keyvault_app || bad "nothing of the thief's ran at all, so the test proves nothing"
 for u in keyvault nobody; do runuser -u $u -- psql -X -p 5432 -U keyvault_app -d keyring -c 'SELECT 1' >/tmp/out 2>&1 && bad "the system account $u logs in as the keyring" || ok "  the system account $u does not get in over the socket"; done
@@ -770,7 +770,7 @@ safe custody 5432 "  and runs nothing"
 # A function, which has no such lock, for tok-rotate's setval() to take. On the first install, and on
 # one that finds the rights in order, as the one before it ended between the rights and the sessions.
 open_function() { # open_function <what> [<before the install>]
-	old_vault; eval "${2:-:}"; { echo "BEGIN; $plant CREATE FUNCTION public.setval(text, bigint) RETURNS bigint LANGUAGE sql AS 'SELECT planted()::int::bigint';"; echo '\! sleep 600'; echo 'COMMIT;'; } >/tmp/open.sql
+	old_vault; eval "${2:-:}"; { echo "BEGIN; $plant CREATE FUNCTION public.setval(text, bigint) RETURNS bigint LANGUAGE sql AS 'SELECT public.planted()::int::bigint';"; echo '\! sleep 600'; echo 'COMMIT;'; } >/tmp/open.sql
 	(PGPASSWORD=pw psql -X -h localhost -p 5432 -U tok_app -d tokenization -q </tmp/open.sql >/dev/null 2>&1) & reaches 5432 "SELECT count(*) > 0 FROM pg_locks l JOIN pg_stat_activity a USING (pid) WHERE usename = 'tok_app' AND locktype = 'object'" t; sleep 1
 	eval "${3:-:}"; db; d_rc=$?; pkill -f "sleep 600"; sleep 1
 	[ $d_rc = 0 ] && [ "$(c postgres "SELECT count(*) FROM pg_proc WHERE proname IN ('setval', 'planted') AND proowner = 'tok_app'::regrole")" = 0 ] && ok "$1" || bad "$1 ($d_rc)"
