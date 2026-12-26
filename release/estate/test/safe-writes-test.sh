@@ -39,7 +39,7 @@ for r in keyring:xogta-artio-keyringd custody:xogta-tok-; do
 	n=$(sed 's/^[[:space:]]*#.*//' "$HERE/../roles/${r%%:*}/setup.sh" | awk -v unit="${r#*:}" '
 		/^vault_opens / { opened = NR; next }
 		!opened && /systemctl (re)?start/ && index($0, unit) { print "starts before it: " $0 }
-		opened && /pkg_install|metrics_|fw_apply|pg_move_datadir|pg_create|keyring_put|custody_put|install_unit|put_file "?\/etc\/(postgresql|systemd)/ { print "after it: " $0 }
+		opened && /pkg_install|metrics_|fw_apply|pg_move_datadir|pg_create|keyring_put|custody_put|install_unit|unit_new|units_in|put_file "?\/etc\/(postgresql|systemd)/ { print "after it: " $0 }
 		END { if (!opened) print "never opens" }')
 	[ -z "$n" ] && ok "${r%%:*}: nothing starts before the sync, and nothing the vault needs is written after it" || bad "${r%%:*}: $n"
 done
@@ -58,6 +58,8 @@ lib.sh: /usr/local/bin/prom
 lib.sh: /etc/grafana/
 lib.sh: ln -sfn "$new" "$old"
 lib.sh: ln -sfn "$place" "$data"
+lib.sh: "/etc/systemd/system/$ui_u.new"
+lib.sh: "$XOGTA_INSTALL_DIR/current.new"
 lib.sh: ln -s "$ws_f" "$ws_dir/
 lib.sh: >/tmp/dpkg.log
 lib.sh: >"$as_tmp"

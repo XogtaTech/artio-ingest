@@ -567,6 +567,26 @@ install_unit() {
 	systemctl enable "$name" >/dev/null 2>&1 || true
 }
 
+# unit_new <name>, and units_in <name>...: a vault's units, written beside the ones that are there
+# and put in their place together, with the release that "current" names. A power cut while they
+# are written leaves the old services with each other. Custody's of two releases do not talk.
+unit_new() { put_file "/etc/systemd/system/$1.new" 0644; }
+units_in() {
+	for ui_u in "$@"; do mv -fT "/etc/systemd/system/$ui_u.new" "/etc/systemd/system/$ui_u"; done
+	if [ -n "${XOGTA_INSTALL_DIR:-}" ]; then
+		# shellcheck disable=SC2154 # the role's own directory, in the version that it is of
+		ln -sfn "$(readlink -f "$here/..")" "$XOGTA_INSTALL_DIR/current.new"
+		mv -fT "$XOGTA_INSTALL_DIR/current.new" "$XOGTA_INSTALL_DIR/current"
+		sync "$XOGTA_INSTALL_DIR"
+	fi
+	sync /etc/systemd/system
+	systemctl daemon-reload
+	for ui_u in "$@"; do
+		systemctl reset-failed "$ui_u" >/dev/null 2>&1 || true # as in install_unit
+		systemctl enable "$ui_u" >/dev/null 2>&1 || true
+	done
+}
+
 # wait_http polls a URL until it answers 200, or gives up. A service that is
 # "started" is not a service that is ready, and the next step of an install
 # usually needs ready. wait_http <url> [tries] [ca file] [cert] [key]: with a CA

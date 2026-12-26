@@ -845,7 +845,7 @@ vault_args="$vault_args$(unit_flag vaultsvc current-dek)"
 tokenize_args="$(unit_flag tokenize dual-write-table)$(unit_flag tokenize dual-write-key-version)"
 say "keys in use: hmacsvc$hmac_args; vaultsvc${vault_args:- -dek-versions 1}"
 
-install_unit xogta-tok-hmacsvc.service <<EOF
+unit_new xogta-tok-hmacsvc.service <<EOF
 [Unit]
 Description=xogtatech custody HMAC service (k_index)
 After=vault.service xogta-vault-unseal.service
@@ -878,7 +878,7 @@ RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
 WantedBy=multi-user.target
 EOF
 
-install_unit xogta-tok-vaultsvc.service <<EOF
+unit_new xogta-tok-vaultsvc.service <<EOF
 [Unit]
 Description=xogtatech custody vault service (DEK, sealed card numbers)
 After=postgresql@$PG_VERSION-custody.service xogta-vault-unseal.service
@@ -920,7 +920,7 @@ RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
 WantedBy=multi-user.target
 EOF
 
-install_unit xogta-tok-tokenize.service <<EOF
+unit_new xogta-tok-tokenize.service <<EOF
 [Unit]
 Description=xogtatech custody tokenize service
 After=xogta-tok-vaultsvc.service xogta-tok-hmacsvc.service
@@ -957,7 +957,7 @@ EOF
 # one would stop it at startup. It needs none, because it reads no credential
 # from a variable or its command line at all: its principals and upstream
 # credentials come only from the two files above, mode 0600 and owned by tok.
-install_unit xogta-tok-gateway.service <<EOF
+unit_new xogta-tok-gateway.service <<EOF
 [Unit]
 Description=xogtatech custody gateway (the only door off this host)
 After=xogta-tok-tokenize.service
@@ -1001,6 +1001,7 @@ step "firewall"
 fw_apply "$TRANSPORT" "$PRIVATE_CIDR" "${SSH_PORT:-22}" "$MESH_PORT"
 
 step "open"
+units_in xogta-tok-hmacsvc.service xogta-tok-vaultsvc.service xogta-tok-tokenize.service xogta-tok-gateway.service
 vault_opens custody
 systemctl restart xogta-vault-unseal.service
 systemctl restart xogta-tok-hmacsvc.service

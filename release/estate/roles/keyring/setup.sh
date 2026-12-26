@@ -377,7 +377,7 @@ else
 fi
 
 step "service"
-install_unit xogta-artio-keyringd.service <<EOF
+unit_new xogta-artio-keyringd.service <<EOF
 [Unit]
 Description=xogtatech keyring key vault
 After=network-online.target postgresql@$PG_VERSION-keyring.service
@@ -443,6 +443,7 @@ step "firewall"
 fw_apply "$TRANSPORT" "$PRIVATE_CIDR" "${SSH_PORT:-22}" "$MESH_PORT"
 
 step "open"
+units_in xogta-artio-keyringd.service
 vault_opens keyring
 systemctl restart xogta-artio-keyringd.service
 

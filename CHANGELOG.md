@@ -39,7 +39,9 @@
   the new release's programs behind `/opt/xogta/<vault>/current`. The units of 1.0.0.103 and before
   start what is there, so after a restart they ran new programs on a database that was not
   upgraded, and the vault stayed down. The link now changes once the role has written its units.
-  A host that was left like that is put right by the next install.
+  A host that was left like that is put right by the next install. The units of a vault are put
+  in their place together, so a power cut does not leave custody's services of two releases,
+  which do not understand each other.
 - Estate installer: `verify` said that all was well while a vault's service did not run or was not
   ready. It now asks each of them, and fails with the name of the service and the last line of
   its journal.
