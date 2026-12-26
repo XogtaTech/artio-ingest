@@ -12,8 +12,6 @@
   in, while the old ones serve. A power cut in between left custody without cards until the install was run again.
 - Estate installer: a role of yours that read custody's tables by a right from another role of yours keeps that right,
   as the install says.
-- Estate installer: orchestra's install looks whether the cluster can have its images before it touches the Master that runs, and
-  names `/opt/xogta/images` when it cannot.
 - Estate installer: `verify` sends one look-up through custody's services, which each being ready does not show, and
   says which release each host has.
 - Estate installer: a view in the place of one of the keyring's tables ends the install with its name, and no longer with

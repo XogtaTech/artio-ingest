@@ -357,7 +357,7 @@ keyringd_once() {
 	)
 }
 keyringd_once -migrate || {
-	views=""; [ -n "$primary_at" ] || views=$(vault_sql "$PG_PORT" keyring "SELECT string_agg(relname, ', ' ORDER BY relname) FROM pg_class WHERE relnamespace = 'public'::regnamespace AND relkind IN ('v', 'm', 'f') AND NOT EXISTS (SELECT 1 FROM pg_depend WHERE objid = pg_class.oid AND deptype = 'e')") || views=""
+	views=""; [ -n "$primary_at" ] || views=$(vault_sql "$PG_PORT" keyring "SELECT string_agg(relname, ', ' ORDER BY relname) FROM pg_class WHERE relnamespace = 'public'::regnamespace AND relkind IN ('v', 'm', 'f') AND NOT EXISTS (SELECT 1 FROM pg_depend WHERE objid = pg_class.oid AND deptype = 'e')" | LC_ALL=C tr -cd ' -~') || views=""
 	[ -z "$views" ] || fail "the keyring's tables could not be brought up to this release, and its database has something in the place of a table, or beside them: $views. The keyring has tables only. Whoever made it had the login of the vault: see docs/ESTATE.md, \"What a stolen login of a vault's database can do\", before you take it away. The vault that was here goes on as it was"
 	fail "the keyring's tables could not be brought up to this release (above). The vault that was here goes on as it was"
 }

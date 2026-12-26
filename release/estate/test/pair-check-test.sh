@@ -5,7 +5,7 @@
 #
 #   release/estate/test/pair-check-test.sh
 #
-# Needs sh and openssl.
+# Needs sh, openssl and jq.
 set -eu
 HERE=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
@@ -53,7 +53,7 @@ STUB
 mkdir units; READY_PAUSE=0; export READY_PAUSE
 printf '#!/bin/sh\nexit 1\n' >bin/psql; chmod +x bin/psql
 printf '#!/bin/sh\ncat "%s/$2.is" 2>/dev/null || echo active; [ ! -e "%s/$2.is" ]\n' "$T" "$T" >bin/systemctl
-printf '#!/bin/sh\nfor a; do u=$a; done; case $u in */v1/lookup ) cat >"%s/lookup.sent"; printf "{}\\n"; cat "%s/lookup.code" 2>/dev/null || printf 200 ;; *:18091/* ) cat "%s/18091.code" 2>/dev/null || printf 200 ;; * ) cat "%s/custody.code" 2>/dev/null || printf 200 ;; esac\n' "$T" "$T" "$T" "$T" >bin/curl; printf '#!/bin/sh\necho token-of-a-reader\n' >bin/jq
+printf '#!/bin/sh\nfor a; do u=$a; done; case $u in */v1/lookup ) cat >"%s/lookup.sent"; printf "{}\\n"; cat "%s/lookup.code" 2>/dev/null || printf 200 ;; *:18091/* ) cat "%s/18091.code" 2>/dev/null || printf 200 ;; * ) cat "%s/custody.code" 2>/dev/null || printf 200 ;; esac\n' "$T" "$T" "$T" "$T" >bin/curl
 printf '#!/bin/sh\necho "Started x."; echo "level ERROR: this database has no key_version"; echo "$2.service: Scheduled restart job, restart counter is at 9."\n' >bin/journalctl
 printf '#!/bin/sh\ncat "%s/$H.clusters"\n' "$T" >bin/pg_lsclusters
 printf '#!/bin/sh\ncat >/dev/null; cat "%s/$H.answer"\n' "$T" >bin/su
@@ -190,7 +190,7 @@ cu     custody  203.0.113.11  10.0.0.11
 cu-sb  standby  203.0.113.12  10.0.0.12  STANDBY_OF=custody
 "
 INV
-rm -f units/*; for u in hmacsvc vaultsvc tokenize gateway; do touch "units/xogta-tok-$u.service"; done; mkdir custody-etc; echo '{}' >custody-etc/gw-principals.json
+rm -f units/*; for u in hmacsvc vaultsvc tokenize gateway; do touch "units/xogta-tok-$u.service"; done; mkdir custody-etc; echo '{"a-writer":{"name":"w","capabilities":["api:tokenize"]},"token-of-a-reader":{"name":"r","capabilities":["api:tokenize","api:lookup"]}}' >custody-etc/gw-principals.json
 verify >rc; check "a look-up goes through custody's services, with its token not on the command line" "$(cat rc) $(cat lookup.sent 2>/dev/null) $(says 'every service answers that it is ready')" "$(cat rc) authorization: Bearer token-of-a-reader 1"
 printf 502 >lookup.code; verify >rc; check "  and one that no service answers is a failure, with every service ready" "$(cat rc) $(says 'a request through all of them is not answered (502)')" "1 1"; rm lookup.code
 # What goes into the one line that a vault's host runs as root: the name of a directory is from there.

@@ -2263,6 +2263,10 @@ reach them by a route other than the file:
 
 ## Verifying an installation
 
+`estate.sh verify` asks each vault's services whether they are ready. Through custody's it sends one look-up of a number for
+tests (4000000000000002) as well, as the first caller that may look up, `source-system` in the installer's own list. It writes no
+card, and leaves one line in the gateway's audit, `api request` by that caller.
+
 `estate.sh status` reports each host's mesh handshakes, its `xogta-*` units and
 its Postgres clusters. For a vault's database it says which side it is, whether its
 standby is attached and synchronous, and whether it listens on the estate

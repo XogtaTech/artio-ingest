@@ -2200,8 +2200,9 @@ done
 # That each is ready does not say that they understand each other: after a cut in the middle of an
 # upgrade they can be of two releases. A look-up of a card goes through the gateway, tokenize and
 # hmacsvc. It is a number for tests, writes nothing, and what comes back is not shown.
-if [ "$bad" = 0 ] && [ -n "$LOOKUP" ] && [ -s /etc/xogta/custody/gw-principals.json ]; then
-	said=$(printf "authorization: Bearer %s\n" "$(jq -r "keys[0]" /etc/xogta/custody/gw-principals.json)" | curl -s --max-time 30 -w "\n%{http_code}" --cacert /etc/xogta/tls/ca.pem --cert /etc/xogta/tls/host.crt --key /etc/xogta/tls/host.key \
+who=""; [ "$bad" != 0 ] || [ -z "$LOOKUP" ] || who=$(jq -r "[to_entries[] | select(.value.capabilities | index(\"api:lookup\")) | .key][0] // empty" /etc/xogta/custody/gw-principals.json) || who=""
+if [ -n "$who" ]; then
+	said=$(printf "authorization: Bearer %s\n" "$who" | curl -s --max-time 30 -w "\n%{http_code}" --cacert /etc/xogta/tls/ca.pem --cert /etc/xogta/tls/host.crt --key /etc/xogta/tls/host.key \
 		-H content-type:application/json -H @- -d "{\"pans\":[\"4000000000000002\"]}" "https://$THIS_BIND_IP:${GATEWAY_PORT:-8443}/v1/lookup")
 	code=$(printf "%s\n" "$said" | tail -n 1)
 	[ "$code" = 200 ] || { bad=1; echo "custody: each service is ready, and a request through all of them is not answered ($code)  <- $(for u in gateway tokenize hmacsvc; do echo "$u: $(journalctl -u "xogta-tok-$u" -n 100 -o cat --no-pager 2>/dev/null | grep "ERROR\|error" | tail -n 1 | cut -c 1-160)"; done | grep ": ." | paste -sd" " -)"; }

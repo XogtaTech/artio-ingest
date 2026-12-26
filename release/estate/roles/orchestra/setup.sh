@@ -229,28 +229,6 @@ restarts() {
 		awk '{ for (i = 1; i <= NF; i++) s += $i } END { print s + 0 }'
 }
 
-# image_here <image>: brings it to this host before anything that runs is touched, as the charts
-# would: by a pod of its own, with the same secret. That the pod then ends in an error is no
-# matter, only that the image was there.
-image_here() {
-	kc delete pod artio-image-check --ignore-not-found --wait >/dev/null 2>&1 || true
-	ih_s=""; [ -z "$pull_secret" ] || ih_s="{\"name\":\"$pull_secret\"}"
-	kc run artio-image-check --image="$1" --image-pull-policy=IfNotPresent --restart=Never --overrides="{\"spec\":{\"imagePullSecrets\":[$ih_s]}}" --command -- true >/dev/null || return 1
-	ih_n=0 ih_why=""
-	while [ "$ih_n" -lt "${IMAGE_TRIES:-180}" ]; do
-		ih_is=$(kc get pod artio-image-check -o 'jsonpath={.status.phase}|{.status.containerStatuses[0].imageID}|{.status.containerStatuses[0].state.waiting.reason}|{.status.containerStatuses[0].state.waiting.message}' 2>/dev/null) || ih_is=""
-		case $ih_is in
-			Succeeded* | Failed* | Running* | "Pending|"[!\|]* ) kc delete pod artio-image-check --ignore-not-found --wait=false >/dev/null 2>&1 || true; return 0 ;;
-			*"|ErrImagePull|"* | *"|ImagePullBackOff|"* | *"|InvalidImageName|"* ) ih_why=${ih_is##*|}; [ "$ih_n" -lt 12 ] || break ;; # it may only have been a moment
-		esac
-		ih_n=$((ih_n + 1)); sleep "${IMAGE_PAUSE:-5}"
-	done
-	kc delete pod artio-image-check --ignore-not-found --wait=false >/dev/null 2>&1 || true
-	return 1
-}
-image_here "$image_repo:$ARTIO_ORCHESTRA_VERSION" || fail "the image $image_repo:$ARTIO_ORCHESTRA_VERSION cannot be had on this host${ih_why:+: $ih_why}. What runs here was left as it is. Let the host reach ghcr.io, or put a docker save of the image into /opt/xogta/images as a .tar, and run this again"
-say "the Master's image is here"
-
 kc delete pod --field-selector=status.phase=Failed >/dev/null 2>&1 || true
 if kc get secret artio-orchestra-postgres-auth >/dev/null 2>&1; then
 	db_pass=$(kc get secret artio-orchestra-postgres-auth -o 'jsonpath={.data.password}' | base64 -d)

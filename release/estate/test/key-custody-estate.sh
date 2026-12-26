@@ -297,7 +297,10 @@ for i in $(seq 40); do [ "$(ask cu lookup "$CARDS" | jq -c '.tokens // empty' 2>
 known "after a power cut just after the switch"
 ok "an upgrade whose host loses its power just after the switch: custody serves again by itself, $((i * 3)) s after"
 on cu 'rm /etc/xogta/vault-unseal.key'
+# What an install leaves that is killed between the record and the end of the proof: the hmacsvc for it.
+on cu 'systemd-run -q --unit=xogta-tok-prove sleep 7200 && systemctl is-active -q xogta-tok-prove'
 ONLY=cu must install
+on cu '! systemctl is-active -q xogta-tok-prove && [ ! -e /run/systemd/system/xogta-tok-prove.service ]' || die "the hmacsvc for a proof outlives the install"
 all_there "an upgrade that was cut, and run again"
 
 say "two KMSs, and who may do what in them"
