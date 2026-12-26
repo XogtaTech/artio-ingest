@@ -680,14 +680,14 @@ all_rights() { c postgres "WITH a AS (
 	UNION ALL SELECT 'function', proname, proacl, proowner FROM pg_proc WHERE pronamespace = 'public'::regnamespace UNION ALL SELECT 'default for new', defaclobjtype::text || ' of ' || pg_get_userbyid(defaclrole), defaclacl, defaclrole FROM pg_default_acl
 ) SELECT DISTINCT k || ' ' || n || ': ' || CASE grantee WHEN 0 THEN 'PUBLIC' ELSE pg_get_userbyid(grantee) END || ' ' || string_agg(privilege_type || CASE WHEN is_grantable THEN ' (AND GIVES IT)' ELSE '' END, ' ' ORDER BY privilege_type) FROM (SELECT k, n, o, i, (aclexplode(acl)).* FROM (SELECT *, row_number() OVER () AS i FROM a) b) x WHERE grantee <> o GROUP BY k, n, i, grantee ORDER BY 1"
 	c postgres "SELECT DISTINCT 'owned by ' || pg_get_userbyid(relowner) FROM pg_class WHERE relnamespace = 'public'::regnamespace UNION SELECT 'the schema by ' || pg_get_userbyid(nspowner) FROM pg_namespace WHERE nspname = 'public' ORDER BY 1"; }
-listed() { all_rights >/tmp/rights; diff /test/custody-rights.txt /tmp/rights >/tmp/out && ok "$1: nobody has a right that is not on the list" || bad "$1: other rights than those listed"; }
+# The next index and its partitions, whatever one is called, are to have the same as the one in use.
+listed() { all_rights | sed -e 's/pan_index_v2/pan_index/' -e 's/^table zz:/table pan_index_pNNN:/' | sort -u >/tmp/rights; sort -u /test/custody-rights.txt >/tmp/wanted; diff /tmp/wanted /tmp/rights >/tmp/out && ok "$1: nobody has a right that is not on the list" || bad "$1: other rights than those listed"; }
 old_vault; db; listed "a vault of 1.0.0.103 after its upgrade"
 V2=$(sed -n '/^CREATE TABLE pan_index (/,/^CREATE INDEX pan_index_token_id_idx/p' /tmp/schema.sql | sed 's/pan_index/pan_index_v2/g')
 for g in 'GRANT ALL ON pan_index_v2, pan_index_v2_p000, pan_index_v2_p001 TO PUBLIC' 'GRANT TRIGGER ON pan_index_v2, pan_index_v2_p001 TO pg_read_all_stats WITH GRANT OPTION' 'GRANT REFERENCES (token), UPDATE (token) ON pan_index_v2 TO PUBLIC, pg_read_all_stats' 'GRANT ALL ON SEQUENCE pan_index_v2_token_id_seq TO PUBLIC' 'GRANT SELECT ON pan_index_v2 TO pg_read_all_stats WITH GRANT OPTION' 'ALTER TABLE pan_index_v2_p001 RENAME TO zz'; do
 	old_vault; c tok_app "$V2 $g; ALTER DEFAULT PRIVILEGES GRANT ALL ON TABLES TO PUBLIC; GRANT ALL ON DATABASE tokenization TO pg_read_all_stats WITH GRANT OPTION" >/tmp/out 2>&1 || bad "the test gave nothing away: $g"
 	db || bad "$g: the install"; [ "$(c postgres "SELECT count(*) FROM pg_class WHERE relowner = 'tok_app'::regrole")" = 0 ] || bad "$g: the login still owns a table"
-	c postgres 'DROP TABLE public.pan_index_v2'; listed "  $g"
-	c postgres "$V2" >/dev/null 2>&1 # as the next rotation makes it
+	listed "  $g"
 	{ echo "CREATE FUNCTION pg_temp.up() RETURNS trigger LANGUAGE plpgsql AS 'BEGIN RAISE LOG \$\$planted, run by %\$\$, current_user; RETURN NEW; END'; CREATE TRIGGER t BEFORE INSERT ON pan_index_v2 FOR EACH ROW EXECUTE FUNCTION pg_temp.up();"; echo '\! sleep 3'; } | PGPASSWORD=pw psql -X -h localhost -U tok_app -d tokenization -q >/tmp/out 2>&1 & sleep 1
 	as postgres 5432 postgres 'CREATE ROLE tok_keys LOGIN; GRANT postgres TO tok_keys WITH INHERIT TRUE, SET FALSE' 2>/dev/null; c tok_keys "INSERT INTO pan_index_v2 (pan_hmac, token, batch_id) VALUES (decode(repeat('09', 12), 'hex'), decode(repeat('09', 8), 'hex'), 1)"; wait $!; as postgres 5432 postgres 'DROP ROLE tok_keys'
 	safe custody 5432 "  and a rotation runs nothing of its own"
