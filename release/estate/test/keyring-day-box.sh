@@ -162,7 +162,7 @@ wrong )
 		40 ) clock 80 t1; trouble 40; day; [ "$(kept_at t1)" = 30 ] && says "that of a target" && ok "day 40, a target's clock 40 days ahead: one comes, one goes, and no date is stated" || { bad "a target's clock ahead"; cat /tmp/ran-?; } ;;
 		41 ) day; [ "$(kept_at t1)" = 30 ] && ! says "dump of .* already, by this host's clock" && ok "  and when it is right again it takes the day's as before" || bad "a target's clock that is back" ;;
 		43 ) day "A A B"; [ "$(kept_at t1)/$(kept_at t2)" = 30/30 ] && ok "day 43, two runs at once: one dump" || bad "two runs at once: $(kept_at t1)/$(kept_at t2)" ;;
-		44 ) day; one=$(ls /srv/t1 | sort -n | tail -n 1); day A; [ "$(ls /srv/t1 | sort -n | tail -n 1)" = "$one" ] && says "t1.*has today's dump already" && ok "day 44, a second run: today's is there" || bad "a second run on a day" ;;
+		44 ) day; one=$(ls /srv/t1 | sort -n | tail -n 1); day A; [ "$(ls /srv/t1 | sort -n | tail -n 1)" = "$one" ] && says "t1.*has today's dump already" && ok "day 44, a second run: today's is there" || { bad "a second run on a day"; cat /tmp/ran-A; } ;;
 		45 ) TZ=America/New_York day; ! says "has today's dump already\|nobody's date" && [ "$(kept_at t1)/$(kept_at t2)" = 30/30 ] && ok "day 45, in another time zone: a day is a day" || bad "another time zone" ;;
 		47 ) # whoever has the login of a vault's host
 			thief() { ssh -F /dev/null -i /etc/xogta/day-A/login -p 2201 -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null t1@127.0.0.1 "$1" 2>&1; }

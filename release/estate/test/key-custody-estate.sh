@@ -425,7 +425,7 @@ as_written move /work
 old_keks() {
 	on kr 'set -e; cd /tmp; trap "pg_dropcluster --stop 17 scratch >/dev/null 2>&1; rm -f /root/d /root/scratch-dsn" EXIT
 		su postgres -c "pg_dump -Fc keyring" >/root/d; pg_createcluster 17 scratch -p 5555 >/dev/null; pg_ctlcluster 17 scratch start
-		su postgres -c "psql -p 5555 -qc \"CREATE ROLE keyvault_app LOGIN SUPERUSER PASSWORD \$\$x\$\$\" -c \"CREATE DATABASE keyring OWNER keyvault_app\""; su postgres -c "pg_restore -p 5555 --exit-on-error -d keyring" </root/d
+		printf "CREATE ROLE keyvault_app LOGIN SUPERUSER PASSWORD \047x\047;\nCREATE DATABASE keyring OWNER keyvault_app;\n" | su postgres -c "psql -p 5555 -q -v ON_ERROR_STOP=1"; su postgres -c "pg_restore -p 5555 --exit-on-error -d keyring" </root/d
 		(umask 077; echo "postgres://keyvault_app:x@localhost:5555/keyring?sslmode=disable" >/root/scratch-dsn)
 		ARTIO_KEYRING_DSN_FILE=/root/scratch-dsn ARTIO_KEYRING_KEK_FILE=/root/old/kek ARTIO_KEYRING_KEK_RESTRICTED_FILE=/root/old/kek-restricted \
 			/opt/xogta/keyring/current/bin/artio-keyringd -require-secret-files -kek-version 1 -check-keks 2>&1 || true' >"$W/old-keks"
@@ -481,7 +481,8 @@ must key-custody keyring add operational; must key-custody custody add dek
 on kr "test -s $K/operational.2" && on cu "test -s $C/dek.2 && grep -q -- '-current-dek 2' /etc/xogta/custody-kms.env" || die "a new key is not there, or not in use"
 new_ones 4 "under new keys"
 old_keks
-grep -q '"kind":"operational","version":1,"rows_tried":\([0-9]*\),"rows_opened":\1' "$W/old-keks" && grep 'MISSING' "$W/old-keks" | grep -q '"kind":"operational","version":2' ||
+# That it opens those of version 1 was shown above. With one of version 2 there, it does not even begin.
+grep -q "a row is recorded under the operational KEK version 2, above this vault's current version 1: the newer KEK is missing here" "$W/old-keks" ||
 	{ cat "$W/old-keks" >&2; die "what the old copy of the KEKs opens of a dump made under new ones"; }
 ok "  and of a dump made under a new KEK it opens nobody who is under that one"
 refuses "removing a DEK that cards are under" "still need" key-custody custody remove dek.1
