@@ -52,6 +52,7 @@ keyringd() ( # keyringd <argument>...: the vault's program with its files and no
 	set -a
 	# shellcheck disable=SC1091 # written by setup.sh
 	. /etc/xogta/keyring.env
+	# shellcheck disable=SC2034 # exported by set -a, for the program below
 	[ ! -s "$SECRETS/dsn" ] || ARTIO_KEYRING_DSN_FILE=$(dsn_for_root "$SECRETS/dsn") || exit 1
 	set +a
 	exec "$BIN/artio-keyringd" "$@"

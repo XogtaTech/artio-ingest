@@ -153,13 +153,15 @@ fetch_pinned() {
 
 # su, and run_as <user> <command>...: as that account, with the variables that the command needs, by name in
 # RUN_AS_ENV. The vaults' programs lock their memory, as their units let them.
-su() { env -i PATH="$PATH" LANG="${LANG:-C}" su "$@"; }
+# Both begin in /, as that account may not see where root is: paths are whole ones.
+su() ( cd / && exec env -i PATH="$PATH" LANG="${LANG:-C}" su "$@" )
 # shellcheck disable=SC3045 # the shells of the hosts have it
 run_as() (
 	ra_u=$1; shift
 	set -- setpriv --reuid="$ra_u" --regid="$(id -g "$ra_u")" --init-groups --no-new-privs -- "$@"
 	for ra_n in ${RUN_AS_ENV:-}; do eval "set -- \"$ra_n=\${$ra_n-}\" \"\$@\""; done
 	ulimit -l unlimited 2>/dev/null || true
+	cd /
 	exec env -i PATH="$PATH" LANG="${LANG:-C}" "$@"
 )
 

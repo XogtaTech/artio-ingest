@@ -129,6 +129,10 @@ clone 5432 && bad "cloned from nothing" || { [ "$(rows 5433)" = 100 ] && grep -q
 (. $E/lib.sh; . /etc/xogta/estate.conf; . /test/pg-tune-stub.sh; pg_create_primary keyring 5432 pw; pg_tls keyring; pg_ctlcluster $PG_VERSION keyring restart) >/dev/null 2>&1
 clone 5432; [ "$(rows 5433)" = 100 ] && grep -q "is another" /tmp/out && ok "a standby is kept beside another database" || bad "a standby beside another, empty database"
 fresh; must estate promote keyring; clone 5432; [ "$(q 5433 'SELECT pg_is_in_recovery()')" = f ] && grep -q "failed over to it" /tmp/out && ok "and a promoted one is not made a standby again" || bad "a promoted one was replaced"
+# As in a first install, whose primary is up later than the standby's host asks. Root is where postgres may not go.
+fresh; drop keyring_standby; pg_ctlcluster $PG_VERSION keyring stop; ! su postgres -c 'cd /root' 2>/dev/null || bad "postgres may go to /root, so this shows nothing"
+(sleep 3; pg_ctlcluster $PG_VERSION keyring start) & (cd /root; . $E/lib.sh; . /etc/xogta/estate.conf; . /test/pg-tune-stub.sh; sleep() { command sleep 1; }; export PG_BASEBACKUP_TRIES=60; pg_create_standby keyring_standby 5433 127.0.0.1 5432 pw) >/tmp/out 2>&1; rc=$?; wait
+[ $rc = 0 ] && grep -q "waiting for 127.0.0.1:5432" /tmp/out && [ "$(rows 5433)" = 100 ] && ok "a copy whose first try comes too early is made at a later one" || bad "a copy whose first try comes too early: $rc"
 
 echo "-- a primary from an older image, and the log of its standby"
 older() { pg_ctlcluster $PG_VERSION keyring stop -m fast; mv $P/keyring /tmp/newer.$1; cp -a /tmp/older $P/keyring; pg_ctlcluster $PG_VERSION keyring start; }
