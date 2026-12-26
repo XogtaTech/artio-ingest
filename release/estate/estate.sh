@@ -2645,10 +2645,18 @@ before-restore )
 	# Places of another database server: a dump brings the names of the ones it was taken on.
 	kd_rules "$CL"
 	su postgres -c "psql -p $PORT -U $KD_OWNER -d keyring -XqAtc \"SELECT concat(kind, chr(58), name, chr(32), about) FROM clean_place WHERE system_id <> (SELECT system_identifier::text FROM pg_control_system())\"" ;;
-day-away ) kd_port=$PORT; [ ! -d "$KDS/at" ] || ! kd_place || { kd_away | sed "s/^/away /"; ! kd_asks || echo asks; } ;;
+day-away )
+	# What is here now is what the last run saw. After a failover there was none on this host, or one of long ago.
+	kd_port=$PORT; mkdir -p "$KDS"
+	kd_ask_vault || fail "the vault does not say which targets it knows (above)"
+	if ! kd_place; then echo no-place
+	elif [ -z "$(find "$KDS/at" -maxdepth 0 -mmin -1560 2>/dev/null)" ]; then echo no-run
+	else kd_away | sed "s/^/away /"; ! kd_asks || echo asks; fi ;;
 day-gone | day-back )
 	# By the vault, as its own login. It is there when the standby has it, or after a minute.
-	kd_port=$PORT; rc=0; kd_place || fail "this release of the keyring has no place for it"
+	kd_port=$PORT; rc=0; mkdir -p "$KDS"
+	kd_ask_vault || fail "the vault does not say which targets it knows (above)"
+	kd_place || fail "this release of the keyring has no place for it"
 	word="INSERT INTO dump_word (target, about, said_by) VALUES (\$\$$ID\$\$, \$\$$ABOUT\$\$, \$\$$BY\$\$);"
 	[ "$ACT" = day-gone ] || word="INSERT INTO vault_database (database) VALUES (vault_database_here() || \$\$ brought back, said by $BY at \$\$ || clock_timestamp());"
 	kd_q "timeout -s INT -k 30 60" <<-SQL || rc=$?
@@ -3949,6 +3957,10 @@ cmd_keyring_dumps() {
 			case $2 in unknown ) ;; *[!0-9a-f]* ) fail "the id of a target has 32 letters and digits, 0 to 9 and a to f. The run says it" ;; * ) [ "${#2}" = 32 ] || fail "the id of a target has 32 letters and digits" ;; esac
 			pair_state keyring; [ -n "${V:-}" ] || fail "keyring: which host has the vault is not known just now: estate.sh verify"
 			ko_l=$(ask_side "$V" ACT=day-away) || fail "keyring: $(at "$V") did not say which targets it waits for. Nothing was recorded"
+			case $ko_l in
+				*no-place* ) fail "this release of the keyring has no place for it. Nothing was recorded" ;;
+				*no-run* ) fail "$(at "$V") has not run the keyring's day since it has the vault, or not for a day, so it is not known who answers. Run it first: estate.sh keyring-dumps run. Nothing was recorded" ;;
+			esac
 			ko_by=$(printf %s "${4:-${USER:-unknown}}" | tr -cd 'A-Za-z0-9 ._@-' | cut -c1-100); ko_by=${ko_by:-unknown}
 			if [ "$2" = unknown ]; then ko_a="no dumps are at any target that the vault does not know"; printf '%s\n' "$ko_l" | grep -qx asks || fail "the vault does not ask for that: it knows its targets. Nothing was recorded"
 			else ko_a=$(printf '%s\n' "$ko_l" | sed -n "s/^away $2 //p"); [ -n "$ko_a" ] || fail "nobody waits for a target with the id $2, by the last run on $(at "$V"): estate.sh keyring-dumps run names the ones that are waited for. Nothing was recorded"; fi

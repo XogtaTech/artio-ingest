@@ -595,9 +595,9 @@ knows its targets,** so a failover loses none: an id is in its database, on the 
 of the vault as it is now: they can have the key of somebody who was erased again since. The run names them, and they go by
 themselves when 30 newer ones have come. A failover that lost the last seconds can do the same for one dump.
 
-**And the run asks you once.** A database from before does not know a target that came later. The run says what the vault knew
-last, and what each target that it knows shows now. When there is a dump anywhere else, put that target into the inventory or delete its dumps.
-When there is none:
+**And the run asks you once.** A database from before does not know a target that came later. The run asks whether there is a dump at any
+other place, and says what the vault knew last and what each target that it knows shows now. When there is one, put that target
+into the inventory or delete its dumps. When there is none:
 
     sh estate.sh keyring-dumps gone unknown [--by <your name>]
 

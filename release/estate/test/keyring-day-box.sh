@@ -212,7 +212,7 @@ wrong )
 			# (the newest there but one, as that of day 50 never came to t1)
 			one=/srv/t2/$(find /srv/t2 -mindepth 1 -maxdepth 1 -name '[0-9]*' -printf '%f\n' | sort -n | tail -n 2 | head -n 1); cp -Rp "$one" /root/one; trouble 53
 			sed -i 's/^\(begun .*\)[0-9]Z$/\17Z/' "$one/list"; KD_KEY=$(cat /etc/xogta/day-A/secret) perl -MDigest::SHA=hmac_sha256_hex -e 'local $/; print hmac_sha256_hex(<STDIN>, $ENV{KD_KEY})' <"$one/list" >"$one/sig"; ! cmp -s "$one/list" /root/one/list || bad "the test changed nothing"
-			day; says "until you answer this: its database was restored, or came back in an older state.*It knows these targets: .*t1@.*whose newest dump is of .*t2@.*Is there a dump of this vault at any other place" && ok "day 53, a dump of ours that the database has no record of: the run asks for other targets, and names what it knows" || { bad "a dump without a record"; cat /tmp/ran-?; }
+			day; says "until you answer this: is there a dump of this vault at any other place.*gone unknown.*its database was restored, or came back in an older state.*The vault knows these targets: .*t1@.*whose newest dump is of .*t2@" && ok "day 53, a dump of ours that the database has no record of: the run asks for other targets, and names what it knows" || { bad "a dump without a record"; cat /tmp/ran-?; }
 			said_gone unknown; cp -p /root/one/list /root/one/sig "$one/" ;;
 		54 ) # a false dump whose list is made to look like what the target itself says
 			cd /tmp/f || exit; mv list good; { printf '==sig %064d\ntoday yes\nend\n' 0; cat good; } >list; tar -cf - list sig word piece.0000 | thief take | grep -q '^taken' || bad "the test's second false dump was not taken"; mv good list; false=$(ls /srv/t1 | sort -n | tail -n 1); cd / || exit
@@ -230,8 +230,11 @@ wrong )
 			su postgres -c "psql -p $PORT -d keyring -q -U keyvault_app" <<-'X' || bad "the vault does not take that it came back"
 				INSERT INTO vault_database (database) VALUES (vault_database_here() || ' brought back, said by somebody at ' || clock_timestamp());
 			X
-			trouble 60; day; says "until you answer this: its database was restored, or came back in an older state" && ok "day 60, somebody said that the vault came back from an image: the run asks" || { bad "a vault that came back"; cat /tmp/ran-?; }; said_gone unknown ;;
+			trouble 60; day; says "until you answer this: is there a dump of this vault at any other place" && ok "day 60, somebody said that the vault came back from an image: the run asks" || { bad "a vault that came back"; cat /tmp/ran-?; }; said_gone unknown ;;
 		61 ) day; says "erasures are in no dump" && ok "  and once that is answered, the dates go on" || { bad "after the answer"; cat /tmp/ran-?; } ;;
+		62 ) # a question to the vault that fails, late: it is no answer, and least of all "nothing is there"
+			su postgres -c "psql -p $PORT -d keyring -q -c 'ALTER TABLE dump_word RENAME TO dump_word_away'"; trouble 62; day; su postgres -c "psql -p $PORT -d keyring -q -c 'ALTER TABLE dump_word_away RENAME TO dump_word'"
+			says 'there is no dump of today: relation "dump_word" does not exist' && ! says "erasures are in no dump" && ok "day 62, a question to the vault fails: no dump, no date, and the reason" || { bad "a question that fails"; cat /tmp/ran-?; } ;;
 		* ) day; case $d in 48 ) says "erasures are in no dump" && [ "$(here "SELECT count(*) FROM vault_dump d JOIN dump_word w ON w.id = ANY (d.relied_on) WHERE w.target = '$new'" $PORT)" -gt 0 ] && ok "day 48, the false one deleted at the target: the dates go on, and name what a person said" || bad "after a false dump" ;; esac ;;
 		esac
 		[ "$d" = 12 ] || erase "after$d" "$d" after
@@ -285,11 +288,11 @@ restore | fork )
 		if [ "$d" = "$at" ] && [ "$PLAN" = fork ]; then target_on t1; fi
 		kept=0; for x in $others; do [ ! -d "$x" ] || kept=$((kept + 1)); done
 		if [ "$kept" != 0 ]; then
-			trouble "$d"; says "$kept dumps are kept that this database did not record" || says "until you answer this: its database was restored" || [ "$PLAN$d" = "fork$at" ] || { bad "day $d: $kept dumps of another history are kept, and the run does not say so"; cat /tmp/ran-?; }
+			trouble "$d"; says "$kept dumps are kept that this database did not record" || says "until you answer this: is there a dump of this vault at any other place" || [ "$PLAN$d" = "fork$at" ] || { bad "day $d: $kept dumps of another history are kept, and the run does not say so"; cat /tmp/ran-?; }
 		elif [ -n "$others" ]; then
 			# Nobody has answered yet in one of the two plans.
 			if [ "$PLAN" = fork ]; then
-				trouble "$d"; says "until you answer this: its database was restored" && ok "day $d, the last of those dumps is gone, and still no date before a person has said that there is no target that the vault cannot know" || { bad "a question that nobody answered"; cat /tmp/ran-?; }
+				trouble "$d"; says "until you answer this: is there a dump of this vault at any other place" && ok "day $d, the last of those dumps is gone, and still no date before a person has said that there is no target that the vault cannot know" || { bad "a question that nobody answered"; cat /tmp/ran-?; }
 				said_gone unknown; others=""; look "$d" || break; continue
 			fi
 			says "erasures are in no dump" && ok "day $d, the last of those dumps is gone: the dates go on" || { bad "after the last dump of another history"; cat /tmp/ran-?; }; others=""
@@ -319,7 +322,7 @@ behind | late )
 		erase "before$d" "$d" before; day; erase "after$d" "$d" after
 		# (On day 7 the newest dump that is seen is four days old, and the run says that first.)
 		if [ "$d" -gt 7 ]; then
-			case $PLAN in behind ) says "dumps are kept where nobody answers: t2@.*$(id_of /srv/t2)" ;; late ) says "until you answer this: its database was restored.*knows these targets: t1@[^;]*\. Is there" ;; esac ||
+			case $PLAN in behind ) says "dumps are kept where nobody answers: t2@.*$(id_of /srv/t2)" ;; late ) says "until you answer this: is there a dump .*knows these targets: t1@[^;]*$" ;; esac ||
 				{ bad "day $d: the other target is forgotten"; cat /tmp/ran-?; break; }
 		fi
 		look "$d" || break
