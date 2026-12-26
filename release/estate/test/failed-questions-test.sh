@@ -78,6 +78,39 @@ if bad:
     sys.exit(1)
 print("ok   no question to a database or a host stands before a pipe")
 PY
+# The login of a vault owns its database, and what is in it, its search_path too. So the superuser says there what its own
+# is, or the vault's login asks. In every line, also of what goes to another host, and in the guide.
+python3 -I - "$@" "$HERE/../../../docs/ESTATE.md" <<'PY'
+import re
+import sys
+
+SUPER = re.compile(r"(?:\bsu postgres -c|\brunuser -u postgres --).*?\b(?:psql|pg_dump|pg_restore|vacuumdb|reindexdb)\b(.*)")
+# What does it all the same, and why that is no harm.
+MAY = {
+    "schema_in() {": "custody's schema, in public, where nobody but postgres makes anything (custody_rights, before it)",
+    "pg_restore -l": "reads a file",
+}
+bad = 0
+for name in sys.argv[1:]:
+    with open(name, encoding="utf-8") as text:
+        for number, line in enumerate(text, 1):
+            if name.endswith(".sh") and line.lstrip().startswith("#"):
+                continue
+            for part in re.split(r"(?=\bsu postgres -c|\brunuser -u postgres --)", line):
+                run = SUPER.search(part)
+                if not run:
+                    continue
+                to = re.search(r"(?:\s-d\s*|\bdbname=)[\"\\]*([\w$({]+)", run.group(1))
+                if not to or to.group(1) == "postgres" or "replication=true" in part:
+                    continue
+                if re.search(r"\s-U\s", run.group(1)) or "search_path=pg_catalog" in part or any(m in line for m in MAY):
+                    continue
+                print(f"FAIL {'/'.join(name.rsplit('/', 2)[1:])}:{number}: the superuser in a vault's database, by a search_path that its login can set: {part.strip()[:140]}")
+                bad += 1
+if bad:
+    sys.exit(1)
+print("ok   the superuser goes into a vault's database by a search_path of its own")
+PY
 [ "$only" = no ] || exit 0
 fails=0; ok() { echo "ok   $1"; }; bad() { echo "FAIL $1: $(tail -n 3 "$T/out")"; fails=$((fails + 1)); }
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT

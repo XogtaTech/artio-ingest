@@ -2151,9 +2151,10 @@ EOF
 	[ -z "$wrong" ] || bad=1
 	# At its start the keyring holds 100 bytes in memory for each person in its index file, and 640 for each
 	# that came after the file was built, which an install does. So many can keep it from starting.
+	# The login of the vault owns this database and can set a search_path for it. The superuser goes by its own.
 	case $cl in keyring* )
 		if [ -e /etc/systemd/system/xogta-artio-keyringd.service ]; then
-			people=$(su postgres -c "PGCONNECT_TIMEOUT=5 psql -p $port -d keyring -XqtA" 2>/dev/null <<"SQL"
+			people=$(su postgres -c "PGOPTIONS='\''-c search_path=pg_catalog'\'' PGCONNECT_TIMEOUT=5 psql -p $port -d keyring -XqtA" 2>/dev/null <<"SQL"
 SELECT reltuples::bigint FROM pg_catalog.pg_class WHERE relname = '\''subject'\'' AND relnamespace = '\''public'\''::pg_catalog.regnamespace
 SQL
 			) || people=""
@@ -2161,7 +2162,10 @@ SQL
 				inside=0; [ ! -e /var/lib/keyring/resolve.idx ] || inside=$(($(wc -c </var/lib/keyring/resolve.idx)))
 				later=$((people - inside / 100)); [ "$later" -gt 0 ] || later=0
 				needs=$(((later * 640 + inside) / 1048576)) has=$(awk "/^MemTotal/ { print int(\$2 / 1024) }" /proc/meminfo)
-				[ "$needs" -lt $((has / 2)) ] || echo "  keyring: WARNING, about $later people came after its index file was built. At its next start it needs about $needs MB of memory for all of them, and this host has $has: it may not come up. Run estate.sh install in a quiet hour, which builds the file again" ;;
+				built=$((people / 10486)) # MB, when all of them are in the file
+				if [ "$needs" -lt $((has / 2)) ]; then :
+				elif [ "$built" -lt $((has / 2)) ]; then echo "  keyring: WARNING, about $later people came after its index file was built. At its next start it needs about $needs MB of memory for all of them, and this host has $has: it may not come up. Run estate.sh install in a quiet hour, which builds the file again: then it needs about $built"
+				else echo "  keyring: WARNING, this host has too little memory for its people, about $people of them. At its next start the keyring needs about $needs MB, or $built with an index file that is built anew, and the host has $has: it may not come up. Give it more memory"; fi ;;
 			esac
 		fi ;;
 	esac

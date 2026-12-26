@@ -112,6 +112,8 @@ well; : >kr.unit.service; echo "MemTotal: 8388608 kB" >meminfo; head -c 100000 /
 echo 6000000 >kr.people; check "six million people after the index file, with 8 GB: nothing is said" "$(verify) $(says 'came after its index file')" "0 0"
 echo 7000000 >kr.people; check "  seven million: a warning, and no failure" "$(verify) $(says 'keyring: WARNING, about 6999000 people came after its index file was built. .* about 4271 MB .* has 8192: it may not come up. Run estate.sh install')" "0 1"
 rm kr.idx; check "  and the same without a file" "$(verify) $(says 'about 7000000 people came after')" "0 1"
+dd if=/dev/zero of=kr.idx bs=1 count=0 seek=4500000000 2>/dev/null
+echo 45000000 >kr.people; check "  45 million, all in the file: the host needs more memory, and nobody is sent to an install" "$(verify) $(says 'too little memory for its people, about 45000000 of them.*Give it more memory') $(says 'came after its index file')" "0 1 0"; rm kr.idx
 echo -1 >kr.people; check "  a table that was never counted says nothing" "$(verify) $(says 'came after its index file')" "0 0"; rm kr.unit.service kr.people meminfo
 # The standby's host is asked whether it follows. What does not stay, and what failed, is no "no".
 follows='kr/keyring is the vault.s primary, and kr-sb/keyring_standby follows it'
