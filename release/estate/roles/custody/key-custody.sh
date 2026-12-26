@@ -64,10 +64,12 @@ on_kms() { [ -e "$KMS_STATE" ] || fail "custody's keys are in its Vault's KV"; }
 database_login() {
 	dl_port=$(sed -n 's#.*@localhost:\([0-9]*\)/.*#\1#p' "$CONF/vaultsvc-dsn")
 	[ -n "$dl_port" ] || fail "custody's database is on another host. Bring it back to this one first (estate.sh promote custody): this needs a login that is made on the database's own host"
+	# It has the rights of postgres, so nobody else's code may be where it writes.
+	custody_rights "$dl_port" keys || fail "the rights of tok_app in custody's database could not be set (above)"
 	dl_pass=$(rand_hex 24); dl_scram=$(pg_scram "$dl_pass") || exit 1
 	trap 'database_logout; unlend' EXIT
 	trap 'exit 130' INT TERM HUP
-	local_db "$dl_port" tokenization "DO \$\$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'tok_keys') THEN CREATE ROLE tok_keys NOLOGIN; END IF; END \$\$;
+	local_db "$dl_port" postgres "DO \$\$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'tok_keys') THEN CREATE ROLE tok_keys NOLOGIN; END IF; END \$\$;
 GRANT postgres TO tok_keys WITH INHERIT TRUE, SET FALSE;
 GRANT pg_read_all_stats TO tok_keys;
 SELECT format('ALTER ROLE tok_keys LOGIN PASSWORD %L VALID UNTIL %L', '$dl_scram', now() + interval '12 hours') \\gexec
@@ -78,7 +80,7 @@ SELECT format('ALTER ROLE tok_keys LOGIN PASSWORD %L VALID UNTIL %L', '$dl_scram
 }
 database_logout() {
 	rm -f /run/xogta/database-login
-	local_db "$dl_port" tokenization "ALTER ROLE tok_keys NOLOGIN PASSWORD NULL; REVOKE postgres FROM tok_keys" >/dev/null ||
+	local_db "$dl_port" postgres "ALTER ROLE tok_keys NOLOGIN PASSWORD NULL; REVOKE postgres FROM tok_keys" >/dev/null ||
 		warn "the login tok_keys may still be good for some hours in custody's database. As postgres: ALTER ROLE tok_keys NOLOGIN"
 }
 

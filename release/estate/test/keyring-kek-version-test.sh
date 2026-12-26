@@ -11,7 +11,7 @@ HERE=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 R="$HERE/../roles/keyring/setup.sh" U=$T/system/xogta-artio-keyringd.service
 mkdir -p "$T/system"
-{ sed -n '/^kek_of_unit() {/,/^}/p' "$R"; sed -n '/^kek_version=/,/^say "the KEK in use/p' "$R"; } | sed -e "s#/etc/systemd/system#$T/system#g" -e "s#/etc/xogta/opening-keyring#$T/opening#" -e "s#/etc/xogta/keyring-kms.env#$T/kms.env#" >"$T/part"
+{ echo 'vault_sql() { su postgres "$3"; }'; sed -n '/^kek_of_unit() {/,/^}/p' "$R"; sed -n '/^kek_version=/,/^say "the KEK in use/p' "$R"; } | sed -e "s#/etc/systemd/system#$T/system#g" -e "s#/etc/xogta/opening-keyring#$T/opening#" -e "s#/etc/xogta/keyring-kms.env#$T/kms.env#" >"$T/part"
 [ "$(wc -l <"$T/part")" -gt 10 ] || { echo "FAIL the part that decides is gone"; exit 1; }
 mkdir "$T/bin"; printf '#!/bin/sh\ncase "$*" in *to_regclass* ) cat "%s/there" ;; *dek_version* ) cat "%s/max" ;; esac\n' "$T" "$T" >"$T/bin/su"; chmod +x "$T/bin/su"
 echo f >"$T/there"; echo 0 >"$T/max"; PATH=$T/bin:$PATH; export PATH

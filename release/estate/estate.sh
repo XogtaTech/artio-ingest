@@ -1452,7 +1452,9 @@ harvest_host() {
 	# Everything else in one remote tar: facts that describe the machine, the
 	# configuration as installed (redacted), Postgres's own logs, and whatever
 	# the runs have written so far.
-	ssh "$SSH_USER@$public" '
+	# lib.sh on stdin, for vault_sql: no tables are read as the superuser.
+	release_lib | ssh "$SSH_USER@$public" '
+		eval "$(cat)"
 		set -u
 		t=$(mktemp -d)
 		{
@@ -1513,8 +1515,8 @@ harvest_host() {
 			su postgres -c "psql -p $port -d postgres -qAtc \"SELECT name||chr(9)||setting FROM pg_settings\"" >"$t/pgstats/$cl-settings.tsv" 2>/dev/null
 			su postgres -c "psql -p $port -d postgres -qAtc \"SELECT * FROM pg_stat_replication\"" >"$t/pgstats/$cl-replication.tsv" 2>/dev/null
 			for db in keyring tokenization cards; do
-				su postgres -c "psql -p $port -d $db -qAtc \"SELECT relname||chr(9)||n_live_tup||chr(9)||pg_total_relation_size(relid) FROM pg_stat_user_tables\"" >"$t/pgstats/$cl-$db-tables.tsv" 2>/dev/null
-				su postgres -c "psql -p $port -d $db -qAtc \"SELECT calls||chr(9)||total_exec_time||chr(9)||rows||chr(9)||left(query, 200) FROM pg_stat_statements WHERE query !~* \$\$password\$\$ ORDER BY total_exec_time DESC LIMIT 200\"" >"$t/pgstats/$cl-$db-statements.tsv" 2>/dev/null
+				PG_VERSION=$v; vault_sql "$port" "$db" "SELECT relname||chr(9)||n_live_tup||chr(9)||pg_total_relation_size(relid) FROM pg_stat_user_tables" >"$t/pgstats/$cl-$db-tables.tsv" 2>/dev/null
+				vault_sql "$port" "$db" "SELECT calls||chr(9)||total_exec_time||chr(9)||rows||chr(9)||left(query, 200) FROM pg_stat_statements WHERE query !~* \$\$password\$\$ ORDER BY total_exec_time DESC LIMIT 200" >"$t/pgstats/$cl-$db-statements.tsv" 2>/dev/null
 			done
 		done
 		# Whatever the runs wrote: manifests, timings, stage output.
@@ -2088,7 +2090,7 @@ keys_host() {
 			"s=/opt/xogta/$v/current/role/key-custody.sh; if [ -r \$s ]; then sh \$s asked 2>&1; elif [ -e /etc/xogta/$v-kms.env ]; then echo 'an EARLIER RELEASE was installed over a vault whose keys are in a KMS, and knows nothing of them: install this release again'; false; fi; echo rc=\$?" 2>&1 </dev/null) || true
 		printf '%s\n' "$kh" | sed -e '/^rc=/d' -e '/^$/d' -e "s/^/  $v: /"
 		case $kh in *rc=0 ) ;; * ) echo "$v" >>"$STATE/.verify-failed" ;; esac
-		case $kh in *"previous one: WARNING"* ) warn "$v: THE PREVIOUS KMS DOES NOT OPEN THE KEYS (above). Without it there is no way back, and no key can be rotated" ;; esac
+		case $kh in *"previous one: WARNING, not retired and "* ) warn "$v: THE PREVIOUS KMS DOES NOT OPEN THE KEYS (above). Without it there is no way back, and no key can be rotated" ;; esac
 	done
 }
 
@@ -2134,6 +2136,13 @@ EOF
 		wrong="${wrong:+$wrong; }NONE OF THE SETTINGS IN /etc/postgresql/$v/$cl/conf.d IS IN FORCE, its address and TLS among them: run estate.sh install, which mends that" ;; esac; fi
 	old=$(grep -alsE "DETAIL:  .*(arameters: .1 = |Failing row contains|Key [(])|ROLE .*PASSWORD .[0-9a-f]{8}" "$(readlink -f "/var/lib/postgresql/$v/$cl")"/log/* | xargs)
 	[ -z "$old" ] || echo "  $cl: PEOPLE'\''S KEYS OR CARDS ARE IN ITS LOG, from before 1.0.0.104. Delete these files (docs/ESTATE.md, \"Logs of the databases\"): $old"
+	room=$(df -Pk "$(readlink -f "/var/lib/postgresql/$v/$cl")" 2>/dev/null | awk "NR == 2 { print \$4, \$5 + 0, \$6 }") || room=""
+	if [ -n "$room" ]; then
+		left=${room%% *} full=${room#* }; on=${full#* } full=${full%% *}
+		# A new piece of the log of Postgres is 16 MB. Without room for one it writes nothing.
+		if [ "$left" -lt 16384 ]; then wrong="${wrong:+$wrong; }THE DISK UNDER $on IS FULL, so it can write nothing more. Make room there, or make the disk larger"
+		elif [ "$full" -ge 90 ]; then echo "  $cl: WARNING, the disk under $on is $full% full, $((left / 1024)) MB are left. When it is full, the vault can write nothing more: make room there, or make the disk larger"; fi
+	fi
 	case ",$listen," in *",$THIS_BIND_IP,"* )
 		ss -ltnH "sport = :$port" | awk "{ print \$4 }" | grep -qxF "$THIS_BIND_IP:$port" ||
 			wrong="${wrong:+$wrong; }IT DOES NOT LISTEN on $THIS_BIND_IP:$port, so no other host reaches it: systemctl restart $unit" ;;
@@ -2503,10 +2512,11 @@ sums ) pg_wal_sums "$(side_dir)" "$TL" "$AT" "$COUNT" ;;
 list ) pg_wal_list "$(side_dir)" "$TL" "$SEGMENT" ;;
 pieces ) pg_wal_pieces "$(side_dir)" "$TL" "$SEGMENT" "$OFFSET" "$LENGTH" "$SIZE" ;;
 tail ) pg_tail "$(side_dir)" "$TL" "$AT" "$UPTO" "$([ -z "${CL:-}" ] || [ -z "$(q "SELECT 1")" ] || echo "$PORT")" ;;
+socket-login ) pg_socket_login "$PORT" ;;
 names )
 	# The tables that these files are, by a database that answers.
 	for r in $FILES; do
-		n=$(su postgres -c "psql -p $PORT -d $DB -qtAc \"SELECT pg_filenode_relation(0, ${r#*/}) FROM pg_database WHERE datname = current_database() AND oid = ${r%/*}\"" 2>/dev/null) || n=""
+		n=$(vault_sql "$PORT" "$DB" "SELECT pg_filenode_relation(0, ${r#*/}) FROM pg_database WHERE datname = current_database() AND oid = ${r%/*}" 2>/dev/null) || n=""
 		echo "$r ${n:--}"
 	done ;;
 fence )
@@ -2614,6 +2624,8 @@ serve )
 	doing="restart"
 	[ "$again" = no ] || pg_ctlcluster "$PG_VERSION" "$CL" restart >/dev/null || fail "$CL did not start again"
 	pg_in_force "$CL"
+	# For a backup of the side that is the primary now. Nothing here waits for it.
+	pg_socket_login "$PORT" || echo "who logs in over the socket could not be set; the next install does that"
 	# It may still be starting, or finishing its promotion.
 	doing="the slot for its standby" n=0 first=""
 	until [ "$(q "SELECT count(*) FROM pg_replication_slots WHERE slot_name = '"'"'standby1'"'"'")" = 1 ]; do
@@ -2672,7 +2684,7 @@ fingerprint )
 	# What the keys are checked by, read from this side: the vault id and the
 	# first rows each key opens. The same on both sides, or the side that differs
 	# would not open with the keys the other was checked with.
-	q() { su postgres -c "psql -p $PORT -d $DB -qtAc \"$1\""; }
+	q() { vault_sql "$PORT" "$DB" "$1"; }
 	case $DB in
 	keyring )
 		q "SELECT md5(string_agg(x, chr(10) ORDER BY x)) FROM (SELECT vault_id::text AS x FROM vault_state UNION ALL (SELECT subject_id || dek_version || md5(dek_ct) FROM subject WHERE dek_ct IS NOT NULL AND shredded_at IS NULL ORDER BY subject_id LIMIT 5) UNION ALL (SELECT subject_id || dek_version || md5(dek_ct) FROM retained_copy ORDER BY subject_id LIMIT 5)) s" ;;
@@ -3100,8 +3112,12 @@ up=no
 kind=none
 "* ) echo no ;; * ) echo unknown ;; esac
 }
-# dump_of <A|B>: the command that saves that side's rows, as root on its host.
-dump_of() { echo "umask 077; su postgres -c 'pg_dump -Fc -p $(of "$1" PORT) $DB' >/root/$vault-$(of "$1" CL).dump"; }
+# dump_of <A|B>: the command that saves that side's rows, as root on its host. As the vault's
+# login, which can log in like that from here on, if it could not before.
+dump_of() {
+	ask_side "$1" ACT=socket-login >/dev/null 2>&1 || true
+	echo "umask 077; su postgres -c 'pg_dump -Fc -p $(of "$1" PORT) -U $APPROLE $DB' >/root/$vault-$(of "$1" CL).dump"
+}
 # why_not <A|B>, and make_able: why a standby cannot take over, and what changes that.
 why_not() {
 	if [ "$(of "$1" log)" = lost ]; then echo "the log it would need to start again was written over"

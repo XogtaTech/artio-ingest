@@ -81,7 +81,7 @@ kek_fits() {
 	[ ! -e /etc/xogta/keyring-kms.env ] || return 0
 	kf_ask() {
 		if [ -n "${primary_at:-}" ]; then vault_db /etc/xogta/keyring/dsn "$1" 2>/dev/null
-		else su postgres -c "psql -p ${PG_PORT:-5432} -d keyring -qtAc \"$1\"" 2>/dev/null; fi
+		else vault_sql "${PG_PORT:-5432}" keyring "$1" 2>/dev/null; fi
 	}
 	kf_max=$(kf_ask "SELECT to_regclass('public.subject') IS NOT NULL AND to_regclass('public.retained_copy') IS NOT NULL") || kf_max=""
 	case $kf_max in
