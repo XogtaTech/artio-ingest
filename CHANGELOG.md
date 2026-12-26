@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v1.11.2 — 2026-12-26
 
 ### Security
 - Estate installer: a value with characters for a shell in it is no longer put into the command that runs on a host. The
@@ -8,6 +8,8 @@
   of the vault goes into a copy of its keys only when it is one.
 
 ### Fixed
+- Estate installer: `verify` warns when so many people came since the keyring's index file was built that its next start needs half
+  of the host's memory or more. An install builds the file again. docs/ESTATE.md, "Verifying an installation".
 - Estate installer: `verify` no longer says that a standby does not follow its primary, with the advice to rebuild it, because one
   question to it failed. It asks again for some seconds, gives the reason when it cannot be asked, and says so when the
   two sides differ.

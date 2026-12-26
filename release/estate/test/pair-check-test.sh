@@ -44,7 +44,7 @@ case \$* in
 	*vault-unseal.cred* ) [ ! -e "$T/\$H.quiet" ] || exit 255; [ ! -e "$T/\$H.nokey" ]; exit ;;
 esac
 case \$s in *pg_stat_wal_receiver* ) [ ! -e "$T/\$H.away" ] || exit 255
-	printf '%s' "\$s" | sed "s|/etc/xogta/estate.conf|$T/etc/\$H|" | sh ;;
+	printf '%s' "\$s" | sed "s|/etc/xogta/estate.conf|$T/etc/\$H|; s|/etc/systemd/system/xogta-artio-keyringd|$T/\$H.unit|; s|/var/lib/keyring/resolve.idx|$T/\$H.idx|g; s|/proc/meminfo|$T/meminfo|" | sh ;;
 */opt/xogta/*/current* ) exit ;;
 *"/ready"* ) for a; do last=\$a; done; eval "export \${last% sh -s}"
 	printf '%s' "\$s" | sed "s|/etc/xogta/estate.conf|$T/etc/\$H|; s|/etc/systemd/system|$T/units|; s|/etc/xogta/custody|$T/custody-etc|g" | sh ;;
@@ -56,7 +56,7 @@ printf '#!/bin/sh\ncat "%s/$2.is" 2>/dev/null || echo active; [ ! -e "%s/$2.is" 
 printf '#!/bin/sh\nfor a; do u=$a; done; case $u in */v1/lookup ) cat >"%s/lookup.sent"; printf "{}\\n"; cat "%s/lookup.code" 2>/dev/null || printf 200 ;; *:18091/* ) cat "%s/18091.code" 2>/dev/null || printf 200 ;; * ) cat "%s/custody.code" 2>/dev/null || printf 200 ;; esac\n' "$T" "$T" "$T" "$T" >bin/curl
 printf '#!/bin/sh\necho "Started x."; echo "level ERROR: this database has no key_version"; echo "$2.service: Scheduled restart job, restart counter is at 9."\n' >bin/journalctl
 printf '#!/bin/sh\ncat "%s/$H.clusters"\n' "$T" >bin/pg_lsclusters
-printf '#!/bin/sh\ncat >/dev/null; cat "%s/$H.answer"\n' "$T" >bin/su
+printf '#!/bin/sh\ncat >/dev/null; case "$*" in *"-d keyring"* ) cat "%s/$H.people" 2>/dev/null ;; * ) cat "%s/$H.answer" ;; esac\n' "$T" "$T" >bin/su
 printf '#!/bin/sh\ncat "%s/$H.ss"\n' "$T" >bin/ss
 printf '#!/bin/sh\ncat "%s/$H.df" 2>/dev/null\n' "$T" >bin/df
 chmod +x bin/*; PATH=$T/bin:$PATH; export PATH
@@ -107,6 +107,12 @@ check "  and with no greeting on either host" "$(verify) $(says 'kr/keyring is t
 rm no-greeting; touch kr.nomark
 check "an answer that does not begin as ours is no answer" "$(verify) $(says 'what kr/keyring holds could not be read')" "1 1"
 rm kr.nomark
+# What the keyring needs in memory at its next start: 100 bytes for who is in its index file, 640 for who came after it.
+well; : >kr.unit.service; echo "MemTotal: 8388608 kB" >meminfo; head -c 100000 /dev/zero >kr.idx
+echo 6000000 >kr.people; check "six million people after the index file, with 8 GB: nothing is said" "$(verify) $(says 'came after its index file')" "0 0"
+echo 7000000 >kr.people; check "  seven million: a warning, and no failure" "$(verify) $(says 'keyring: WARNING, about 6999000 people came after its index file was built. .* about 4271 MB .* has 8192: it may not come up. Run estate.sh install')" "0 1"
+rm kr.idx; check "  and the same without a file" "$(verify) $(says 'about 7000000 people came after')" "0 1"
+echo -1 >kr.people; check "  a table that was never counted says nothing" "$(verify) $(says 'came after its index file')" "0 0"; rm kr.unit.service kr.people meminfo
 # The standby's host is asked whether it follows. What does not stay, and what failed, is no "no".
 follows='kr/keyring is the vault.s primary, and kr-sb/keyring_standby follows it'
 well; cp kr-sb.facts kr-sb.then; facts standby yes no "" >kr-sb.facts

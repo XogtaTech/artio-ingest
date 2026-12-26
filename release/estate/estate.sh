@@ -2149,6 +2149,22 @@ EOF
 	esac
 	echo "  database $cl: $say${wrong:+  <- $wrong}"
 	[ -z "$wrong" ] || bad=1
+	# At its start the keyring holds 100 bytes in memory for each person in its index file, and 640 for each
+	# that came after the file was built, which an install does. So many can keep it from starting.
+	case $cl in keyring* )
+		if [ -e /etc/systemd/system/xogta-artio-keyringd.service ]; then
+			people=$(su postgres -c "PGCONNECT_TIMEOUT=5 psql -p $port -d keyring -XqtA" 2>/dev/null <<"SQL"
+SELECT reltuples::bigint FROM pg_catalog.pg_class WHERE relname = '\''subject'\'' AND relnamespace = '\''public'\''::pg_catalog.regnamespace
+SQL
+			) || people=""
+			case $people in "" | *[!0-9]* ) ;; * )
+				inside=0; [ ! -e /var/lib/keyring/resolve.idx ] || inside=$(($(wc -c </var/lib/keyring/resolve.idx)))
+				later=$((people - inside / 100)); [ "$later" -gt 0 ] || later=0
+				needs=$(((later * 640 + inside) / 1048576)) has=$(awk "/^MemTotal/ { print int(\$2 / 1024) }" /proc/meminfo)
+				[ "$needs" -lt $((has / 2)) ] || echo "  keyring: WARNING, about $later people came after its index file was built. At its next start it needs about $needs MB of memory for all of them, and this host has $has: it may not come up. Run estate.sh install in a quiet hour, which builds the file again" ;;
+			esac
+		fi ;;
+	esac
 done
 exit $bad
 '
