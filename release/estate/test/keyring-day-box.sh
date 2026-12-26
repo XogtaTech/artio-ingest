@@ -67,7 +67,7 @@ chown -R t1:t1 /home/t1; chown -R t2:t2 /home/t2; chmod 700 /home/t?/.ssh; chmod
 BASE=$(($(date +%s) / 86400 * 86400)) # today's midnight, UTC: the vault's own program dates an erasure by the real clock
 clock() { for c in ${2:-A B t1 t2}; do echo $((BASE + $1 * 86400 + 9000 + ${3:-0})) >/tmp/clock-$c; done; }
 day() { for h in ${1:-B A}; do sh /tmp/day-$h.sh >/tmp/ran-$h 2>&1 & done; wait_days; }
-wait_days() { n=0; while pgrep -f '/tmp/day-[AB].sh' >/dev/null; do n=$((n + 1)); [ $n -lt 1200 ] || { echo "a day does not end"; tail -3 /tmp/ran-?; exit 1; }; sleep 0.1; done; }
+wait_days() { n=0; while pgrep -f '/tmp/day-[AB].sh' >/dev/null; do n=$((n + 1)); [ $n -lt 1200 ] || { echo "a day does not end"; tail -n 3 /tmp/ran-A /tmp/ran-B; exit 1; }; sleep 0.1; done; }
 people() { # the people of these days, each with a key of their own
 	{ echo between; echo early; echo during; for d in $(seq "$1" "$2"); do printf 'before%s\nafter%s\n' "$d" "$d"; done; } | sed 's/.*/"day:&"/' | paste -sd, - | sed 's/.*/{"dataset":"d","subjects":[&],"values":[&]}/' | ask encrypt >/tmp/minted
 	here "SELECT subject_id || ' ' || encode(dek_ct, 'hex') FROM subject WHERE dek_ct IS NOT NULL" "$PORT" >/tmp/people

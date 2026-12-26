@@ -59,6 +59,8 @@ dumps() { sh estate.sh keyring-dumps "$@" >out 2>&1; }
 dumps check d && grep -q "dump 7 of this estate" out && ok "a dump of ours is known" || bad "a dump of ours"
 dumps open d --key holder.key --to o && [ "$(cat o/keyring.dump)" = "the first half, and the second" ] && [ "$(cat o/keyring.counts)" = "erased|1" ] && grep -q "word $word" out && ok "  and opens, piece by piece, with its word" || bad "a dump that opens"
 dumps open d --key holder.key --to o && bad "it writes over what was there" || ok "  and is not written over another"
+mkdir -p noperl; printf '#!/bin/sh\necho "no Digest::SHA" >&2; exit 2\n' >noperl/perl; chmod +x noperl/perl
+(PATH=$PWD/noperl:$PATH; dumps check d) && bad "a check that could not be made went through" || { grep -q "could not be checked" out && ! grep -q "is NOT a dump" out && ok "a check that cannot be made is no answer" || bad "a check without Digest::SHA"; }
 cp -R d f; sed -i.b 's/erased|1/erased|0/' f/list; dumps check f && bad "a list that was changed counts" || { grep -q "is NOT a dump of this estate" out && ok "a list that was changed: not ours" || bad "a list that was changed"; }
 cp -R d g; echo x >>g/piece.0001; dumps check g && bad "a piece that was changed counts" || ok "a piece that was changed: it does not count"
 dumps open g --key holder.key && bad "it opens a piece that was changed" || ok "  nor open"

@@ -257,8 +257,13 @@ on op 'cd /work && sh estate.sh keyring-dumps logins /srv/keyring-dumps >/home/d
 on kr 'systemd-analyze verify /etc/systemd/system/xogta-keyring-day.timer /etc/systemd/system/xogta-keyring-day.service 2>&1 | grep xogta-keyring-day' && die "systemd has something against the units"
 must keyring-dumps run; cat "$W/out" | sed 's/^/     /' | cut -c1-200
 on op '[ "$(ls /srv/keyring-dumps)" = 1 ]' || die "there is no dump at the target"
+# The first run of all, where the standby's part has to wait for the login that the primary's makes.
+grep -q "clean ok nothing is left of an erased key" <(on kr 'cat /var/lib/xogta/keyring-day/result') || { on kr-sb 'cat /var/lib/xogta/keyring-day/result; tail -n 3 /var/lib/xogta/keyring-day/clean.*' >&2; die "the first clean-up did not prove that nothing is left"; }
 grep -q "keeps 1 dumps, the newest 0 hours old" "$W/out" || die "what verify says of the dumps"
 must verify
+# This machine has no Digest::SHA, as Ubuntu's perl-base comes without it.
+on op 'cd /work && ! sh estate.sh keyring-dumps check /srv/keyring-dumps/1' >"$W/out" 2>&1 && grep -q "could not be checked" "$W/out" && ! grep -q "is NOT a dump" "$W/out" || die "a check that cannot be made is taken for an answer"
+on op 'DEBIAN_FRONTEND=noninteractive apt-get install -yq --no-install-recommends perl >/dev/null 2>&1'
 on op 'cd /work && sh estate.sh keyring-dumps check /srv/keyring-dumps/1 && word=$(sh estate.sh keyring-dumps open /srv/keyring-dumps/1 --key holder.key --to /root/opened | sed -n "s/^  word //p") && sh estate.sh keyring-dumps opened $word && [ -s /root/opened/keyring.dump ] && [ -s /root/opened/keyring.counts ] && rm -r /root/opened' >"$W/out" 2>&1 || die "the dump, checked and opened"
 on op 'cp -r /srv/keyring-dumps/1 /root/false && sed -i "s/^count erased.*/count erased|0/" /root/false/list && cd /work && ! sh estate.sh keyring-dumps check /root/false' >"$W/out" 2>&1 && grep -q "NOT a dump of this estate" "$W/out" || die "a list that was changed"
 must keyring-dumps run; grep -q "has today's dump already" <(on kr 'cat /var/lib/xogta/keyring-day/result') || die "a second run on a day"

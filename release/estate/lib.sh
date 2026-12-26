@@ -3337,6 +3337,8 @@ kd_run() {
 	umask 077; mkdir -p "$KDS"
 	exec 9>"$KDS/lock"; flock -n 9 || { echo "another run is at work here; this one ends"; return 0; }
 	: >"$KDS/result.new"; kd_bad=no kd_port="" kd_lead=""
+	# Two empty answers would be the same, and a dump of nobody's ours.
+	[ -n "$(kd_sign /dev/null)" ] || { kd_says run fail "no signature can be made or checked: it needs $KD/secret, and perl with Digest::SHA (apt-get install perl)"; kd_end; return 1; }
 	# An install restarts the database, and a key-custody command the vault.
 	kw_n=0; while pgrep -f '/xogta/release/install[.]sh --role' >/dev/null || [ -d /run/xogta/key-custody-keyring ]; do
 		kw_n=$((kw_n + 1)); [ "$kw_n" -lt "${KD_WAIT:-120}" ] || { kd_says run fail "an install or a key-custody command was at work on this host for two hours, so nothing was done"; kd_end; return 1; }
@@ -3398,10 +3400,11 @@ kd_clean() {
 			* ) kd_says clean fail "the clean-up ended with $kc_rc: ${kc_why:-$(tail -n 1 "$KDS/clean.$kd_lead" | cut -c1-300)}" ;;
 		esac
 	fi
-	for kc_w in $kc_on; do wait "$kc_w" || true; done
+	kc_not=""; for kc_w in $kc_on; do wait "$kc_w" || kc_not="ended with $?"; done
 	# The dump that comes now would bring this grant to a server that has no such login.
 	[ -z "$kd_lead" ] || echo "REVOKE ALL ON FUNCTION clean_answered(bigint, int, text, text, pg_lsn, jsonb) FROM keyring_clean" | kd_q >/dev/null 2>&1 || true
-	[ -n "$kd_lead" ] || kd_says clean ok "this host's part of it was done"
+	[ -n "$kd_lead" ] || if [ -z "$kc_not" ]; then kd_says clean ok "this host's part of it was done"
+	else kd_says clean warn "this host's part of it $kc_not: $(tail -q -n 1 "$KDS"/clean.keyring* 2>/dev/null | cut -c1-400)"; fi
 }
 # kd_clean_as <cluster> <primary or standby>
 kd_clean_as() {
@@ -3413,6 +3416,12 @@ kd_clean_as() {
 		ks_h=$(printf '%s\n' "$ks_i" | sed -n 's/.*host=\([^ ]*\).*/\1/p') ks_r=$(printf '%s\n' "$ks_i" | sed -n 's/.*port=\([^ ]*\).*/\1/p') ks_t="/var/lib/postgresql/$PG_VERSION/$1"
 		echo "host=$ks_h port=$ks_r dbname=keyring user=keyring_clean sslmode=verify-full sslrootcert=$ks_t/root.crt sslcert=$ks_t/server.crt sslkey=$ks_t/server.key" | put_file "$KD_RUN/$1.dsn" 0400 postgres:postgres
 		ks_dsn="-primary-dsn-file $KD_RUN/$1.dsn"
+		# The first time the primary's part makes this login, and the two do not begin at the same
+		# second. The right to answer it gives before it asks for one.
+		ks_n=0; until [ "$(echo "SELECT 1" | su postgres -c "PGCONNECT_TIMEOUT=5 psql -XAtq \"$(cat "$KD_RUN/$1.dsn")\"" 2>/dev/null)" = 1 ]; do
+			ks_n=$((ks_n + 1)); [ "$ks_n" -lt "${KD_LET_IN:-60}" ] || break # the program says what is wrong
+			sleep 5
+		done
 	fi
 	su postgres -c "cd / && exec $(kd_program) clean -data-dir $ks_d -local 'host=/var/run/postgresql port=$ks_p dbname=keyring' -owner-dsn-file $(kd_owner_dsn "$ks_p") -settings $KD_RUN/$1.conf $ks_dsn ${KD_CLEAN_ARGS:-}" >"$KDS/clean.$1" 2>&1 </dev/null
 }

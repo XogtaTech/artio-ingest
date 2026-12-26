@@ -3886,7 +3886,8 @@ cmd_keyring_dumps() {
 			[ $# = 2 ] || fail "$DUMPS_USAGE"
 			[ -s "$2/list" ] && [ -s "$2/sig" ] || fail "$2 has no dump: a list, its signature and the pieces"
 			kc_s=$(sed -n 's/^KEYRING_DUMPS_SECRET=//p' "$STATE/secrets.env") && [ -n "$kc_s" ] || fail "$STATE/secrets.env has no KEYRING_DUMPS_SECRET, by which a dump of this estate is known"
-			[ "$(KD_KEY=$kc_s perl -MDigest::SHA=hmac_sha256_hex -e 'local $/; print hmac_sha256_hex(<STDIN>, $ENV{KD_KEY})' <"$2/list")" = "$(head -c 64 "$2/sig")" ] || fail "$2 is NOT a dump of this estate: its list is not signed by a host of the vault, or was changed. Do not restore it"
+			kc_is=$(KD_KEY=$kc_s perl -MDigest::SHA=hmac_sha256_hex -e 'local $/; print hmac_sha256_hex(<STDIN>, $ENV{KD_KEY})' <"$2/list") && [ -n "$kc_is" ] || fail "whether $2 is a dump of this estate could not be checked (above). It needs perl with Digest::SHA: on Debian and Ubuntu, apt-get install perl"
+			[ "$kc_is" = "$(head -c 64 "$2/sig")" ] || fail "$2 is NOT a dump of this estate: its list is not signed by a host of the vault, or was changed. Do not restore it"
 			dump_whole "$2"
 			say "$2 is dump $(sed -n 's/^number //p' "$2/list") of this estate, of $(sed -n 's/^date //p' "$2/list"), and is whole"
 			sed -n 's/^count /  /p' "$2/list" | tr '|' ' '; return ;;

@@ -580,6 +580,8 @@ until you have deleted them there and said so:
 
     sh estate.sh keyring-dumps check <directory of the dump>
 
+(On Debian and Ubuntu that needs the package `perl`.)
+
 Give it to whoever has the private key, with `estate.sh`. It opens it, writes nothing, and shows a word that is only inside:
 
     sh estate.sh keyring-dumps open <directory of the dump> --key holder.key
