@@ -27,6 +27,26 @@ echo "ok   the orchestra role waits with it"
 # An evicted pod stays listed for good.
 grep -q 'kc wait .*--field-selector=status.phase!=Failed' "$HERE/../roles/orchestra/setup.sh" || { echo "FAIL the orchestra role waits for pods that k3s has ended"; exit 1; }
 echo "ok   and not for a pod that k3s has ended"
+# The Master's image is brought here before anything that runs is touched.
+R="$HERE/../roles/orchestra/setup.sh"; I=$(mktemp -d)
+[ "$(grep -n '^image_here "' "$R" | cut -d: -f1)" -lt "$(grep -n '^helm upgrade' "$R" | head -n 1 | cut -d: -f1)" ] || { echo "FAIL the image is asked for after a chart was changed"; exit 1; }
+sed -n '/^image_here() {/,/^}/p' "$R" >"$I/part"; [ "$(wc -l <"$I/part")" -gt 10 ] || { echo "FAIL image_here is gone"; exit 1; }
+image() { # image <pull secret> <what the pod says, a line for each time>
+	printf '%s\n' "$2" >"$I/says"; : >"$I/asked"
+	# shellcheck disable=SC2034,SC2154 # read and set by image_here
+	(pull_secret=$1 IMAGE_PAUSE=0 IMAGE_TRIES=20; export IMAGE_PAUSE IMAGE_TRIES
+		kc() { echo "$*" >>"$I/asked"; case $1 in get ) sed -n 1p "$I/says"; [ "$(wc -l <"$I/says")" -lt 2 ] || { sed 1d "$I/says" >"$I/s"; mv "$I/s" "$I/says"; } ;; esac; }
+		. "$I/part"; image_here "ghcr.io/x/master:1" && echo here || echo "not here: $ih_wait $ih_why") >"$I/out" 2>&1
+	cat "$I/out"
+}
+[ "$(image ghcr "$(printf 'Pending||||\nPending||ContainerCreating||\nPending|sha256:1|CrashLoopBackOff||')")" = here ] && grep -q '"imagePullSecrets":\[{"name":"ghcr"}\]' "$I/asked" && [ "$(tail -n 1 "$I/asked" | cut -d' ' -f1)" = delete ] || { echo "FAIL an image that is there: $(cat "$I/out" "$I/asked")"; exit 1; }
+[ "$(image "" "$(printf 'Pending||ErrImagePull|a moment|\nPending||ImagePullBackOff|a moment|\nSucceeded|sha256:1|||')")" = here ] && grep -q '"imagePullSecrets":\[\]' "$I/asked" || { echo "FAIL an image that comes at the second try: $(cat "$I/out")"; exit 1; }
+[ "$(image "" 'Pending||ImagePullBackOff|no route to ghcr.io|')" = "not here: no no route to ghcr.io" ] || { echo "FAIL an image that cannot be had: $(cat "$I/out")"; exit 1; }
+# A pod that does not get as far says nothing of the image.
+[ "$(image "" 'Pending||||0/1 nodes are available: 1 node(s) had untolerated taint {node.kubernetes.io/disk-pressure: }.')" = "not here: yes 0/1 nodes are available: 1 node(s) had untolerated taint {node.kubernetes.io/disk-pressure: }." ] || { echo "FAIL a pod that finds no node: $(cat "$I/out")"; exit 1; }
+[ "$(image "" 'Pending||ContainerCreating||')" = "not here: yes ContainerCreating " ] || { echo "FAIL a pod that does not start: $(cat "$I/out")"; exit 1; }
+grep -A3 '^image_here "' "$R" | grep -q '/opt/xogta/images' || { echo "FAIL it does not say where else the image can come from"; exit 1; }
+rm -r "$I"; echo "ok   the image is brought here before the running Master is touched, and why it cannot be is said"
 # What "estate.sh status" says of them.
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT; mkdir "$T/bin"; cd "$T"
 printf 'ESTATE_NAME=lab\nVERSION=1\nTRANSPORT=vlan\nHOSTS="\nor orchestra 203.0.113.1 10.0.0.1\n"\n' >estate.inventory

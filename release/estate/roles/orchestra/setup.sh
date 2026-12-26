@@ -229,6 +229,33 @@ restarts() {
 		awk '{ for (i = 1; i <= NF; i++) s += $i } END { print s + 0 }'
 }
 
+# image_here <image>: brings it to this host before anything that runs is touched, as the charts
+# would: by a pod of its own, with the same secret. That the pod then ends in an error is no
+# matter, only that the image was there. When it was not, ih_why says why: what is wrong with the
+# image, or, when the pod did not get as far, what that waits for ("ih_wait=yes").
+image_here() {
+	ih_n=0 ih_wait=yes ih_why="the cluster did not take the pod (above)"
+	kc delete pod artio-image-check --ignore-not-found --wait >/dev/null 2>&1 || true
+	ih_s=""; [ -z "$pull_secret" ] || ih_s="{\"name\":\"$pull_secret\"}"
+	kc run artio-image-check --image="$1" --image-pull-policy=IfNotPresent --restart=Never --overrides="{\"spec\":{\"imagePullSecrets\":[$ih_s]}}" --command -- true >/dev/null || return 1
+	while [ "$ih_n" -lt "${IMAGE_TRIES:-180}" ]; do
+		ih_is=$(kc get pod artio-image-check -o 'jsonpath={.status.phase}|{.status.containerStatuses[0].imageID}|{.status.containerStatuses[0].state.waiting.reason}|{.status.containerStatuses[0].state.waiting.message}|{.status.conditions[?(@.type=="PodScheduled")].message}' 2>/dev/null) || ih_is="||||the cluster does not say how it is"
+		ih_placed=${ih_is##*|} ih_is=${ih_is%|*} ih_wait=no
+		case $ih_is in
+			Succeeded* | Failed* | Running* | "Pending|"[!\|]* ) kc delete pod artio-image-check --ignore-not-found --wait=false >/dev/null 2>&1 || true; return 0 ;;
+			*"|ErrImagePull|"* | *"|ImagePullBackOff|"* | *"|InvalidImageName|"* ) ih_why=${ih_is##*|}; [ "$ih_n" -lt 12 ] || break ;; # it may only have been a moment
+			* ) ih_wait=yes ih_why=${ih_is#*|*|}; ih_why=$(printf '%s' "$ih_why" | tr '|' ' ') ih_why="${ih_placed:-${ih_why:-nothing is said of it}}" ;;
+		esac
+		ih_n=$((ih_n + 1)); sleep "${IMAGE_PAUSE:-5}"
+	done
+	kc delete pod artio-image-check --ignore-not-found --wait=false >/dev/null 2>&1 || true
+	return 1
+}
+image_here "$image_repo:$ARTIO_ORCHESTRA_VERSION" || { [ "$ih_wait" = no ] ||
+	fail "the pod that looks for the image $image_repo:$ARTIO_ORCHESTRA_VERSION did not start, so whether it is here is not known. It waits for this: $ih_why. What runs here was left as it is. Look at the node (kubectl describe node), and run this again"
+	fail "the image $image_repo:$ARTIO_ORCHESTRA_VERSION cannot be had on this host${ih_why:+: $ih_why}. What runs here was left as it is. Let the host reach ghcr.io, or put a docker save of the image into /opt/xogta/images as a .tar, and run this again"; }
+say "the Master's image is here"
+
 kc delete pod --field-selector=status.phase=Failed >/dev/null 2>&1 || true
 # db_password: the one that the control plane's database has, or a new one when there is none. That the cluster
 # did not answer is not that there is none: a new one would shut the Master out of its database.

@@ -12,8 +12,8 @@
   question to it failed. It asks again for some seconds, gives the reason when it cannot be asked, and says so when the
   two sides differ.
 - Estate installer: a question that failed is no longer taken for an answer where a pipe stood behind it. Orchestra's install could
-  make a new password for a database that had one, when the cluster did not answer for a moment; now it stops, and an
-  install gives the database the password of the Secret again. Custody's could go on without the ids that its services log in with,
+  make a new password for a database that had one, when the cluster did not answer for a moment, and the Master could not log
+  in any more. Now it stops, and an install cures a host with that damage. Custody's could go on without the ids that its services log in with,
   and without the list of root tokens that an install which was killed had left.
 - Estate installer: custody's first upgrade from a release before v1.11.0 proves its k_index before the new services are put
   in, while the old ones serve. A power cut in between left custody without cards until the install was run again.
@@ -25,6 +25,8 @@
   "SQLSTATE 42809".
 - Estate installer: a host with all packages installed needs no package mirror.
 - docs/ESTATE.md: the restore looks at the two hosts before a backup is copied there.
+- Estate installer: orchestra's install looks whether the cluster can have its image before it touches the Master that runs. When it
+  cannot, it names `/opt/xogta/images`; when the pod that looks for it does not start, it says what that waits for.
 
 ## v1.11.1 — 2026-12-26
 
