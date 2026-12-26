@@ -3016,6 +3016,17 @@ facts() {
 both_facts() {
 	B_FACTS=$(facts B); A_FACTS=$(facts A)
 	[ "$(of A kind)$(of B kind)" != standbyprimary ] || B_FACTS=$(facts B)
+	# A standby that does not follow its primary is told to be copied again. So it is asked more than once:
+	# under load a question can fail, and a connection that ended is made again within seconds.
+	bf_n=0; while [ "$bf_n" -lt 3 ]; do
+		case $(of A kind)$(of A up)/$(of B kind)$(of B up) in
+			primaryyes/standbyyes ) case $(of B follows) in no | unknown ) ;; * ) break ;; esac; bf_s=B ;;
+			standbyyes/primaryyes ) case $(of A follows) in no | unknown ) ;; * ) break ;; esac; bf_s=A ;;
+			* ) break ;;
+		esac
+		bf_n=$((bf_n + 1)); sleep "${FOLLOW_PAUSE:-3}"
+		if [ "$bf_s" = A ]; then B_FACTS=$(facts B); A_FACTS=$(facts A); else A_FACTS=$(facts A); B_FACTS=$(facts B); fi
+	done
 }
 
 # pair_state <vault>: everything that pair_decides decides by.
@@ -3165,6 +3176,10 @@ pair_in_order() {
 	elif [ "$(later "$(of "$1" end)" "$(of "$2" end)")" != "$(of "$1" end)" ]; then
 		SAY="$SAY. $(at "$2"), its standby, has more log than it, with no row in it, and could confirm rows that it does not take" CAN=settle WAY="Run estate.sh rejoin $vault, which copies it again"
 	elif [ "$(of "$2" up)" != yes ]; then SAY="$SAY. $(at "$2"), its standby, is stopped" CAN=settle WAY="Run estate.sh rejoin $vault"
+	elif [ "$(of "$2" follows)" = unknown ]; then
+		SAY="$SAY. Whether $(at "$2") follows it could not be asked, three times in some seconds: $(of "$2" followswhy)" CAN=settle WAY="Ask again: estate.sh verify. Nothing says that this pair is not in order"
+	elif [ "$(of "$2" follows)" = no ] && [ -n "$(of "$1" attached)" ]; then
+		SAY="$SAY, and has $(at "$2") as attached ($(of "$1" attached)), which says that it is not connected. One of the two is behind" CAN=settle WAY="Ask again in a minute: estate.sh verify. Only if it stays so, run estate.sh rejoin $vault"
 	elif [ "$(of "$2" follows)" != streaming ]; then
 		SAY="$SAY. $(at "$2") does not follow it$([ "$(of "$2" follows)" != paused ] || echo ": its replay is paused")" CAN=settle WAY="Run estate.sh rejoin $vault"
 	elif [ -n "$dsn" ] && [ "$USED" != "$1" ]; then SAY="$SAY, and the services use $dsn" CAN=settle WAY="Run estate.sh rejoin $vault"

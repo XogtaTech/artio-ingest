@@ -33,7 +33,7 @@ case \$* in *ANSWER=xogta-answer* )
 	[ \$H = kr ] || [ -e "$T/no-greeting" ] || echo "Welcome to \$H" # one host greets, one does not
 	[ -e "$T/\$H.nomark" ] || echo xogta-answer ;; esac
 case \$* in
-	*ACT=facts* ) [ ! -e "$T/\$H.away" ] || exit 255; cat "$T/\$H.facts"; exit ;;
+	*ACT=facts* ) [ ! -e "$T/\$H.away" ] || exit 255; cat "$T/\$H.facts"; [ ! -e "$T/\$H.then" ] || mv "$T/\$H.then" "$T/\$H.facts"; exit ;;
 	*ACT=sums* ) [ ! -e "$T/\$H.nosums" ] || exit 1; printf '2 aa\n3 bb\nmark\n'; exit ;;
 	*ACT=tail* ) echo commits=0; exit ;;
 	*ACT=reach* ) if [ -e "$T/\$H.cut" ]; then echo "Connection timed out"; else echo reached; fi; exit ;;
@@ -50,7 +50,7 @@ case \$s in *pg_stat_wal_receiver* ) [ ! -e "$T/\$H.away" ] || exit 255
 	printf '%s' "\$s" | sed "s|/etc/xogta/estate.conf|$T/etc/\$H|; s|/etc/systemd/system|$T/units|; s|/etc/xogta/custody|$T/custody-etc|g" | sh ;;
 * ) echo ok ;; esac
 STUB
-mkdir units; READY_PAUSE=0; export READY_PAUSE
+mkdir units; READY_PAUSE=0 FOLLOW_PAUSE=0; export READY_PAUSE FOLLOW_PAUSE
 printf '#!/bin/sh\nexit 1\n' >bin/psql; chmod +x bin/psql
 printf '#!/bin/sh\ncat "%s/$2.is" 2>/dev/null || echo active; [ ! -e "%s/$2.is" ]\n' "$T" "$T" >bin/systemctl
 printf '#!/bin/sh\nfor a; do u=$a; done; case $u in */v1/lookup ) cat >"%s/lookup.sent"; printf "{}\\n"; cat "%s/lookup.code" 2>/dev/null || printf 200 ;; *:18091/* ) cat "%s/18091.code" 2>/dev/null || printf 200 ;; * ) cat "%s/custody.code" 2>/dev/null || printf 200 ;; esac\n' "$T" "$T" "$T" "$T" >bin/curl
@@ -107,6 +107,19 @@ check "  and with no greeting on either host" "$(verify) $(says 'kr/keyring is t
 rm no-greeting; touch kr.nomark
 check "an answer that does not begin as ours is no answer" "$(verify) $(says 'what kr/keyring holds could not be read')" "1 1"
 rm kr.nomark
+# The standby's host is asked whether it follows. What does not stay, and what failed, is no "no".
+follows='kr/keyring is the vault.s primary, and kr-sb/keyring_standby follows it'
+well; cp kr-sb.facts kr-sb.then; facts standby yes no "" >kr-sb.facts
+check "a standby that says once that it does not follow is asked again" "$(verify) $(says "$follows") $(says 'rejoin')" "0 1 0"
+well; cp kr-sb.facts kr-sb.then; { facts standby yes unknown ""; echo "followswhy=failed: FATAL: sorry"; } >kr-sb.facts
+check "  and so is one that could not be asked" "$(verify) $(says "$follows")" "0 1"
+well; { facts standby yes unknown ""; echo "followswhy=failed: FATAL: sorry"; } >kr-sb.facts
+check "  one that never can be is a failure, with the reason, and nobody is told to copy it" "$(verify) $(says 'could not be asked, .*: failed: FATAL: sorry') $(says 'rejoin')" "1 1 0"
+well; facts standby yes no "" >kr-sb.facts; echo attached=sync >>kr.facts
+check "  and when both sides differ, it says so" "$(verify) $(says 'has kr-sb/keyring_standby as attached (sync), which says that it is not connected') $(says 'Only if it stays so, run estate.sh rejoin keyring')" "1 1 1"
+well; facts standby yes no "" >kr-sb.facts
+check "  one that says so each time, and the primary as well, is to be rebuilt" "$(verify) $(says 'kr-sb/keyring_standby does not follow it') $(says 'Run estate.sh rejoin keyring')" "1 1 1"
+well
 # After a restart in which the tunnel came second.
 echo "LISTEN 0 200 127.0.0.1:5432 0.0.0.0:*" >kr.ss
 echo "f|localhost,10.0.0.11||0||9" >kr.answer

@@ -230,12 +230,24 @@ restarts() {
 }
 
 kc delete pod --field-selector=status.phase=Failed >/dev/null 2>&1 || true
-if kc get secret artio-orchestra-postgres-auth >/dev/null 2>&1; then
-	db_pass=$(kc get secret artio-orchestra-postgres-auth -o 'jsonpath={.data.password}' | base64 -d)
-else
-	db_pass=$(rand_hex 16)
-	kc_secret artio-orchestra-postgres-auth password "$db_pass"
-fi
+# db_password: the one that the control plane's database has, or a new one when there is none. That the cluster
+# did not answer is not that there is none: a new one would shut the Master out of its database.
+db_password() {
+	dp_has=$(kc get secret artio-orchestra-postgres-auth --ignore-not-found -o 'jsonpath={.data.password}') ||
+		fail "the cluster does not say whether Orchestra's database has a password already (above). Nothing was changed. Run this again"
+	if [ -n "$dp_has" ]; then db_pass=$(printf '%s' "$dp_has" | base64 -d); [ -n "$db_pass" ] || fail "the Secret artio-orchestra-postgres-auth has a password that cannot be read. Nothing was changed"
+	else
+		db_pass=$(rand_hex 16)
+		kc_secret artio-orchestra-postgres-auth password "$db_pass"
+	fi
+}
+# db_password_in: the database takes its password from the Secret at its first start alone. Here it gets the one of the
+# Secret again, over the socket in its own pod, which cures a host where an earlier installer made a new one.
+db_password_in() {
+	printf "ALTER ROLE \"artio-orchestra\" PASSWORD '%s';\n" "$(printf '%s' "$db_pass" | sed "s/'/''/g")" |
+		kc exec -i artio-orchestra-postgres-0 -- psql -q -v ON_ERROR_STOP=1 -U artio-orchestra -d artio-orchestra -f - >/dev/null
+}
+db_password
 # Inside the cluster the database is reached over the pod network of this one
 # host, so it runs without TLS: the chart's TLS wants a server certificate for
 # a cluster DNS name, which this estate's CA does not issue. An Agent on
@@ -243,7 +255,7 @@ fi
 dsn="postgresql://artio-orchestra:$db_pass@artio-orchestra-postgres-rw.$ARTIO_ORCHESTRA_NS.svc:5432/artio-orchestra?sslmode=disable"
 kc_secret artio-orchestra-master-postgres dsn "$dsn"
 kc_secret artio-orchestra-bus-database dsn "$dsn"
-unset db_pass dsn
+unset dsn
 # Where alerts go: the inventory's ALERT_CHANNELS_FILE, which estate.sh checked
 # and pushed here (docs/ESTATE.md, "Alerts"). Without one the delivery worker
 # still refuses to start with no channel at all, so it gets one that no job
@@ -279,6 +291,8 @@ helm upgrade --install artio-orchestra-postgres "$CHARTS/postgres" \
 	--namespace "$ARTIO_ORCHESTRA_NS" -f "$db_values" --wait --timeout 10m >/dev/null ||
 	{ kc get pods; fail "the control plane's database did not become ready"; }
 pods_ready artio-orchestra-postgres 600 || { kc get pods; fail "the control plane's database pods are not Ready"; }
+db_password_in || fail "the control plane's database did not take its password (above). Run this again"
+unset db_pass
 say "database up"
 
 step "master"

@@ -216,7 +216,9 @@ echo "127.0.0.3 ACT=copies" >/tmp/quiet
 estate discard-copies keyring && bad "discard-copies ends well though a host did not answer" || { grep -q "kr-sb did not say whether it has copies" /tmp/out && ok "a host that does not say what copies it has is named" || bad "discard-copies with a silent host"; }
 echo "127.0.0.3 ACT=copies" >/tmp/quiet; estate verify && bad "verify passes though a host did not say what copies it has" || { grep -q "kr-sb did not say whether it has copies" /tmp/out && ok "  by verify too" || bad "verify with a silent host"; }
 rm -rf $P/keyring.stale-*
-: >/tmp/no-psql; [ "$(lib pg_facts keyring_standby | grep '^log=')" = log=unknown ] && ok "whether a standby that takes no connection has its log is unknown" || bad "a standby that takes no connection: $(lib pg_facts keyring_standby)"; rm /tmp/no-psql
+: >/tmp/no-psql; [ "$(lib pg_facts keyring_standby | grep '^log=')" = log=unknown ] && ok "whether a standby that takes no connection has its log is unknown" || bad "a standby that takes no connection: $(lib pg_facts keyring_standby)"
+[ "$(lib pg_facts keyring_standby | grep '^follows=')" = follows=unknown ] && [ -n "$(lib pg_facts keyring_standby | sed -n 's/^followswhy=failed: //p')" ] && ok "  and whether it follows is unknown, with the reason, and not \"no\"" || bad "a standby that cannot be asked: $(lib pg_facts keyring_standby)"; rm /tmp/no-psql
+[ "$(lib pg_facts keyring_standby | grep '^follows=')/$(lib pg_facts keyring | grep '^attached=')" = follows=streaming/attached=sync ] && ok "  and both sides say that it follows when they can be asked" || bad "a pair in order: $(lib pg_facts keyring_standby) $(lib pg_facts keyring)"
 # What an install that never opened the vault left, and it cannot be told what is in it.
 : >/etc/xogta/opening-keyring; : >/tmp/no-waldump; lib pg_begin_again keyring 5432 >/tmp/out 2>&1; rm /tmp/no-waldump
 [ -s $P/keyring/PG_VERSION ] && grep -q "could not be read: .*It was not touched" /tmp/out && ok "a database that an install left and that cannot be read is not begun again" || bad "a database that cannot be read was begun again"

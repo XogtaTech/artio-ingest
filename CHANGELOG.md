@@ -8,6 +8,13 @@
   of the vault goes into a copy of its keys only when it is one.
 
 ### Fixed
+- Estate installer: `verify` no longer says that a standby does not follow its primary, with the advice to rebuild it, because one
+  question to it failed. It asks again for some seconds, gives the reason when it cannot be asked, and says so when the
+  two sides differ.
+- Estate installer: a question that failed is no longer taken for an answer where a pipe stood behind it. Orchestra's install could
+  make a new password for a database that had one, when the cluster did not answer for a moment; now it stops, and an
+  install gives the database the password of the Secret again. Custody's could go on without the ids that its services log in with,
+  and without the list of root tokens that an install which was killed had left.
 - Estate installer: custody's first upgrade from a release before v1.11.0 proves its k_index before the new services are put
   in, while the old ones serve. A power cut in between left custody without cards until the install was run again.
 - Estate installer: a role of yours that read custody's tables by a right from another role of yours keeps that right,
