@@ -69,6 +69,7 @@ OF_VAULT=keyring
 # through, and the unit needs the program that it was written for.
 BIN=$(readlink -f "$here/..")/bin
 vault_opening keyring /etc/xogta/keyring/kek
+kd_busy
 
 # kek_of_unit: the version of the KEK that the keyring's unit names, or a drop-in of it.
 kek_of_unit() { cat /etc/systemd/system/xogta-artio-keyringd.service /etc/systemd/system/xogta-artio-keyringd.service.d/*.conf 2>/dev/null | sed -n 's/^[^#]*-kek-version[ =]\([0-9][0-9]*\).*/\1/p' | tail -n 1; }
@@ -475,4 +476,6 @@ else
 fi
 [ -n "$primary_at" ] || pg_prewarm_all "$PG_PORT" keyring
 if [ ! -e "$KMS_STATE" ]; then warn "the two KEKs are in $SECRETS on this host and nowhere else. If they are lost, nothing in this vault can be read again. Make a copy for whoever keeps such keys: estate.sh backup-keys keyring --for <certificate> (docs/ESTATE.md, \"A copy of the keyring's keys\")"; fi
+step "the day"
+kd_files "$here/lib.sh"
 say "done: keyring"

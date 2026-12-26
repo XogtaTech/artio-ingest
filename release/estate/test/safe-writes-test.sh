@@ -93,11 +93,15 @@ lib.sh: /etc/grafana/grafana.ini
 lib.sh: 10-xogta-quiet.conf
 lib.sh: /security.toml
 lib.sh: cat >"$2" <<EOF
+lib.sh: $KDS/
+lib.sh: mv "$KD/login.new.pub"
+lib.sh: "$kd_out/
 X
 # A daemon's own setting that is made again, a package list, a password file that lives
 # for one command, a kernel switch, a word in a message, a scrape configuration on the control host, the object store's settings on the target, and directories that are
 # moved whole, and synced before they get their name or, for wrapped keys and a KMS
-# identity, before they are what the vault uses.
+# identity, before they are what the vault uses. What a run of the keyring's day writes is its own, and
+# begins anew the next day; its result is synced before it gets its name.
 scan() { # scan <name> <file>; /run is memory
 	sed -e 's/^[[:space:]]*#.*//' "$2" | grep -nE '(^|[^0-9&>])>>? *"?(\$|/)|(^|[;&|[:space:]])(cp|mv|tee|ln) |install -[om]|sed -i' |
 		grep -vE '> *"?/(dev/null|run/)|install -d' | while IFS= read -r l; do
