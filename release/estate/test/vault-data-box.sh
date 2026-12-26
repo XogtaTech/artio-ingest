@@ -887,7 +887,13 @@ no_keys() { # no_keys <what> <words> <env>...
 }
 VAULT_TOKEN=$ROOT vault kv metadata delete secret/tokenization/dek >/dev/null
 no_keys "custody: no DEK is made beside cards" "holds no dek" "KEY=$KEY" "ROOT=$ROOT"
-no_keys "custody: nor when Vault does not say what it has" "did not say" "KEY=$KEY" ROOT=wrong
+no_dek() { case $(VAULT_TOKEN=$ROOT vault kv metadata get secret/tokenization/dek 2>&1) in *"No value found"* ) ok "$1" ;; * ) bad "$1" ;; esac; }
+no_keys "custody: nor with a token that Vault does not know" "Vault did not answer" "KEY=$KEY" ROOT=wrong
+no_dek "custody:   and there is none after it"
+# This token gets as far as the keys, and may ask for the one and not for the other.
+printf 'path "auth/token/accessors" { capabilities = ["list", "sudo"] }\npath "secret/metadata/tokenization/k_index" { capabilities = ["read"] }\n' | VAULT_TOKEN=$ROOT vault policy write no-dek - >/dev/null
+no_keys "custody: nor when Vault does not say what it has" "did not say whether it holds dek, so none was made" "KEY=$KEY" "ROOT=$(VAULT_TOKEN=$ROOT vault token create -policy=no-dek -field=token)"
+no_dek "custody:   and there is none after that either"
 sum() { find /var/lib/vault -type f -exec md5sum {} + | sort | md5sum; }
 # After /var/lib/vault was put back from a backup: one of the two keys is another Vault's.
 vault_up; echo "$KEY" >/tmp/here-key; custody "KEY=$(head -c 32 /dev/urandom | base64)" "ROOT=$ROOT" >/dev/null; grep -q "^KEY=$KEY " /tmp/keys && ok "custody: the operator's unseal key is another Vault's: this host's own opens it" || bad "custody: an operator's key of another Vault"
