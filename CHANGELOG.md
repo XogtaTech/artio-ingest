@@ -17,6 +17,7 @@
 ### Changed
 - Estate installer: `key-custody keyring forget`, and `verify` afterwards, say that an old copy of the KEKs still opens
   the vault's dumps, those made later too, until the KEKs are rotated: a move into a KMS wraps the same ones.
+- Estate installer: an install does not begin while the keyring's day is at work on either host, and waits for its dump before it changes the vault's tables.
 - Estate installer: the standby's slot keeps the log from the moment it is made. The standby's archive has
   `artio-keyringd`, for the clean-up alone.
 - Estate installer: when a vault's primary is lost, `promote --old-primary-is-down` reads the end of the standby's log and not all of

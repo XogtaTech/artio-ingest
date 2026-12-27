@@ -609,6 +609,11 @@ remove `/etc/xogta/keyring-day/login` on both hosts and install.
 **The dates are the database's own,** by the clock of the primary's host. Who was erased while that clock was ahead gets the date
 only once that day has come; the run says so, and nobody else waits for it.
 
+**An install does not begin while the day is at work** on one of the vault's hosts, and says so; run it again when the day has ended. When a dump
+begins later, on whichever host, the install waits for it before it changes the vault's tables, two hours at most. It does not wait
+for a `pg_dump` that somebody else runs: then it can stop with the keyring's message that the tables are held. The vault goes on as it
+was, and the same install goes through after that dump.
+
 **A day without a dump** moves the dates, as the older ones stay longer. `verify` says how old the newest and the
 oldest are. **No date is written down while there may be dumps where nobody answers:** a target that is away, a disk that is not mounted or was
 replaced, a target that you took out of the inventory. The run names it, with its id. When you have deleted all dumps
