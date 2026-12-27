@@ -20,6 +20,8 @@ was=$(stat -c %i $P/keyring_standby); again 100/100 "an install over a healthy p
 minting() { for w in 1 2 3 4; do (i=0; while su postgres -c "psql -p 5432 -d keyring -qc 'INSERT INTO subject VALUES ($w$i)'" 2>/dev/null; do i=$((i + 1)); done) & done; }
 kek_part() { (echo 'set -eu; . /estate/lib.sh; . /etc/xogta/secrets.env; PG_PORT=5432 ENVFILE=/etc/xogta/keyring.env primary_at='; part keyring '^ensure_user keyvault' '^# Before anything is touched'; part keyring '^sync \/etc\/xogta' '^if \[ ! -s "\$SECRETS\/api-token"') >/tmp/kek.sh; sh /tmp/kek.sh >/tmp/out 2>&1; }
 older() { pg_ctlcluster $PG_VERSION keyring stop -m fast; mv $P/keyring /tmp/newer.$1; cp -a /tmp/older $P/keyring; pg_ctlcluster $PG_VERSION keyring start; }
+message() { here "SELECT pg_logical_emit_message(false, '', repeat('x', $1))" >/dev/null; }
+gap() { here "SELECT '$at'::pg_lsn - pg_current_wal_insert_lsn()"; }
 # A record of the new history begins where the standby stopped: its log looks whole there.
 # steered later: and the standby's checkpoint is later than its last commit, as on a vault that
 # is idle. Then only the log itself tells.
@@ -187,8 +189,6 @@ fresh; drop keyring_standby; pg_ctlcluster $PG_VERSION keyring stop; ! su postgr
 [ $rc = 0 ] && grep -q "waiting for 127.0.0.1:5432" /tmp/out && [ "$(rows 5433)" = 100 ] && ok "a copy whose first try comes too early is made at a later one" || bad "a copy whose first try comes too early: $rc"
 
 clean_tmp; echo "-- a primary from an older image, and the log of its standby"
-message() { here "SELECT pg_logical_emit_message(false, '', repeat('x', $1))" >/dev/null; }
-gap() { here "SELECT '$at'::pg_lsn - pg_current_wal_insert_lsn()"; }
 steered; (. $E/lib.sh; . /etc/xogta/estate.conf; pg_facts keyring_standby) >/tmp/out 2>&1
 grep -qx log=lost /tmp/out && ok "a log that was written over is known, also where a record of the other history begins at the same place" || bad "a log that was written over"
 steered later; lib pg_facts keyring_standby >/tmp/out
