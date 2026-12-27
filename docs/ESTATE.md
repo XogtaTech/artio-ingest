@@ -1470,7 +1470,10 @@ command that `verify` prints. Then restore your backup, or go on with that datab
     sh estate.sh promote keyring --with-rows-missing=keyring_standby
 
 With the other host still down it takes `--old-primary-is-down=` as well. It is written to `fence-audit.log`.
+When a run of it is cut, run the same command again.
 **Rows that are missing can be erasures.** Make those again that came after that database's last row, which `verify` names.
+**They can be people with their keys too.** Such a person gets a new key with the next value of theirs, and what was encrypted under
+the old one stays unreadable. So keep the lost host's disk: if it can be read again, so can they.
 
 The new primary writes all of its rows to its disk before it serves. **If it cannot, `promote` stops and says not to restart that
 database.** Do not: it could come up without some of its rows, and it is the only copy. Free its disk, run

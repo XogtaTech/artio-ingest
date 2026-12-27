@@ -471,6 +471,26 @@ lacking; older_back; estate rejoin keyring; by_hand keyring; estate verify; as_p
 rm -rf $P/*.kept-*; lacking; echo 127.0.0.2 >/tmp/unreachable; estate verify; as_printed && as_it_was && ok "  and while the lost host stays down" || bad "the lost host stays down, and it goes on as it is: $(big 5433) of $still"; rm /tmp/unreachable
 lacking; pg_ctlcluster $PG_VERSION keyring start; until_state 5432 'SELECT 1' 1; estate promote keyring --with-rows-missing=keyring_standby && bad "it goes on without rows that the other side has" || { grep -q "has all those rows" /tmp/out && ok "  and not when the other side has all those rows" || bad "why not"; }; estate rejoin keyring || bad "rejoin after that"
 rm -rf /tmp/older
+# The crash comes right after the promotion: PostgreSQL goes on on the timeline of the lost primary, and the files of the new
+# one stay. Whoever goes on with it gets a timeline from where it is, by the same command again when a run is cut. The lost
+# host then comes back with every row, and is not stopped for the one that lacks some.
+timeline() { q 5433 "SELECT ('x' || substr(pg_walfile_name(pg_current_wal_lsn()), 1, 8))::bit(32)::int"; }
+dirty; dd if=/dev/zero of="$(piece_of 2)" bs=8192 seek=1 count=40 conv=notrunc 2>/dev/null; cp /tmp/crash.sh /tmp/at-checkpoint; lost_host && bad "one that lacks rows after its promotion goes through"; still=$(big 5433)
+[ "$(timeline)" = 1 ] && [ -e $P/keyring_standby/pg_wal/00000002.history ] || bad "the test: timeline $(timeline)"
+echo 127.0.0.2 >/tmp/unreachable; estate verify; : >/tmp/no-promote; as_printed && bad "a promotion that has no effect goes through"; rm /tmp/no-promote; [ -e /etc/xogta/judged-keyring_standby ] || bad "what was judged is gone before the promotion"
+estate ${cmd#estate.sh } && as_it_was && [ "$(timeline)" -gt 2 ] && ! grep -q recovery_target $P/keyring_standby/postgresql.auto.conf && ok "  after a crash right after the promotion too: it gets a timeline of its own, by the same command again when it was cut" || bad "on with one that crashed after its promotion: $(big 5433) of $still, timeline $(timeline)"
+rm /tmp/unreachable; pg_ctlcluster $PG_VERSION keyring start; until_state 5432 'SELECT 1' 1; estate verify; ! grep -q "it is the vault's\|Run estate.sh rejoin" /tmp/out && grep -q "kr/keyring has .* commit" /tmp/out || bad "verify, when the lost host is back with every row"
+! estate rejoin keyring && ! estate install && [ "$(big 5432)/$(big 5433)" = "180001/$still" ] && ok "  the lost host comes back with every row: neither is stopped or replaced, and a person decides" || bad "the lost host is back: $(big 5432)/$(big 5433)"
+by_hand keyring_standby; estate rejoin keyring && [ "$(big 5432)/$(big 5433)" = 180001/180001 ] && ok "  for that one, and every row is on both" || bad "rejoin with every row: $(big 5432)/$(big 5433)"; rm -rf $P/*.kept-*
+# The power goes when the promotion's record is on the disk and the control file is not: no row is missing, and it is on
+# the old timeline. That is said of it while it runs, when it is stopped, and with a standby beside it.
+fresh; q 5432 CHECKPOINT; sleep 1; q 5433 CHECKPOINT; here 'INSERT INTO subject VALUES (9201)'; sleep 2; pg_ctlcluster $PG_VERSION keyring stop -m immediate; cp -p $P/keyring_standby/global/pg_control /tmp/before
+/usr/bin/pg_ctlcluster $PG_VERSION keyring_standby promote; (. $E/lib.sh; . /etc/xogta/estate.conf; pg_stop_now keyring_standby); cp -p /tmp/before $P/keyring_standby/global/pg_control; pg_ctlcluster $PG_VERSION keyring_standby start; until_state 5433 'SELECT pg_is_in_recovery()' f
+on_1() { [ "$(lib pg_facts keyring_standby | grep '^tl=\|^hist=' | xargs)" = "tl=1 hist=" ]; }
+[ "$(timeline)" = 1 ] && [ -e $P/keyring_standby/pg_wal/00000002.history ] && on_1 && ok "files of a later timeline are left, and a primary that runs is asked for its own" || bad "a primary with files of a later timeline: $(timeline), $(lib pg_facts keyring_standby | xargs)"
+pg_ctlcluster $PG_VERSION keyring_standby stop -m fast; on_1 && ok "  one that is stopped is read as PostgreSQL would start it" || bad "stopped, with files of a later timeline: $(lib pg_facts keyring_standby | xargs)"
+pg_ctlcluster $PG_VERSION keyring_standby start; until_state 5433 'SELECT 1' 1; mv "$(readlink -f $D/keyring)" $P/keyring.kept-1; pg_dropcluster $PG_VERSION keyring 2>/dev/null; estate rejoin keyring; for n in 1 2 3; do q 5433 "INSERT INTO subject VALUES (931$n)"; done; sleep 2
+estate verify; grep -q "kr-sb/keyring_standby is the vault's primary, and kr/keyring follows it" /tmp/out && [ "$(rows 5432)" = "$(rows 5433)" ] && ok "  and its pair is in order" || bad "a pair with files of a later timeline: $(rows 5432)/$(rows 5433)"; rm -rf $P/*.kept-*
 # Its end written over is found by the end alone: then all of it is read.
 steered later; [ "$(LOG_END=yes lib pg_facts keyring_standby | grep '^read=\|^log=' | xargs)" = "read=all log=lost" ] && ok "  and a log that was written over is lost in both ways" || bad "a log that was written over, by its end: $(LOG_END=yes lib pg_facts keyring_standby)"
 # Without that checkpoint a crash would open it, without an error, and rows would be missing.

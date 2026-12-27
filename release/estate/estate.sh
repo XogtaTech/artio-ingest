@@ -2713,7 +2713,7 @@ facts )
 	# One that is not as the installer writes it is for rejoin to write anew.
 	[ $# = 0 ] || [ ! -s "$1" ] || if d=$(dsn_clean "$1"); then d=${d#*@}; echo "dsn=${d%%/*}"; else echo "dsn=a-DSN-that-was-changed"; fi ;;
 here ) echo here ;;
-as-it-is ) rm -f "/etc/xogta/judged-$CL"; sync /etc/xogta ;;
+as-it-is ) pg_from_here "$CL" ;; # what was judged stays until it is promoted (pg_judge)
 copy-facts ) pg_dir_facts "$DIR" ;;
 copies )
 	all=$(pg_copies)
@@ -3166,7 +3166,7 @@ plain() { tool tr -cd 'A-Za-z0-9 ._:/,@()=\n-' | tool sed -E '/^(tl|end|did|hist
 # answer. After any other failure nobody knows what is there (unread).
 facts() {
 	f_rc=0
-	f_out=$(ask_side "$1" ACT=facts LOST_PRIMARY="${2:-}" LOG_END="${LOG_END:-}" DSN_FILES="'$([ "$1" = B ] || echo "$DSN_FILES")'") || f_rc=$?
+	f_out=$(ask_side "$1" ACT=facts LOST_PRIMARY="${2:-}" LOG_END="${LOG_END:-}" TAKEN="$([ "${TAKEN:-}" != "$1" ] || echo yes)" DSN_FILES="'$([ "$1" = B ] || echo "$DSN_FILES")'") || f_rc=$?
 	if [ "$f_rc" = 0 ] && [ -n "$f_out" ]; then printf '%s\n' "$f_out" | plain; return; fi
 	if [ "$f_rc" = 255 ]; then echo kind=unreachable; else echo kind=unread; fi
 	echo "why=ended with $f_rc$(why_asked)" | plain
@@ -3786,12 +3786,14 @@ cmd_promote() {
 	pair_state "$want" "${down:+lost}"
 	if [ -n "$lacking" ]; then
 		case $lacking in "$A_CL" ) t=A ;; "$B_CL" ) t=B ;; * ) fail "--with-rows-missing is $A_CL (on $A_NAME) or $B_CL (on $B_NAME)" ;; esac
-		[ -n "$(of $t was)" ] || fail "$vault: $(at $t) is not known to lack rows that it had. Nothing has been changed. Run it without --with-rows-missing"
-		[ "$LACKS" = $t-lost ] || fail "$vault: $(at "$(other $t)") has all those rows. Nothing has been changed. Run estate.sh rejoin $vault"
+		[ -n "$(of $t was)$(of $t judged)" ] || fail "$vault: $(at $t) is not known to lack rows that it had. Nothing has been changed. Run it without --with-rows-missing"
+		[ "$LACKS" = $t-lost ] || [ -z "$(of $t was)" ] || fail "$vault: $(at "$(other $t)") has all those rows. Nothing has been changed. Run estate.sh rejoin $vault"
 		case $(of "$(other $t)" kind) in none ) ;; unreachable ) [ -n "$down" ] || fail "$vault: $SAY. Nothing has been changed. $WAY" ;; * ) fail "$vault: $(at "$(other $t)") is still there, and may have rows that $(at $t) lacks. Set it aside first. Nothing has been changed. $WAY" ;; esac
-		audit "promote $vault: the operator goes on with $(at $t) as it is: $(of $t why)"
-		warn "$vault: going on with $(at $t) without the rows that it lacks (recorded in $STATE/fence-audit.log)"
-		side $t ACT=as-it-is || fail "$vault: $(of $t NAME) did not do it. Run this again"
+		if [ -n "$(of $t was)" ]; then # and else it was cut later than that, and goes on
+			audit "promote $vault: the operator goes on with $(at $t) as it is: $(of $t why)"
+			warn "$vault: going on with $(at $t) without the rows that it lacks (recorded in $STATE/fence-audit.log)"
+			side $t ACT=as-it-is || fail "$vault: $(of $t NAME) did not do it (above). Run this again"
+		fi
 		TAKEN=$t; pair_state "$want" "${down:+lost}"
 	fi
 	if [ -n "$to" ]; then
@@ -4673,6 +4675,10 @@ Have whoever holds one destroy it, or add new keys (key-custody $vault add) and 
 			audit "key-custody $vault forget: did not go through to its end"; fail "$vault: the old copies were not all destroyed. Run this again"; }
 		keep_copy ;; # that they were is a part of it
 	request | request-retire )
+		if [ "$what" = request ]; then
+			gone=$(vault_says "kms previous") || fail "$A_NAME does not say which KMS $vault was on before. Nothing has been changed"
+			[ -z "$gone" ] || fail "$vault: $gone, the KMS before this one, is not retired, and a vault is on two at most. Retire it first: estate.sh key-custody $vault request-retire, and with its approver's signature estate.sh key-custody $vault retire <approval>. Nothing has been changed"
+		fi
 		lending
 		if [ "$what" = request ]; then
 			kms_dir "$arg" >/dev/null

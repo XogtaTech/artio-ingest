@@ -189,6 +189,7 @@ SB=down try "none while the pair is not in order" "" "Nothing has been changed" 
 SB=down try "and none back" "" "Nothing has been changed" back
 echo two >"$T/kms-current"; echo one >"$T/kms-previous"
 try "a new key is wrapped by both custodians, and in the copy before it is used" "lend:to/custodian:two lend:previous/custodian:one add operational copy use takeback" "" add operational
+try "a third KMS is refused, with the way to retire the one before" "" "Retire it first: estate.sh key-custody keyring request-retire" request three
 try "the login of the previous KMS, renewed" "lend:to/identity/.:one identity previous takeback copy" "" identity one
 try "and of the one in use" "lend:to/identity/.:two identity takeback copy" "" identity two
 mkdir -p "$T/kms/three"; cp -R "$T/kms/one/." "$T/kms/three/"
@@ -211,7 +212,7 @@ rm "$T/greets"
 kept() { find "$T/state/kr" -maxdepth 1 -name 'copy-keyring*' | wc -l | tr -d ' '; }
 was=$(kept)
 try "a check with nothing new" "check copy" "clean" check
-! grep -q "loop detected" "$T/out" && [ "$(kept)" = "$was" ] && good "makes no other copy" || bad "$(kept) copies, there were $was"
+! printf '%s\n' "$out" | grep -q "loop detected" && [ "$(kept)" = "$was" ] && good "makes no other copy" || bad "$(kept) copies, there were $was"
 echo rotated >"$S/operational.1"
 try "a check after a rotation" "check copy" "clean" check
 [ "$(kept)" = $((was + 1)) ] && grep -qr '^wrapped$' "$T"/state/kr/copy-keyring.*/etc && good "keeps the copy from before it" || bad "the older copy is gone"
