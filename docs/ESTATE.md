@@ -328,7 +328,8 @@ another host's accounts, give the files to the service first (`chown -R keyvault
 `chown -R tok:tok /etc/xogta/custody`).
 
 **With the keys in a KMS** it also compares where the vault logs in, and by which CA, with the directory of your KMSs (`estate-kms`,
-which `push` brings the digests of). When that is not the same it stops before it changes anything, and names the file. Give
+which `push` brings the digests of). Google's credential file is one of these when it is for a workload identity federation: it holds no key,
+and names the file with the token. A service account's file holds its key, and is a login. When that is not the same it stops before it changes anything, and names the file. Give
 the login once more, and install again:
 
     sh estate.sh key-custody keyring identity <KMS>

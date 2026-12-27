@@ -347,6 +347,10 @@ KMS_KNOWN=/etc/xogta/kms-known
 kms_plain() {
 	echo kms.env; echo name
 	as_owner_of "$1" timeout 60 sed -nE 's/^(VAULT_CACERT|RANGER_KMS_CACERT|AWS_CA_BUNDLE|AZURE_KMS_CACERT|GOOGLE_KMS_CACERT|KRB5_CONFIG)=@([^/]+)$/\2/p' "$1/kms.env"
+	# Google's is a login when it is a service account's, with its key in it. One for a federation names another file, where
+	# the token is, and no secret: root goes by it.
+	kp_g=$(as_owner_of "$1" timeout 60 sed -n 's/^GOOGLE_APPLICATION_CREDENTIALS=@\([^/]*\)$/\1/p' "$1/kms.env")
+	[ -z "$kp_g" ] || ! as_owner_of "$1" timeout 60 grep -qsE '"type"[[:space:]]*:[[:space:]]*"external_account"' "$1/$kp_g" || printf '%s\n' "$kp_g"
 }
 # kms_strange: those of them that the service could change, and that are not as estate.sh gave them.
 kms_strange() {

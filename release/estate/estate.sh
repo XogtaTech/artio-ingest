@@ -725,7 +725,8 @@ push_host() {
 kms_digests() {
 	for kk_e in "$KMS_DIR"/*/*/kms.env; do
 		[ -f "$kk_e" ] || continue
-		for kk_f in kms.env $(sed -nE 's/^(VAULT_CACERT|RANGER_KMS_CACERT|AWS_CA_BUNDLE|AZURE_KMS_CACERT|GOOGLE_KMS_CACERT|KRB5_CONFIG)=@([^/]+)$/\2/p' "$kk_e"); do
+		for kk_f in kms.env $(sed -nE 's/^(VAULT_CACERT|RANGER_KMS_CACERT|AWS_CA_BUNDLE|AZURE_KMS_CACERT|GOOGLE_KMS_CACERT|KRB5_CONFIG)=@([^/]+)$/\2/p' "$kk_e") \
+			$(kk_g=$(sed -n 's/^GOOGLE_APPLICATION_CREDENTIALS=@\([^/]*\)$/\1/p' "$kk_e"); [ -z "$kk_g" ] || ! grep -qsE '"type"[[:space:]]*:[[:space:]]*"external_account"' "$(dirname "$kk_e")/$kk_g" || printf '%s\n' "$kk_g"); do
 			[ ! -f "$(dirname "$kk_e")/$kk_f" ] || openssl dgst -sha256 -r <"$(dirname "$kk_e")/$kk_f" | cut -d' ' -f1
 		done
 	done | sort -u

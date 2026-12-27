@@ -148,6 +148,16 @@ moved keyring custody
 lend one; touch /f/down-one; run keyring identity && bad "a login that opens nothing was taken" || ok "a login that does not open the keys is not taken"
 rm /f/down-one; lend one; echo 'NEW=1' >>/run/xogta/key-custody-keyring/to/identity/kms.env
 run keyring identity && grep -q NEW $KS/identity/kms.env && [ "$(on keyring)" = one ] && ok "a renewed one is" || bad "a renewed login"
+# Google's file, by its kind, in a login as an earlier release left it: root goes by one for a federation, and a service account's stays a login.
+google() { # google <kind>: who it belongs to after the rights are set
+	printf '{"type": "%s", "credential_source": {"file": "/run/token"}}\n' "$1" >$KS/identity/g.json; echo 'GOOGLE_APPLICATION_CREDENTIALS=@g.json' >>$KS/identity/kms.env
+	chown keyvault:keyvault $KS/identity/g.json $KS/identity/kms.env; chmod 0400 $KS/identity/g.json; { sha256sum <$KS/identity/kms.env; [ "$1" = service_account ] || [ -n "${2:-}" ] || sha256sum <$KS/identity/g.json; } | cut -d' ' -f1 >/etc/xogta/kms-known
+	run keyring rights; g_rc=$?; stat -c '%U:%G %a' $KS/identity/g.json; sed -i '/GOOGLE/d' $KS/identity/kms.env; rm $KS/identity/g.json; return $g_rc
+}
+[ "$(google external_account)" = "root:keyvault 440" ] && ok "Google's file for a federation becomes root's, for the vault to read" || bad "a federation's file"
+[ "$(google service_account)" = "keyvault:keyvault 400" ] && ok "  a service account's, which holds a key, stays the vault's" || bad "a service account's file"
+google external_account other >/dev/null && bad "a federation's file that is another than the operator's was taken" || { grep -q "g.json" /f/out && ok "  and one that is not as the operator has it is not taken" || bad "a federation's file that is another"; }
+rm -f /etc/xogta/kms-known
 
 # A rotation of the DEK that had begun when the keys move: new cards stay under the new one,
 # though none has been sealed yet, and the old one comes along.

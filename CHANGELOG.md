@@ -48,6 +48,9 @@
   KEK that the vault lacks, and an answer that did not come was taken for "none".
 - Estate installer: orchestra's install stops when the cluster does not say how often the Master's containers restarted.
 - Estate installer and docs/ESTATE.md: each command that runs as `postgres` names the database it goes to.
+- Estate installer: Google's credential file for a workload identity federation, which holds no key and names the file with the token, belongs to
+  root now, for the vault to read, like the KMS's address and its CA. A service account's file, which holds its key, stays the vault's.
+  docs/ESTATE.md, "Files that a service's account cannot change".
 
 ## v1.11.4 — 2026-12-27
 
