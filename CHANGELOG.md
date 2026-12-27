@@ -1,5 +1,12 @@
 # Changelog
 
+## v1.11.3 — 2026-12-27
+
+### Fixed
+- Estate installer: an install over an estate with a gate changes the gate first, on each host that it comes to, and then
+  begins with the rest. Before, the gate of the release that was there could still open for the standby when the install restarted its
+  Postgres or its primary. A connection that is up goes on meanwhile.
+
 ## v1.11.2 — 2026-12-26
 
 ### Security

@@ -62,6 +62,7 @@ esac
 OF_VAULT=$STANDBY_OF
 # It has the vault's logins too, and is the primary after a failover.
 if [ "$(local_db "$PORT" postgres "SELECT 1" 2>/dev/null)" = 1 ]; then vault_roles "$PORT"; fi
+gate_renew "$here/lib.sh"
 tls_prepare
 
 step "packages"
