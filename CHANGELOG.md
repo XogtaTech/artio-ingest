@@ -21,6 +21,7 @@
 - Estate installer: the gate of a standby takes the primary's timeline only as a number, as the install does.
 - Estate installer, from a Mac: an install of a vault with its keys in a KMS no longer prints "Directory loop detected". The copies were
   compared correctly before too.
+
 ## v1.11.4 — 2026-12-27
 
 ### Fixed
