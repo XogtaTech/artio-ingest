@@ -133,6 +133,10 @@ fresh; lend one; run keyring move && [ -e /etc/xogta/keyring-kms.env ] && grep -
 # One that came after the start, which only the metric knows, and a check that ran out of time.
 fresh; echo 'artio_keyring_missing_kek_versions{kind="restricted"} 0' >>/f/ready; run keyring asked && ok "a metric that says none" || bad "a metric of none"
 fresh; echo 'artio_keyring_missing_kek_versions{kind="restricted"} 1' >>/f/ready; run keyring asked && bad "verify does not ask the metric" || { grep -q "MISSING: rows are under a KEK" /f/out && ok "a KEK that went missing since the start" || bad "the metric"; }
+# Metrics that do not answer say nothing: verify goes on to the service, and no key is made or destroyed.
+moved keyring; run keyring digest; d=$(cat /f/out); touch /f/no-metrics; run keyring asked && grep -q "it is not known whether rows need a KEK" /f/out && ok "metrics that do not answer: verify says so" || bad "asked, without metrics"
+run keyring check && bad "check passes without metrics" || ok "  check does not pass"
+run keyring forget "$d" && bad "forget goes through without metrics" || { [ -s /etc/xogta/keyring/kek ] && [ ! -e $K/kms/forgetting ] && ok "  and forget destroys nothing" || bad "forget, without metrics"; }; rm /f/no-metrics
 moved keyring; touch /f/unchecked; run keyring asked; grep -q "start it again when the database is less busy" /f/out && ok "a check that ran out of time says what to do" || bad "NOT CHECKED, asked"
 run keyring check && bad "check passes what was not checked" || { grep -q "neither check nor forget goes through" /f/out && ok "and that check does not pass until then" || bad "NOT CHECKED, check"; }; rm /f/unchecked
 

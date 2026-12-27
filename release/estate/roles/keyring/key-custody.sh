@@ -71,12 +71,13 @@ plain_has() { # a prior list is version:KEK, separated by commas or lines
 }
 
 unchecked="a KEK, or whether one is missing, could not be checked in time when the vault started. It is checked at each start, so start it again when the database is less busy: systemctl restart $UNIT. Until then neither check nor forget goes through"
-# none_missing: whether the running vault has said that rows need a KEK that it was not given.
+# none_missing: whether the running vault has said that rows need a KEK that it was not given. 2 when it did not say.
 none_missing() {
 	said=$(unit_log "$UNIT") || { warn "the vault's journal could not be read, so it is not known whether its rows need a KEK that it lacks"; return 1; }
 	if ! lacks=$(printf '%s\n' "$said" | grep '"msg":"kek check: MISSING'); then
 		# What it found when it started. Of what came since, the metric knows.
-		if curl -fsS --max-time 5 "${READY%/ready}/metrics" 2>/dev/null | grep -q '^artio_keyring_missing_kek_versions{.*} *[1-9]'; then
+		nm_now=$(curl -fsS --max-time 5 "${READY%/ready}/metrics" 2>/dev/null) || { warn "the vault does not answer ${READY%/ready}/metrics, so it is not known whether rows need a KEK that it lacks"; return 2; }
+		if printf '%s\n' "$nm_now" | grep -q '^artio_keyring_missing_kek_versions{.*} *[1-9]'; then
 			warn "MISSING: rows are under a KEK that this vault was not given. Its journal says which after a restart: systemctl restart $UNIT"
 			return 1
 		fi
@@ -115,7 +116,7 @@ match() {
 
 # nothing_lost: before the hex files go, that no row needs a KEK that nobody gave the vault.
 nothing_lost() {
-	none_missing || fail "the hex files stay, as this vault lacks a KEK that rows need (above). If it is found, in a safe or an old backup, it can be added to the hex files now, as a prior one, and not once they are gone. Purging those rows is NOT the way: they would open again with that KEK. A later release takes a recorded acknowledgement that it is lost"
+	none_missing || fail "the hex files stay, as this vault lacks a KEK that rows need, or that is not known (above). If it is found, in a safe or an old backup, it can be added to the hex files now, as a prior one, and not once they are gone. Purging those rows is NOT the way: they would open again with that KEK. A later release takes a recorded acknowledgement that it is lost"
 }
 
 back() {
@@ -222,7 +223,7 @@ back )
 	say "removed from this host: the key set, and what logs in to the KMS. Revoke that login in the KMS" ;;
 check | asked )
 	if [ "$1" = asked ]; then
-		none_missing || exit 1
+		none_missing || [ $? = 2 ] || exit 1 # that it does not answer is said of its service
 		[ -e "$KMS_STATE" ] || exit 0
 	fi
 	on_kms

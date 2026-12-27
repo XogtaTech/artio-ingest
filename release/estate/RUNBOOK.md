@@ -263,7 +263,7 @@ open P-A until they are as stated:
     ssh kr "grep -o 'pool_max_conns=[0-9]*' /etc/xogta/keyring/dsn"         # 256
     ssh kr "journalctl -u xogta-artio-keyringd --no-pager | grep -c pool_max_conns" # 0 warnings
     # A1, A3: the measured Postgres settings are live, on primary and standby
-    ssh <box> "su postgres -c \"psql -p 5432 -qAtc \\\"SELECT name, setting FROM pg_settings
+    ssh <box> "su postgres -c \"psql -d postgres -p 5432 -qAtc \\\"SELECT name, setting FROM pg_settings
       WHERE name IN ('max_wal_size','checkpoint_timeout','wal_compression','max_connections')\\\"\""
                                    # 65536 (MB), 1800 (s), lz4, 1000 — on all four clusters
     # A1, A3: GOGC=800 is in the environment of artio-keyringd, vaultsvc and tokenize

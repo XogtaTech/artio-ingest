@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+- Estate installer: when the keyring's metrics do not answer, no KEK is made and no hex file destroyed. They say whether rows need a
+  KEK that the vault lacks, and an answer that did not come was taken for "none".
+- Estate installer: orchestra's install stops when the cluster does not say how often the Master's containers restarted.
+- Estate installer and docs/ESTATE.md: each command that runs as `postgres` names the database it goes to.
+
 ## v1.11.2 — 2026-12-26
 
 ### Security

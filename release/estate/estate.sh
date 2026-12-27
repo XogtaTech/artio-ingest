@@ -2571,7 +2571,7 @@ HOLD=${HOLD:-}
 [ -z "${ANSWER:-}" ] || echo "$ANSWER"
 [ ! -r /etc/xogta/estate.conf ] || . /etc/xogta/estate.conf
 : "${PG_VERSION:=17}"
-q() { su postgres -c "psql -p $PORT -qtAc \"$1\"" 2>/dev/null; }
+q() { su postgres -c "psql -d postgres -p $PORT -qtAc \"$1\"" 2>/dev/null; }
 # pg_down: true only when cluster CL is verifiably not running. WHY says what
 # is still there when it is not.
 pg_down() {
@@ -2803,7 +2803,7 @@ serve )
 	doing="the slot for its standby" n=0 first=""
 	until [ "$(q "SELECT count(*) FROM pg_replication_slots WHERE slot_name = '"'"'standby1'"'"'")" = 1 ]; do
 		[ $n -lt 60 ] || fail "$CL has no replication slot for its standby: $why"
-		why=$(su postgres -c "psql -p $PORT -qtAc \"SELECT pg_create_physical_replication_slot('"'"'standby1'"'"')\"" 2>&1 >/dev/null) || first=${first:-"$(date -u +%H:%M:%S.%N) $why"}
+		why=$(su postgres -c "psql -d postgres -p $PORT -qtAc \"SELECT pg_create_physical_replication_slot('"'"'standby1'"'"')\"" 2>&1 >/dev/null) || first=${first:-"$(date -u +%H:%M:%S.%N) $why"}
 		n=$((n + 1)); [ $n -lt 2 ] || sleep 1
 	done
 	[ -z "$first" ] || echo "the replication slot took $n tries; the first answer was: $first; now: $(q "SELECT pg_is_in_recovery(), pg_current_wal_lsn(), now()")"
@@ -3330,7 +3330,7 @@ why_not() {
 }
 make_able() {
 	if [ "$(of "$1" log)" != ok ]; then echo "Run estate.sh verify, which says what to do"
-	elif [ "$(of "$1" follows)" = paused ]; then echo "On $(of "$1" NAME), run: su postgres -c \"psql -p $(of "$1" PORT) -c 'SELECT pg_wal_replay_resume()'\"  and then estate.sh promote $vault"
+	elif [ "$(of "$1" follows)" = paused ]; then echo "On $(of "$1" NAME), run: su postgres -c \"psql -d postgres -p $(of "$1" PORT) -c 'SELECT pg_wal_replay_resume()'\"  and then estate.sh promote $vault"
 	else echo "On $(of "$1" NAME), take the recovery_target settings out of $(of "$1" CL)'s postgresql.auto.conf (in its data directory) and of its files in /etc/postgresql, and then run estate.sh promote $vault. Do not restart it before"; fi
 }
 

@@ -1650,7 +1650,7 @@ pg_dir_facts() {
 	df_last=$lg_last
 	[ -n "$df_last" ] || df_last=$(TZ=UTC date -d "$(printf '%s\n' "$df_ctl" | sed -n 's/^Time of latest checkpoint: *//p')" '+%Y-%m-%d %H:%M:%S' 2>/dev/null || true)
 	echo "last=${df_last:-unknown} UTC"
-	df_ask() { su postgres -c "psql -p $2 -Atqc \"$1\"" 2>/dev/null || true; }
+	df_ask() { su postgres -c "psql -d postgres -p $2 -Atqc \"$1\"" 2>/dev/null || true; }
 	if [ -e "$1/standby.signal" ]; then
 		echo kind=standby
 		df_rc=0; pg_promotable "$1" "${2:-}" || df_rc=$?
@@ -1658,7 +1658,7 @@ pg_dir_facts() {
 		if pg_startable "$1" "${3:-}"; then echo startable=yes; else printf 'startable=no\nstartwhy=%s\n' "$fo_why"; fi
 		if [ -n "${2:-}" ]; then
 			# One that cannot be asked has not said "no".
-			df_f=$(su postgres -c "psql -p $2 -Atqc \"SELECT CASE WHEN pg_is_wal_replay_paused() THEN 'paused' WHEN (SELECT status FROM pg_stat_wal_receiver) = 'streaming' THEN 'streaming' ELSE 'no' END\"" 2>&1) && df_f=$(printf '%s\n' "$df_f" | tail -n 1) || df_f="failed: $(printf '%s\n' "$df_f" | grep -v '^$' | tail -n 1 | cut -c1-200)"
+			df_f=$(su postgres -c "psql -d postgres -p $2 -Atqc \"SELECT CASE WHEN pg_is_wal_replay_paused() THEN 'paused' WHEN (SELECT status FROM pg_stat_wal_receiver) = 'streaming' THEN 'streaming' ELSE 'no' END\"" 2>&1) && df_f=$(printf '%s\n' "$df_f" | tail -n 1) || df_f="failed: $(printf '%s\n' "$df_f" | grep -v '^$' | tail -n 1 | cut -c1-200)"
 			case $df_f in paused | streaming | no ) echo "follows=$df_f" ;; * ) printf 'follows=unknown\nfollowswhy=%s\n' "$df_f" ;; esac
 		fi
 	else
@@ -1709,12 +1709,12 @@ pg_log() {
 	if [ "$(lg_of "Min recovery ending loc's timeline")" = "$lg_was" ]; then lg_did=$(lg_of 'Minimum recovery ending location'); fi
 	# Before the log is read, so that it has all that is said here.
 	if [ -n "${2:-}" ]; then
-		lg_up=$(su postgres -c "psql -p $2 -Atqc 'SELECT pg_last_wal_replay_lsn()'" 2>/dev/null) || lg_up=""
+		lg_up=$(su postgres -c "psql -d postgres -p $2 -Atqc 'SELECT pg_last_wal_replay_lsn()'" 2>/dev/null) || lg_up=""
 		[ -z "$lg_up" ] || lg_did=$(later "$lg_did" "$lg_up")
 		# A primary that is up says how far it is. What is read from its files can be short: right
 		# after a copy was made of it, its last segment has ended and the next is not there yet.
-		lg_now=$(su postgres -c "psql -p $2 -Atqc 'SELECT CASE WHEN NOT pg_is_in_recovery() THEN pg_current_wal_flush_lsn() END'" 2>/dev/null) || lg_now=""
-		lg_time=$(su postgres -c "psql -p $2 -Atq" 2>/dev/null <<-'SQL'
+		lg_now=$(su postgres -c "psql -d postgres -p $2 -Atqc 'SELECT CASE WHEN NOT pg_is_in_recovery() THEN pg_current_wal_flush_lsn() END'" 2>/dev/null) || lg_now=""
+		lg_time=$(su postgres -c "psql -d postgres -p $2 -Atq" 2>/dev/null <<-'SQL'
 			SELECT to_char(pg_last_xact_replay_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS.US') || '|' ||
 			       CASE WHEN pg_last_xact_replay_timestamp() < checkpoint_time + interval '2 seconds' THEN 'near' ELSE 'after' END
 			  FROM pg_control_checkpoint() WHERE pg_last_xact_replay_timestamp() IS NOT NULL
@@ -1956,7 +1956,7 @@ pg_promotable() {
 	[ -n "${2:-}" ] || return 0
 	if [ "$lg_asked" = no ]; then
 		# One that is starting or ending has only what its files say. Any other may hold more.
-		case $(su postgres -c "psql -p $2 -Atqc 'SELECT 1'" 2>&1) in
+		case $(su postgres -c "psql -d postgres -p $2 -Atqc 'SELECT 1'" 2>&1) in
 			*"starting up"* | *"not yet accepting connections"* | *"not accepting connections"* | *"shutting down"* | *"connection to server"*"No such file or directory"* ) return 0 ;;
 		esac
 		return 2
@@ -2142,7 +2142,7 @@ pg_keeps() {
 	pg_conninfo "$1" "$(pg_data_of "$1")"
 	pg_ctlcluster "$PG_VERSION" "$1" reload >/dev/null 2>&1 || pg_ctlcluster "$PG_VERSION" "$1" start >/dev/null 2>&1 || true
 	ke_port=$(pg_port_of "$1") ke_n=0
-	until [ "$(su postgres -c "psql -p $ke_port -Atqc 'SELECT status FROM pg_stat_wal_receiver'" 2>/dev/null)" = streaming ]; do
+	until [ "$(su postgres -c "psql -d postgres -p $ke_port -Atqc 'SELECT status FROM pg_stat_wal_receiver'" 2>/dev/null)" = streaming ]; do
 		ke_n=$((ke_n + 1)); [ "$ke_n" -lt "${PG_KEEP_TRIES:-45}" ] || return 1
 		sleep 2
 	done
@@ -2308,7 +2308,7 @@ pg_in_force() {
 	# What it may write of a statement's parameters. A host of an earlier release does not say.
 	if_log=$(sed -n 's/^log_parameter_max_length = //p' "$if_conf/10-xogta.conf" 2>/dev/null) || true; if_log=${if_log:-*}
 	while :; do
-		if_n=0; until if_is=$(su postgres -c "psql -p $(pg_port_of "$1") -Atqc \"SELECT (SELECT count(*) FROM pg_settings WHERE sourcefile LIKE '$if_conf/%') || ' ' || current_setting('log_parameter_max_length') || ' ' || current_setting('ssl')\"" 2>&1) && [ -n "$if_is" ]; do
+		if_n=0; until if_is=$(su postgres -c "psql -d postgres -p $(pg_port_of "$1") -Atqc \"SELECT (SELECT count(*) FROM pg_settings WHERE sourcefile LIKE '$if_conf/%') || ' ' || current_setting('log_parameter_max_length') || ' ' || current_setting('ssl')\"" 2>&1) && [ -n "$if_is" ]; do
 			# After a crash it replays its log first, however long that takes.
 			case $if_is in *"starting up"* | *"not yet accepting connections"* | *"not accepting connections"* )
 				if_s=$((if_s + 1)); [ $((if_s % 30)) -ne 0 ] || say "  $1 is starting up: it replays its log"
@@ -2335,7 +2335,7 @@ pg_in_force() {
 pg_comes_up() {
 	cu_said=$(pg_ctlcluster "$PG_VERSION" "$1" start 2>&1) || true
 	cu_n=0 cu_s=0
-	until cu_now=$(su postgres -c "psql -p $(pg_port_of "$1") -Atqc 'SELECT 1'" 2>&1) && [ "$cu_now" = 1 ]; do
+	until cu_now=$(su postgres -c "psql -d postgres -p $(pg_port_of "$1") -Atqc 'SELECT 1'" 2>&1) && [ "$cu_now" = 1 ]; do
 		# One that replays much log says that it is starting up, however long that takes.
 		case $cu_now in
 			*"starting up"* | *"not yet accepting connections"* | *"not accepting connections"* )
@@ -2428,7 +2428,7 @@ gate_where() {
 		ga_at=$(pg_position "$ga_data" "$ga_port") || { GATE_WHY="how far this standby goes could not be read"; return 1; }
 		ga_tl=${ga_at%% *} ga_did=${ga_at##* } ga_end=${ga_at#* }; ga_end=$(later "${ga_end% *}" "$ga_did"); return 0
 	fi
-	ga_at=$(su postgres -c "psql -p $ga_port -Atq -F ' ' -c 'SELECT coalesce(pg_last_wal_replay_lsn()::text, chr(45)), coalesce(pg_last_wal_receive_lsn()::text, chr(45))'" 2>/dev/null) || ga_at=""
+	ga_at=$(su postgres -c "psql -d postgres -p $ga_port -Atq -F ' ' -c 'SELECT coalesce(pg_last_wal_replay_lsn()::text, chr(45)), coalesce(pg_last_wal_receive_lsn()::text, chr(45))'" 2>/dev/null) || ga_at=""
 	# Postgres sets the second once it has read all the log it has, and asks for more.
 	case $ga_at in "" ) GATE_WHY="this standby does not answer"; return 1 ;; *-* ) GATE_WHY="this standby still reads its own log"; return 1 ;; esac
 	ga_end=$(later "${ga_at% *}" "${ga_at#* }")
@@ -2492,7 +2492,7 @@ gate_run() {
 	gate_close "$1"
 	# su writes to the log of logins each time, and this unit asks often.
 	su() { env -i PATH="$PATH" LANG="${LANG:-C}" setpriv --reuid="$1" --regid="$1" --init-groups sh -c "$3"; }
-	gate_own() { su postgres -c "psql -p $gr_port -Atq -F ' ' -c \"SELECT pg_is_in_recovery(), CASE current_setting('primary_conninfo') WHEN '' THEN 'cut-off' ELSE 'set' END, (SELECT status || ' ' || pid FROM pg_stat_wal_receiver)\"" 2>/dev/null; }
+	gate_own() { su postgres -c "psql -d postgres -p $gr_port -Atq -F ' ' -c \"SELECT pg_is_in_recovery(), CASE current_setting('primary_conninfo') WHEN '' THEN 'cut-off' ELSE 'set' END, (SELECT status || ' ' || pid FROM pg_stat_wal_receiver)\"" 2>/dev/null; }
 	gr_quiet=0 gr_shut=0
 	while :; do
 		gr_port=$(pg_port_of "$1") gr_is="" GATE_FILES=no
@@ -2575,7 +2575,7 @@ gate_on() {
 	[ -d /run/systemd/system ] || return 0
 	gn_port=$(pg_port_of "$1")
 	gn_up() {
-		gn_n=0; until [ "$(su postgres -c "psql -p $gn_port -Atqc 'SELECT status FROM pg_stat_wal_receiver'" 2>/dev/null)" = streaming ]; do
+		gn_n=0; until [ "$(su postgres -c "psql -d postgres -p $gn_port -Atqc 'SELECT status FROM pg_stat_wal_receiver'" 2>/dev/null)" = streaming ]; do
 			gn_n=$((gn_n + 1)); [ "$gn_n" -lt "$1" ] || return 1; sleep 1
 		done
 	}
@@ -2711,7 +2711,7 @@ pg_app_role() {
 	port=$1 db=$2 role=$3 pass=$4 owner=${5:-$3}
 	# The password goes in on stdin, never as an argument: a psql command line
 	# is visible in ps to every account on the box.
-	su postgres -c "psql -p $port -qtAc \"SELECT 1 FROM pg_roles WHERE rolname='$role'\"" | grep -q 1 ||
+	su postgres -c "psql -d postgres -p $port -qtAc \"SELECT 1 FROM pg_roles WHERE rolname='$role'\"" | grep -q 1 ||
 		printf "CREATE ROLE %s LOGIN;\n" "$role" |
 			pg_own "$port" "-q -v ON_ERROR_STOP=1" >/dev/null
 	# Set every run, like the replication role's. A role that survives a
@@ -2723,7 +2723,7 @@ pg_app_role() {
 	scram=$(pg_scram "$pass") || exit 1
 	printf "ALTER ROLE %s LOGIN PASSWORD '%s';\n" "$role" "$scram" |
 		pg_own "$port" "-q -v ON_ERROR_STOP=1" >/dev/null
-	su postgres -c "psql -p $port -qtAc \"SELECT 1 FROM pg_database WHERE datname='$db'\"" | grep -q 1 ||
+	su postgres -c "psql -d postgres -p $port -qtAc \"SELECT 1 FROM pg_database WHERE datname='$db'\"" | grep -q 1 ||
 		su postgres -c "PGOPTIONS='-c synchronous_commit=local' createdb -p $port -O $owner $db"
 	[ "$owner" = postgres ] || pg_own "$port" "-d $db -qc \"GRANT ALL ON SCHEMA public TO $role\"" >/dev/null
 	# pg_stat_replication shows its columns as NULL to an unprivileged caller,
@@ -2930,7 +2930,7 @@ SQL
 pg_wait_attached() {
 	port=$1 tries=${2:-180}
 	while [ "$tries" -gt 0 ]; do
-		state=$(su postgres -c "psql -p $port -qtAc \"SELECT state FROM pg_stat_replication WHERE application_name='standby1'\"" 2>/dev/null || true)
+		state=$(su postgres -c "psql -d postgres -p $port -qtAc \"SELECT state FROM pg_stat_replication WHERE application_name='standby1'\"" 2>/dev/null || true)
 		[ "$state" = streaming ] && return 0
 		[ $((tries % 15)) -ne 5 ] || say "  still waiting for the standby to attach to port $port"
 		tries=$((tries - 1))
@@ -2948,7 +2948,7 @@ pg_enable_sync() {
 	cluster=$1 port=$2
 	conf="/etc/postgresql/$PG_VERSION/$cluster/conf.d/30-xogta-sync.conf"
 	printf "synchronous_standby_names = 'standby1'\n" | put_file "$conf" 0644
-	su postgres -c "psql -p $port -qtAc 'SELECT pg_reload_conf()'" >/dev/null
+	su postgres -c "psql -d postgres -p $port -qtAc 'SELECT pg_reload_conf()'" >/dev/null
 }
 
 # pg_wait_sync <primary port>: the pair is not up until the primary says the
@@ -2956,7 +2956,7 @@ pg_enable_sync() {
 pg_wait_sync() {
 	port=$1 tries=${2:-120}
 	while [ "$tries" -gt 0 ]; do
-		state=$(su postgres -c "psql -p $port -qtAc \"SELECT sync_state FROM pg_stat_replication WHERE application_name='standby1'\"" 2>/dev/null || true)
+		state=$(su postgres -c "psql -d postgres -p $port -qtAc \"SELECT sync_state FROM pg_stat_replication WHERE application_name='standby1'\"" 2>/dev/null || true)
 		[ "$state" = sync ] && return 0
 		[ $((tries % 30)) -ne 10 ] || say "  still waiting for the standby to be synchronous (it is ${state:-not attached})"
 		tries=$((tries - 1))
