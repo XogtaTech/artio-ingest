@@ -60,6 +60,7 @@ used() { here 5432 'INSERT INTO subject SELECT generate_series(301, 320)'; here 
 m_older_image_standby_stopped() { newer; stop keyring_standby; older; }
 # Its standby is connected to it, as it is on a host some seconds after the boot.
 m_older_image() { newer; older; n=0; until [ "$(q 5432 'SELECT count(*) FROM pg_stat_replication')" = 1 ] || [ $n -gt 40 ]; do n=$((n + 1)); sleep 0.5; done; }
+m_older_image_unconnected() { newer; off_line; older; }
 m_older_image_cut_off() { newer; stop keyring_standby; older; : >/tmp/no-promote; PROMOTE_TRIES=2 estate promote keyring; rm /tmp/no-promote; start keyring; sleep 7; }
 m_older_image_standby_paused() { m_older_image; q 5433 'SELECT pg_wal_replay_pause()' >/dev/null; sleep 1; }
 m_older_image_standby_target() { m_older_image; echo "recovery_target_action = 'promote'" >>$P/keyring_standby/postgresql.auto.conf; }
@@ -118,13 +119,14 @@ run_once() { # run_once <state> <what> <V> <rows> <command> <does>
 		if [ $rc = 0 ]; then bad "$name: it went through; $(now)"; return; fi
 		if [ "$(seen)" != "$was" ]; then bad "$name: refused, and what ran was '$was' and is '$(seen)'"; return; fi
 		# While the services use the older side, stopping them comes first.
-		case $1 in older_image | older_image_[sc]* | older_image_used | old_primary_back* | both_used )
+		case $1 in older_image | older_image_[scu]* | older_image_used | old_primary_back* | both_used )
 			stops=$(grep -a '^error:' /tmp/out | sed -n 's/.*First, on kr as root: \(systemctl stop [a-z -]*\)\. They use kr\/keyring, which is older than kr-sb.*/\1/p')
 			[ -n "$stops" ] && $stops || { bad "$name: it does not say to stop the services first"; return; } ;;
 		esac
-		case $1 in older_image | older_image_standby_target )
+		case $1 in older_image | older_image_unconnected | older_image_standby_target )
 			cp /tmp/out /tmp/first; at_once "$(grep -a '^error:' /tmp/out | tail -n 1)" || { bad "$name: it does not say how to cut the standby off, or that does not work"; return; }
 			cp /tmp/first /tmp/out ;;
+		older_image_cut_off ) ! grep -a '^error:' /tmp/out | grep -q "Do that at once" || { bad "$name: it asks to cut off what is cut off"; return; } ;;
 		esac
 		if [ "$6" = hand ]; then
 			told=$(grep -a '^error:' /tmp/out | tail -n 1)

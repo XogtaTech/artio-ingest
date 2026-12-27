@@ -1730,6 +1730,7 @@ pg_dir_facts() {
 			# One that cannot be asked has not said "no".
 			df_f=$(su postgres -c "psql -d postgres -p $2 -Atqc \"SELECT CASE WHEN pg_is_wal_replay_paused() THEN 'paused' WHEN (SELECT status FROM pg_stat_wal_receiver) = 'streaming' THEN 'streaming' ELSE 'no' END\"" 2>&1) && df_f=$(printf '%s\n' "$df_f" | tail -n 1) || df_f="failed: $(printf '%s\n' "$df_f" | grep -v '^$' | tail -n 1 | cut -c1-200)"
 			case $df_f in paused | streaming | no ) echo "follows=$df_f" ;; * ) printf 'follows=unknown\nfollowswhy=%s\n' "$df_f" ;; esac
+			echo "address=$(df_ask "SELECT CASE current_setting('primary_conninfo') WHEN '' THEN 'none' ELSE 'set' END" "$2")"
 		fi
 	else
 		echo kind=primary

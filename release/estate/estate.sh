@@ -3560,12 +3560,13 @@ why_not() {
 	else of "$1" startwhy; fi
 }
 # off_first <A|B>: the command that cuts a standby off from an older primary, for psql, or nothing. As soon as it runs, within seconds, that one writes
-# over the log of a standby which is connected to it, and a person needs longer than that for whatever else is to be done.
+# over the log of a standby which is connected to it, and a person needs longer than that for whatever else is to be done. One that is not
+# connected tries again every few seconds as long as it has the address.
 off_first() {
-	[ "$(of "$(other "$1")" kind)/$(of "$1" up)" = primary/yes ] && [ "$(more "$1")" != 0 ] && [ "$(of "$1" follows)" != no ] || return 0
+	[ "$(of "$(other "$1")" kind)/$(of "$1" up)" = primary/yes ] && [ "$(more "$1")" != 0 ] && [ "$(of "$1" address)" != none ] || return 0
 	echo " -c \\\"ALTER SYSTEM SET primary_conninfo = ''\\\" -c 'SELECT pg_reload_conf()'"
 }
-off_why() { echo "at once: it cuts it off from $(at "$(other "$1")"), which writes over the log that it needs"; }
+off_why() { echo "at once: it cuts it off from $(at "$(other "$1")"), which can write over the log that it needs"; }
 on_psql() { echo "On $(of "$1" NAME), run: su postgres -c \"psql -v ON_ERROR_STOP=1 -d postgres -p $(of "$1" PORT)$2\""; }
 make_able() {
 	ma_off=$(off_first "$1")
