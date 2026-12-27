@@ -2000,7 +2000,7 @@ pg_startable() {
 # it, however far each went. sw_why says why not.
 pg_same_wal() {
 	sw_size=$(su postgres -c "/usr/lib/postgresql/$PG_VERSION/bin/pg_controldata '$1'" | sed -n 's/^Bytes per WAL segment: *//p')
-	sw_last=$((0x$(lsn "$3") - 1)) # the last byte of it
+	sw_last=$((0x$(lsn "$3") - 1)) sw_bytes=0 # the last byte of it, and how much was fetched
 	sw_name() { printf '%08X%08X%08X' "$1" "$(($2 / (4294967296 / sw_size)))" "$(($2 % (4294967296 / sw_size)))"; }
 	sw_file=$(sw_name "$2" $((sw_last / sw_size)))
 	sw_dir=$(mktemp -d) || { sw_why="its WAL could not be compared: no directory could be made in ${TMPDIR:-/tmp}"; return 1; }
@@ -2026,6 +2026,7 @@ pg_same_wal() {
 		say "  waiting for $4:$5 to send WAL to compare ($(tail -n 1 "$sw_err" | cut -c1-90))"
 		sleep 5
 	done
+	sw_bytes=$((sw_last + 1 - (sw_n - sw_back + 1) * sw_size))
 	sw_got=$sw_dir/$sw_file
 	[ -e "$sw_got" ] || sw_got=$sw_got.partial
 	sw_ok=0 sw_rc=0
@@ -2471,7 +2472,10 @@ gate_check() {
 		GATE_WHY="the primary is behind this standby, as after an older image (timeline and position $ga_ptl $ga_lsn there, $ga_tl $ga_end here). Run estate.sh verify, which says how to go on"; return 1
 	fi
 	if [ "$ga_ptl" = "$ga_tl" ]; then
-		ga_diff=$(SW_RUN='sh -c' PG_BASEBACKUP_TRIES=1; pg_same_wal "$ga_data" "$ga_tl" "$ga_end" "$GATE_HOST" "$GATE_PORT" "$ga_conf.pass" >/dev/null || echo "$sw_why")
+		[ "${gr_shut:-1}" != 0 ] || echo "$1: the primary answered; its log up to $ga_end is compared"
+		ga_diff=$(SW_RUN='sh -c' PG_BASEBACKUP_TRIES=1; pg_same_wal "$ga_data" "$ga_tl" "$ga_end" "$GATE_HOST" "$GATE_PORT" "$ga_conf.pass" >/dev/null || sw_no=yes; echo "$sw_bytes ${sw_no:+$sw_why}")
+		[ "${gr_shut:-1}" != 0 ] || echo "$1: compared, ${ga_diff%% *} bytes were fetched"
+		ga_diff=${ga_diff#* }
 		case $ga_diff in
 			"" ) ;;
 			*"No space left"* | *"no directory could be made"* ) GATE_WHY="${TMPDIR:-/tmp} on this host is full, so the primary's log could not be compared; make room there"; return 1 ;;
@@ -2512,7 +2516,7 @@ gate_run() {
 			"t cut-off"* ) gate_close "$1"; gate_says "$1" "closed: this standby is cut off from its primary on purpose"; sleep 2 ;;
 			"t set"* )
 				if [ -n "$gr_around" ]; then gate_close "$1"; gate_says "$1" "$gr_around"; sleep 5
-				elif gate_check "$1"; then
+				elif { [ "$gr_shut" != 0 ] || echo "$1: not connected; the primary is asked"; } && gate_check "$1"; then
 					gate_says "$1" "open: the primary has all that this standby has"; gr_shut=0
 					gate_open "$1"
 					# Postgres tries every five seconds. A reload has it try now.

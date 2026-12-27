@@ -51,6 +51,10 @@ for _ in $(seq 1 400); do f=$(stat -c '%a %U' $RUN/keyring_standby/pass 2>/dev/n
 
 sleep 2; since=$(date '+%Y-%m-%d %H:%M:%S'); sleep 10
 n=$(journalctl -t su --since "$since" 2>/dev/null | grep -c "session opened"); [ "$n" = 0 ] && ok "while it is connected the unit writes nothing to the log of logins" || { journalctl -t su --since "$since" >/tmp/out; bad "$n logins in ten seconds"; }
+# How long it was closed, and for what, is in its journal: when it asks, when it compares, and how much it fetched.
+sleep 2; since=$(date '+%Y-%m-%d %H:%M:%S'); q 5432 'SELECT pg_terminate_backend(pid) FROM pg_stat_replication' >/dev/null; sleep 0.3; within 20 synced; sleep 1
+said=$(journalctl -u $UNIT --since "$since" -o cat --no-pager | sed 's/[0-9A-F]*\/[0-9A-F]*/X/; s/ [1-9][0-9]* bytes/ N bytes/; s/^keyring_standby: //' | paste -sd'|' -)
+case $said in "not connected; the primary is asked|the primary answered; its log up to X is compared|compared, N bytes were fetched|open: the primary has all that this standby has|open: it is connected"* ) ok "its journal has when it began to look, what it fetched, and when it opened" ;; * ) bad "the journal: $said" ;; esac
 
 echo "-- much log since the last checkpoint"
 fresh; within 20 synced; for p in 5432 5433; do q $p "ALTER SYSTEM SET max_wal_size = '64GB'"; q $p "ALTER SYSTEM SET checkpoint_timeout = '1d'"; q $p 'SELECT pg_reload_conf()' >/dev/null; done; q 5432 CHECKPOINT

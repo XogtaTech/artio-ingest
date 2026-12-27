@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Changed
+- Estate installer: the gate of a standby writes to its journal when it begins to look at the primary, when it compares the two logs, and how many bytes it
+  fetched for that. `journalctl -u 'xogta-standby-gate@*'` then shows what a standby waited for.
+
 ### Fixed
 - Estate installer: `verify` no longer takes what a host prints at a login for the release of a role there.
 - Estate installer, from a Mac: an install of a vault with its keys in a KMS no longer prints "Directory loop detected". The copies were
