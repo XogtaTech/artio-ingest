@@ -616,6 +616,22 @@ may take hours for a dump. For an install that cannot wait, as with a security u
 for a `pg_dump` that somebody else runs: then it can stop with the keyring's message that the tables are held. The vault goes on as it
 was, and the same install goes through after that dump.
 
+Who waits for whom, and for how long at most:
+
+| waits | for | at most, and then |
+|---|---|---|
+| an install, at its start | the day on either host | not at all: it says so and changes nothing |
+| an install, before it changes the tables | the dump, and the primary's part of the clean-up, on whichever host | 2 hours; it stops, and is run again |
+| the same, at the change itself | whoever holds a table: somebody else's `pg_dump` too | 1½ minutes; it stops, and is run again. After an answer of the standby's part of the clean-up it tries three times |
+| the same | a clean-up that began just before it | until that has ended |
+| the day | an install, or a `key-custody` command, on its own host | 2 hours; no dump that day, and `verify` fails |
+| the primary's part of the clean-up | the standby's part to be there; and a transaction from before it | 5 minutes, and 10; it says what is left, and the dump is made |
+| the standby's part of the clean-up | the day on the primary's host | 2 hours; it ends |
+| the dump | the standby, to have its number; and a target | 1 minute, and 4 hours. It holds nothing in the database while it is sent |
+
+After a failover the vault's host has the standby. When both days begin during an install there, that waits for the clean-up on the other host,
+which waits five minutes for the part of the vault's host, and goes on without it.
+
 **A day without a dump** moves the dates, as the older ones stay longer. `verify` says how old the newest and the
 oldest are. **No date is written down while there may be dumps where nobody answers:** a target that is away, a disk that is not mounted or was
 replaced, a target that you took out of the inventory. The run names it, with its id. When you have deleted all dumps
