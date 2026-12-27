@@ -17,7 +17,7 @@ HERE=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 parts=$(grep -v '^#' "$HERE/vault-data-parts.txt"); 
 # A section is a line that begins with a clean /tmp, or says that it goes on from the one before, and then stands behind that in the same part.
 titles() { sed -n -e 's/^clean_tmp; echo "-- \(.*\)"$/\1/p' -e 's/^echo "-- \(.*\)" # goes on from the one before$/\1/p' "$HERE/vault-data-box.sh"; }
-[ "$(titles | wc -l)" = "$(grep -c '^[^#]*echo "-- ' "$HERE/vault-data-box.sh")" ] || { echo "a section of vault-data-box.sh begins neither with a clean /tmp nor with what it goes on from"; exit 1; }
+[ "$(titles | wc -l)" -eq "$(grep -c '^[^#]*echo "-- ' "$HERE/vault-data-box.sh")" ] || { echo "a section of vault-data-box.sh begins neither with a clean /tmp nor with what it goes on from"; exit 1; }
 all=$(titles | sort)
 [ "$(printf '%s\n' "$parts" | sed 's/^[a-z-]* | //' | sort)" = "$all" ] || { echo "vault-data-parts.txt has not each section of vault-data-box.sh once"; exit 1; }
 if [ "${GITHUB_ACTIONS:-}" = true ]; then
