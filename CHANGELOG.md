@@ -8,7 +8,10 @@
   checkpoint before it restarts anything, and stops when it cannot. If that server restarts meanwhile, nothing is promoted by what was read
   before, and a database that lacks rows after it is not used. The other side is taken for the vault then only when its log shows that it
   has them, and `verify` prints how to save what is left. docs/ESTATE.md, "Failing a vault over".
-- Estate installer: `verify` and `status` read the end of a vault's log on both sides, and say so. `verify --whole-log` reads all of it since the last checkpoint.
+- Estate installer: `verify` and `status` read the end of a vault's log on both sides, and say so. `verify --whole-log` reads all of it since the last checkpoint.- Estate installer: Google's credential file for a workload identity federation, which holds no key and names the file with the token, belongs to
+  root now, for the vault to read, like the KMS's address and its CA. A service account's file, which holds its key, stays the vault's.
+  docs/ESTATE.md, "Files that a service's account cannot change".
+
 ## v1.11.4 — 2026-12-27
 
 ### Fixed
