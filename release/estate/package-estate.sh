@@ -94,14 +94,17 @@ for sibling in artio-keyring artio-custody artio-etl mainframego; do
 	fi
 done
 
-# The units send these two a SIGHUP to follow a failover, and only from these
-# releases on do they take it as that: an earlier one would end.
-for need in artio-keyring/keyvault/cmd/artio-keyringd/follow.go artio-custody/vaultsvc/cmd/vaultsvc/follow.go; do
-	if [ ! -f "$estate/$need" ]; then
-		echo "OLD_SIBLING: ${need%%/*} is earlier than v1.7.0, which this installer needs." >&2
-		exit 1
-	fi
-done
+# The keyring's day runs "artio-keyringd clean", which is there from this release on.
+if [ ! -d "$estate/artio-keyring/keyvault/remains" ]; then
+	echo "OLD_SIBLING: artio-keyring is earlier than v1.8.0, which this installer needs." >&2
+	exit 1
+fi
+# The units send vaultsvc a SIGHUP to follow a failover, and only from this
+# release on does it take it as that: an earlier one would end.
+if [ ! -f "$estate/artio-custody/vaultsvc/cmd/vaultsvc/follow.go" ]; then
+	echo "OLD_SIBLING: artio-custody is earlier than v1.7.0, which this installer needs." >&2
+	exit 1
+fi
 
 # The vault roles keep keys in key sets, and give the two repositories' programs commands
 # that only these releases on have.

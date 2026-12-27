@@ -400,10 +400,10 @@ $kt_not"
 kms_side() { case $(readlink -f "$1") in "$(readlink -f "$KEYS/active/current")"/* ) echo current ;; "$(readlink -f "$KEYS/active/previous")"/* ) echo previous ;; esac; }
 # kms_own <file>: a file of a key set becomes root's, for the service to read. What is compared is the copy, which takes its place. It is
 # made in a new directory of root's, where nobody else can have prepared anything, on the same disk.
-KMS_COPIES=/etc/xogta/.key-set-copy
+KMS_COPIES=/etc/xogta/.key-set-copy # and the vault, as the two can be at work at once
 kms_own() {
 	[ "$(stat -c %U "$1")" != "$ACCOUNT" ] || {
-		ko_d=$(mktemp -d "$KMS_COPIES.XXXXXX") && cp "$1" "$ko_d/copy" && chown "root:$ACCOUNT" "$ko_d/copy" || return 1
+		ko_d=$(mktemp -d "$KMS_COPIES-$VAULT.XXXXXX") && cp "$1" "$ko_d/copy" && chown "root:$ACCOUNT" "$ko_d/copy" || return 1
 		case $1 in
 		*/identity/name ) ;;
 		*/identity/* ) grep -qxsF "$(sha256sum <"$ko_d/copy" | cut -d' ' -f1)" $KMS_KNOWN || { rm -rf "$ko_d"; kms_unknown "$1"; } ;;
@@ -415,7 +415,7 @@ kms_own() {
 set_rights() {
 	[ -d "$KEYS" ] && [ "$(owner_on "$KEYS")" = 0 ] || return 0
 	kms_known
-	rm -rf "$KMS_COPIES".* # of one that was cut
+	rm -rf "$KMS_COPIES-$VAULT".* # of one that was cut
 	find "$KEYS" -type d -exec chown "root:$ACCOUNT" {} + -exec chmod 0750 {} + || return 1
 	# Each kms.env first, as it says which of the other files are no login.
 	find "$KEYS" -type f -name kms.env -path '*/identity/*' | while IFS= read -r sr_e; do kms_own "$sr_e" || exit 1; done || return 1
