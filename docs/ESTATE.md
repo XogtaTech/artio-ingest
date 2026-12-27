@@ -610,7 +610,9 @@ remove `/etc/xogta/keyring-day/login` on both hosts and install.
 only once that day has come; the run says so, and nobody else waits for it.
 
 **An install does not begin while the day is at work** on one of the vault's hosts, and says so; run it again when the day has ended. When a dump
-begins later, on whichever host, the install waits for it before it changes the vault's tables, two hours at most. It does not wait
+or a clean-up begins later, on whichever host, the install waits for it before it changes the vault's tables, two hours at most. A target
+may take hours for a dump. For an install that cannot wait, as with a security update, stop the day on that host:
+`systemctl stop xogta-keyring-day`. There is no dump of that day then, and the targets keep the ones they have. It does not wait
 for a `pg_dump` that somebody else runs: then it can stop with the keyring's message that the tables are held. The vault goes on as it
 was, and the same install goes through after that dump.
 

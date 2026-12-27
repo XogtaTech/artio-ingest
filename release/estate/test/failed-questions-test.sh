@@ -119,10 +119,11 @@ fail() { echo "error: $*" >&2; exit 1; }; warn() { echo "warning: $*" >&2; }; sa
 # as_a_role <command>...: how it ends in e_rc, when a command that fails ends it as in a role. Never as a condition: there the
 # shell goes on after a failure.
 as_a_role() { set +e; (set -e; "$@") >"$T/out" 2>&1; e_rc=$?; set -e; }
-piece() { sed -n "/^$2() {/,/^}/p" "$HERE/../roles/$1/setup.sh"; }
+. "$HERE/cut.sh"
+piece() { cut_out "$HERE/../roles/$1/setup.sh" "^$2() {"; }
 
 # Custody. Vault's answers; a word in "down" is what it does not answer.
-eval "$(piece custody vault_says; sed -n '/^is_word() {/p' "$HERE/../lib.sh")"
+eval "$(piece custody vault_says; grep '^is_word() {' "$HERE/../lib.sh" || echo "echo 'FAIL is_word is gone' >&2; exit 97")"
 vault() {
 	echo "$*" >>"$T/asked"
 	case "$*" in *"$(cat "$T/down")"* ) echo "Error: connection refused" >&2; return 2 ;; esac
@@ -147,7 +148,7 @@ tokens nothing; [ $e_rc = 0 ] && [ "$(grep '^token revoke' "$T/asked")" = "token
 tokens "list "; if [ $e_rc = 0 ]; then bad "custody goes on without the list of tokens"; else [ -z "$(grep '^token revoke' "$T/asked")" ] && ok "  and without the list the install ends" || bad "the list of tokens"; fi
 
 # Orchestra. The cluster's answers.
-eval "$(piece orchestra db_password)"; eval "$(piece orchestra db_password_in)"; eval "$(sed -n '/^pg_scram() {/,/^}/p' "$HERE/../lib.sh")"
+eval "$(piece orchestra db_password)"; eval "$(piece orchestra db_password_in)"; eval "$(cut_out "$HERE/../lib.sh" '^pg_scram() {')"
 rand_hex() { echo made-anew; }; kc_secret() { echo "secret $*" >>"$T/asked"; }
 kc() {
 	case $1 in get ) [ "$cluster" != down ] || { echo "The connection to the server was refused" >&2; return 1; }; printf '%s' "$secret" ;; rollout ) echo "again $*" >>"$T/asked" ;;
@@ -166,7 +167,7 @@ E=$HERE/../estate.sh L=$HERE/../lib.sh
 # By a file: Linux takes no more than 128 KB in one argument, and lib.sh alone is more.
 { echo 'fail() { echo "error: $*" >&2; exit 1; }'; cat "$L"; } >"$T/with-lib"
 in_lib() { printf '. "%s"\n%s\n' "$T/with-lib" "$1" >"$T/piece"; sh "$T/piece"; }
-of_estate() { sed -n "/^$1() {/,/^}/p" "$E"; }
+of_estate() { cut_out "$E" "^$1() {"; }
 good='postgres://keyvault_app:pw@db.example:5432/keyring'
 # verify's question about a login.
 { printf '#!/bin/sh\nprintf "%%s\\n" "$*" >>%s/asked\n' "$T"; } >"$T/psql"; chmod +x "$T/psql"
@@ -189,7 +190,7 @@ as_a_role in_lib "pg_history $T/data"; [ "$(cat "$T/out")" = "1 0/5000000" ] && 
 # Vault: ids, and the versions of a key.
 vault() { printf 'an-id\nanother line\n'; }
 as_a_role an_id; if [ $e_rc = 0 ]; then bad "custody takes an id of two lines"; else grep -q "is no id" "$T/out" && ok "custody: an id is one line" || bad "an id of two lines"; fi
-eval "$(sed -n '/^kv_versions() {/,/^}/p' "$HERE/../roles/custody/key-custody.sh")"
+eval "$(cut_out "$HERE/../roles/custody/key-custody.sh" '^kv_versions() {')"
 kv() { printf '{"data":{"versions":{"1":{"destroyed":false,"deletion_time":""},"%s":{"destroyed":false,"deletion_time":""}}}}' "$version"; }
 version=2; [ "$(kv_versions dek live | paste -sd, -)" = 1,2 ] && ok "  and the versions of a key" || bad "kv_versions"
 version="2/w x"; as_a_role kv_versions dek live; [ $e_rc != 0 ] && ok "  are numbers" || bad "a version that is no number"

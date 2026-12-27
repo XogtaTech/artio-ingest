@@ -9,6 +9,7 @@
 # records what each was asked to do; nothing else is contacted.
 set -eu
 HERE=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
+. "$HERE/cut.sh"
 T=$(mktemp -d); trap 'rm -r "${T:?}"' EXIT
 mkdir -p "$T/bin" "$T/state"
 for k in one two; do
@@ -320,10 +321,10 @@ if grep -q takeback "$T/log"; then good "an interrupted move gives the logins ba
 six="VAULT_CACERT RANGER_KMS_CACERT AWS_CA_BUNDLE AZURE_KMS_CACERT GOOGLE_KMS_CACERT KRB5_CONFIG"
 mkdir -p "$T/six/k/keyring"; { for n in $six; do echo "$n=@$n.file"; done; echo 'VAULT_SECRET_ID_FILE=@secret-id'; echo 'GOOGLE_APPLICATION_CREDENTIALS=@account.json'; echo 'VAULT_ADDR=https://x'; } >"$T/six/k/keyring/kms.env"
 for n in $six; do echo "ca of $n" >"$T/six/k/keyring/$n.file"; done; echo s >"$T/six/k/keyring/secret-id"; echo j >"$T/six/k/keyring/account.json"
-said=$( (as_owner_of() { shift 3; "$@"; }; eval "$(sed -n '/^kms_plain() {/,/^}/p' "$HERE/../lib.sh")"; kms_plain "$T/six/k/keyring") | sort | xargs)
+said=$( (as_owner_of() { shift 3; "$@"; }; eval "$(cut_out "$HERE/../lib.sh" '^kms_plain() {')"; kms_plain "$T/six/k/keyring") | sort | xargs)
 if [ "$said" = "$( (echo kms.env; echo name; for n in $six; do echo "$n.file"; done) | sort | xargs)" ]; then good "a host compares the CA and the Kerberos configuration of each provider, and no login"; else bad "what a host compares of a login: $said"; fi
 # shellcheck disable=SC2034 # read by kms_digests
-said=$(KMS_DIR=$T/six; eval "$(sed -n '/^kms_digests() {/,/^}/p' "$HERE/../estate.sh")"; kms_digests)
+said=$(KMS_DIR=$T/six; eval "$(cut_out "$HERE/../estate.sh" '^kms_digests() {')"; kms_digests)
 want=$(cd "$T/six/k/keyring" && for f in kms.env $six; do [ "$f" = kms.env ] || f=$f.file; openssl dgst -sha256 -r <"$f" | cut -d' ' -f1; done | sort -u)
 if [ "$said" = "$want" ]; then good "and push brings the digests of the same"; else bad "push brings other digests than those: $(echo "$said" | wc -l)"; fi
 # The keyring's day at work, on either host: an install changes nothing on any.

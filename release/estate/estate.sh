@@ -951,7 +951,7 @@ vaults_in_place() {
 		if [ "$v" = keyring ]; then
 			for vp_s in A B; do
 				vp_day=$(ask_side $vp_s ACT=day) || continue # what does not answer is said of its database
-				! printf '%s\n' "$vp_day" | grep -qx at-work || fail "$v: its day, the clean-up and the dump, is at work on $(of $vp_s NAME). Nothing has been installed. Run this again when it has ended; estate.sh verify says so"
+				! printf '%s\n' "$vp_day" | grep -qx at-work || fail "$v: its day, the clean-up and the dump, is at work on $(of $vp_s NAME). Nothing has been installed. Run this again when it has ended; estate.sh verify says so. If this cannot wait, stop it there: systemctl stop xogta-keyring-day. There is no dump of that day then, and the targets keep the ones they have"
 			done
 		fi
 		case $CAN in

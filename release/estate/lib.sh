@@ -3733,7 +3733,7 @@ kd_clean_as() {
 		# certificate that the estate gave it.
 		ks_i=$(su postgres -c "psql -p $ks_p -XAtqc 'SHOW primary_conninfo'") || return 1
 		ks_h=$(printf '%s\n' "$ks_i" | sed -n 's/.*host=\([^ ]*\).*/\1/p') ks_r=$(printf '%s\n' "$ks_i" | sed -n 's/.*port=\([^ ]*\).*/\1/p') ks_t="/var/lib/postgresql/$PG_VERSION/$1"
-		echo "host=$ks_h port=$ks_r dbname=keyring user=keyring_clean sslmode=verify-full sslrootcert=$ks_t/root.crt sslcert=$ks_t/server.crt sslkey=$ks_t/server.key" | put_file "$KD_RUN/$1.dsn" 0400 postgres:postgres
+		echo "host=$ks_h port=$ks_r dbname=keyring user=keyring_clean application_name=$KD_NAME sslmode=verify-full sslrootcert=$ks_t/root.crt sslcert=$ks_t/server.crt sslkey=$ks_t/server.key" | put_file "$KD_RUN/$1.dsn" 0400 postgres:postgres
 		ks_dsn="-primary-dsn-file $KD_RUN/$1.dsn"
 		# The first time the primary's part makes this login, and the two do not begin at the same
 		# second. The right to answer it gives before it asks for one.
@@ -3742,12 +3742,12 @@ kd_clean_as() {
 			sleep 5
 		done
 	fi
-	su postgres -c "cd / && exec $(kd_program) clean -data-dir $ks_d -local 'host=/var/run/postgresql port=$ks_p dbname=keyring' -owner-dsn-file $(kd_owner_dsn "$ks_p") -settings $KD_RUN/$1.conf $ks_dsn ${KD_CLEAN_ARGS:-}" >"$KDS/clean.$1" 2>&1 </dev/null
+	su postgres -c "cd / && exec $(kd_program) clean -data-dir $ks_d -local 'host=/var/run/postgresql port=$ks_p dbname=keyring application_name=$KD_NAME' -owner-dsn-file $(kd_owner_dsn "$ks_p") -settings $KD_RUN/$1.conf $ks_dsn ${KD_CLEAN_ARGS:-}" >"$KDS/clean.$1" 2>&1 </dev/null
 }
 # kd_owner_dsn <port>: the file by which the clean-up logs in as the tables' owner, on this host.
 kd_owner_dsn() {
 	mkdir -p "$KD_RUN"
-	echo "host=/var/run/postgresql port=$1 dbname=keyring user=$KD_OWNER" | put_file "$KD_RUN/owner-$1.dsn" 0400 postgres:postgres
+	echo "host=/var/run/postgresql port=$1 dbname=keyring user=$KD_OWNER application_name=$KD_NAME" | put_file "$KD_RUN/owner-$1.dsn" 0400 postgres:postgres
 	echo "$KD_RUN/owner-$1.dsn"
 }
 # kd_standby: the address that the replication comes from; nothing when there is not one standby, which the
@@ -4085,28 +4085,31 @@ kd_files() {
 	systemctl daemon-reload; systemctl enable --now xogta-keyring-day.timer >/dev/null 2>&1 || fail "the timer of the keyring's day could not be switched on"
 	say "the keyring's day begins at $(cat "$KD/time") UTC. Its login for the targets: $KD/login.pub"
 }
-# kd_migrated <DSN file> <command>...: the command changes the vault's tables, which no dump may hold meanwhile. Whichever
-# host makes one, after a failover the other, its sessions have a name in the database. So it is waited for there, and again
-# when one began just then. A dump of somebody else is not waited for: the command says what holds the tables.
-KD_NAME=artio-keyring-day
+# kd_migrated <DSN file> <command>...: the command changes the vault's tables, which the keyring's day may not hold meanwhile,
+# with its dump or its clean-up. Whichever host is at it, after a failover the other, its sessions have a name in the database.
+# So it is waited for there, and again when it began just then. Somebody else is not waited for: the command says what holds
+# the tables.
+KD_NAME=artio-keyring-day KD_STOP="It can be stopped for an install that cannot wait: systemctl stop xogta-keyring-day on that host. There is no dump of that day then, and the targets keep the ones they have"
 kd_dumping() { # since when, in kg_since
 	kg_since=$(vault_db "$1" "SELECT to_char(min(backend_start) AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI') FROM pg_stat_activity WHERE datname = current_database() AND application_name = '$KD_NAME'" 2>/dev/null) || return 1
 	case $kg_since in "" | *[!0-9:\ -]* ) return 1 ;; esac
 }
 kd_migrated() {
 	kg_dsn=$1 kg_n=0; shift
+	kg_goes_on() { [ "$kg_n" -lt "${KD_DUMP_WAIT:-720}" ] || fail "the keyring's day is at work in the vault's database since $kg_since UTC. The tables were not changed by this install, or not all, and the vault goes on. Run this again when it has ended. $KD_STOP"; }
 	while :; do
 		while kd_dumping "$kg_dsn"; do
-			[ $((kg_n % 6)) != 0 ] || say "  waiting for the keyring's dump, which is being made since $kg_since UTC. The tables are changed when it is through; this waits $((${KD_DUMP_WAIT:-720} * ${KD_DUMP_PAUSE:-10} / 60)) minutes at most"
-			kg_n=$((kg_n + 1)); [ "$kg_n" -lt "${KD_DUMP_WAIT:-720}" ] || fail "the keyring's dump is being made since $kg_since UTC, and is not through. The tables were not changed, and the vault goes on as it was. Run this again when it has ended (on the host of the vault's primary: systemctl status xogta-keyring-day)"
+			[ $((kg_n % 6)) != 0 ] || say "  waiting for the keyring's day, which is at work in the database since $kg_since UTC. The tables are changed when it is through; this waits $((${KD_DUMP_WAIT:-720} * ${KD_DUMP_PAUSE:-10} / 60)) minutes at most"
+			kg_n=$((kg_n + 1)); kg_goes_on
 			sleep "${KD_DUMP_PAUSE:-10}"
 		done
 		"$@" && return 0
 		kd_dumping "$kg_dsn" || return 1
+		kg_n=$((kg_n + 9)); kg_goes_on # -migrate waits a minute and a half for the tables before it gives up
 	done
 }
 # kd_busy: an install does not begin while a run is at work.
 kd_busy() {
 	! systemctl is-active --quiet xogta-keyring-day.service 2>/dev/null && [ "$(systemctl show xogta-keyring-day.service -p ActiveState --value 2>/dev/null)/$(systemctl show xogta-keyring-day.service -p SubState --value 2>/dev/null)" != activating/start ] ||
-		fail "the keyring's day is at work on this host (systemctl status xogta-keyring-day). Nothing was changed. Run this again when it has ended"
+		fail "the keyring's day is at work on this host (systemctl status xogta-keyring-day). Nothing was changed. Run this again when it has ended. $KD_STOP"
 }

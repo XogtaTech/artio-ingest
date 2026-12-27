@@ -13,6 +13,7 @@
 # does, and removes it: for a throwaway machine.
 set -eu
 HERE=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
+. "$HERE/cut.sh"
 ROLE=$HERE/../roles/target
 if [ "${1:-}" != store ]; then
 	[ "$(id -u)" = 0 ] || { echo "run it as root" >&2; exit 2; }
@@ -237,7 +238,7 @@ check "the one of a run that was cut off is" "$(kek)" "200 the key"
 # it can start, a restart of the host included.
 mkdir -p "$T/etc/systemd/system" "$T/etc/xogta" "$T/here" "$T/d/data/filerldb2"
 : >"$T/d/data/filerldb2/1.ldb"; chmod 755 "$T/d/data/filerldb2"; chmod 644 "$T/d/data/filerldb2/1.ldb"
-sed -n '/^# Closed is: /,/^install_unit xogta-seaweedfs.service/p' "$ROLE/setup.sh" | sed '$d' | sed "s|/etc/|$T/etc/|g; s|/usr/local/lib/xogta|$T/lib|g" >"$T/step"
+cut_out "$ROLE/setup.sh" '^# Closed is: ' '^install_unit xogta-seaweedfs.service' | sed '$d' | sed "s|/etc/|$T/etc/|g; s|/usr/local/lib/xogta|$T/lib|g" >"$T/step"
 cp "$ROLE/store-fence.sh" "$T/here/"
 step_runs() { # step_runs <what store-close.sh exits with>
 	echo "ExecStart=/usr/local/bin/weed" >"$T/etc/systemd/system/xogta-seaweedfs.service"

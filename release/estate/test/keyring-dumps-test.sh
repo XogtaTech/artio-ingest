@@ -7,6 +7,7 @@
 # Needs OpenSSL 3 (OPENSSL=<path> for another than the first one) and perl.
 set -eu
 HERE=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
+. "$HERE/cut.sh"
 OPENSSL=${OPENSSL:-openssl}; export OPENSSL
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT; cp "$HERE/../estate.sh" "$HERE/../lib.sh" "$T/"; cd "$T"
 fails=0; ok() { echo "ok   $1"; }; bad() { echo "FAIL $1"; tail -n 4 out | sed 's/^/     /'; fails=$((fails + 1)); }
@@ -71,7 +72,7 @@ dumps target && sh -n out && grep -q '^KEEP=30$' out && ok "the target's program
 (
 	# shellcheck disable=SC2034 # read by the piece of estate.sh
 	RELEASE_LIB=: PROMOTE_SCRIPT='echo "=$V"' SSH_USER=root; warn() { echo "$*"; }
-	eval "$(sed -n '/^promote_on() {/,/^}/p' estate.sh)"; ssh() { shift 5; sh -c "$*"; }
+	eval "$(cut_out estate.sh '^promote_on() {')"; ssh() { shift 5; sh -c "$*"; }
 	said() { promote_on h ACT=x V="$1" 2>&1; }
 	[ "$(said "/srv/a.b:1")/$(said "'two words'")/$(said "''")" = "=/srv/a.b:1/=two words/=" ] || exit 1
 	for v in "x\$(touch ran)" "'a'\$(touch ran)'b'" 'x;touch ran' 'x`touch ran`' 'x>ran' 'a b' "'"; do said "$v" | grep -q "^nothing was run on h" || exit 1; done

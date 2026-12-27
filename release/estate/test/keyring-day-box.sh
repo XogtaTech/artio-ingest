@@ -376,15 +376,18 @@ strange )
 	done
 	day A; [ "$(went)" = 0 ] && ok "  and the next whole run ends it" || bad "the run after that"
 	# An install changes the vault's tables. It waits for our own dump, by its name in the database, and for nobody else's.
-	clock 4; rm -f /tmp/seen /tmp/enough; (while [ ! -e /tmp/enough ]; do [ "$(q 5432 "SELECT count(*) > 0 FROM pg_stat_activity WHERE application_name = 'artio-keyring-day'")" != t ] || : >/tmp/seen; done) & looks=$!
-	day; : >/tmp/enough; wait $looks; [ -e /tmp/seen ] && says "dump .* is at t1" || { bad "the day's dump has no name in the database"; cat /tmp/ran-A; }
+	clock 4; rm -f /tmp/seen /tmp/enough; (while [ ! -e /tmp/enough ]; do q 5432 "SELECT DISTINCT usename FROM pg_stat_activity WHERE application_name = 'artio-keyring-day'" >>/tmp/seen; done) & looks=$!
+	day; : >/tmp/enough; wait $looks; grep -qx keyvault_app /tmp/seen && grep -qx postgres /tmp/seen && says "dump .* is at t1" && ok "the day's dump and its clean-up have a name in the database" || { bad "the day's sessions have no name in the database: $(sort -u /tmp/seen | xargs)"; cat /tmp/ran-A; }
 	holds() { su postgres -c "PGAPPNAME=$1 psql -p 5432 -d keyring -U keyvault_app -qAtc 'BEGIN; SELECT count(*) FROM subject' -c 'SELECT pg_sleep($2)' -c COMMIT" >/dev/null & held=$!; sleep 1; } # as a dump does
 	change() { echo tried >>/tmp/tried; [ ! -e /tmp/just-then ] || { rm /tmp/just-then; holds artio-keyring-day 5; }; su postgres -c "psql -p 5432 -d keyring -U keyvault_app -q -v ON_ERROR_STOP=1 -c \"SET lock_timeout = '1s'\" -c 'ALTER TABLE subject ADD COLUMN IF NOT EXISTS of_the_test int'"; }
 	# shellcheck disable=SC2034 # read by kd_migrated
 	migrates() { : >/tmp/tried; (. $E/lib.sh; KD_DUMP_PAUSE=1 KD_DUMP_WAIT=${1:-60}; kd_migrated $K/dsn change) >/tmp/out 2>&1; }
-	holds artio-keyring-day 5; migrates && [ "$(grep -c . /tmp/tried)" = 1 ] && grep -q "waiting for the keyring's dump, which is being made since 20..-..-.. ..:.. UTC.*at most" /tmp/out && ok "an install waits for the day's dump before it changes the tables, and says since when" || { bad "tables that are changed during a dump: $(grep -c . /tmp/tried) tries"; }; wait $held
+	holds artio-keyring-day 5; migrates && [ "$(grep -c . /tmp/tried)" = 1 ] && grep -q "waiting for the keyring's day, which is at work in the database since 20..-..-.. ..:.. UTC.*at most" /tmp/out && ok "an install waits for the day's dump before it changes the tables, and says since when" || { bad "tables that are changed during a dump: $(grep -c . /tmp/tried) tries"; }; wait $held
 	: >/tmp/just-then; migrates && [ "$(grep -c . /tmp/tried)" = 2 ] && ok "  one that begins just then is waited for as well" || bad "a dump that begins just then: $(grep -c . /tmp/tried) tries"
-	holds artio-keyring-day 8; migrates 3 && bad "the wait has no end" || { [ ! -s /tmp/tried ] && grep -q "is not through. The tables were not changed" /tmp/out && ok "  not longer than its limit, and then nothing is changed" || bad "the limit of the wait"; }; wait $held
+	holds artio-keyring-day 8; migrates 3 && bad "the wait has no end" || { [ ! -s /tmp/tried ] && grep -q "at work in the vault's database since .*systemctl stop xogta-keyring-day" /tmp/out && ok "  not longer than its limit, and then nothing is changed" || bad "the limit of the wait"; }; wait $held
+	# One that is seen after each try and is gone a moment later. The limit counts the tries as well.
+	# shellcheck disable=SC2034 # read by kd_migrated
+	: >/tmp/tried; (. $E/lib.sh; KD_DUMP_WAIT=40; kd_dumping() { kg_since=x; [ ! -e /tmp/seen-now ] || { rm /tmp/seen-now; return 0; }; return 1; }; again() { echo tried >>/tmp/tried; : >/tmp/seen-now; return 1; }; KD_DUMP_PAUSE=0; kd_migrated $K/dsn again) >/tmp/out 2>&1; [ $? != 0 ] && [ "$(grep -c . /tmp/tried)" -lt 9 ] && ok "  nor with one that is seen after each try and gone again" || bad "tries without an end: $(grep -c . /tmp/tried)"; rm -f /tmp/seen-now
 	holds pg_dump 6; migrates && bad "it waits for somebody else's dump" || { [ "$(grep -c . /tmp/tried)" = 1 ] && grep -q "lock timeout" /tmp/out && ok "  somebody else's is not waited for: what holds the tables is said" || bad "somebody else's dump"; }; wait $held; migrates && ok "  and after it the same goes through" || bad "after somebody else's dump"
 	# The name of a server, in a directory of postgres's.
 	N=/srv/pg/name; install -d -o postgres -m 0700 $N; echo 0123456789abcdef 1 >/root/name; su postgres -c "ln -s /root/name $N/pgsql_tmp.artio-keyring-name"; chmod 0600 /root/name
