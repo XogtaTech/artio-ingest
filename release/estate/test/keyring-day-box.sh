@@ -396,6 +396,19 @@ strange )
 	older_tables; holds artio-keyring-day 12; real && [ "$(new_tables)" = t ] && grep -q "waiting for the keyring's day" /tmp/out && ok "  the keyring's -migrate waits for the day, and then goes through" || bad "-migrate and the day: $m_t s"; wait $held
 	older_tables; holds pg_dump 150; real && bad "-migrate goes through beside somebody else's dump, in $m_t s" || { [ $m_t -lt 140 ] && [ "$(new_tables)" = f ] && ok "  it gives up beside somebody else's dump after $m_t s: $(grep -o "run -migrate again[^(]*" /tmp/out | head -n 1)" || bad "-migrate and somebody else's dump: $m_t s"; }; kill $held 2>/dev/null; wait $held; q 5432 "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE application_name = 'pg_dump'" >/dev/null
 	real && [ "$(new_tables)" = t ] && ok "  and goes through when it is run again" || bad "-migrate once more"
+	# Both timers go off while the vault's host installs, before it changes the tables. The day there waits for the install, and the
+	# standby's part of the clean-up for that day. The install waits for neither, or all three would stand still.
+	clock 5; erase before5 5 before; sed 's/KD_WAIT=1 /KD_WAIT=9 /' /tmp/day-A.sh >/tmp/day-D.sh; sed -e 's/^kd_run$/pgrep() { return 1; }; kd_run/' -e 's/-wait-run 90s/-wait-run 900s/' /tmp/day-B.sh >/tmp/day-E.sh
+	bash -c 'exec -a "/opt/xogta/release/install.sh --role keyring" sleep 900' & install=$!; sleep 1; a_day D; a_day E
+	part() { q 5432 "SELECT count(*) > 0 FROM pg_stat_activity WHERE datname = 'keyring' AND application_name LIKE 'artio-keyringd clean%'"; }
+	n=0; until [ "$(part)" = t ] || [ $n -gt 90 ]; do n=$((n + 1)); sleep 1; done; sleep 2
+	m_t=$(date +%s); (. $E/lib.sh; export KD_DUMP_WAIT=30 KD_DUMP_PAUSE=1; kd_migrated $K/dsn run -migrate) >/tmp/out 2>&1; m_rc=$?; m_t=$(($(date +%s) - m_t))
+	[ "$(part)" = t ] && pgrep -f '/tmp/day-D.sh' >/dev/null && ! grep -q "^dump\|^clean" /tmp/ran-D || bad "the test: the two days are not both waiting"
+	[ $m_rc = 0 ] && [ $m_t -lt 20 ] && ok "both days begin while an install is at work: it goes on at once ($m_t s)" || { bad "an install, the day and the standby's clean-up wait for each other: $m_rc, $m_t s"; cat /tmp/out; }
+	kill $install; wait_days; grep -q "^dump: dump .* is at t1" /tmp/ran-D && grep -q "^clean: nothing is left" /tmp/ran-D && ok "  and when it is through the day goes on, with both parts of its clean-up" || { bad "the day after that install"; cat /tmp/ran-D /tmp/ran-E; }
+	# An answer of that part is in the way of -migrate at just that moment: it is tried again, and not for ever.
+	(. $E/lib.sh; export KD_DUMP_PAUSE=0; vault_db() { case $2 in *min\(* ) ;; * ) echo t ;; esac; }; again() { echo tried >>/tmp/tried; [ "$(grep -c . /tmp/tried)" = "$1" ]; }
+		: >/tmp/tried; kd_migrated x again 2 || exit 1; : >/tmp/tried; ! kd_migrated x again 9 || exit 1; [ "$(grep -c . /tmp/tried)" = 3 ]) >/tmp/out 2>&1 && ok "  what an answer of it was in the way of is tried again, three times at most" || bad "a second try: $(grep -c . /tmp/tried)"
 	# The name of a server, in a directory of postgres's.
 	N=/srv/pg/name; install -d -o postgres -m 0700 $N; echo 0123456789abcdef 1 >/root/name; su postgres -c "ln -s /root/name $N/pgsql_tmp.artio-keyring-name"; chmod 0600 /root/name
 	named() { (. $E/lib.sh; timeout 90 sh -c ". $E/lib.sh; pg_server_name $N"); }

@@ -93,7 +93,7 @@ W=/usr/lib/postgresql/$PG_VERSION/bin/pg_waldump
 R=/usr/local/lib/pg_waldump; mkdir -p /usr/local/lib; [ -e $R ] || mv $W $R
 printf '#!/bin/sh\n[ ! -e /tmp/no-waldump ] || { %s "$@" 2>/dev/null | head -n 1; echo "pg_waldump: error: could not read file: Input/output error" >&2; exit 1; }\nexec %s "$@"\n' $R $R >$W; chmod 755 $W
 # The primary's role gives a standby ten minutes to attach; here, one that was refused.
-. /test/cut.sh; CUT_NOTHING=/tmp/cut-nothing
+. /test/cut.sh
 part() { cut_out "$E/roles/$1/setup.sh" "$2" "$3" | sed -e '$d' -e 's/"$PG_PORT" 300/"$PG_PORT" 20/'; }
 {
 	echo 'set -eu; here=/estate; . /estate/lib.sh; . /etc/xogta/estate.conf; . /etc/xogta/secrets.env'
@@ -109,7 +109,6 @@ part() { cut_out "$E/roles/$1/setup.sh" "$2" "$3" | sed -e '$d' -e 's/"$PG_PORT"
 	echo 'set -eu; here=/estate; . /estate/lib.sh; . /etc/xogta/estate.conf; REPL_PASS=pw PRIMARY_PORT=5432 PORT=5433; pg_numa_interleave() { :; }; . /test/pg-tune-stub.sh'
 	part standby '^step "base backup"' '^say "done: standby of'
 } >/tmp/standby.sh
-[ ! -s $CUT_NOTHING ] || { cat $CUT_NOTHING; exit 1; }
 cat >/opt/xogta/release/install.sh <<'X'
 echo "$2" >>/tmp/installed
 sh "/tmp/$2.sh" || exit

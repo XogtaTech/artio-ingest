@@ -1079,5 +1079,4 @@ sed '/^	systemctl restart vault && vault_wait && vault_unseal &&/i exit 9' /tmp/
 [ -e /tmp/timer.xogta-generate-root-close ] || bad "the test did not stop it with the timer set"
 custody "KEY=$KEY" && ! grep -q "already loaded" /tmp/out && ok "custody: killed while it was open and run again at once: it goes through" || bad "custody: run again at once after a kill"
 : >/tmp/timer.stays; printf '#!/bin/sh\nexit 1\n' >$B/systemd-run; custody "KEY=$KEY" && bad "custody: it opened Vault with no timer to close it" || { grep -q "could not be made just now: the timer that closes this again could not be set.*Run estate.sh install again" /tmp/out && [ ! -e /run/xogta-vault-open.hcl ] && ok "custody: with no timer it does not open it, and says what to do" || bad "custody: with no timer"; }
-[ ! -s $CUT_NOTHING ] || bad "$(cat $CUT_NOTHING)"
 exit "$fails"

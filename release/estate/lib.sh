@@ -3733,7 +3733,7 @@ kd_clean_as() {
 		# certificate that the estate gave it.
 		ks_i=$(su postgres -c "psql -p $ks_p -XAtqc 'SHOW primary_conninfo'") || return 1
 		ks_h=$(printf '%s\n' "$ks_i" | sed -n 's/.*host=\([^ ]*\).*/\1/p') ks_r=$(printf '%s\n' "$ks_i" | sed -n 's/.*port=\([^ ]*\).*/\1/p') ks_t="/var/lib/postgresql/$PG_VERSION/$1"
-		echo "host=$ks_h port=$ks_r dbname=keyring user=keyring_clean application_name=$KD_NAME sslmode=verify-full sslrootcert=$ks_t/root.crt sslcert=$ks_t/server.crt sslkey=$ks_t/server.key" | put_file "$KD_RUN/$1.dsn" 0400 postgres:postgres
+		echo "host=$ks_h port=$ks_r dbname=keyring user=keyring_clean sslmode=verify-full sslrootcert=$ks_t/root.crt sslcert=$ks_t/server.crt sslkey=$ks_t/server.key" | put_file "$KD_RUN/$1.dsn" 0400 postgres:postgres
 		ks_dsn="-primary-dsn-file $KD_RUN/$1.dsn"
 		# The first time the primary's part makes this login, and the two do not begin at the same
 		# second. The right to answer it gives before it asks for one.
@@ -4086,17 +4086,19 @@ kd_files() {
 	say "the keyring's day begins at $(cat "$KD/time") UTC. Its login for the targets: $KD/login.pub"
 }
 # kd_migrated <DSN file> <command>...: the command changes the vault's tables, which the keyring's day may not hold meanwhile,
-# with its dump or its clean-up. Whichever host is at it, after a failover the other, its sessions have a name in the database;
-# the clean-up on the standby's host gives itself one there.
-# So it is waited for there, and again when it began just then. Somebody else is not waited for: the command says what holds
-# the tables.
+# with its dump or the primary's part of its clean-up. Whichever host is at it, after a failover the other, its sessions have a name
+# in the database. So it is waited for there, and again when it began just then. Somebody else is not waited for: the command says
+# what holds the tables.
+# Nor is the standby's part of the clean-up. It is connected for hours before a run, holds nothing while it waits, and waits itself for
+# the day on the primary's host, which waits for an install there: each would wait for the next. If it was in the way with an
+# answer at just that moment, the command is tried again.
 KD_NAME=artio-keyring-day KD_STOP="It can be stopped for an install that cannot wait: systemctl stop xogta-keyring-day on that host. There is no dump of that day then, and the targets keep the ones they have"
 kd_dumping() { # since when, in kg_since
-	kg_since=$(vault_db "$1" "SELECT to_char(min(backend_start) AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI') FROM pg_stat_activity WHERE datname = current_database() AND (application_name = '$KD_NAME' OR application_name LIKE 'artio-keyringd clean%')" 2>/dev/null) || return 1
+	kg_since=$(vault_db "$1" "SELECT to_char(min(backend_start) AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI') FROM pg_stat_activity WHERE datname = current_database() AND application_name = '$KD_NAME'" 2>/dev/null) || return 1
 	case $kg_since in "" | *[!0-9:\ -]* ) return 1 ;; esac
 }
 kd_migrated() {
-	kg_dsn=$1 kg_n=0; shift
+	kg_dsn=$1 kg_n=0 kg_more=0; shift
 	kg_goes_on() { [ "$kg_n" -lt "${KD_DUMP_WAIT:-720}" ] || fail "the keyring's day is at work in the vault's database since $kg_since UTC. The tables were not changed by this install, or not all, and the vault goes on. Run this again when it has ended. $KD_STOP"; }
 	while :; do
 		while kd_dumping "$kg_dsn"; do
@@ -4105,7 +4107,11 @@ kd_migrated() {
 			sleep "${KD_DUMP_PAUSE:-10}"
 		done
 		"$@" && return 0
-		kd_dumping "$kg_dsn" || return 1
+		if ! kd_dumping "$kg_dsn"; then
+			kg_more=$((kg_more + 1)); [ "$kg_more" -lt 3 ] && [ "$(vault_db "$kg_dsn" "SELECT count(*) > 0 FROM pg_stat_activity WHERE datname = current_database() AND application_name LIKE 'artio-keyringd clean%'" 2>/dev/null)" = t ] || return 1
+			say "  the standby's part of the keyring's day is connected, and may have been in the way. Once more in ${KD_DUMP_PAUSE:-10} seconds"
+			sleep "${KD_DUMP_PAUSE:-10}"; continue
+		fi
 		kg_n=$((kg_n + 9)); kg_goes_on # -migrate waits a minute and a half for the tables before it gives up
 	done
 }
