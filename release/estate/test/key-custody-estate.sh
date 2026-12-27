@@ -161,8 +161,8 @@ if [ "$PART" = day ] && [ -n "${UPGRADE_FROM:-}" ]; then
 	VERSION=${UPGRADE_FROM##* }; say "first the release $VERSION"; release_of "${UPGRADE_FROM% *}/estate.sh" "${UPGRADE_FROM% *}" "$VERSION"
 else release_of estate.sh "$DIST" "$VERSION"; fi
 on op 'mkdir -p /approver/a /approver/b'
-arch=$(basename "$(ls "$DIST/$VERSION"/xogta-keyring-*.tar.gz)" .tar.gz); arch=${arch##*-}
-tar -xzOf "$DIST/$VERSION/xogta-approver-$VERSION-linux-$arch.tar.gz" "xogta-approver-$VERSION-linux-$arch/tok-keys" | on op 'cat >/usr/local/bin/tok-keys; chmod +x /usr/local/bin/tok-keys'
+arch=$(basename "$(ls "$DIST/$NEW"/xogta-keyring-*.tar.gz)" .tar.gz); arch=${arch##*-}
+tar -xzOf "$DIST/$NEW/xogta-approver-$NEW-linux-$arch.tar.gz" "xogta-approver-$NEW-linux-$arch/tok-keys" | on op 'cat >/usr/local/bin/tok-keys; chmod +x /usr/local/bin/tok-keys'
 docker exec -i "$N-op" sh -c 'cat >/work/estate.inventory' <<INV
 ESTATE_NAME=t
 VERSION=$VERSION
@@ -442,10 +442,12 @@ all_there "and once it is there again"
 fi
 
 if in_part day; then
-if [ "$VERSION" = "$NEW" ]; then echo "NOT TESTED: UPGRADE_FROM names no earlier release (see the head of this script)"; else
+if [ "$VERSION" = "$NEW" ]; then [ -z "${GITHUB_ACTIONS:-}" ] || die "UPGRADE_FROM names no earlier release"; echo "NOT TESTED: UPGRADE_FROM names no earlier release (see the head of this script)"; else
 	say "an upgrade from $VERSION, while people are taken in"
 	erased() { ask kr erase "{\"subject\":\"$1\",\"reason\":\"the test\"}" | jq -e '.keys_destroyed | length > 0' >/dev/null || die "the erasure of $1: $(cat "$W/asked")"; }
-	gone() { [ -z "$(ask kr decrypt "{\"subjects\":[\"$1\"],\"values\":[\"$2\"]}" | jq -r '.values[0] // empty')" ] || die "$1 was erased, and opens: $3"; }
+	gone() { # the vault says so itself: any other answer that is no value would not do
+		ask kr decrypt "{\"subjects\":[\"$1\"],\"values\":[\"$2\"]}" | jq -e '.error == "subject has been erased"' >/dev/null || die "$1 was erased, $3: $(cat "$W/asked")"
+	}
 	before=$(seal customer:before x) && after=$(seal customer:after y) && [ -n "$before" ] && [ -n "$after" ] || die "nobody is taken in"
 	erased customer:before
 	# Somebody new all the time. Each who was given a sealed value has to open after it.
@@ -457,7 +459,7 @@ done
 M
 	docker exec -d "$N-kr" bash /root/meanwhile.sh
 	VERSION=$NEW; release_of estate.sh "$DIST" "$VERSION"; on op "sed -i 's/^VERSION=.*/VERSION=$VERSION/' /work/estate.inventory"
-	must push; must install; sleep 3; on kr 'touch /root/enough'
+	must init; must push; must install; sleep 3; on kr 'touch /root/enough'
 	[ "$(on kr 'basename "$(readlink -f /opt/xogta/keyring/current)"')" = "$VERSION" ] || die "the keyring is not of this release"
 	on kr 'c=0; while read -r n v; do c=$((c + 1)); [ "$(bash /root/ask.sh decrypt "{\"subjects\":[\"meanwhile:$n\"],\"values\":[\"$v\"]}" | jq -r ".values[0] // empty")" = "v$n" ] || { echo "meanwhile:$n does not open"; exit 1; }; done </root/taken
 		echo "taken in meanwhile: $c, refused: $(cat /root/refused 2>/dev/null | wc -l)"; sort /root/refused 2>/dev/null | uniq -c | sort -rn | head -5; [ "$c" -gt 20 ]' || die "whoever was taken in during the upgrade"
