@@ -623,7 +623,9 @@ as_written approve-switch /approver/a 1,3p
 docker exec "$N-op" cp /approver/a/approval-keyring /work/
 docker pause "$N-kms-b" >/dev/null
 (quietly; estate key-custody keyring switch vault-b approval-keyring) & cut=$!
-on kr 'for i in $(seq 300); do ! pgrep -f "[k]ey-custody.sh switch" >/dev/null || exit 0; sleep 0.2; done; exit 1' || die "the switch did not begin"
+# Not before the vault's program asks the new KMS: cut earlier, the command ends at the first thing it says, with nothing
+# changed, and that is what the log says then.
+on kr 'for i in $(seq 300); do ! pgrep -f "[a]rtio-keyringd key-set switch" >/dev/null || exit 0; sleep 0.2; done; exit 1' || die "the switch did not begin"
 on op 'pkill -9 -f "[s]sh .*key-custody.sh switch"' || die "there was no connection to break"
 if wait "$cut"; then die "a switch whose connection broke says that it went through"; fi
 on op 'tail -n 1 /work/estate-state/fence-audit.log' | grep -q "NOT KNOWN how it ended" || die "the log does not say that it is not known"
