@@ -15,6 +15,7 @@
 #   key-custody.sh rewrap   wrap every key again
 #   key-custody.sh remove <kind>.<version>   take out a key that no row needs
 #   key-custody.sh kms current|previous   the name of that KMS
+#   key-custody.sh left     none, when forget has run to its end and has nothing to destroy, or some
 #   key-custody.sh took     how many seconds the last restart took
 #   key-custody.sh check    open every KEK now, and what the running vault made of them
 #   key-custody.sh asked    the same, but no more than once in an hour
@@ -264,6 +265,7 @@ identity )
 	say "taken; the vault uses it at its next start" ;;
 rights ) roots_own "$SECRETS" "$ACCOUNT"; set_rights ;;
 kms ) kms_name_of "${2:-current}" ;;
+left ) if [ -e "$KMS_STATE" ] && [ -e "$KEYS/forgotten" ] && [ ! -e "$KEYS/forgetting" ] && [ -z "$(hex_here)" ]; then echo none; else echo some; fi ;;
 took ) cat "/etc/xogta/key-custody-$VAULT.took" 2>/dev/null || true ;;
 digest ) set_digest ;;
 id ) vault_db "$SECRETS/dsn" "SELECT vault_id FROM vault_state" ;;

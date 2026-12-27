@@ -4656,6 +4656,10 @@ cmd_key_custody() {
 		keep_copy
 		say "$vault: clean, on the primary and the standby" ;;
 	forget )
+		# A host of an earlier release does not know the question. Then it is as it was.
+		if [ "$(vault_says left)" = none ]; then
+			say "$vault: there is nothing left to destroy: forget has run here before, and the keys are in $now. Nothing was changed$(gone=$(vault_says "kms previous") && [ -n "$gone" ] && echo ". To give up $gone, the KMS before this one: estate.sh key-custody $vault request-retire" || true)"; return 0
+		fi
 		on_vault "check forget" </dev/null && standby_has_the_rows || fail "$vault: not clean; the old copies stay"
 		ids=$(as_installer) || exit 1
 		lending

@@ -21,6 +21,7 @@
   a later timeline, which a power cut in the middle of a promotion can leave, could make a healthy pair look like one to decide about.
 - Estate installer: `verify` no longer takes what a host prints at a login for the release of a role there.
 - Estate installer: `key-custody request` for a third KMS says how to retire the one before (`request-retire`, `retire`), and asks before anything is lent.
+- Estate installer: `key-custody forget` with nothing left to destroy says so, changes nothing, and writes no line that keys were destroyed.
 - Estate installer: the gate of a standby takes the primary's timeline only as a number, as the install does.
 - Estate installer, from a Mac: an install of a vault with its keys in a KMS no longer prints "Directory loop detected". The copies were
   compared correctly before too.
