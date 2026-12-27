@@ -172,7 +172,7 @@ mkdir /etc/xogta/.key-set-copy.left; run keyring rights && [ -z "$(ls -d /etc/xo
 # A set that a cut left beside the one in use.
 cp -R $K/kms/$(readlink $K/kms/active) $K/kms/set-left; echo OTHER=1 >>$K/kms/set-left/current/identity/kms.env; chown -R keyvault:keyvault $K/kms/set-left
 lend one; for w in rights identity; do run keyring $w && bad "$w goes on with a set that is not in use" || { grep -q "^$K/kms/set-left$" /f/out && ok "a set that is not in use is named, to be removed ($w)" || bad "a set that is not in use ($w)"; }; done
-rm -r $K/kms/set-left $KS/identity/kms.env.new 2>/dev/null; run keyring identity && ok "  and then it goes on" || bad "after a set that was not in use"
+rm -r $K/kms/set-left $KS/identity/kms.env.new 2>/dev/null; lend one; run keyring identity && ok "  and then it goes on" || bad "after a set that was not in use"
 moved keyring
 # Google's file, by its kind, in a login as an earlier release left it: root goes by one for a federation, and a service account's stays a login.
 google() { # google <kind>: who it belongs to after the rights are set
