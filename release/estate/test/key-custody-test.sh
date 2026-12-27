@@ -337,8 +337,8 @@ plain() { (as_owner_of() { shift 3; "$@"; }; eval "$(cut_out "$HERE/../lib.sh" '
 # shellcheck disable=SC2034 # the same
 brings() { (KMS_DIR=$T/six; eval "$(cut_out "$HERE/../estate.sh" '^kms_digests() {')"; kms_digests) | grep -c "$(openssl dgst -sha256 -r <"$T/six/k/keyring/account.json" | cut -d' ' -f1)" || true; }
 printf '{\n  "type": "service_account",\n  "private_key": "x"\n}\n' >"$T/six/k/keyring/account.json"; a_key="$(plain)/$(brings)"
-printf '{\n  "type": "external_account",\n  "credential_source": {"file": "/run/token", "format": {"type": "text"}}\n}\n' >"$T/six/k/keyring/account.json"
-[ "$a_key/$(plain)/$(brings)" = 0/0/1/1 ] && good "and Google's file, when it is for a federation and holds no key" || bad "Google's file: $a_key/$(plain)/$(brings)"
+printf '{\n  "type":\n    "external_account",\n  "credential_source": {"file": "/run/token", "format": {"type": "text"}}\n}\n' >"$T/six/k/keyring/account.json"
+[ "$a_key/$(plain)/$(brings)" = 0/0/1/1 ] && good "and Google's file, when it is for a federation and holds no key, on however many lines its type is" || bad "Google's file: $a_key/$(plain)/$(brings)"
 # The keyring's day at work, on either host: an install changes nothing on any.
 rm -rf "$T/lock" "$T/running"
 for h in vaulthost sbhost; do

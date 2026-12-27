@@ -148,6 +148,15 @@ moved keyring custody
 lend one; touch /f/down-one; run keyring identity && bad "a login that opens nothing was taken" || ok "a login that does not open the keys is not taken"
 rm /f/down-one; lend one; echo 'NEW=1' >>/run/xogta/key-custody-keyring/to/identity/kms.env
 run keyring identity && grep -q NEW $KS/identity/kms.env && [ "$(on keyring)" = one ] && ok "a renewed one is" || bad "a renewed login"
+# As an earlier release left the key sets, with a KMS in one login, or in both, that the operator does not know: an install stops at it, and the login that is given once
+# more has to do without what that install would have set right.
+as_before() { chown -R keyvault:keyvault $K/kms; for i in "$@"; do echo 'OTHER=1' >>$K/kms/active/$i/identity/kms.env; done; : >/etc/xogta/kms-known; }
+as_before current; run keyring rights && bad "a login to another KMS is made root's" || ok "a login to another KMS, in key sets as an earlier release left them: an install stops"
+lend one; run keyring identity && ! grep -q OTHER $KS/identity/kms.env && [ "$(stat -c %U $K/kms/active/ $KS $KS/operational.3 $KS/identity/kms.env | sort -u)" = root ] && run keyring rights && ok "  and goes on once the login was given again" || bad "the login once more, in key sets of an earlier release"
+forgotten keyring; lend two one; run keyring switch || bad "to a second KMS"; as_before current previous
+lend two; run keyring identity && bad "one login is taken while the other is not known" || { grep -q "Give the login of that one too" /f/out && grep -q /previous/ /f/out && ok "  both: the first one says that the other is needed" || bad "the first of two"; }
+lend one; run keyring identity previous && lend two && run keyring identity && run keyring rights && [ "$(on keyring)" = two ] && ok "  and both are in order, one after the other" || bad "the second of two"
+moved keyring
 # Google's file, by its kind, in a login as an earlier release left it: root goes by one for a federation, and a service account's stays a login.
 google() { # google <kind>: who it belongs to after the rights are set
 	printf '{"type": "%s", "credential_source": {"file": "/run/token"}}\n' "$1" >$KS/identity/g.json; echo 'GOOGLE_APPLICATION_CREDENTIALS=@g.json' >>$KS/identity/kms.env

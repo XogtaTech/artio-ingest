@@ -334,6 +334,9 @@ the login once more, and install again:
 
     sh estate.sh key-custody keyring identity <KMS>
 
+While a second KMS is not retired the file can be of either; the message shows the path, and one below `previous` is the second one's. When both are
+not the same, give both logins; the command says which is missing.
+
 **A DSN that is not as Artio wrote it** is named by `estate.sh verify`, and an install stops at it, as it says where the vault's
 database is. `estate.sh rejoin keyring`, or `custody`, writes it anew.
 

@@ -350,7 +350,7 @@ kms_plain() {
 	# Google's is a login when it is a service account's, with its key in it. One for a federation names another file, where
 	# the token is, and no secret: root goes by it.
 	kp_g=$(as_owner_of "$1" timeout 60 sed -n 's/^GOOGLE_APPLICATION_CREDENTIALS=@\([^/]*\)$/\1/p' "$1/kms.env")
-	[ -z "$kp_g" ] || ! as_owner_of "$1" timeout 60 grep -qsE '"type"[[:space:]]*:[[:space:]]*"external_account"' "$1/$kp_g" || printf '%s\n' "$kp_g"
+	[ -z "$kp_g" ] || ! as_owner_of "$1" timeout 60 cat "$1/$kp_g" 2>/dev/null | tr -d '\n' | grep -qE '"type"[[:space:]]*:[[:space:]]*"external_account"' || printf '%s\n' "$kp_g"
 }
 # kms_strange: those of them that the service could change, and that are not as estate.sh gave them.
 kms_strange() {
@@ -366,15 +366,21 @@ kms_known() {
 	kk_not=$(kms_strange)
 	[ -z "$kk_not" ] || fail "where $VAULT logs in to its KMS was the service's to change until now, and this is not as it is in the directory of your KMSs (KMS_DIR, estate-kms):
 $kk_not
-Nothing was changed, and what runs here goes on. Is that KMS missing there, put it back and run estate.sh push. Else give the login once more, estate.sh key-custody $VAULT identity <KMS>. For a file below \"previous\", which is of a second KMS that is not retired: identity <KMS> previous, or retire that one. Then run this again. If nobody here changed it, somebody works as $ACCOUNT: docs/ESTATE.md, \"Files that a service's account cannot change\""
+Nothing was changed, and what runs here goes on. Is that KMS missing there, put it back and run estate.sh push. Else give the login once more, estate.sh key-custody $VAULT identity <KMS>: that of the KMS whose file it is, which is the second one for a file below \"previous\". Then run this again. If nobody here changed it, somebody works as $ACCOUNT: docs/ESTATE.md, \"Files that a service's account cannot change\""
 }
-# kms_take <current|previous>: for a login that is given once more, before the program reads the one there is.
+# kms_take <current|previous>: for a login that is given once more, before the program reads the one there is. An install that stops
+# at such a login has not come to the rights yet, so they are set here.
 kms_take() {
 	kms_strange | while IFS= read -r kt_f; do
 		kt_from=$(lent)/to/identity
 		case $(readlink -f "$kt_f") in "$(readlink -f "$KEYS/active/$1")"/* ) kt_n=${kt_f##*/identity/} ;; * ) continue ;; esac
 		[ ! -f "$kt_from/$kt_n" ] || put_file "$kt_f" 0440 "root:$ACCOUNT" <"$kt_from/$kt_n"
 	done
+	kt_not=$(kms_strange)
+	[ -z "$kt_not" ] || fail "what says where that KMS is has been put back. This is of the other one, and not as in the directory of your KMSs either:
+$kt_not
+Give the login of that one too, estate.sh key-custody $VAULT identity <KMS>, and then this one again"
+	set_rights # the program refuses root in key sets that the service can change
 }
 set_rights() {
 	[ -d "$KEYS" ] && [ "$(owner_on "$KEYS")" = 0 ] || return 0

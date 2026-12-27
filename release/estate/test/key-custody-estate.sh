@@ -454,15 +454,15 @@ if [ "$VERSION" = "$NEW" ]; then [ -z "${GITHUB_ACTIONS:-}" ] || die "UPGRADE_FR
 	on kr 'cat >/root/meanwhile.sh; rm -f /root/enough /root/taken' <<'M'
 n=0; while [ ! -e /root/enough ]; do
 	n=$((n + 1)); got=$(bash /root/ask.sh encrypt "{\"dataset\":\"d\",\"subjects\":[\"meanwhile:$n\"],\"values\":[\"v$n\"]}"); v=$(printf '%s' "$got" | jq -r '.values[0] // empty' 2>/dev/null)
-	if [ -n "$v" ]; then echo "$n $v" >>/root/taken; else printf '%s\n' "$got" | cut -c1-200 >>/root/refused; fi; sleep 0.2
+	if [ -n "$v" ]; then echo "$n $v $(date +%s)" >>/root/taken; else printf '%s\n' "$got" | cut -c1-200 >>/root/refused; fi; sleep 0.2
 done
 M
 	docker exec -d "$N-kr" bash /root/meanwhile.sh
 	VERSION=$NEW; release_of estate.sh "$DIST" "$VERSION"; on op "sed -i 's/^VERSION=.*/VERSION=$VERSION/' /work/estate.inventory"
 	must init; must push; must install; sleep 3; on kr 'touch /root/enough'
 	[ "$(on kr 'basename "$(readlink -f /opt/xogta/keyring/current)"')" = "$VERSION" ] || die "the keyring is not of this release"
-	on kr 'c=0; while read -r n v; do c=$((c + 1)); [ "$(bash /root/ask.sh decrypt "{\"subjects\":[\"meanwhile:$n\"],\"values\":[\"$v\"]}" | jq -r ".values[0] // empty")" = "v$n" ] || { echo "meanwhile:$n does not open"; exit 1; }; done </root/taken
-		echo "taken in meanwhile: $c, refused: $(cat /root/refused 2>/dev/null | wc -l)"; sort /root/refused 2>/dev/null | uniq -c | sort -rn | head -5; [ "$c" -gt 20 ]' || die "whoever was taken in during the upgrade"
+	on kr 'c=0; l=0 most=0; while read -r n v at; do c=$((c + 1)); [ $l = 0 ] || [ $((at - l)) -le $most ] || most=$((at - l)); l=$at; [ "$(bash /root/ask.sh decrypt "{\"subjects\":[\"meanwhile:$n\"],\"values\":[\"$v\"]}" | jq -r ".values[0] // empty")" = "v$n" ] || { echo "meanwhile:$n does not open"; exit 1; }; done </root/taken
+		echo "taken in meanwhile: $c, the longest time without: $most s, refused: $(cat /root/refused 2>/dev/null | wc -l)"; sort /root/refused 2>/dev/null | uniq -c | sort -rn | head -5; [ "$c" -gt 20 ] && [ $most -le 60 ]' || die "whoever was taken in during the upgrade, or more than a minute in which nobody was"
 	all_there "after the upgrade"; new_ones 20 "after the upgrade"
 	gone customer:before "$before" "after the upgrade"; opens customer:after "$after" y "after the upgrade"; erased customer:after; gone customer:after "$after" "an erasure after the upgrade"
 	ok "an upgrade with people in it: who was taken in before and during it opens, and who was erased before or after it does not"
@@ -653,7 +653,7 @@ old_keks() {
 			/opt/xogta/keyring/current/bin/artio-keyringd -require-secret-files -kek-version 1 -check-keks 2>&1 || true' >"$W/old-keks"
 }
 old_keks
-grep -q '"kind":"operational","version":1,"rows_tried":\([0-9]*\),"rows_opened":\1' "$W/old-keks" || { cat "$W/old-keks" >&2; die "a dump made after forget does not open with the old copy of the KEKs: say something else in docs/ESTATE.md"; }
+grep -q '"kind":"operational","version":1,"rows_tried":\([1-9][0-9]*\),"rows_opened":\1' "$W/old-keks" || { cat "$W/old-keks" >&2; die "a dump made after forget does not open with the old copy of the KEKs: say something else in docs/ESTATE.md"; }
 ok "an old copy of the KEKs opens a dump that was made after forget: the KMS has the same ones"
 for v in keyring custody; do on op 'cat /work/estate-state/fence-audit.log' | grep -q "key-custody $v forget: done" || die "the operator's log has no $v forget"; done
 on kr '! ls /etc/xogta/keyring/kek* 2>/dev/null && ! ls -d /run/xogta/key-custody* 2>/dev/null' || die "a hex KEK or a lent login is left on kr"
