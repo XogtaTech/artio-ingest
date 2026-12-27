@@ -25,6 +25,12 @@
   before, and a database that lacks rows after it is not used. The other side is taken for the vault then only when its log shows that it
   has them, and `verify` prints how to save what is left. docs/ESTATE.md, "Failing a vault over".
 - Estate installer: `verify` and `status` read the end of a vault's log on both sides, and say so. `verify --whole-log` reads all of it since the last checkpoint.
+## v1.11.4 — 2026-12-27
+
+### Fixed
+- Estate installer: of a vault that takes rows while its standby comes back, `install`, `verify`, `promote` and `rejoin` could say that the
+  standby has rows that the primary lacks, as after an older image, and to stop the vault's services. The two are asked in the right order now each
+  time, the standby first, and once more before that is said of two that both run.
 
 ## v1.11.3 — 2026-12-27
 
