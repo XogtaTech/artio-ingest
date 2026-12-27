@@ -3653,10 +3653,8 @@ kd_run() {
 	[ -s "$KD/targets" ] && [ -s "$KD/for.pem" ] || { echo "the inventory names no target for the keyring's dumps any more"; return 0; }
 	umask 077; mkdir -p "$KDS"
 	exec 9>"$KDS/lock"; flock -n 9 || { echo "another run is at work here; this one ends"; return 0; }
-	: >"$KDS/result.new"; kd_bad=no kd_port="" kd_lead="" kd_has="" kd_rc=0
-	# Whatever ends it, verify is told, and does not go on with the result of the day before. kd_end takes that file away.
-	trap 'kd_rc=$?; [ ! -e "$KDS/result.new" ] || { kd_says run fail "it ended before it was through: journalctl -u xogta-keyring-day says why"; kd_end; }; exit $kd_rc' EXIT
-	trap 'exit 143' TERM # systemctl stop, and a host that goes down: without it dash leaves the other one out
+	: >"$KDS/result.new"; kd_bad=no kd_port="" kd_lead="" kd_has=""
+	sync "$KDS" # it is there until this run is through: see kd_result
 	# Two empty answers would be the same, and a dump of nobody's ours.
 	[ -n "$(kd_sign /dev/null)" ] || { kd_says run fail "no signature can be made or checked: it needs $KD/secret, and perl with Digest::SHA (apt-get install perl)"; kd_end; return 1; }
 	# An install restarts the database, and a key-custody command the vault.
@@ -3790,7 +3788,15 @@ kd_forget() {
 	kd_place_ok "$1" || fail "that is no name of a server or an index file: $(printf '%s' "$1" | LC_ALL=C tr -cd ' -~' | cut -c1-80)"
 	su postgres -c "cd / && exec $(kd_program) clean -owner-dsn-file $(kd_owner_dsn "$(pg_port_of "$kf_c")") -forget '$1' -by '$kf_by'" 2>&1 </dev/null
 }
-kd_end() { rm -rf "$KDS"/out.*; { echo "at $(kd_now)"; cat "$KDS/result.new"; } >"$KDS/result.whole"; rm "$KDS/result.new"; sync "$KDS/result.whole"; mv "$KDS/result.whole" "$KDS/result"; sync "$KDS"; }
+kd_end() { rm -rf "$KDS"/out.*; { echo "at $(kd_now)"; cat "$KDS/result.new"; } >"$KDS/result.whole"; sync "$KDS/result.whole"; mv "$KDS/result.whole" "$KDS/result"; rm "$KDS/result.new"; sync "$KDS"; }
+# kd_result: how the last day went, for verify. One that began, and is not at work and did not end, went wrong, whatever
+# ended it: a fault, systemctl stop, or the power.
+kd_result() {
+	cat "$KDS/result" 2>/dev/null || true
+	[ -e "$KDS/result.new" ] && flock -n "$KDS/lock" true || return 0
+	kr_t=$(stat -c %Y "$KDS/result.new") || return 0 # it has just ended
+	printf 'at %s\nrun fail it began and did not come to its end; it last wrote at %s. journalctl -u xogta-keyring-day says more\n' "$kr_t" "$(kd_date "$kr_t")"
+}
 
 # kd_lists: asks every target what it keeps, into $KDS/at/<target>: its clock, whether it has taken a
 # dump today, and its id; and then a line for each dump: its place there, ours or not, our number, when

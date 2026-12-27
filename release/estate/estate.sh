@@ -2810,7 +2810,7 @@ day-login ) cat "$KD/login.pub" 2>/dev/null || true ;;
 day-run )
 	# The limit of the unit is for its own tries. Whoever asks for a run gets one.
 	systemctl reset-failed xogta-keyring-day.service 2>/dev/null || true
-	systemctl start xogta-keyring-day.service || true; cat "$KDS/result" 2>/dev/null | grep -v "^at \|^target " || true ;;
+	systemctl start xogta-keyring-day.service || true; kd_result | grep -v "^at \|^target " || true ;;
 dump-of ) for l in $(find "$KDS/at/.lists" -type f 2>/dev/null); do ! grep -qx "proof $PROOF" "$l" || { sed -n "s/^number //p" "$l"; break; }; done ;;
 dates )
 	[ "$(q "SELECT pg_is_in_recovery()")" = f ] || exit 0
@@ -2822,7 +2822,7 @@ day )
 	[ ! -s "$KD/targets" ] || echo "on $(systemctl is-active xogta-keyring-day.timer 2>/dev/null)"
 	! systemctl show xogta-keyring-day.service -p SubState --value 2>/dev/null | grep -qx start || echo "at-work"
 	if ! systemctl show xogta-keyring-day.service -p SubState --value 2>/dev/null | grep -qx start; then for f in "$KD_RUN"/*.conf; do [ ! -e "$f" ] || printf "settings %s\n" "$(printf %s "$f" | LC_ALL=C tr -c " -~" "?")"; done; fi
-	echo "now $(date -u +%s)"; cat "$KDS/result" 2>/dev/null || true ;;
+	echo "now $(date -u +%s)"; kd_result ;;
 sums ) pg_wal_sums "$(side_dir)" "$TL" "$AT" "$COUNT" ;;
 list ) pg_wal_list "$(side_dir)" "$TL" "$SEGMENT" ;;
 pieces ) pg_wal_pieces "$(side_dir)" "$TL" "$SEGMENT" "$OFFSET" "$LENGTH" "$SIZE" ;;
