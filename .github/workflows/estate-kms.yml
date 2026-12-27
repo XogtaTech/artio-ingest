@@ -18,6 +18,8 @@ on:
       - release/estate/roles/keyring/**
       - release/estate/roles/standby/**
       - release/estate/test/key-custody-estate.sh
+      - release/estate/test/keyring-day-*
+      - release/estate/test/vault-box.sh
   schedule:
     - cron: "17 3 * * 6"
   workflow_dispatch:
@@ -31,8 +33,12 @@ concurrency:
 
 env:
   # The products the vault roles are built from. Moved with the release that needs them.
-  KEYRING_REF: v1.7.1
+  # The commit that v1.8.0 is to be; its name once it is tagged.
+  KEYRING_REF: 5ad05614ff5caf9c68e4fd844d910a9b180e6f95
   CUSTODY_REF: v1.7.1
+  # The release that the part "day" upgrades from.
+  EARLIER_ESTATE: v1.11.4
+  EARLIER_KEYRING: v1.7.1
 
 jobs:
   estate-kms:
@@ -43,7 +49,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [files, kms, outage] # key-custody-estate.sh
+        part: [files, day, kms, outage] # key-custody-estate.sh
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -71,6 +77,28 @@ jobs:
           mkdir artio-etl mainframego
           XOGTA_VERSION=0.0.1 XOGTA_ROLES="keyring custody standby" XOGTA_APPROVER_TARGETS=linux/amd64 \
             sh artio-ingest/release/estate/package-estate.sh "$RUNNER_TEMP/dist"
+      # The earlier release, with its own estate.sh.
+      - if: matrix.part == 'day'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.EARLIER_ESTATE }}
+          path: earlier/artio-ingest
+          persist-credentials: false
+      - if: matrix.part == 'day'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: XogtaTech/artio-keyring
+          ref: ${{ env.EARLIER_KEYRING }}
+          path: earlier/artio-keyring
+          persist-credentials: false
+      - name: build the earlier vault roles
+        if: matrix.part == 'day'
+        run: |
+          mkdir earlier/artio-etl earlier/mainframego
+          cp -R artio-custody earlier/
+          XOGTA_VERSION=0.0.0 XOGTA_ROLES="keyring custody standby" XOGTA_APPROVER_TARGETS=linux/amd64 \
+            sh earlier/artio-ingest/release/estate/package-estate.sh "$RUNNER_TEMP/earlier"
+          cp earlier/artio-ingest/release/estate/estate.sh "$RUNNER_TEMP/earlier/"
       - name: a cloud's KMS, simulated
         working-directory: artio-keyring/kms
         run: CGO_ENABLED=0 go test -c -o "$RUNNER_TEMP/cloudfake" ./kmstest/cloudfake
@@ -78,4 +106,35 @@ jobs:
         env:
           CLOUDFAKE: ${{ runner.temp }}/cloudfake
           PART: ${{ matrix.part }}
+          UPGRADE_FROM: ${{ matrix.part == 'day' && format('{0}/earlier 0.0.0', runner.temp) || '' }}
         run: artio-ingest/release/estate/test/key-custody-estate.sh "$RUNNER_TEMP/dist" 0.0.1
+
+  # The keyring's day with its real program, on a real pair: 65 days without trouble, 85 with trouble, and
+  # restores, a failover and tables that somebody else wrote, each in some minutes, as the clocks are files (release/estate/test/keyring-day-test.sh). It needs a
+  # KEYRING_REF with "artio-keyringd clean" and with vault_dump and dump_target in its schema.
+  keyring-day:
+    name: the keyring's day, 65 times (${{ matrix.plan }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        plan: [normal, wrong, restore, fork, behind, late, strange]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: artio-ingest
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: XogtaTech/artio-keyring
+          ref: ${{ env.KEYRING_REF }}
+          path: artio-keyring
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: artio-keyring/keyvault/go.mod
+          cache: false
+      - working-directory: artio-keyring/keyvault
+        run: CGO_ENABLED=0 go build -trimpath -o "$RUNNER_TEMP/artio-keyringd" ./cmd/artio-keyringd
+      - run: artio-ingest/release/estate/test/keyring-day-test.sh "$RUNNER_TEMP/artio-keyringd" "${{ matrix.plan }}"
