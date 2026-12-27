@@ -362,6 +362,7 @@ strange )
 	# A setting that Debian's own tool cannot read.
 	echo "an odd line's" >$C/conf.d/99-odd.conf; day A; says "pg_lsclusters fails, so which databases are here is not known" && ok "a list of databases that cannot be read is said, and is not none" || { bad "a list that cannot be read"; cat /tmp/ran-A; }; rm $C/conf.d/99-odd.conf
 	# A run that ends in the middle: by a fault, stopped, and as by a power cut. While one is at work nothing is said.
+	# shellcheck disable=SC2034 # read by kd_result
 	went() { (. $E/lib.sh; KDS=/var/lib/xogta/day-A; kd_result) | grep -c "^run fail it began and did not come to its end"; }
 	day A; [ "$(went)" = 0 ] || bad "a whole run is called one that did not end"
 	sed 's/^kd_run$/kd_clean() { fail "an odd end"; }; kd_run/' /tmp/day-A.sh >/tmp/day-C.sh; day C; [ "$(went)" = 1 ] && ok "a run that ends in the middle is not taken for the one before" || { bad "a run that ends in the middle"; cat /tmp/ran-C; }
@@ -371,7 +372,7 @@ strange )
 		n=0; until [ -e /tmp/at-clean ] || [ $n -gt 60 ]; do n=$((n + 1)); sleep 0.5; done; work=$(went); kill -$how $stopped; wait $stopped; sleep 4
 		[ "$work/$(went)" = 0/1 ] && ok "  nor is one that gets a $how, and nothing is said while it is at work" || { bad "a run and $how: $work/$(went)"; cat /tmp/ran-C; }
 	done
-	estate_day verify; grep -q "run: it began and did not come to its end" /tmp/out && ok "  verify says so" || { bad "verify after that"; grep "keyring:" /tmp/out; }; day A
+	day A; [ "$(went)" = 0 ] && ok "  and the next whole run ends it" || bad "the run after that"
 	# The name of a server, in a directory of postgres's.
 	N=/srv/pg/name; install -d -o postgres -m 0700 $N; echo 0123456789abcdef 1 >/root/name; su postgres -c "ln -s /root/name $N/pgsql_tmp.artio-keyring-name"; chmod 0600 /root/name
 	named() { (. $E/lib.sh; timeout 90 sh -c ". $E/lib.sh; pg_server_name $N"); }

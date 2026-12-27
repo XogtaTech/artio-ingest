@@ -390,6 +390,8 @@ ok "another disk at the target: no date until somebody says that the first one's
 on kr 'nohup flock /var/lib/xogta/keyring-day/lock sleep 40 >/dev/null 2>&1 & sleep 1'
 estate keyring-dumps gone unknown && die "something is recorded while a run is at work"; grep -q "is at work on" "$W/out" || die "why nothing is recorded while a run is at work"
 on kr 'flock -w 60 /var/lib/xogta/keyring-day/lock true'
+# As a run leaves it that the power took. The next one, below, ends it.
+on kr 'touch /var/lib/xogta/keyring-day/result.new'; estate verify && die "verify is content with a run that did not end"; grep -q "kr: run: it began and did not come to its end" "$W/out" || die "verify does not say that a run did not end"
 must keyring-dumps restored --by "The Operator"; must keyring-dumps run; grep -q "until you answer this: is there a dump of this vault at any other place" "$W/out" || die "a vault that came back does not ask"
 must keyring-dumps gone unknown --by "The Operator"; must keyring-dumps run; on kr 'grep -q "^dates ok" /var/lib/xogta/keyring-day/result' || die "the dates do not go on after the answer"
 ok "a vault that came back from an image: whoever did that says so, the run asks for targets that it cannot know, and goes on after the answer"
