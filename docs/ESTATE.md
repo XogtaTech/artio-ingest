@@ -1434,7 +1434,8 @@ standby was promoted a standby. What each command does in every state is in
 **No row is given up by itself.** If each side has commits that the other lacks, or that
 cannot be told, every command stops before it changes anything and says what each has: how
 many commits, from when to when, how many rows in which table. You decide which is the
-vault's, and set the other's directory aside as the message says. That can happen when the
+vault's, and set the other's directory aside as the message says. The last of its lines, `pg_dropcluster`, then says
+"corrupted cluster: data directory does not exist". That is harmless: the line before has just moved that directory away. All this can happen when the
 primary's host loses power in the middle of a load: it can have commits that it never
 sent. Nobody was told that those were done, unless the synchronous setting had been taken away or
 that host came back from an older image.
