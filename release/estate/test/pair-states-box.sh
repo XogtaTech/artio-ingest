@@ -122,6 +122,10 @@ run_once() { # run_once <state> <what> <V> <rows> <command> <does>
 			stops=$(grep -a '^error:' /tmp/out | sed -n 's/.*First, on kr as root: \(systemctl stop [a-z -]*\)\. They use kr\/keyring, which is older than kr-sb.*/\1/p')
 			[ -n "$stops" ] && $stops || { bad "$name: it does not say to stop the services first"; return; } ;;
 		esac
+		case $1 in older_image | older_image_standby_target )
+			cp /tmp/out /tmp/first; at_once "$(grep -a '^error:' /tmp/out | tail -n 1)" || { bad "$name: it does not say how to cut the standby off, or that does not work"; return; }
+			cp /tmp/first /tmp/out ;;
+		esac
 		if [ "$6" = hand ]; then
 			told=$(grep -a '^error:' /tmp/out | tail -n 1)
 			if estate verify; then bad "$name: verify finds nothing wrong"; return; fi
@@ -134,6 +138,13 @@ run_once() { # run_once <state> <what> <V> <rows> <command> <does>
 		done
 		if { ended A "$4" || ended B "$4"; }; then ok "$name: refuses, and what is printed ends in order$steps"; else bad "$name: after$steps it is not in order: exit $rc, $(now)"; fi ;;
 	esac
+}
+# at_once <message>: the first thing that it asks for where an older primary runs beside its standby: to cut that off. Then comes the while that a
+# person needs for the rest, longer than the fifteen seconds after which the older primary writes. Before it, the test is as quick as a
+# person who types at once: that much is staged, and the log can still be lost until then on a slow machine (run, above).
+at_once() {
+	off=$(printf '%s\n' "$1" | sed -n 's/.*On kr-sb, run: \(su postgres.*"\)  Do that at once: .*/\1/p'); [ -n "$off" ] && sh -c "$off" >>/tmp/out 2>&1 || return 1
+	n=0; until [ "$(q 5433 'SELECT count(*) FROM pg_stat_wal_receiver')" = 0 ] || [ $n -gt 20 ]; do n=$((n + 1)); sleep 0.25; done; sleep 20
 }
 # What a person does, as the message says.
 mounts() { case $1 in *"disk mounted"* ) ;; * ) return 1 ;; esac; mv /tmp/away "$P/$2"; estate rejoin keyring && ended A 100; }
@@ -179,9 +190,6 @@ h_older_image_standby_paused() {
 }
 h_older_image_standby_target() {
 	case $1 in *"take the recovery_target settings out of keyring_standby"* ) ;; * ) return 1 ;; esac
-	# Whoever takes them out needs a while, and the older primary writes a record every fifteen seconds.
-	off=$(printf '%s\n' "$1" | sed -n 's/.*On kr-sb, run: \(su postgres.*"\)  Then, there, take the.*/\1/p'); [ -n "$off" ] && sh -c "$off" >>/tmp/out 2>&1 || return 1
-	n=0; until [ "$(q 5433 'SELECT count(*) FROM pg_stat_wal_receiver')" = 0 ] || [ $n -gt 20 ]; do n=$((n + 1)); sleep 0.25; done; sleep 20
 	sed -i '/^recovery_target/d' $P/keyring_standby/postgresql.auto.conf; estate promote keyring && ended B 200
 }
 h_both_used() { by_hand "$1" "20 rows in subject" keyring B 150; }

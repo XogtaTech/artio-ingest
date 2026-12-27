@@ -3471,7 +3471,9 @@ pair_decides() {
 				V=$d_p; pair_in_order $d_p $d_s; return
 			elif [ "$(more $d_p)" = 0 ]; then
 				V=$d_s CAN=switch SAY="$(older $d_p)$(at $d_s), the standby, has rows that the primary lacks, as when $(of $d_p NAME) was brought back from an older image. $(holds $d_s). $(holds $d_p)"
-				WAY="Run estate.sh promote $vault"; [ "$(of $d_s up)" = yes ] || WAY="Do not start $(of $d_s CL) by hand. $WAY"; only_if_able $d_s; return
+				WAY="Run estate.sh promote $vault"; [ "$(of $d_s up)" = yes ] || WAY="Do not start $(of $d_s CL) by hand. $WAY"
+				d_off=$(off_first $d_s); [ -z "$d_off" ] || WAY="$(on_psql $d_s "$d_off")  Do that $(off_why $d_s). Then run estate.sh promote $vault"
+				only_if_able $d_s; return
 			fi
 			SAY="$(older $d_p)$(at $d_p), the primary, and $(at $d_s), its standby, have gone separate ways" ;;
 	esac
@@ -3557,18 +3559,22 @@ why_not() {
 	elif [ "$(of "$1" follows)" = paused ]; then echo "its replay is paused"
 	else of "$1" startwhy; fi
 }
+# off_first <A|B>: the command that cuts a standby off from an older primary that runs, for psql, or nothing. Within seconds that one writes
+# over the log of a standby which is connected to it, and a person needs longer than that for whatever else is to be done.
+off_first() {
+	[ "$(of "$(other "$1")" kind)$(of "$(other "$1")" up)$(of "$1" up)" = primaryyesyes ] && [ "$(more "$1")" != 0 ] && [ "$(of "$1" follows)" != no ] || return 0
+	echo " -c \\\"ALTER SYSTEM SET primary_conninfo = ''\\\" -c 'SELECT pg_reload_conf()'"
+}
+off_why() { echo "at once: it cuts it off from $(at "$(other "$1")"), which writes over the log that it needs"; }
+on_psql() { echo "On $(of "$1" NAME), run: su postgres -c \"psql -v ON_ERROR_STOP=1 -d postgres -p $(of "$1" PORT)$2\""; }
 make_able() {
-	if [ "$(of "$1" log)" != ok ]; then echo "Run estate.sh verify, which says what to do"; return; fi
-	# An older primary that runs writes over the log of a standby that is connected to it, within seconds.
-	ma_off="" ma_why="" ma_on="On $(of "$1" NAME), run: su postgres -c \"psql -v ON_ERROR_STOP=1 -d postgres -p $(of "$1" PORT)"
-	if [ "$(of "$(other "$1")" kind)" = primary ] && [ "$(of "$1" up)" = yes ] && [ "$(more "$1")" != 0 ]; then
-		ma_off=" -c \\\"ALTER SYSTEM SET primary_conninfo = ''\\\" -c 'SELECT pg_reload_conf()'"
-		ma_why=". Do the first at once: it cuts it off from $(at "$(other "$1")"), which writes over the log that it needs"
-	fi
-	if [ "$(of "$1" follows)" = paused ]; then echo "$ma_on$ma_off -c 'SELECT pg_wal_replay_resume()'\"  and then estate.sh promote $vault$ma_why"
+	ma_off=$(off_first "$1")
+	if [ "$(of "$1" log)" != ok ]; then echo "Run estate.sh verify, which says what to do"
+	elif [ "$(of "$1" follows)" = paused ]; then
+		echo "$(on_psql "$1" "$ma_off -c 'SELECT pg_wal_replay_resume()'")  and then estate.sh promote $vault${ma_off:+. Do the first $(off_why "$1")}"
 	else
-		ma_at="On $(of "$1" NAME)"; [ -z "$ma_off" ] || ma_at="$ma_on$ma_off\"  Then, there"
-		echo "$ma_at, take the recovery_target settings out of $(of "$1" CL)'s postgresql.auto.conf (in its data directory) and of its files in /etc/postgresql, and then run estate.sh promote $vault. Do not restart it before$ma_why"
+		ma_at="On $(of "$1" NAME)"; [ -z "$ma_off" ] || ma_at="$(on_psql "$1" "$ma_off")  Do that $(off_why "$1"). Then, there"
+		echo "$ma_at, take the recovery_target settings out of $(of "$1" CL)'s postgresql.auto.conf (in its data directory) and of its files in /etc/postgresql, and then run estate.sh promote $vault. Do not restart it before"
 	fi
 }
 
