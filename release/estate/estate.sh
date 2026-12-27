@@ -9,7 +9,7 @@
 #                          --whole-log it reads all of the vaults' logs since their last checkpoints, and not the ends
 #   sh estate.sh unseal    unseal the custody host's Vault (VAULT_UNSEAL=manual)
 #   sh estate.sh harvest   copy every log, metric and artifact to this machine
-#   sh estate.sh promote custody|keyring [--old-primary-is-down=powered-off|isolated]
+#   sh estate.sh promote custody|keyring [--old-primary-is-down=powered-off|isolated] [--with-rows-missing=<cluster>]
 #                          fail a vault's database over to its standby (see
 #                          "promote" below); run it again to fail back
 #   sh estate.sh restore custody|keyring [--through=previous]
@@ -2713,6 +2713,7 @@ facts )
 	# One that is not as the installer writes it is for rejoin to write anew.
 	[ $# = 0 ] || [ ! -s "$1" ] || if d=$(dsn_clean "$1"); then d=${d#*@}; echo "dsn=${d%%/*}"; else echo "dsn=a-DSN-that-was-changed"; fi ;;
 here ) echo here ;;
+as-it-is ) rm -f "/etc/xogta/judged-$CL"; sync /etc/xogta ;;
 copy-facts ) pg_dir_facts "$DIR" ;;
 copies )
 	all=$(pg_copies)
@@ -3261,6 +3262,7 @@ other_has_it() {
 #   SAY     the state, and WAY what the operator is told to run or do
 #   LOOK    yes when a person has to act by hand: verify fails, and nothing is touched
 pair_decides() {
+	: "${TAKEN:=}" # the side that promote goes on with, though it lacks rows
 	V="" CAN="" SAY="" WAY="" LOOK=no
 	# Before anything is made of its files: whatever they are, nobody is in them.
 	if [ "$(of A opened)" = no ] && { [ "$B_IS" = none ] || [ "$B_IS" = standby ] || [ "$B_IS" = damaged ]; }; then
@@ -3288,18 +3290,18 @@ pair_decides() {
 	for d_s in A B; do
 		d_o=$(other $d_s)
 		d_is=$(of $d_s kind) d_ot=$(of $d_o kind)
-		[ "$d_is/$d_ot" != unreachable/damaged ] || continue
+		case $d_is/$d_ot in unreachable/damaged | none/damaged ) continue ;; esac
 		if [ "$d_is/$d_ot" = damaged/unreachable ]; then
-			LOOK=yes SAY="$(at $d_s): $(of $d_s why). $(of $d_o NAME) does not answer$(ssh_said $d_o)" WAY="Do not use $(at $d_s). Bring $(of $d_o NAME) up, and run estate.sh verify, which says how to go on. If it is lost for good, restore the vault from your backup. What is there was not touched$(save_first $d_s)"; return
+			LOOK=yes SAY="$(at $d_s): $(of $d_s why). $(of $d_o NAME) does not answer$(ssh_said $d_o)" WAY="Do not use $(at $d_s). Bring $(of $d_o NAME) up, and run estate.sh verify, which says how to go on. If it is lost for good, restore the vault from your backup$(as_it_is $d_s " --old-primary-is-down=powered-off (or =isolated)"). What is there was not touched$(save_first $d_s)"; return
 		fi
 		case $d_ot in unreachable | none | damaged ) ;; * ) continue ;; esac
-		if [ "$LACKS" = $d_o-lost ] && [ "$d_ot" = damaged ] && [ "$d_is" != damaged ]; then
-			LOOK=yes SAY="$(at $d_o) $(of $d_o why). $(at $d_s), a $d_is, is not shown to have them, as when $(of $d_s NAME) was brought back from an older image. Its last row is of $(of $d_s last)"
-			by_hand; WAY="$WAY$(save_first $d_o)"; return
+		if [ "$LACKS" = $d_o-lost ] && { [ "$d_is" = primary ] || [ "$d_is" = standby ]; }; then
+			LOOK=yes SAY="$(at $d_o) $(of $d_o why). $(at $d_s), a $d_is, is not shown to have them, as when $(of $d_s NAME) was brought back from an older image, or when it no longer has its log from that time. Its last row is of $(of $d_s last)"
+			by_hand; WAY="$WAY. If you decide for $(at $d_s), run then estate.sh rejoin $vault. If you decide for $(at $d_o), which stays without those rows, run then estate.sh promote $vault --with-rows-missing=$(of $d_o CL)$(save_first $d_o)"; return
 		fi
 		case $d_is/$d_ot in
 			primary/unreachable )
-				if [ "$(of $d_s judged)" = yes ]; then
+				if [ "$TAKEN" = $d_s ] || [ "$(of $d_s judged)" = yes ]; then
 					V=$d_o CAN=forced SAY="$(of $d_o NAME) does not answer$(ssh_said $d_o). $(at $d_s) was promoted, and that did not come to its end"
 					WAY="To go on with it: estate.sh promote $vault --old-primary-is-down=powered-off (or =isolated). If $(of $d_o NAME) is back, run estate.sh rejoin $vault"; return
 				fi
@@ -3320,7 +3322,7 @@ pair_decides() {
 				V=$d_o CAN=switch SAY="$(at $d_o) $([ "$d_ot" = none ] && echo "has no database" || of $d_o why). $(at $d_s) holds the vault's data: it is the standby that confirmed every row. Its last is of $(of $d_s last)"
 				WAY="Run estate.sh promote $vault"; host_replaced; only_if_able $d_s; return ;;
 			* )
-				LOOK=yes SAY="$(at $d_s) $(of $d_s why), and $(at $d_o) has no copy of it" WAY="Restore it from your backup. What is there was not touched$(save_first $d_s)"; return ;;
+				LOOK=yes SAY="$(at $d_s) $(of $d_s why), and $(at $d_o) has no copy of it" WAY="Restore it from your backup$(as_it_is $d_s). What is there was not touched$(save_first $d_s)"; return ;;
 		esac
 	done
 	if [ "$(of A sys)" != "$(of B sys)" ]; then
@@ -3421,6 +3423,8 @@ dump_of() {
 	ask_side "$1" ACT=socket-login >/dev/null 2>&1 || true
 	echo "umask 077; su postgres -c 'pg_dump -Fc -p $(of "$1" PORT) -U $APPROLE $DB' >/root/$vault-$(of "$1" CL).dump"
 }
+# as_it_is <A|B> [<more>]: how to go on with a side that lacks rows it had, when nobody else has them.
+as_it_is() { [ -z "$(of "$1" was)" ] || echo ", or go on with $(at "$1") as it is, without those rows: estate.sh promote $vault --with-rows-missing=$(of "$1" CL)${2:-}"; }
 # save_first <A|B>: of a side that lacks rows it had: how to take what it still has, before anything else is done.
 save_first() {
 	[ -n "$(of "$1" was)" ] || return 0
@@ -3754,12 +3758,13 @@ cmd_discard_copies() {
 
 cmd_promote() {
 	load_inventory
-	want="" down="" to=""
+	want="" down="" to="" lacking="" TAKEN=""
 	for arg in "$@"; do
 		case $arg in
 			--old-primary-is-down=* ) down=${arg#*=} ;;
 			--to=* ) to=${arg#*=} ;;
-			-* ) fail "usage: estate.sh promote custody|keyring [--to=<cluster>] [--old-primary-is-down=powered-off|isolated]" ;;
+			--with-rows-missing=* ) lacking=${arg#*=} ;;
+			-* ) fail "usage: estate.sh promote custody|keyring [--to=<cluster>] [--old-primary-is-down=powered-off|isolated] [--with-rows-missing=<cluster>]" ;;
 			* ) [ -z "$want" ] || fail "usage: estate.sh promote custody|keyring"; want=$arg ;;
 		esac
 	done
@@ -3769,6 +3774,16 @@ cmd_promote() {
 	esac
 	O_GONE=no
 	pair_state "$want" "${down:+lost}"
+	if [ -n "$lacking" ]; then
+		case $lacking in "$A_CL" ) t=A ;; "$B_CL" ) t=B ;; * ) fail "--with-rows-missing is $A_CL (on $A_NAME) or $B_CL (on $B_NAME)" ;; esac
+		[ -n "$(of $t was)" ] || fail "$vault: $(at $t) is not known to lack rows that it had. Nothing has been changed. Run it without --with-rows-missing"
+		[ "$LACKS" = $t-lost ] || fail "$vault: $(at "$(other $t)") has all those rows. Nothing has been changed. Run estate.sh rejoin $vault"
+		case $(of "$(other $t)" kind) in none ) ;; unreachable ) [ -n "$down" ] || fail "$vault: $SAY. Nothing has been changed. $WAY" ;; * ) fail "$vault: $(at "$(other $t)") is still there, and may have rows that $(at $t) lacks. Set it aside first. Nothing has been changed. $WAY" ;; esac
+		audit "promote $vault: the operator goes on with $(at $t) as it is: $(of $t why)"
+		warn "$vault: going on with $(at $t) without the rows that it lacks (recorded in $STATE/fence-audit.log)"
+		side $t ACT=as-it-is || fail "$vault: $(of $t NAME) did not do it. Run this again"
+		TAKEN=$t; pair_state "$want" "${down:+lost}"
+	fi
 	if [ -n "$to" ]; then
 		case $to in "$A_CL" ) t=A ;; "$B_CL" ) t=B ;; * ) fail "--to is $A_CL (on $A_NAME) or $B_CL (on $B_NAME)" ;; esac
 	else t=""; fi
@@ -3798,7 +3813,8 @@ cmd_promote() {
 			[ -z "$t" ] || [ "$t" = "$t_" ] || fail "$vault: $(at "$t") is the primary already"
 			switch_to "$t_" ;;
 		*" settle "* )
-			if [ "$USED" != "$V" ] || [ "$(of "$(other "$V")" kind)" = primary ]; then
+			if [ "$TAKEN" = "$V" ]; then settle "$V"
+			elif [ "$USED" != "$V" ] || [ "$(of "$(other "$V")" kind)" = primary ]; then
 				say "$vault: an earlier promote stopped part-way, or its old primary is back; finishing it"
 				settle "$V"
 			else fail "$vault: $SAY, so it cannot take over as it is. Nothing has been changed. $WAY"; fi ;;

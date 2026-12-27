@@ -12,6 +12,10 @@
 - Estate installer: the gate of a standby writes to its journal when it begins to look at the primary, when it compares the two logs, and how many bytes it
   fetched for that. `journalctl -u 'xogta-standby-gate@*'` then shows what a standby waited for.
 
+### Added
+- Estate installer: `promote <vault> --with-rows-missing=<cluster>` goes on with a database that lacks rows it had, once a person has decided for it. What is
+  missing is written to `fence-audit.log`. `verify` prints the command where it applies.
+
 ### Fixed
 - Estate installer: `verify` no longer takes what a host prints at a login for the release of a role there.
 - Estate installer, from a Mac: an install of a vault with its keys in a KMS no longer prints "Directory loop detected". The copies were

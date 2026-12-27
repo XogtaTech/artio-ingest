@@ -1463,8 +1463,13 @@ missing; the rest is in its database. So it takes no longer after a big load tha
 restarts before the promotion is through, nothing is promoted by what was read before:** run it again, and all of
 its log is read. A database that then lacks rows is not used, and `verify` says so. Bring the lost host up: `rejoin` makes the
 database again from it, when it is shown to have all that the other had. One that came back from an older image is not,
-and a person decides, as above. If the host is lost for good, restore your backup, and before that save what the database still has, with the
-command that `verify` prints.
+and a person decides, as above. If the host is lost for good, save what the database still has, with the
+command that `verify` prints. Then restore your backup, or go on with that database as it is, without the rows it lacks:
+
+    sh estate.sh promote keyring --with-rows-missing=keyring_standby
+
+With the other host still down it takes `--old-primary-is-down=` as well. It is written to `fence-audit.log`.
+**Rows that are missing can be erasures.** Make those again that came after that database's last row, which `verify` names.
 
 The new primary writes all of its rows to its disk before it serves. **If it cannot, `promote` stops and says not to restart that
 database.** Do not: it could come up without some of its rows, and it is the only copy. Free its disk, run

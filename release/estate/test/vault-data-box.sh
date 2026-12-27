@@ -425,11 +425,21 @@ for w in whole damaged; do for how in crash:up crash:promote stop:promote crash:
 done; done
 # One that lacks rows, and its old primary comes back from an older image, which lacks them too. That one is not taken for
 # the vault, also not when it has gone on for longer than the other had.
+lacking() {
 fresh; pg_ctlcluster $PG_VERSION keyring stop -m fast; rm -rf /tmp/older; cp -a $P/keyring /tmp/older; pg_ctlcluster $PG_VERSION keyring start; until_state 5433 "SELECT count(*) FROM pg_stat_wal_receiver WHERE status = 'streaming'" 1
 dirty keep; dd if=/dev/zero of="$(piece_of 2)" bs=8192 seek=1 count=40 conv=notrunc 2>/dev/null; cp /tmp/crash.sh /tmp/at-promote; lost_host && bad "one that lacks rows is promoted"; still=$(big 5433)
+}
+older_back() { at=$(lib pg_judged keyring_standby did); rm -rf $P/keyring; cp -a /tmp/older $P/keyring; pg_ctlcluster $PG_VERSION keyring start; until_state 5432 'SELECT 1' 1; }
+by_hand() { sed -n 's/.*as root, with its cluster ([^)]*): \(.*pg_dropcluster [0-9]* CLUSTER\)\..*/\1/p' /tmp/out | head -n 1 | sed "s/CLUSTER/$1/g" >/tmp/by-hand.sh; [ -s /tmp/by-hand.sh ] || bad "by hand: no commands"; sh /tmp/by-hand.sh; }
+as_printed() { # the command with which a person goes on with the side that lacks rows
+	cmd=$(grep -o "estate.sh promote keyring --with-rows-missing=[a-z_]*\( --old-primary-is-down=powered-off\)\{0,1\}" /tmp/out | head -n 1); [ -n "$cmd" ] || { bad "no command to go on as it is"; return 1; }
+	estate ${cmd#estate.sh }
+}
+as_it_was() { [ "$(q 5433 'SELECT pg_is_in_recovery()')/$(big 5433)" = "f/$still" ] && [ "$still" -gt 0 ] && [ ! -e /etc/xogta/judged-keyring_standby ] && grep -q "goes on with .*keyring_standby as it is: it lacks rows" /work/estate-state/fence-audit.log; }
+lacking
 echo 127.0.0.2 >/tmp/unreachable; estate verify; rm /tmp/unreachable; sed -n 's/.*Before either, save what.*as root: \(.*\.dump\)  Then keep.*/\1/p' /tmp/out | head -n 1 >/tmp/save.sh; rm -f /root/keyring-*.dump; sh /tmp/save.sh
 [ "$(pg_restore -f - -a -t big /root/keyring-keyring_standby.dump | grep -c xxx)" = "$still" ] && [ "$still" -gt 0 ] && ok "one that lacks rows, and the lost host stays down: verify has the command that saves what is there" || bad "what it still has is not saved ($still rows): $(cat /tmp/save.sh)"
-at=$(lib pg_judged keyring_standby did); rm -rf $P/keyring; cp -a /tmp/older $P/keyring; pg_ctlcluster $PG_VERSION keyring start; until_state 5432 'SELECT 1' 1
+older_back
 for w in "an older image" "an older image that went on"; do
 	[ "$w" = "an older image" ] || { while [ "$(q 5432 "SELECT pg_current_wal_lsn() > '$at'")" != t ]; do here "CREATE TABLE IF NOT EXISTS more (t text); INSERT INTO more SELECT repeat('y', 900) FROM generate_series(1, 20000)"; done; q 5432 CHECKPOINT; }
 	estate verify; grep -q "kr.*, a primary, is not shown to have them" /tmp/out || bad "$w: verify does not say it"
@@ -437,10 +447,15 @@ for w in "an older image" "an older image that went on"; do
 	[ "$(stat -c %i $P/keyring $P/keyring_standby | xargs)/$(big 5433)" = "$was/$still" ] && ok "  the lost host comes back from $w: it is not taken for the vault, and nothing is changed" || bad "$w: $(big 5433) of $still rows"
 done
 # A person decides for the primary, with the commands of the message.
-sed -n 's/.*as root, with its cluster ([^)]*): \(.*pg_dropcluster [0-9]* CLUSTER\)\..*/\1/p' /tmp/out | head -n 1 | sed 's/CLUSTER/keyring_standby/g' >/tmp/by-hand.sh; [ -s /tmp/by-hand.sh ] || bad "by hand: no commands"
-sh /tmp/by-hand.sh; estate rejoin keyring && [ ! -e /etc/xogta/judged-keyring_standby ] && { estate verify; grep -q "keyring_standby follows it" /tmp/out; } && ! copies | grep -q stale && ok "  a person decides for it: rejoin makes the other again" || bad "rejoin after a person decided"
+estate promote keyring --with-rows-missing=keyring_standby && bad "it goes on with one side while the other is there"
+by_hand keyring_standby; estate rejoin keyring && [ ! -e /etc/xogta/judged-keyring_standby ] && { estate verify; grep -q "keyring_standby follows it" /tmp/out; } && ! copies | grep -q stale && ok "  a person decides for it: rejoin makes the other again" || bad "rejoin after a person decided"
 estate discard-copies keyring; ls -d $P/*.kept-* >/dev/null && grep -q "stays: .*IT .*ROWS THAT THE VAULT LACKS" /tmp/out && ! grep -q "name it: estate" /tmp/out && ok "  and of the directory that was set aside it says that it has, or may have, rows that the vault lacks" || bad "a copy that has rows of its own"
-rm -rf /tmp/older $P/*.kept-*
+rm -rf $P/*.kept-*
+# Or for the one that lacks rows: the other is set aside, or its host stays down.
+lacking; older_back; estate rejoin keyring; by_hand keyring; estate verify; as_printed && as_it_was && [ "$(big 5432)" = "$still" ] && { estate verify; grep -q "keyring follows it" /tmp/out; } && ok "  or for the one that lacks rows, with the command that is printed: it is the vault with what it has, and the other is made again" || bad "a person decides for the one that lacks rows: $(big 5433) of $still"
+rm -rf $P/*.kept-*; lacking; echo 127.0.0.2 >/tmp/unreachable; estate verify; as_printed && as_it_was && ok "  and while the lost host stays down" || bad "the lost host stays down, and it goes on as it is: $(big 5433) of $still"; rm /tmp/unreachable
+lacking; pg_ctlcluster $PG_VERSION keyring start; until_state 5432 'SELECT 1' 1; estate promote keyring --with-rows-missing=keyring_standby && bad "it goes on without rows that the other side has" || { grep -q "has all those rows" /tmp/out && ok "  and not when the other side has all those rows" || bad "why not"; }; estate rejoin keyring || bad "rejoin after that"
+rm -rf /tmp/older
 # Its end written over is found by the end alone: then all of it is read.
 steered later; [ "$(LOG_END=yes lib pg_facts keyring_standby | grep '^read=\|^log=' | xargs)" = "read=all log=lost" ] && ok "  and a log that was written over is lost in both ways" || bad "a log that was written over, by its end: $(LOG_END=yes lib pg_facts keyring_standby)"
 # Without that checkpoint a crash would open it, without an error, and rows would be missing.
