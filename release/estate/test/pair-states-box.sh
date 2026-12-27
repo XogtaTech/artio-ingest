@@ -95,7 +95,17 @@ ended() {
 }
 now() { echo "rows $(rows 5432)/$(rows 5433), in recovery $(q 5432 'SELECT pg_is_in_recovery()')/$(q 5433 'SELECT pg_is_in_recovery()'), dsn $(sed 's/.*@\([^/]*\).*/\1/' /etc/xogta/keyring/dsn 2>/dev/null)"; }
 advice() { grep -a '^error:' /tmp/out | tail -n 1 | grep -o 'estate.sh [a-z-]* keyring[^,.;(]*\|estate.sh install' | head -n 1 | sed -e 's/^estate.sh //' -e 's/ or --to=.*//' -e 's/ to fail back.*//' -e 's/ *$//'; }
-run() { # run <state> <what> <V> <rows> <command> <does>
+# In these the older primary runs beside the standby, and Postgres writes a record of its own every fifteen seconds. It
+# can go over the log that the standby needs. Then it is the state older_image_log_lost, and this one is made again.
+run() {
+	for r_try in 1 2 3; do
+		r_said=$(run_once "$@")
+		case $1/$r_said in older_image/*"has lost the log"* | older_image_standby_[pt]*/*"has lost the log"* ) ;; * ) break ;; esac
+		[ "$r_try" = 3 ] || echo "     $1: $5: the older primary wrote meanwhile; once more"
+	done
+	printf '%s\n' "$r_said"
+}
+run_once() { # run_once <state> <what> <V> <rows> <command> <does>
 	name="$1: $5"; "m_$1"; was=$(seen); cmd="$5 keyring"; [ "$5" != install ] || cmd=install
 	v=$3; if [ "$6" = switch ] && [ "${1%_damaged}" = "$1" ] && [ "${1#older}" = "$1" ]; then case $3 in A ) v=B ;; B ) v=A ;; esac; fi
 	rc=0; estate $cmd || rc=$?

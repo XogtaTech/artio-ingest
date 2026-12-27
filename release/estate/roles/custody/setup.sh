@@ -82,6 +82,7 @@ if [ -z "$(db_elsewhere "$CONF/vaultsvc-dsn")" ] && [ "$(local_db "$PG_PORT" pos
 	pg_socket_login "$PG_PORT" || true # for whoever has to look inside, if this ends here
 	custody_ours "$PG_PORT" "Nothing was changed, and the release that was here runs on."
 fi
+gate_renew "$here/lib.sh"
 tls_prepare
 
 step "packages"

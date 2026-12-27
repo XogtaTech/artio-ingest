@@ -2,11 +2,26 @@
 
 ## Unreleased
 
+### Changed
+- Estate installer: when a vault's primary is lost, `promote --old-primary-is-down` reads the end of the standby's log and not all of
+  it since the last checkpoint, when each piece is there and the end proves that nothing is missing. After the promotion it makes a
+  checkpoint before it restarts anything, and stops when it cannot. If that server restarts meanwhile, nothing is promoted by what was read
+  before, and a database that lacks rows after it is not used. The other side is taken for the vault then only when its log shows that it
+  has them, and `verify` prints how to save what is left. docs/ESTATE.md, "Failing a vault over".
+- Estate installer: `verify` and `status` read the end of a vault's log on both sides, and say so. `verify --whole-log` reads all of it since the last checkpoint.
+
 ### Fixed
 - Estate installer: when the keyring's metrics do not answer, no KEK is made and no hex file destroyed. They say whether rows need a
   KEK that the vault lacks, and an answer that did not come was taken for "none".
 - Estate installer: orchestra's install stops when the cluster does not say how often the Master's containers restarted.
 - Estate installer and docs/ESTATE.md: each command that runs as `postgres` names the database it goes to.
+
+## v1.11.3 — 2026-12-27
+
+### Fixed
+- Estate installer: an install over an estate with a gate changes the gate first, on each host that it comes to, and then
+  begins with the rest. Before, the gate of the release that was there could still open for the standby when the install restarted its
+  Postgres or its primary. A connection that is up goes on meanwhile.
 
 ## v1.11.2 — 2026-12-26
 
