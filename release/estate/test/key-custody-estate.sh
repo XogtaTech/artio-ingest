@@ -362,7 +362,10 @@ X'
 must init; ONLY="kr kr-sb" must push; ONLY="kr kr-sb" must install
 on op 'cd /work && sh estate.sh keyring-dumps logins /srv/keyring-dumps >/home/dumps/.ssh/authorized_keys && chown -R dumps /home/dumps/.ssh && [ "$(wc -l </home/dumps/.ssh/authorized_keys)" = 2 ]' || die "the logins for the target"
 on kr 'systemd-analyze verify /etc/systemd/system/xogta-keyring-day.timer /etc/systemd/system/xogta-keyring-day.service 2>&1 | grep xogta-keyring-day' && die "systemd has something against the units"
+# Meanwhile the vault's own login, by which an install asks, looks who is at work in the database.
+on kr 'nohup sh -c ". /opt/xogta/keyring/current/role/lib.sh; set +e; while [ ! -e /tmp/enough ]; do vault_db /etc/xogta/keyring/dsn \"SELECT DISTINCT application_name FROM pg_stat_activity WHERE datname = current_database()\"; sleep 0.1; done" >/tmp/at-work 2>/dev/null </dev/null &'
 must keyring-dumps run; cat "$W/out" | sed 's/^/     /' | cut -c1-200
+on kr 'touch /tmp/enough; grep -qx "artio-keyring-day" /tmp/at-work && grep -q "^artio-keyringd clean" /tmp/at-work' || { on kr 'sort -u /tmp/at-work' >&2; die "an install would not see the day at work in the database, or not the part of the standby's host"; }
 on op '[ "$(ls /srv/keyring-dumps | grep -vx id)" = 1 ]' || die "there is no dump at the target"
 # The first run of all, where the standby's part has to wait for the login that the primary's makes.
 grep -q "clean ok nothing is left of an erased key" <(on kr 'cat /var/lib/xogta/keyring-day/result') || { on kr-sb 'cat /var/lib/xogta/keyring-day/result; tail -n 3 /var/lib/xogta/keyring-day/clean.*' >&2; die "the first clean-up did not prove that nothing is left"; }
