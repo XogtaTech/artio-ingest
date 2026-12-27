@@ -3186,7 +3186,7 @@ both_facts() {
 			* ) break ;;
 		esac
 		bf_n=$((bf_n + 1)); sleep "${FOLLOW_PAUSE:-3}"
-		if [ "$bf_s" = A ]; then B_FACTS=$(facts B); A_FACTS=$(facts A); else A_FACTS=$(facts A); B_FACTS=$(facts B); fi
+		if [ "$bf_s" = A ]; then A_FACTS=$(facts A); B_FACTS=$(facts B); else B_FACTS=$(facts B); A_FACTS=$(facts A); fi
 	done
 }
 
@@ -3206,6 +3206,11 @@ lost_facts() {
 	return 1
 }
 
+# ahead: whether the standby has a commit, or log, that its primary lacks, or that is not known.
+ahead() {
+	case $A_IS/$B_IS in primary/standby ) set -- A B ;; standby/primary ) set -- B A ;; * ) return 1 ;; esac
+	[ "$(more $2)" != 0 ] || [ "$(later "$(of $1 end)" "$(of $2 end)")" != "$(of $1 end)" ]
+}
 # pair_state <vault> [lost]: everything that pair_decides decides by. lost: see lost_facts.
 pair_state() {
 	promote_sides "$1"
@@ -3222,6 +3227,11 @@ pair_state() {
 			# that runs is asked a second time before it is said that it cannot be compared.
 			if [ "$(of A up)$(of B up)" != yesyes ] || ! compare 2>/dev/null || [ "$SAME" = unknown ]; then
 				[ "$(of A up)$(of B up)" != yesyes ] || { both_facts; A_IS=$(of A kind) B_IS=$(of B kind); }
+				compare || exit 1
+			fi
+			# Nor is it said of one ask that a standby has more than its primary, while both run.
+			if [ "$(of A up)$(of B up)" = yesyes ] && ahead; then
+				both_facts; A_IS=$(of A kind) B_IS=$(of B kind)
 				compare || exit 1
 			fi
 		fi ;;

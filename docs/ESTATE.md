@@ -1607,8 +1607,9 @@ keyring's host, as root, in one shell:
 <!-- steps: rotated-on-103 -->
 
     grep -o -- '-kek-version [0-9]*' /etc/systemd/system/xogta-artio-keyringd.service
-    keyring_sql() { d=$(cat /etc/xogta/keyring/dsn); d=${d#*://*:}; at=${d#*@}; at=${at%%/*}
-      PGPASSWORD=${d%%@*} PGSSLMODE=verify-full PGSSLROOTCERT=/etc/xogta/tls/ca.pem psql -X -h ${at%:*} -p ${at##*:} -U keyvault_app -d keyring "$@"; }
+    keyring_sql() { d=$(sed -nE '1{$s#^postgres(ql)?://keyvault_app:([A-Za-z0-9_.~-]+)@([A-Za-z0-9][A-Za-z0-9.-]*):([0-9]+)/keyring([?].*)?$#\2 \3 \4#p;}' /etc/xogta/keyring/dsn)
+      [ -n "$d" ] || { echo "the DSN is not as Artio wrote it: estate.sh rejoin keyring" >&2; return 1; }; at=${d#* }
+      PGPASSWORD=${d%% *} PGSSLMODE=verify-full PGSSLROOTCERT=/etc/xogta/tls/ca.pem psql -X -h "${at% *}" -p "${at#* }" -U keyvault_app -d keyring "$@"; }
     keyring_sql -c 'SELECT dek_version, count(*) FROM subject WHERE dek_ct IS NOT NULL GROUP BY 1 ORDER BY 1'
     ls /etc/xogta/keyring
 

@@ -41,6 +41,23 @@ dsn=localhost:5432" b_tail='commits=0\n'; : >"$T/asked"
 		ask_side() { t_s=$1; shift; if [ $t_s = A ]; then answer a "$a_sums" "$a_page" "$a_tail" "$@"; else
 			case $* in *ACT=sums* ) echo x >>"$T/asked"; [ "$(grep -c x "$T/asked")" -gt 3 ] || { echo '8 aa'; return 0; } ;; esac; answer b "$b_sums" "$b_page" "$b_tail" "$@"; fi; }
 		TWICE=yes ;;
+	rising-* | once ) # both run and take rows without a pause: each answer is further than the one before
+		sb=${1#rising-}; [ $1 != once ] || sb=B
+		: >"$T/asked"; promote_sides() { :; }; RELEASE_LIB=x DSN_FILES=x FOLLOW_PAUSE=0 B_IP=b
+		facts() {
+			echo "$1" >>"$T/asked"; r_n=$(grep -c . "$T/asked") r_k=primary r_f=no
+			if [ $1 = $sb ]; then
+				r_k=standby; [ $CASE_IS != once ] && [ "$(grep -c $1 "$T/asked")" = 1 ] || r_f=streaming # it is connected by the second time
+				[ $CASE_IS$r_n != once1 ] || r_n=15 # as if it had been asked last
+			fi
+			facts_of $r_k "$(printf '0/A1234%02X' "$r_n")" | sed "s/follows=no/follows=$r_f/"; if [ $sb = A ]; then echo dsn=b:5433; else echo dsn=localhost:5432; fi
+		}
+		ask_side() {
+			shift; case $* in *ACT=sums* ) printf '8 aa\n9 bb\n10 cc\nmark\n' ;; *ACT=tail* )
+				for r_v in "$@"; do case $r_v in AT=* ) r_at=${r_v#*=} ;; UPTO=* ) r_to=${r_v#*=} ;; esac; done
+				if [ "$(later "$r_at" "$r_to")" = "$r_at" ]; then echo commits=0; else printf 'commits=1\nfirst=2026-12-25 09:00:00\nlast=2026-12-25 09:00:01\nwrote=\n'; fi ;; esac
+		}
+		TWICE=yes ;;
 	kind* )
 		side() { case $CASE in kind255 ) echo "ssh: connect to host" >&2; return 255 ;; kindnone ) ;; * ) echo kind=primary; echo "no space left" >&2; return "${CASE#kind}" ;; esac; }
 		promote_sides() { :; }; RELEASE_LIB=x CASE=$1 DSN_FILES=x
@@ -109,6 +126,9 @@ for n in 1 2 127 none; do
 	! ${TEST_SH:-sh} "$T/one.sh" kind$n 2>&1 | grep -q "old-primary-is-down" || { echo "FAIL   and it says how to promote without that host"; fails=$((fails + 1)); }
 done
 try "a log that went between two questions is asked about again" twice "kind=primary CAN=ok switch LOOK=no" "follows it"
+# Of a pair that takes rows the standby is asked first, each time, or it seems to have some that its primary lacks.
+for c in rising-A rising-B; do try "rows are written while the standby comes back: it is in order ($c)" $c "kind=$([ $c = rising-A ] && echo standby || echo primary) CAN=ok switch LOOK=no" "follows it"; done
+try "a standby that seems to be ahead is asked once more before that is said" once "kind=primary CAN=ok switch LOOK=no" "follows it"
 mkdir "$T/bin"; real=$(command -v awk)
 # Each call of awk in turn refuses its expression, up to the last there is. Some run at the
 # same time, so each takes its number with a mkdir: with a counter in a file two could take
