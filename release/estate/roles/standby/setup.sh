@@ -130,8 +130,8 @@ step "ready"
 # It is given time: the primary restarts in the same install, and a standby that lost it
 # tries again every five seconds.
 n=0; while :; do
-	recovery=$(su postgres -c "psql -p $PORT -qtAc 'SELECT pg_is_in_recovery()'" 2>/dev/null || true)
-	wal=$(su postgres -c "psql -p $PORT -qtAc \"SELECT status FROM pg_stat_wal_receiver\"" 2>/dev/null || true)
+	recovery=$(su postgres -c "psql -d postgres -p $PORT -qtAc 'SELECT pg_is_in_recovery()'" 2>/dev/null || true)
+	wal=$(su postgres -c "psql -d postgres -p $PORT -qtAc \"SELECT status FROM pg_stat_wal_receiver\"" 2>/dev/null || true)
 	[ "$recovery/$wal" != t/streaming ] && [ "$recovery" != f ] && [ "$n" -lt "${PG_KEEP_TRIES:-45}" ] || break
 	n=$((n + 1)); given_up 2
 done

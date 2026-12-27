@@ -44,6 +44,10 @@
 - Estate installer: the gate of a standby takes the primary's timeline only as a number, as the install does.
 - Estate installer, from a Mac: an install of a vault with its keys in a KMS no longer prints "Directory loop detected". The copies were
   compared correctly before too.
+- Estate installer: when the keyring's metrics do not answer, no KEK is made and no hex file destroyed. They say whether rows need a
+  KEK that the vault lacks, and an answer that did not come was taken for "none".
+- Estate installer: orchestra's install stops when the cluster does not say how often the Master's containers restarted.
+- Estate installer and docs/ESTATE.md: each command that runs as `postgres` names the database it goes to.
 
 ## v1.11.4 — 2026-12-27
 

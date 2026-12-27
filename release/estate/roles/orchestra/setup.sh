@@ -224,9 +224,9 @@ pods_ready() {
 }
 # restarts <release>: the containers' restart count, summed.
 restarts() {
-	kc get pods --field-selector=status.phase!=Failed -l "app.kubernetes.io/instance=$1" \
-		-o jsonpath='{range .items[*]}{range .status.containerStatuses[*]}{.restartCount}{" "}{end}{end}' |
-		awk '{ for (i = 1; i <= NF; i++) s += $i } END { print s + 0 }'
+	rs_n=$(kc get pods --field-selector=status.phase!=Failed -l "app.kubernetes.io/instance=$1" \
+		-o jsonpath='{range .items[*]}{range .status.containerStatuses[*]}{.restartCount}{" "}{end}{end}') && [ -n "$rs_n" ] || return 1
+	printf '%s\n' "$rs_n" | awk '{ for (i = 1; i <= NF; i++) s += $i } END { print s + 0 }'
 }
 
 # image_here <image>: brings it to this host before anything that runs is touched, as the charts
@@ -495,13 +495,13 @@ step "ready"
 # Ready means every pod is Ready and stays so (no container restarting over
 # a minute), and the API answers on the mesh over https, verified against the
 # estate CA.
-before=$(restarts artio-orchestra-master)
+before=$(restarts artio-orchestra-master) || fail "the cluster does not say how often the master's containers restarted. Run this again"
 sleep 60
 if ! pods_ready artio-orchestra-master 120 || ! pods_ready artio-orchestra-postgres 120; then
 	kc get pods
 	fail "a control-plane pod is not Ready"
 fi
-after=$(restarts artio-orchestra-master)
+after=$(restarts artio-orchestra-master) || fail "the cluster does not say how often the master's containers restarted. Run this again"
 [ "$before" = "$after" ] ||
 	{ kc get pods; fail "the master's containers restarted $((after - before)) time(s) in the last minute"; }
 url=https://$THIS_BIND_IP:$ARTIO_ORCHESTRA_API_TLS_PORT

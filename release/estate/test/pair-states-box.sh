@@ -169,6 +169,10 @@ h_set_aside_cut() {
 }
 h_older_image_standby_paused() {
 	resume=$(printf '%s\n' "$1" | sed -n 's/.*On kr-sb, run: \(su postgres.*"\)  and then.*/\1/p'); [ -n "$resume" ] || return 1
+	# When it cannot be cut off, it is not let go on either, and the command says so. Its setting is one that PostgreSQL has.
+	echo "allow_alter_system = off" >/etc/postgresql/$PG_VERSION/keyring_standby/conf.d/99-test.conf; q 5433 'SELECT pg_reload_conf()' >/dev/null; sleep 1
+	! sh -c "$resume" >>/tmp/out 2>&1 && [ "$(q 5433 'SELECT pg_is_wal_replay_paused()')" = t ] || { echo "it goes on though it was not cut off" >>/tmp/out; return 1; }
+	rm /etc/postgresql/$PG_VERSION/keyring_standby/conf.d/99-test.conf; q 5433 'SELECT pg_reload_conf()' >/dev/null; sleep 1
 	sh -c "$resume" >>/tmp/out 2>&1; n=0; until [ "$(q 5433 'SELECT count(*) FROM pg_stat_wal_receiver')" = 0 ] || [ $n -gt 20 ]; do n=$((n + 1)); sleep 0.25; done
 	[ "$(q 5433 'SELECT (SELECT count(*) FROM pg_stat_wal_receiver), pg_is_wal_replay_paused()')" = "0|f" ] || { echo "it is still connected to the older primary, or paused" >>/tmp/out; return 1; }
 	estate promote keyring && ended B 200

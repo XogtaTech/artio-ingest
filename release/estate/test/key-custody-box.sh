@@ -27,7 +27,7 @@ case "$*" in
 	*ExecMainStart* ) echo x ;;
 esac
 X
-printf '#!/bin/sh\ncat /f/ready\n' >$S/curl
+printf '#!/bin/sh\ncase $* in */metrics* ) [ ! -e /f/no-metrics ] || exit 7 ;; esac\ncat /f/ready\n' >$S/curl
 # What a start comes to: ready on files, or on a KMS that lets the vault up and answers.
 cat >/f/starts <<'X'
 #!/bin/sh

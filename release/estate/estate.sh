@@ -2657,7 +2657,7 @@ HOLD=${HOLD:-}
 [ -z "${ANSWER:-}" ] || echo "$ANSWER"
 [ ! -r /etc/xogta/estate.conf ] || . /etc/xogta/estate.conf
 : "${PG_VERSION:=17}"
-q() { su postgres -c "psql -p $PORT -qtAc \"$1\"" 2>/dev/null; }
+q() { su postgres -c "psql -d postgres -p $PORT -qtAc \"$1\"" 2>/dev/null; }
 # cut_off: from here on this standby takes nothing from its primary.
 cut_off() {
 	auto=$(pg_data_of "$CL")/postgresql.auto.conf
@@ -2966,7 +2966,7 @@ serve )
 	doing="the slot for its standby" n=0 first=""
 	until [ "$(q "SELECT count(*) FROM pg_replication_slots WHERE slot_name = '"'"'standby1'"'"'")" = 1 ]; do
 		[ $n -lt 60 ] || fail "$CL has no replication slot for its standby: $why"
-		why=$(su postgres -c "psql -p $PORT -qtAc \"SELECT pg_create_physical_replication_slot('"'"'standby1'"'"', true)\"" 2>&1 >/dev/null) || first=${first:-"$(date -u +%H:%M:%S.%N) $why"}
+		why=$(su postgres -c "psql -d postgres -p $PORT -qtAc \"SELECT pg_create_physical_replication_slot('"'"'standby1'"'"', true)\"" 2>&1 >/dev/null) || first=${first:-"$(date -u +%H:%M:%S.%N) $why"}
 		n=$((n + 1)); [ $n -lt 2 ] || sleep 1
 	done
 	[ -z "$first" ] || echo "the replication slot took $n tries; the first answer was: $first; now: $(q "SELECT pg_is_in_recovery(), pg_current_wal_lsn(), now()")"
@@ -3565,7 +3565,7 @@ make_able() {
 			ma_off="-c \\\"ALTER SYSTEM SET primary_conninfo = ''\\\" -c 'SELECT pg_reload_conf()' "
 			ma_why=". Do the first at once: it cuts it off from $(at "$(other "$1")"), which writes over the log that it needs"
 		fi
-		echo "On $(of "$1" NAME), run: su postgres -c \"psql -p $(of "$1" PORT) $ma_off-c 'SELECT pg_wal_replay_resume()'\"  and then estate.sh promote $vault$ma_why"
+		echo "On $(of "$1" NAME), run: su postgres -c \"psql -v ON_ERROR_STOP=1 -d postgres -p $(of "$1" PORT) $ma_off-c 'SELECT pg_wal_replay_resume()'\"  and then estate.sh promote $vault$ma_why"
 	else echo "On $(of "$1" NAME), take the recovery_target settings out of $(of "$1" CL)'s postgresql.auto.conf (in its data directory) and of its files in /etc/postgresql, and then run estate.sh promote $vault. Do not restart it before"; fi
 }
 

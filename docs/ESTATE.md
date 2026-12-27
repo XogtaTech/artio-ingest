@@ -859,12 +859,12 @@ whatever reason, the files stay in `/root` there. They hold keys in the clear, s
     may keyring && look_keyring && scp "$B/keyring.dump" "$B/keyring-keys.tar" "$B/keyring.sql" "$B/keyring.counts" root@$KR:/root/ &&
     ssh -n root@$KR 'set -e
       stop() { echo "STOP: $1"; exit 1; }
-      p() { (cd /tmp; PGOPTIONS="-c synchronous_commit=local" runuser -u postgres -- "$@"); }
-      there() { [ "$(p psql -XAt -p 5432 -c "select count(*) from pg_database where datname = \$\$$1\$\$")" = 1 ]; }
-      own() { p psql -XAt -p 5432 -U keyvault_app -d "$@"; }
+      p() { (cd /tmp; PGOPTIONS="-c synchronous_commit=local -c search_path=pg_catalog" runuser -u postgres -- "$@"); }
+      there() { [ "$(p psql -XAt -p 5432 -d postgres -c "select count(*) from pg_database where datname = \$\$$1\$\$")" = 1 ]; }
+      own() { (cd /tmp; runuser -u postgres -- psql -XAt -p 5432 -U keyvault_app -d "$@"); }
       triggers() { own $1 -c "select concat_ws(chr(32), tgrelid::regclass, tgname, tgenabled) from pg_trigger where not tgisinternal order by 1"; }
       if there keyring; then
-        p psql -Xq -v ON_ERROR_STOP=1 -p 5432 -c "alter database keyring allow_connections true"
+        p psql -Xq -v ON_ERROR_STOP=1 -p 5432 -d postgres -c "alter database keyring allow_connections true"
         n=$(own keyring -c "select count(*) from subject") || n=unknown
         if [ "$n" != 0 ]; then
           own keyring </root/keyring.sql 2>/dev/null | cmp -s - /root/keyring.counts ||
@@ -872,7 +872,7 @@ whatever reason, the files stay in `/root` there. They hold keys in the clear, s
           echo "the backup is loaded already"; exit 0
         fi
         systemctl stop xogta-artio-keyringd
-        p psql -Xq -v ON_ERROR_STOP=1 -p 5432 -c "drop database if exists keyring_restored" -c "create database keyring_restored owner keyvault_app template template0"
+        p psql -Xq -v ON_ERROR_STOP=1 -p 5432 -d postgres -c "drop database if exists keyring_restored" -c "create database keyring_restored owner keyvault_app template template0"
         for e in pg_prewarm pg_stat_statements; do
           p pg_restore -l </root/keyring.dump | grep -q "EXTENSION - $e" || continue
           p psql -Xq -v ON_ERROR_STOP=1 -p 5432 -d keyring_restored -c "create extension $e schema public"
@@ -882,9 +882,9 @@ whatever reason, the files stay in `/root` there. They hold keys in the clear, s
         [ -n "$(triggers keyring)" ] && [ "$(triggers keyring)" = "$(triggers keyring_restored)" ] || stop "the triggers that guard erasures are not those of this release. The vault here is still the empty one"
         tar -C / -xpf /root/keyring-keys.tar --exclude=etc/xogta/keyring/dsn etc/xogta/keyring etc/xogta/keyring.env
         sh /opt/xogta/keyring/current/role/key-custody.sh rights; rm -f /var/lib/keyring/resolve.idx; sync
-        p psql -Xq -v ON_ERROR_STOP=1 -p 5432 -c "alter database keyring allow_connections false" -c "select pg_terminate_backend(pid, 5000) from pg_stat_activity where datname = \$\$keyring\$\$" -c "alter database keyring rename to keyring_empty_$(date -u +%Y%m%d%H%M%S%N)"
+        p psql -Xq -v ON_ERROR_STOP=1 -p 5432 -d postgres -c "alter database keyring allow_connections false" -c "select pg_terminate_backend(pid, 5000) from pg_stat_activity where datname = \$\$keyring\$\$" -c "alter database keyring rename to keyring_empty_$(date -u +%Y%m%d%H%M%S%N)"
       fi
-      there keyring || p psql -Xq -v ON_ERROR_STOP=1 -p 5432 -c "alter database keyring_restored rename to keyring"
+      there keyring || p psql -Xq -v ON_ERROR_STOP=1 -p 5432 -d postgres -c "alter database keyring_restored rename to keyring"
       cat /root/keyring.counts' && did keyring
 
 You see the counts of the backup, and `done: keyring`. The dump is loaded into a database of another name, all of it
@@ -971,7 +971,7 @@ another one than its primary's. It is set aside first, and only if it is a copy 
           id=$(/usr/lib/postgresql/17/bin/pg_controldata "$d" | sed -n "s/^Database system identifier: *//p")
           [ -n "$empty" ] && [ "$id" = "$empty" ] || stop "is no copy of the empty vault"
           port=$(pg_lsclusters -h | awk -v c=$c "\$2 == c { print \$3 }")
-          is=$(cd /tmp; runuser -u postgres -- psql -At -p "$port" -c "select pg_is_in_recovery()") || is=unknown
+          is=$(cd /tmp; runuser -u postgres -- psql -At -p "$port" -d postgres -c "select pg_is_in_recovery()") || is=unknown
           [ "$is" = t ] || stop "is not a running standby (in recovery: $is)"
           [ ! -e "$d.empty" ] || stop "has $d.empty beside it already"
           pg_ctlcluster 17 $c stop
@@ -996,9 +996,9 @@ first block of step 1 is wrong, or the vault failed over since. Then:
     ONLY="$HOSTS" sh estate.sh install && did install
     cmp "$B/estate-state/$CU_NAME/vault-operator.env" "estate-state/$CU_NAME/vault-operator.env" && echo "the old unseal key is kept"
     ssh -n root@$KR 'curl -s -o /dev/null -w "keyring ready: %{http_code}\n" http://$(. /etc/xogta/estate.conf; echo $THIS_BIND_IP):18091/ready
-      cd /tmp; runuser -u postgres -- psql -Atc "select application_name, sync_state from pg_stat_replication"'
+      cd /tmp; runuser -u postgres -- psql -d postgres -Atc "select application_name, sync_state from pg_stat_replication"'
     ssh -n root@$CU 'curl -s -o /dev/null -w "custody ready: %{http_code}\n" http://$(. /etc/xogta/estate.conf; echo $THIS_BIND_IP):9464/ready
-      cd /tmp; runuser -u postgres -- psql -Atc "select application_name, sync_state from pg_stat_replication"
+      cd /tmp; runuser -u postgres -- psql -d postgres -Atc "select application_name, sync_state from pg_stat_replication"
       systemctl restart vault; sleep 3; systemctl restart xogta-vault-unseal
       VAULT_ADDR=https://127.0.0.1:8200 VAULT_CACERT=/etc/xogta/tls/ca.pem vault status | grep Sealed'; }
 
@@ -1053,7 +1053,7 @@ one away. The files in `/root` hold keys in the clear:
 <!-- steps: restore-clean -->
 
     may clean && ssh -n root@$KR 'shred -u /root/keyring.dump /root/keyring-keys.tar; cd /tmp
-        for d in $(runuser -u postgres -- psql -XAt -p 5432 -c "select datname from pg_database" | grep "^keyring_empty_[0-9]*$"); do runuser -u postgres -- dropdb -p 5432 $d; done' &&
+        for d in $(runuser -u postgres -- psql -XAt -p 5432 -d postgres -c "select datname from pg_database" | grep "^keyring_empty_[0-9]*$"); do runuser -u postgres -- dropdb -p 5432 $d; done' &&
       ssh -n root@$CU 'shred -u /root/custody-base.tar /root/custody-keys.tar' && did clean && mv .restoring restored
 
 `custody.empty`, `/var/lib/vault.empty` and the like, on the standbys too, are of the
