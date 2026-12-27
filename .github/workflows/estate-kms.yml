@@ -36,9 +36,14 @@ env:
 
 jobs:
   estate-kms:
-    name: the vaults' keys in a KMS, on installed hosts
+    name: the vaults' keys in a KMS, on installed hosts (${{ matrix.part }})
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    timeout-minutes: 60
+    # Nearly an hour in all, so in parts, each with hosts of its own. The test itself sees that every part is here.
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [files, kms, outage] # key-custody-estate.sh
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -72,4 +77,5 @@ jobs:
       - name: install, move, switch, lose hosts and KMSs
         env:
           CLOUDFAKE: ${{ runner.temp }}/cloudfake
+          PART: ${{ matrix.part }}
         run: artio-ingest/release/estate/test/key-custody-estate.sh "$RUNNER_TEMP/dist" 0.0.1
