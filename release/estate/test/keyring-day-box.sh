@@ -388,6 +388,14 @@ strange )
 	# One that is seen after each try and is gone a moment later. The limit counts the tries as well.
 	: >/tmp/tried; (. $E/lib.sh; export KD_DUMP_WAIT=40 KD_DUMP_PAUSE=0; kd_dumping() { export kg_since=x; [ ! -e /tmp/seen-now ] || { rm /tmp/seen-now; return 0; }; return 1; }; again() { echo tried >>/tmp/tried; : >/tmp/seen-now; return 1; }; kd_migrated $K/dsn again) >/tmp/out 2>&1; [ $? != 0 ] && [ "$(grep -c . /tmp/tried)" -lt 9 ] && ok "  nor with one that is seen after each try and gone again" || bad "tries without an end: $(grep -c . /tmp/tried)"; rm -f /tmp/seen-now
 	holds pg_dump 6; migrates && bad "it waits for somebody else's dump" || { [ "$(grep -c . /tmp/tried)" = 1 ] && grep -q "lock timeout" /tmp/out && ok "  somebody else's is not waited for: what holds the tables is said" || bad "somebody else's dump"; }; wait $held; migrates && ok "  and after it the same goes through" || bad "after somebody else's dump"
+	# The same with the keyring's own -migrate, on tables that lack a column that it adds.
+	older_tables() { su postgres -c 'psql -p 5432 -d keyring -q -v ON_ERROR_STOP=1 -c "ALTER TABLE erasure_event DROP COLUMN live_store_gone_at CASCADE"' >/dev/null 2>&1; [ "$(new_tables)" = f ] || bad "the test: the tables are not older ones"; }
+	new_tables() { q 5432 "SELECT count(*) > 0 FROM information_schema.columns WHERE table_name = 'erasure_event' AND column_name = 'live_store_gone_at'"; }
+	real() { m_t=$(date +%s); (. $E/lib.sh; kd_migrated $K/dsn run -migrate) >/tmp/out 2>&1; m_rc=$?; m_t=$(($(date +%s) - m_t)); return $m_rc; }
+	holds() { su postgres -c "PGAPPNAME=$1 psql -p 5432 -d keyring -U keyvault_app -qAtc 'BEGIN; SELECT count(*) FROM erasure_event' -c 'SELECT pg_sleep($2)' -c COMMIT" >/dev/null & held=$!; sleep 1; }
+	older_tables; holds artio-keyring-day 12; real && [ "$(new_tables)" = t ] && grep -q "waiting for the keyring's day" /tmp/out && ok "  the keyring's -migrate waits for the day, and then goes through" || bad "-migrate and the day: $m_t s"; wait $held
+	older_tables; holds pg_dump 150; real && bad "-migrate goes through beside somebody else's dump, in $m_t s" || { [ $m_t -lt 140 ] && [ "$(new_tables)" = f ] && ok "  it gives up beside somebody else's dump after $m_t s: $(grep -o "run -migrate again[^(]*" /tmp/out | head -n 1)" || bad "-migrate and somebody else's dump: $m_t s"; }; kill $held 2>/dev/null; wait $held; q 5432 "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE application_name = 'pg_dump'" >/dev/null
+	real && [ "$(new_tables)" = t ] && ok "  and goes through when it is run again" || bad "-migrate once more"
 	# The name of a server, in a directory of postgres's.
 	N=/srv/pg/name; install -d -o postgres -m 0700 $N; echo 0123456789abcdef 1 >/root/name; su postgres -c "ln -s /root/name $N/pgsql_tmp.artio-keyring-name"; chmod 0600 /root/name
 	named() { (. $E/lib.sh; timeout 90 sh -c ". $E/lib.sh; pg_server_name $N"); }
