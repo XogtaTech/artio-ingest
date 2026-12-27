@@ -18,6 +18,7 @@
 
 ### Fixed
 - Estate installer: `verify` no longer takes what a host prints at a login for the release of a role there.
+- Estate installer: the gate of a standby takes the primary's timeline only as a number, as the install does.
 - Estate installer, from a Mac: an install of a vault with its keys in a KMS no longer prints "Directory loop detected". The copies were
   compared correctly before too.
 

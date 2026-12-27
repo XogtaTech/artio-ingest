@@ -2573,6 +2573,7 @@ gate_check() {
 	[ "${ga_is%%|*}" = "$ga_own" ] || { GATE_WHY="the primary at $GATE_HOST:$GATE_PORT is another database"; return 1; }
 	[ "$(gate_ask 'SHOW in_hot_standby')" = off ] || { GATE_WHY="the database at $GATE_HOST:$GATE_PORT is no primary"; return 1; }
 	ga_ptl=$(printf '%s' "$ga_is" | cut -d'|' -f2) ga_lsn=$(printf '%s' "$ga_is" | cut -d'|' -f3)
+	case $ga_ptl in "" | *[!0-9]* ) GATE_WHY="the primary did not say which timeline it is on"; return 1 ;; esac
 	ga_ends=$ga_lsn
 	if [ "$ga_ptl" != "$ga_tl" ]; then
 		ga_hist=$(gate_ask "TIMELINE_HISTORY $ga_ptl") || { GATE_WHY="the primary did not say what its history is"; return 1; }

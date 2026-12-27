@@ -213,4 +213,11 @@ eval "$(of_estate unpack)"
 mkdir -p "$T/from/runs" "$T/into"; echo a >"$T/from/runs/a"; tar -czf "$T/plain.tgz" -C "$T/from" .; ln -s /elsewhere "$T/from/b"; tar -czf "$T/link.tgz" -C "$T/from" .
 unpack "$T/plain.tgz" "$T/into" && [ "$(cat "$T/into/runs/a")" = a ] && [ ! -e "$T/into/.unpacked" ] && ok "  and unpacks what a host sends" || bad "an archive"
 rm -rf "$T/into/runs"; ! unpack "$T/link.tgz" "$T/into" && [ -z "$(ls -A "$T/into")" ] && ok "  when it is files and directories" || bad "an archive with a link"
+# The gate of a standby asks its primary for the history of a timeline, which is a number.
+eval "$(sed -n '/^gate_check() {/,/^}/p' "$L")"
+gate_conf() { echo "$T/gate"; }; gate_where() { ga_data=x ga_tl=1 ga_end=0/3000000; }; pg_control() { echo "Database system identifier: 77"; }
+echo x >"$T/gate.pass"; echo 'GATE_HOST=h GATE_PORT=1' >"$T/gate.peer"
+gate_ask() { echo "$1" >>"$T/asked"; case $1 in IDENTIFY_SYSTEM ) printf '77|%s|0/4000000|\n' "$on" ;; SHOW* ) echo off ;; * ) echo "1|0/3500000" ;; esac; }
+for on in "2; x" ""; do : >"$T/asked"; gate_check keyring_standby && bad "a gate opens for a timeline that is none"; [ "$GATE_WHY" = "the primary did not say which timeline it is on" ] && ! grep -q HISTORY "$T/asked" && ok "a gate, and a primary that names a timeline '$on'" || bad "a gate and '$on': $GATE_WHY $(cat "$T/asked")"; done
+on=2; : >"$T/asked"; gate_check keyring_standby; grep -qx "TIMELINE_HISTORY 2" "$T/asked" && ok "  and one that names a number" || bad "a gate and a number: $GATE_WHY"
 [ "$fails" = 0 ]
