@@ -79,7 +79,7 @@ for f in ca.pem host.crt host.key; do
 done
 
 step "packages"
-pkg_install ca-certificates curl openssl stunnel4
+pkg_install ca-certificates curl openssl perl stunnel4 # perl is for pg_scram
 
 step "network"
 net_setup "$TRANSPORT"
@@ -229,21 +229,59 @@ restarts() {
 		awk '{ for (i = 1; i <= NF; i++) s += $i } END { print s + 0 }'
 }
 
+# image_here <image>: brings it to this host before anything that runs is touched, as the charts
+# would: by a pod of its own, with the same secret. That the pod then ends in an error is no
+# matter, only that the image was there. When it was not, ih_why says why: what is wrong with the
+# image, or, when the pod did not get as far, what that waits for ("ih_wait=yes").
+image_here() {
+	ih_n=0 ih_wait=yes ih_why="the cluster did not take the pod (above)"
+	kc delete pod artio-image-check --ignore-not-found --wait >/dev/null 2>&1 || true
+	ih_s=""; [ -z "$pull_secret" ] || ih_s="{\"name\":\"$pull_secret\"}"
+	kc run artio-image-check --image="$1" --image-pull-policy=IfNotPresent --restart=Never --overrides="{\"spec\":{\"imagePullSecrets\":[$ih_s]}}" --command -- true >/dev/null || return 1
+	while [ "$ih_n" -lt "${IMAGE_TRIES:-180}" ]; do
+		ih_is=$(kc get pod artio-image-check -o 'jsonpath={.status.phase}|{.status.containerStatuses[0].imageID}|{.status.containerStatuses[0].state.waiting.reason}|{.status.containerStatuses[0].state.waiting.message}|{.status.conditions[?(@.type=="PodScheduled")].message}' 2>/dev/null) || ih_is="||||the cluster does not say how it is"
+		ih_placed=${ih_is##*|} ih_is=${ih_is%|*} ih_wait=no
+		case $ih_is in
+			Succeeded* | Failed* | Running* | "Pending|"[!\|]* ) kc delete pod artio-image-check --ignore-not-found --wait=false >/dev/null 2>&1 || true; return 0 ;;
+			*"|ErrImagePull|"* | *"|ImagePullBackOff|"* | *"|InvalidImageName|"* ) ih_why=${ih_is##*|}; [ "$ih_n" -lt 12 ] || break ;; # it may only have been a moment
+			* ) ih_wait=yes ih_why=${ih_is#*|*|}; ih_why=$(printf '%s' "$ih_why" | tr '|' ' ') ih_why="${ih_placed:-${ih_why:-nothing is said of it}}" ;;
+		esac
+		ih_n=$((ih_n + 1)); sleep "${IMAGE_PAUSE:-5}"
+	done
+	kc delete pod artio-image-check --ignore-not-found --wait=false >/dev/null 2>&1 || true
+	return 1
+}
+image_here "$image_repo:$ARTIO_ORCHESTRA_VERSION" || { [ "$ih_wait" = no ] ||
+	fail "the pod that looks for the image $image_repo:$ARTIO_ORCHESTRA_VERSION did not start, so whether it is here is not known. It waits for this: $ih_why. What runs here was left as it is. Look at the node (kubectl describe node), and run this again"
+	fail "the image $image_repo:$ARTIO_ORCHESTRA_VERSION cannot be had on this host${ih_why:+: $ih_why}. What runs here was left as it is. Let the host reach ghcr.io, or put a docker save of the image into /opt/xogta/images as a .tar, and run this again"; }
+say "the Master's image is here"
+
 kc delete pod --field-selector=status.phase=Failed >/dev/null 2>&1 || true
-if kc get secret artio-orchestra-postgres-auth >/dev/null 2>&1; then
-	db_pass=$(kc get secret artio-orchestra-postgres-auth -o 'jsonpath={.data.password}' | base64 -d)
-else
-	db_pass=$(rand_hex 16)
-	kc_secret artio-orchestra-postgres-auth password "$db_pass"
-fi
-# Inside the cluster the database is reached over the pod network of this one
-# host, so it runs without TLS: the chart's TLS wants a server certificate for
-# a cluster DNS name, which this estate's CA does not issue. An Agent on
-# another host reaches it over TLS ("agents" below).
-dsn="postgresql://artio-orchestra:$db_pass@artio-orchestra-postgres-rw.$ARTIO_ORCHESTRA_NS.svc:5432/artio-orchestra?sslmode=disable"
-kc_secret artio-orchestra-master-postgres dsn "$dsn"
-kc_secret artio-orchestra-bus-database dsn "$dsn"
-unset db_pass dsn
+# db_password: the one that the control plane's database has, or a new one when there is none. That the cluster
+# did not answer is not that there is none: a new one would shut the Master out of its database.
+db_password() {
+	dp_has=$(kc get secret artio-orchestra-postgres-auth --ignore-not-found -o 'jsonpath={.data.password}') ||
+		fail "the cluster does not say whether Orchestra's database has a password already (above). Nothing was changed. Run this again"
+	if [ -n "$dp_has" ]; then db_pass=$(printf '%s' "$dp_has" | base64 -d); [ -n "$db_pass" ] || fail "the Secret artio-orchestra-postgres-auth has a password that cannot be read. Nothing was changed"
+	else
+		db_pass=$(rand_hex 16)
+		kc_secret artio-orchestra-postgres-auth password "$db_pass"
+	fi
+}
+# db_password_in: the database takes its password from the Secret at its first start alone. So here, when the Secret's does not
+# log in, it gets that one, over the socket in its own pod, and the Master starts again with it. That cures a host
+# where an earlier installer made a new one. What is sent is what Postgres keeps of it, as a statement can get into its log.
+db_password_in() {
+	db_password # once more, as another install may have written it meanwhile
+	if printf '%s\n' "$db_pass" | kc exec -i artio-orchestra-postgres-0 -- sh -c 'IFS= read -r PGPASSWORD; export PGPASSWORD
+		exec psql -h "$(hostname -i | cut -d" " -f1)" -U artio-orchestra -d artio-orchestra -Atqc "SELECT 1"' >/dev/null 2>&1; then return 0; fi
+	di_v=$(pg_scram "$db_pass") || return 1
+	printf "ALTER ROLE \"artio-orchestra\" PASSWORD '%s';\n" "$di_v" |
+		kc exec -i artio-orchestra-postgres-0 -- psql -q -v ON_ERROR_STOP=1 -U artio-orchestra -d artio-orchestra -f - >/dev/null || return 1
+	say "the database had another password than its Secret, and has that one now"
+	kc rollout restart deployment -l app.kubernetes.io/instance=artio-orchestra-master >/dev/null 2>&1 || true # there is none at a first install
+}
+db_password
 # Where alerts go: the inventory's ALERT_CHANNELS_FILE, which estate.sh checked
 # and pushed here (docs/ESTATE.md, "Alerts"). Without one the delivery worker
 # still refuses to start with no channel at all, so it gets one that no job
@@ -279,7 +317,17 @@ helm upgrade --install artio-orchestra-postgres "$CHARTS/postgres" \
 	--namespace "$ARTIO_ORCHESTRA_NS" -f "$db_values" --wait --timeout 10m >/dev/null ||
 	{ kc get pods; fail "the control plane's database did not become ready"; }
 pods_ready artio-orchestra-postgres 600 || { kc get pods; fail "the control plane's database pods are not Ready"; }
+db_password_in || fail "the control plane's database did not take its password (above). Run this again"
 say "database up"
+
+# Inside the cluster the database is reached over the pod network of this one
+# host, so it runs without TLS: the chart's TLS wants a server certificate for
+# a cluster DNS name, which this estate's CA does not issue. An Agent on
+# another host reaches it over TLS ("agents" below).
+dsn="postgresql://artio-orchestra:$db_pass@artio-orchestra-postgres-rw.$ARTIO_ORCHESTRA_NS.svc:5432/artio-orchestra?sslmode=disable"
+kc_secret artio-orchestra-master-postgres dsn "$dsn"
+kc_secret artio-orchestra-bus-database dsn "$dsn"
+unset db_pass dsn
 
 step "master"
 # A request on a mesh address is believed about who sends it only when no host

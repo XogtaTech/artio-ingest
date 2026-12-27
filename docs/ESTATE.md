@@ -2398,6 +2398,16 @@ reach them by a route other than the file:
 
 ## Verifying an installation
 
+**The keyring's memory.** At its start the keyring takes everybody's wrapped key into memory: 100 bytes for each person that is in its index file,
+and 640 for each that came after the file was built. Only an install builds it. With 8 GB, some 7 to 8 million new people since the last install can
+keep the vault from starting. `verify` warns when they would need half of the host's memory. Then run `estate.sh install` in a quiet
+hour: it builds the file, before it starts the service again. Do the same after a large load.
+
+**Each build leaves the blocks of the old file on the disk,** until something else is written there. The file has everybody's wrapped key, also of
+a person who is erased later. Such a key opens only together with the KEK, and on a running host only root gets at these blocks. The next release of the
+keyring overwrites the old file. Until then count these blocks among the places where an erased person's wrapped key can still be, as an
+image of the host's disk is.
+
 `estate.sh verify` asks each vault's services whether they are ready. Through custody's it sends one look-up of a number for
 tests (4000000000000002) as well, as the first caller that may look up, `source-system` in the installer's own list. It writes no
 card, and leaves one line in the gateway's audit, `api request` by that caller.

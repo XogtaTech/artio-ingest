@@ -2,11 +2,6 @@
 
 ## Unreleased
 
-### Security
-- Estate installer: a value with characters for a shell in it is no longer put into the command that runs on a host. The
-  name of a directory next to a database was, and the system user `postgres` can choose one. The id
-  of the vault goes into a copy of its keys only when it is one.
-
 ### Added
 - Estate installer: **the keyring's day.** Once a night, when the inventory names a certificate and one or two
   targets (`KEYRING_DUMPS_FOR`, `KEYRING_DUMPS_FINGERPRINT`, `KEYRING_DUMPS_TO`): what erased keys leave in Postgres's own files
@@ -25,7 +20,23 @@
 - Estate installer: the standby's slot keeps the log from the moment it is made. The standby's archive has
   `artio-keyringd`, for the clean-up alone.
 
+## v1.11.2 — 2026-12-26
+
+### Security
+- Estate installer: a value with characters for a shell in it is no longer put into the command that runs on a host. The
+  name of a directory next to a database was, and the system user `postgres` can choose one. The id
+  of the vault goes into a copy of its keys only when it is one.
+
 ### Fixed
+- Estate installer: `verify` warns when so many people came since the keyring's index file was built that its next start needs half
+  of the host's memory or more, and says whether an install that builds the file again helps or the host needs more memory. docs/ESTATE.md, "Verifying an installation".
+- Estate installer: `verify` no longer says that a standby does not follow its primary, with the advice to rebuild it, because one
+  question to it failed. It asks again for some seconds, gives the reason when it cannot be asked, and says so when the
+  two sides differ.
+- Estate installer: a question that failed is no longer taken for an answer where a pipe stood behind it. Orchestra's install could
+  make a new password for a database that had one, when the cluster did not answer for a moment, and the Master could not log
+  in any more. Now it stops, and an install cures a host with that damage. Custody's could go on without the ids that its services log in with,
+  and without the list of root tokens that an install which was killed had left.
 - Estate installer: custody's first upgrade from a release before v1.11.0 proves its k_index before the new services are put
   in, while the old ones serve. A power cut in between left custody without cards until the install was run again.
 - Estate installer: a role of yours that read custody's tables by a right from another role of yours keeps that right,
@@ -36,6 +47,8 @@
   "SQLSTATE 42809".
 - Estate installer: a host with all packages installed needs no package mirror.
 - docs/ESTATE.md: the restore looks at the two hosts before a backup is copied there.
+- Estate installer: orchestra's install looks whether the cluster can have its image before it touches the Master that runs. When it
+  cannot, it names `/opt/xogta/images`; when the pod that looks for it does not start, it says what that waits for.
 
 ## v1.11.1 — 2026-12-26
 

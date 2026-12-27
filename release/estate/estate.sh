@@ -2203,6 +2203,26 @@ EOF
 	esac
 	echo "  database $cl: $say${wrong:+  <- $wrong}"
 	[ -z "$wrong" ] || bad=1
+	# At its start the keyring holds 100 bytes in memory for each person in its index file, and 640 for each
+	# that came after the file was built, which an install does. So many can keep it from starting.
+	# The login of the vault owns this database and can set a search_path for it. The superuser goes by its own.
+	case $cl in keyring* )
+		if [ -e /etc/systemd/system/xogta-artio-keyringd.service ]; then
+			people=$(su postgres -c "PGOPTIONS='\''-c search_path=pg_catalog'\'' PGCONNECT_TIMEOUT=5 psql -p $port -d keyring -XqtA" 2>/dev/null <<"SQL"
+SELECT reltuples::bigint FROM pg_catalog.pg_class WHERE relname = '\''subject'\'' AND relnamespace = '\''public'\''::pg_catalog.regnamespace
+SQL
+			) || people=""
+			case $people in "" | *[!0-9]* ) ;; * )
+				inside=0; [ ! -e /var/lib/keyring/resolve.idx ] || inside=$(($(wc -c </var/lib/keyring/resolve.idx)))
+				later=$((people - inside / 100)); [ "$later" -gt 0 ] || later=0
+				needs=$(((later * 640 + inside) / 1048576)) has=$(awk "/^MemTotal/ { print int(\$2 / 1024) }" /proc/meminfo)
+				built=$((people / 10486)) # MB, when all of them are in the file
+				if [ "$needs" -lt $((has / 2)) ]; then :
+				elif [ "$built" -lt $((has / 2)) ]; then echo "  keyring: WARNING, about $later people came after its index file was built. At its next start it needs about $needs MB of memory for all of them, and this host has $has: it may not come up. Run estate.sh install in a quiet hour, which builds the file again: then it needs about $built"
+				else echo "  keyring: WARNING, this host has too little memory for its people, about $people of them. At its next start the keyring needs about $needs MB, or $built with an index file that is built anew, and the host has $has: it may not come up. Give it more memory"; fi ;;
+			esac
+		fi ;;
+	esac
 done
 exit $bad
 '
@@ -3115,6 +3135,17 @@ facts() {
 both_facts() {
 	B_FACTS=$(facts B); A_FACTS=$(facts A)
 	[ "$(of A kind)$(of B kind)" != standbyprimary ] || B_FACTS=$(facts B)
+	# A standby that does not follow its primary is told to be copied again. So it is asked more than once:
+	# under load a question can fail, and a connection that ended is made again within seconds.
+	bf_n=0; while [ "$bf_n" -lt 3 ]; do
+		case $(of A kind)$(of A up)/$(of B kind)$(of B up) in
+			primaryyes/standbyyes ) case $(of B follows) in no | unknown ) ;; * ) break ;; esac; bf_s=B ;;
+			standbyyes/primaryyes ) case $(of A follows) in no | unknown ) ;; * ) break ;; esac; bf_s=A ;;
+			* ) break ;;
+		esac
+		bf_n=$((bf_n + 1)); sleep "${FOLLOW_PAUSE:-3}"
+		if [ "$bf_s" = A ]; then B_FACTS=$(facts B); A_FACTS=$(facts A); else A_FACTS=$(facts A); B_FACTS=$(facts B); fi
+	done
 }
 
 # pair_state <vault>: everything that pair_decides decides by.
@@ -3264,6 +3295,10 @@ pair_in_order() {
 	elif [ "$(later "$(of "$1" end)" "$(of "$2" end)")" != "$(of "$1" end)" ]; then
 		SAY="$SAY. $(at "$2"), its standby, has more log than it, with no row in it, and could confirm rows that it does not take" CAN=settle WAY="Run estate.sh rejoin $vault, which copies it again"
 	elif [ "$(of "$2" up)" != yes ]; then SAY="$SAY. $(at "$2"), its standby, is stopped" CAN=settle WAY="Run estate.sh rejoin $vault"
+	elif [ "$(of "$2" follows)" = unknown ]; then
+		SAY="$SAY. Whether $(at "$2") follows it could not be asked, three times in some seconds: $(of "$2" followswhy)" CAN=settle WAY="Ask again: estate.sh verify. Nothing says that this pair is not in order"
+	elif [ "$(of "$2" follows)" = no ] && [ -n "$(of "$1" attached)" ]; then
+		SAY="$SAY, and has $(at "$2") as attached ($(of "$1" attached)), which says that it is not connected. One of the two is behind" CAN=settle WAY="Ask again in a minute: estate.sh verify. Only if it stays so, run estate.sh rejoin $vault"
 	elif [ "$(of "$2" follows)" != streaming ]; then
 		SAY="$SAY. $(at "$2") does not follow it$([ "$(of "$2" follows)" != paused ] || echo ": its replay is paused")" CAN=settle WAY="Run estate.sh rejoin $vault"
 	elif [ -n "$dsn" ] && [ "$USED" != "$1" ]; then SAY="$SAY, and the services use $dsn" CAN=settle WAY="Run estate.sh rejoin $vault"

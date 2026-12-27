@@ -97,7 +97,8 @@ step "base backup"
 # After a failover this cluster is the vault's primary, and the one on the vault's
 # host follows it. An install leaves it so.
 cl="${STANDBY_OF}_standby"
-if pg_facts "$cl" | grep -qx kind=primary; then
+cl_is=$(pg_facts "$cl")
+if printf '%s\n' "$cl_is" | grep -qx kind=primary; then
 	pg_ctlcluster "$PG_VERSION" "$cl" start >/dev/null 2>&1 || true # it may be up
 	[ "$STANDBY_OF" != keyring ] || kd_files "$here/lib.sh"
 	say "done: $cl was promoted and is the primary of $STANDBY_OF; it stays as it is"

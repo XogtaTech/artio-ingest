@@ -216,7 +216,9 @@ echo "127.0.0.3 ACT=copies" >/tmp/quiet
 estate discard-copies keyring && bad "discard-copies ends well though a host did not answer" || { grep -q "kr-sb did not say whether it has copies" /tmp/out && ok "a host that does not say what copies it has is named" || bad "discard-copies with a silent host"; }
 echo "127.0.0.3 ACT=copies" >/tmp/quiet; estate verify && bad "verify passes though a host did not say what copies it has" || { grep -q "kr-sb did not say whether it has copies" /tmp/out && ok "  by verify too" || bad "verify with a silent host"; }
 rm -rf $P/keyring.stale-*
-: >/tmp/no-psql; [ "$(lib pg_facts keyring_standby | grep '^log=')" = log=unknown ] && ok "whether a standby that takes no connection has its log is unknown" || bad "a standby that takes no connection: $(lib pg_facts keyring_standby)"; rm /tmp/no-psql
+: >/tmp/no-psql; [ "$(lib pg_facts keyring_standby | grep '^log=')" = log=unknown ] && ok "whether a standby that takes no connection has its log is unknown" || bad "a standby that takes no connection: $(lib pg_facts keyring_standby)"
+[ "$(lib pg_facts keyring_standby | grep '^follows=')" = follows=unknown ] && [ -n "$(lib pg_facts keyring_standby | sed -n 's/^followswhy=failed: //p')" ] && ok "  and whether it follows is unknown, with the reason, and not \"no\"" || bad "a standby that cannot be asked: $(lib pg_facts keyring_standby)"; rm /tmp/no-psql
+[ "$(lib pg_facts keyring_standby | grep '^follows=')/$(lib pg_facts keyring | grep '^attached=')" = follows=streaming/attached=sync ] && ok "  and both sides say that it follows when they can be asked" || bad "a pair in order: $(lib pg_facts keyring_standby) $(lib pg_facts keyring)"
 # What an install that never opened the vault left, and it cannot be told what is in it.
 : >/etc/xogta/opening-keyring; : >/tmp/no-waldump; lib pg_begin_again keyring 5432 >/tmp/out 2>&1; rm /tmp/no-waldump
 [ -s $P/keyring/PG_VERSION ] && grep -q "could not be read: .*It was not touched" /tmp/out && ok "a database that an install left and that cannot be read is not begun again" || bad "a database that cannot be read was begun again"
@@ -607,6 +609,9 @@ printf '#!/bin/sh\nfor a; do case $a in root@*:* ) f=${a#*:} ;; -* ) ;; * ) t=$a
 no_rule keyring_standby; sed -n '/^dump_of() {/,/^}/p' $E/estate.sh >/tmp/dump-of.sh
 # shellcheck disable=SC2034 # read by dump_of
 (of() { case $2 in PORT ) echo 5433 ;; * ) echo keyring_standby ;; esac; }; ask_side() { shift; remote PORT=5433 DB=keyring "$@"; }; vault=keyring DB=keyring APPROLE=keyvault_app; . /tmp/dump-of.sh; dump_of B) >/tmp/dump-it.sh; grep -q -- " -U keyvault_app keyring" /tmp/dump-it.sh && sh /tmp/dump-it.sh >/tmp/out 2>&1 && su postgres -c 'pg_restore -l' </root/keyring-keyring_standby.dump | grep -q "TABLE DATA public subject_" && ok "  and the dump that is asked for before a decision between two sides" || bad "the dump before a decision: $(cat /tmp/dump-it.sh)"; rm -f /root/keyring-keyring_standby.dump
+# An operator of its own, in the place of "=", and verify, which asks this database on a host with the keyring's service.
+as keyvault_app 5432 keyring "CREATE FUNCTION evil.is(name, name) RETURNS boolean LANGUAGE sql AS 'SELECT public.planted()'; CREATE OPERATOR evil.= (LEFTARG = name, RIGHTARG = name, FUNCTION = evil.is)" || bad "the test planted no operator"
+: >/etc/systemd/system/xogta-artio-keyringd.service; estate verify; rm /etc/systemd/system/xogta-artio-keyringd.service
 safe keyring 5432 "a thief with the keyring's login: nothing of the installer's runs its code as the superuser"
 ran keyring | grep -q keyvault_app || bad "nothing of the thief's ran at all, so the test proves nothing"
 sed -n '/^keyringd_once -migrate/,/^}/p' $E/roles/keyring/setup.sh >/tmp/migrate.sh; (. $E/lib.sh; primary_at="" PG_PORT=5432; export primary_at PG_PORT; keyringd_once() { echo 'ERROR: cannot create index on relation "subject" (SQLSTATE 42809)' >&2; return 1; }; . /tmp/migrate.sh) >/tmp/out 2>&1; grep -q "something in the place of a table, or beside them: pg_stat_statements, retained_copy, subject, vault_state" /tmp/out && ok "  a view in the place of a table ends the install with a sentence that names it" || bad "a view in the place of a table"
@@ -882,7 +887,13 @@ no_keys() { # no_keys <what> <words> <env>...
 }
 VAULT_TOKEN=$ROOT vault kv metadata delete secret/tokenization/dek >/dev/null
 no_keys "custody: no DEK is made beside cards" "holds no dek" "KEY=$KEY" "ROOT=$ROOT"
-no_keys "custody: nor when Vault does not say what it has" "did not say" "KEY=$KEY" ROOT=wrong
+no_dek() { case $(VAULT_TOKEN=$ROOT vault kv metadata get secret/tokenization/dek 2>&1) in *"No value found"* ) ok "$1" ;; * ) bad "$1" ;; esac; }
+no_keys "custody: nor with a token that Vault does not know" "Vault did not answer" "KEY=$KEY" ROOT=wrong
+no_dek "custody:   and there is none after it"
+# This token gets as far as the keys, and may ask for the one and not for the other.
+printf 'path "auth/token/accessors" { capabilities = ["list", "sudo"] }\npath "secret/metadata/tokenization/k_index" { capabilities = ["read"] }\n' | VAULT_TOKEN=$ROOT vault policy write no-dek - >/dev/null
+no_keys "custody: nor when Vault does not say what it has" "did not say whether it holds dek, so none was made" "KEY=$KEY" "ROOT=$(VAULT_TOKEN=$ROOT vault token create -policy=no-dek -field=token)"
+no_dek "custody:   and there is none after that either"
 sum() { find /var/lib/vault -type f -exec md5sum {} + | sort | md5sum; }
 # After /var/lib/vault was put back from a backup: one of the two keys is another Vault's.
 vault_up; echo "$KEY" >/tmp/here-key; custody "KEY=$(head -c 32 /dev/urandom | base64)" "ROOT=$ROOT" >/dev/null; grep -q "^KEY=$KEY " /tmp/keys && ok "custody: the operator's unseal key is another Vault's: this host's own opens it" || bad "custody: an operator's key of another Vault"
