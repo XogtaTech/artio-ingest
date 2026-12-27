@@ -3653,7 +3653,7 @@ kd_run() {
 	[ -s "$KD/targets" ] && [ -s "$KD/for.pem" ] || { echo "the inventory names no target for the keyring's dumps any more"; return 0; }
 	umask 077; mkdir -p "$KDS"
 	exec 9>"$KDS/lock"; flock -n 9 || { echo "another run is at work here; this one ends"; return 0; }
-	: >"$KDS/result.new"; kd_bad=no kd_port="" kd_lead="" kd_has=""
+	: >"$KDS/result.new"; kd_bad=no kd_port="" kd_lead="" kd_has="" kd_rc=0
 	# Whatever ends it, verify is told, and does not go on with the result of the day before. kd_end takes that file away.
 	trap 'kd_rc=$?; [ ! -e "$KDS/result.new" ] || { kd_says run fail "it ended before it was through: journalctl -u xogta-keyring-day says why"; kd_end; }; exit $kd_rc' EXIT
 	# Two empty answers would be the same, and a dump of nobody's ours.

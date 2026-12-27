@@ -361,6 +361,8 @@ strange )
 	su postgres -c "mv -fT $C/pg_ident.was $C/pg_ident.conf"; day A; [ "$(cat /root/only)" = "# a line of root's" ] && [ ! -L $KR/owner-5432.dsn ] && [ ! -L $C/conf.d/45-xogta-clean.conf ] && says "nothing is left of an erased key\|are not proved" && ok "  and when that is back, the others are files again" || { bad "after the links"; ls -l $C/conf.d $KR; cat /tmp/ran-A; }
 	# A setting that Debian's own tool cannot read.
 	echo "an odd line's" >$C/conf.d/99-odd.conf; day A; says "pg_lsclusters fails, so which databases are here is not known" && ok "a list of databases that cannot be read is said, and is not none" || { bad "a list that cannot be read"; cat /tmp/ran-A; }; rm $C/conf.d/99-odd.conf
+	# A run that ends in the middle.
+	sed 's/^kd_run$/kd_clean() { fail "an odd end"; }; kd_run/' /tmp/day-A.sh >/tmp/day-C.sh; rm -f /var/lib/xogta/day-A/result; day C; grep -q "^run fail it ended before it was through" /var/lib/xogta/day-A/result && ok "a run that ends in the middle leaves its result, for verify" || { bad "a run that ends in the middle"; cat /tmp/ran-C; }
 	# The name of a server, in a directory of postgres's.
 	N=/srv/pg/name; install -d -o postgres -m 0700 $N; echo 0123456789abcdef 1 >/root/name; su postgres -c "ln -s /root/name $N/pgsql_tmp.artio-keyring-name"; chmod 0600 /root/name
 	named() { (. $E/lib.sh; timeout 90 sh -c ". $E/lib.sh; pg_server_name $N"); }
