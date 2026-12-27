@@ -2789,7 +2789,7 @@ day-away )
 	kd_ask_vault || fail "the vault does not say which targets it knows (above)"
 	if ! kd_place; then echo no-place
 	elif [ -e "$KDS/lock" ] && ! flock -n "$KDS/lock" true; then echo at-work
-	elif [ -z "$(find "$KDS/at" -maxdepth 0 -mmin -1560 2>/dev/null)" ]; then echo no-run
+	elif [ -e "$KDS/result.new" ] || [ -z "$(find "$KDS/at" -maxdepth 0 -mmin -1560 2>/dev/null)" ]; then echo no-run
 	else kd_away | sed "s/^/away /"; ! kd_asks || echo asks; fi ;;
 day-gone | day-back )
 	# By the vault, as its own login. It is there when the standby has it, or after a minute.
@@ -4218,7 +4218,7 @@ cmd_keyring_dumps() {
 			case $ko_l in
 				*no-place* ) fail "this release of the keyring has no place for it. Nothing was recorded" ;;
 				*at-work* ) fail "the keyring's day is at work on $(at "$V") just now. Say it again when it has ended. Nothing was recorded" ;;
-				*no-run* ) fail "$(at "$V") has not run the keyring's day since it has the vault, or not for a day, so it is not known who answers. Run it first: estate.sh keyring-dumps run. Nothing was recorded" ;;
+				*no-run* ) fail "$(at "$V") has not run the keyring's day since it has the vault, or not for a day, or its last run did not come to its end, so it is not known who answers. Run it first: estate.sh keyring-dumps run. Nothing was recorded" ;;
 			esac
 			ko_by=$(printf %s "${4:-${USER:-unknown}}" | tr -cd 'A-Za-z0-9 ._@-' | cut -c1-100); ko_by=${ko_by:-unknown}
 			if [ "$2" = unknown ]; then ko_a="no dumps are at any target that the vault does not know"; printf '%s\n' "$ko_l" | grep -qx asks || fail "the vault does not ask for that: it knows its targets. Nothing was recorded"

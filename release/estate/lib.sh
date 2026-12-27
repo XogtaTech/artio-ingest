@@ -3652,7 +3652,8 @@ kd_ask() { # kd_ask <target> <command> [<seconds>]
 kd_run() {
 	[ -s "$KD/targets" ] && [ -s "$KD/for.pem" ] || { echo "the inventory names no target for the keyring's dumps any more"; return 0; }
 	umask 077; mkdir -p "$KDS"
-	exec 9>"$KDS/lock"; flock -n 9 || { echo "another run is at work here; this one ends"; return 0; }
+	# verify takes the lock for a moment, to see whether a run is at work.
+	exec 9>"$KDS/lock"; flock -w 5 9 || { echo "another run is at work here; this one ends"; return 0; }
 	: >"$KDS/result.new"; kd_bad=no kd_port="" kd_lead="" kd_has=""
 	sync "$KDS" # it is there until this run is through: see kd_result
 	# Two empty answers would be the same, and a dump of nobody's ours.

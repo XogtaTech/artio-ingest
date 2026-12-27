@@ -361,6 +361,8 @@ strange )
 	su postgres -c "mv -fT $C/pg_ident.was $C/pg_ident.conf"; day A; [ "$(cat /root/only)" = "# a line of root's" ] && [ ! -L $KR/owner-5432.dsn ] && [ ! -L $C/conf.d/45-xogta-clean.conf ] && says "nothing is left of an erased key\|are not proved" && ok "  and when that is back, the others are files again" || { bad "after the links"; ls -l $C/conf.d $KR; cat /tmp/ran-A; }
 	# A setting that Debian's own tool cannot read.
 	echo "an odd line's" >$C/conf.d/99-odd.conf; day A; says "pg_lsclusters fails, so which databases are here is not known" && ok "a list of databases that cannot be read is said, and is not none" || { bad "a list that cannot be read"; cat /tmp/ran-A; }; rm $C/conf.d/99-odd.conf
+	# verify looks whether one is at work just when one begins.
+	flock /var/lib/xogta/day-A/lock sleep 2 & sleep 0.5; day A; wait; says "has today's dump already" && ! grep -q "another run is at work" /tmp/ran-A && ok "a run that finds its lock taken for a moment waits for it" || { bad "a lock that is taken for a moment"; cat /tmp/ran-A; }
 	# A run that ends in the middle: by a fault, stopped, and as by a power cut. While one is at work nothing is said.
 	# shellcheck disable=SC2034 # read by kd_result
 	went() { (. $E/lib.sh; KDS=/var/lib/xogta/day-A; kd_result) | grep -c "^run fail it began and did not come to its end"; }
