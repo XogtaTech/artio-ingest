@@ -363,8 +363,16 @@ kms_strange() {
 	done
 }
 kms_known() {
+	kms_unused
 	kk_not=$(kms_strange)
 	[ -z "$kk_not" ] || kms_unknown "$kk_not"
+}
+# kms_unused: ends this for a file like that in a set which is neither the one in use nor the previous one: no login can be given for it.
+kms_unused() {
+	ku_d=$(kms_strange | while IFS= read -r ku_f; do [ -n "$(kms_side "$ku_f")" ] || printf '%s\n' "$ku_f"; done | sed "s#^\($KEYS/[^/]*\)/.*#\1#" | sort -u)
+	[ -z "$ku_d" ] || fail "a command that was cut short left a key set that is not in use, and where it logs in is not as in the directory of your KMSs:
+$ku_d
+The vault does not need it. Remove that directory, and run this again. Nothing was changed"
 }
 kms_unknown() { # kms_unknown <files>
 	fail "where $VAULT logs in to its KMS was the service's to change until now, and this is not as it is in the directory of your KMSs (KMS_DIR, estate-kms):
@@ -375,6 +383,7 @@ Nothing was changed, and what runs here goes on. Is that KMS missing there, put 
 # at such a login has not come to the rights yet, so they are set here. The previous KMS's comes first, so that the one in use changes
 # at the end, in one go with its login.
 kms_take() {
+	kms_unused
 	kt_not=$(kms_strange | while IFS= read -r kt_f; do kt_of=$(kms_side "$kt_f"); [ "$kt_of" = "$1" ] || printf '%s\n' "$kt_f"; done)
 	[ -z "$kt_not" ] || [ "$1" = previous ] || fail "this is of the other KMS, and not as in the directory of your KMSs either:
 $kt_not
@@ -389,21 +398,24 @@ $kt_not"
 	set_rights # the program refuses root in key sets that the service can change
 }
 kms_side() { case $(readlink -f "$1") in "$(readlink -f "$KEYS/active/current")"/* ) echo current ;; "$(readlink -f "$KEYS/active/previous")"/* ) echo previous ;; esac; }
-# kms_own <file>: a file of a key set becomes root's, for the service to read. What is compared is the copy, which takes its place.
+# kms_own <file>: a file of a key set becomes root's, for the service to read. What is compared is the copy, which takes its place. It is
+# made in a new directory of root's, where nobody else can have prepared anything, on the same disk.
+KMS_COPIES=/etc/xogta/.key-set-copy
 kms_own() {
 	[ "$(stat -c %U "$1")" != "$ACCOUNT" ] || {
-		cp "$1" "$1.new" && chown "root:$ACCOUNT" "$1.new" || return 1
+		ko_d=$(mktemp -d "$KMS_COPIES.XXXXXX") && cp "$1" "$ko_d/copy" && chown "root:$ACCOUNT" "$ko_d/copy" || return 1
 		case $1 in
 		*/identity/name ) ;;
-		*/identity/* ) grep -qxsF "$(sha256sum <"$1.new" | cut -d' ' -f1)" $KMS_KNOWN || { rm -f "$1.new"; kms_unknown "$1"; } ;;
+		*/identity/* ) grep -qxsF "$(sha256sum <"$ko_d/copy" | cut -d' ' -f1)" $KMS_KNOWN || { rm -rf "$ko_d"; kms_unknown "$1"; } ;;
 		esac
-		sync "$1.new" && mv -fT "$1.new" "$1" || return 1
+		sync "$ko_d/copy" && mv -fT "$ko_d/copy" "$1" && rmdir "$ko_d" || return 1
 	}
 	chown "root:$ACCOUNT" "$1" && chmod 0440 "$1"
 }
 set_rights() {
 	[ -d "$KEYS" ] && [ "$(owner_on "$KEYS")" = 0 ] || return 0
 	kms_known
+	rm -rf "$KMS_COPIES".* # of one that was cut
 	find "$KEYS" -type d -exec chown "root:$ACCOUNT" {} + -exec chmod 0750 {} + || return 1
 	# Each kms.env first, as it says which of the other files are no login.
 	find "$KEYS" -type f -name kms.env -path '*/identity/*' | while IFS= read -r sr_e; do kms_own "$sr_e" || exit 1; done || return 1

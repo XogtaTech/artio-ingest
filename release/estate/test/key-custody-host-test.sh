@@ -163,8 +163,16 @@ lend two; run keyring identity && lend one && run keyring identity previous && r
 # What is compared is the copy that is installed.
 moved keyring; chown keyvault:keyvault $KS/identity/kms.env; sha256sum <$KS/identity/kms.env | cut -d' ' -f1 >/etc/xogta/kms-known
 sed 's/^\tfind "$KEYS" -type d -exec chown "root:$ACCOUNT"/\techo OTHER=1 >>"$KEYS\/active\/current\/identity\/kms.env"\n&/' /src/lib.sh >/opt/xogta/keyring/current/role/lib.sh; cmp -s /src/lib.sh /opt/xogta/keyring/current/role/lib.sh && bad "the test changes nothing"
-run keyring rights && bad "a file that is not the one that was compared is installed" || { grep -q "is not as it is in the directory of your KMSs" /f/out && [ "$(stat -c %U $KS/identity/kms.env)" = keyvault ] && [ ! -e $KS/identity/kms.env.new ] && ok "the installer compares the copy that it installs" || bad "the copy that is installed"; }
+run keyring rights && bad "a file that is not the one that was compared is installed" || { grep -q "is not as it is in the directory of your KMSs" /f/out && [ "$(stat -c %U $KS/identity/kms.env)" = keyvault ] && [ -z "$(ls -d /etc/xogta/.key-set-copy.* 2>/dev/null)" ] && ok "the installer compares the copy that it installs" || bad "the copy that is installed"; }
 cp /src/lib.sh /opt/xogta/keyring/current/role/
+moved keyring; chown keyvault:keyvault $KS/identity/kms.env; sha256sum <$KS/identity/kms.env | cut -d' ' -f1 >/etc/xogta/kms-known; was=$(cat $KS/identity/kms.env)
+exec 7>$KS/identity/kms.env.new; run keyring rights && echo OTHER=1 >&7; exec 7>&-
+[ "$(cat $KS/identity/kms.env)" = "$was" ] && [ "$(stat -c %U $KS/identity/kms.env)" = root ] && ok "  which is a file of its own" || bad "the copy went into a file that was there"
+mkdir /etc/xogta/.key-set-copy.left; run keyring rights && [ -z "$(ls -d /etc/xogta/.key-set-copy.* 2>/dev/null)" ] && ok "  and what a cut left of one goes" || bad "a copy stays"
+# A set that a cut left beside the one in use.
+cp -R $K/kms/$(readlink $K/kms/active) $K/kms/set-left; echo OTHER=1 >>$K/kms/set-left/current/identity/kms.env; chown -R keyvault:keyvault $K/kms/set-left
+lend one; for w in rights identity; do run keyring $w && bad "$w goes on with a set that is not in use" || { grep -q "^$K/kms/set-left$" /f/out && ok "a set that is not in use is named, to be removed ($w)" || bad "a set that is not in use ($w)"; }; done
+rm -r $K/kms/set-left $KS/identity/kms.env.new 2>/dev/null; run keyring identity && ok "  and then it goes on" || bad "after a set that was not in use"
 moved keyring
 # Google's file, by its kind, in a login as an earlier release left it: root goes by one for a federation, and a service account's stays a login.
 google() { # google <kind>: who it belongs to after the rights are set

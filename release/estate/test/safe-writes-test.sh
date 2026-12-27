@@ -103,8 +103,8 @@ lib.sh: as_owner_of "$po_dir" sh -c
 lib.sh: >"$pi_log" 2>&1
 lib.sh: >"$cs_err" 2>&1
 lib.sh: cp "$f" "$f.new"
-lib.sh: cp "$1" "$1.new"
-lib.sh: mv -fT "$1.new" "$1"
+lib.sh: cp "$1" "$ko_d/copy"
+lib.sh: mv -fT "$ko_d/copy" "$1"
 lib.sh: cp -a --parents "$@" "$to"
 lib.sh: >"$sw_err" 2>&1
 X
