@@ -3654,6 +3654,8 @@ kd_run() {
 	umask 077; mkdir -p "$KDS"
 	exec 9>"$KDS/lock"; flock -n 9 || { echo "another run is at work here; this one ends"; return 0; }
 	: >"$KDS/result.new"; kd_bad=no kd_port="" kd_lead="" kd_has=""
+	# Whatever ends it, verify is told, and does not go on with the result of the day before. kd_end takes that file away.
+	trap 'kd_rc=$?; [ ! -e "$KDS/result.new" ] || { kd_says run fail "it ended before it was through: journalctl -u xogta-keyring-day says why"; kd_end; }; exit $kd_rc' EXIT
 	# Two empty answers would be the same, and a dump of nobody's ours.
 	[ -n "$(kd_sign /dev/null)" ] || { kd_says run fail "no signature can be made or checked: it needs $KD/secret, and perl with Digest::SHA (apt-get install perl)"; kd_end; return 1; }
 	# An install restarts the database, and a key-custody command the vault.
@@ -3668,8 +3670,8 @@ kd_run() {
 	done
 	[ -n "$(kd_here)" ] || kd_says run fail "this host has no database of the keyring"
 	kd_odd=""
-	[ "$kd_bad" = yes ] || for kr_c in $(kd_here); do [ "$kr_c" = "$kd_lead" ] || kd_rules "$kr_c" || kd_says run fail "the login rules of $kr_c could not be read or written"; done
-	[ -z "$kd_lead" ] || kd_rules "$kd_lead" "$(kd_standby)" || kd_says run fail "the login rules of $kd_lead could not be read or written, or this host's certificate does not say which estate it is of"
+	[ "$kd_bad" = yes ] || for kr_c in $(kd_here); do [ "$kr_c" = "$kd_lead" ] || (kd_rules "$kr_c") || kd_says run fail "the login rules of $kr_c could not be read or written"; done
+	[ -z "$kd_lead" ] || (kd_rules "$kd_lead" "$(kd_standby)") || kd_says run fail "the login rules of $kd_lead could not be read or written, or this host's certificate does not say which estate it is of"
 	# Before the dump, so that nothing copied after it has the keys. The dump does not depend on it: it
 	# reads rows.
 	kd_clean || true
