@@ -377,7 +377,7 @@ long_log() { # a pair with some segments since the standby's checkpoint, and its
 	from=$(seg_of checkpoint_lsn ' FROM pg_control_checkpoint()') to=$(seg_of 'pg_last_wal_replay_lsn()'); began=$(q 5433 'SELECT pg_postmaster_start_time()')
 }
 beyond() { [ "$(q 5433 "SELECT timeline_id = 2 AND redo_lsn >= split_part(trim(E'\\n' FROM pg_read_file('pg_wal/00000002.history')), E'\\t', 2)::pg_lsn FROM pg_control_checkpoint()")" = t ]; }
-facts_end() { LOG_END=yes lib pg_facts "${1:-keyring_standby}" | grep '^read=\|^log=' | xargs; }
+facts_end() { LOG_END=yes lib pg_facts keyring_standby | grep '^read=\|^log=' | xargs; }
 piece_of() { printf "$P/keyring_standby/pg_wal/00000001%016X" $((from + $1)); }
 long_log; [ "$(facts_end)" = "read=end log=ok" ] && lost_host && beyond && [ "$(rows 5433)" = "$had" ] && [ ! -e /etc/xogta/judged-keyring_standby ] || bad "a promotion by the end of the log alone"
 pg_ctlcluster $PG_VERSION keyring_standby stop -m immediate; pg_ctlcluster $PG_VERSION keyring_standby start; until_state 5433 'SELECT pg_is_in_recovery()' f
@@ -385,7 +385,7 @@ pg_ctlcluster $PG_VERSION keyring_standby stop -m immediate; pg_ctlcluster $PG_V
 # A piece in the middle is gone.
 long_log; mkdir -p /tmp/gone-wal; mv "$(piece_of 2)" /tmp/gone-wal/
 [ "$(says_log)" != log=ok ] && [ "$(facts_end)" = "read=all $(says_log)" ] && ok "with a hole in the middle of its log, all of it is read, and it is not in order" || bad "a hole in the log is not seen: $(facts_end)"
-lost_host && bad "a standby with a hole in its log is promoted" || { [ "$(q 5433 'SELECT pg_is_in_recovery()')/$(rows 5433)/$(q 5433 'SELECT pg_postmaster_start_time()')" = "t/$had/$began" ] && ok "  it is not promoted, and still runs and answers with all its rows" || bad "a hole in the log"; }
+lost_host && bad "a standby with a hole in its log is promoted" || { [ "$(q 5433 'SELECT pg_is_in_recovery()')/$(rows 5433)/$(q 5433 'SELECT pg_postmaster_start_time()')" = "t/$had/$began" ] && grep -q "the file $(basename "$(piece_of 2)") in its pg_wal is missing" /tmp/out && ! grep -q "older image" /tmp/out && ok "  it is not promoted, still runs and answers with all its rows, and the file is named" || bad "a hole in the log"; }
 long_log; dd if=/dev/zero of="$(piece_of 2)" bs=1000000 count=1 conv=notrunc 2>/dev/null; dd if=/dev/zero bs=1000000 count=1 2>/dev/null >"$(piece_of 3)"; [ "$(facts_end | cut -d' ' -f1)" = read=all ] && ok "  nor is one with a piece that is short" || bad "a piece that is short: $(facts_end)"
 # verify, of a pair that is up: the end alone says that it does, and all of the log is read when it is asked for.
 long_log; pg_ctlcluster $PG_VERSION keyring start; until_state 5433 "SELECT count(*) FROM pg_stat_wal_receiver WHERE status = 'streaming'" 1; dd if=/dev/zero of="$(piece_of 2)" bs=8192 count=1 conv=notrunc 2>/dev/null
@@ -401,9 +401,9 @@ n=0; until [ "$(/usr/bin/su postgres -c "psql -p 5433 -qAtc 'SELECT 1'" 2>/dev/n
 /usr/bin/su postgres -c "psql -p 5433 -d keyring -qAtc 'SELECT count(*) FROM big'"
 X
 echo '/usr/bin/pg_ctlcluster 17 keyring_standby stop -m immediate; echo 0' >/tmp/stop.sh
-dirty() {
-	fresh; for port in 5432 5433; do q $port "ALTER SYSTEM SET checkpoint_timeout = '1d'"; q $port 'SELECT pg_reload_conf()' >/dev/null; done
-	q 5432 'CREATE TABLE big (id int, t text)'; q 5432 CHECKPOINT; sleep 1; q 5433 CHECKPOINT
+dirty() { # <keep>: with the pair as it is
+	[ -n "${1:-}" ] || fresh; for port in 5432 5433; do q $port "ALTER SYSTEM SET checkpoint_timeout = '1d'"; q $port 'SELECT pg_reload_conf()' >/dev/null; done
+	q 5432 'CREATE TABLE big (id int, t text); GRANT ALL ON big TO keyvault_app'; q 5432 CHECKPOINT; sleep 1; q 5433 CHECKPOINT
 	for i in 1 2 3 4 5 6; do q 5432 "INSERT INTO big SELECT g, repeat('x', 300) FROM generate_series(1, 30000) g"; q 5432 'SELECT pg_switch_wal()' >/dev/null; done; here 'INSERT INTO big VALUES (0)'; sleep 3
 	pg_ctlcluster $PG_VERSION keyring stop -m immediate
 	from=$(seg_of checkpoint_lsn ' FROM pg_control_checkpoint()'); [ "$(big 5433)" = 180001 ] || bad "the test's own rows: $(big 5433)"
@@ -423,6 +423,24 @@ for w in whole damaged; do for how in crash:up crash:promote stop:promote crash:
 	echo 127.0.0.2 >/tmp/unreachable; estate rejoin keyring && bad "rejoin goes through with one that lacks rows"; estate verify; grep -q "keyring_standby: it lacks rows that it had" /tmp/out && grep -q "Bring kr up" /tmp/out && ok "a ${how%:*} at $at with a damaged log: it is not used, and verify, rejoin and promote say that it lacks rows" || bad "one that lacks rows, at $at: $(cat /tmp/first)"
 	rm /tmp/unreachable; pg_ctlcluster $PG_VERSION keyring start; until_state 5432 'SELECT 1' 1; estate rejoin keyring && [ "$(big 5432)/$(big 5433)" = 180001/180001 ] && [ ! -e /etc/xogta/judged-keyring_standby ] && ok "  when the lost host is back, rejoin makes it again from that one, with every row" || bad "rejoin when the lost host is back: $(big 5432)/$(big 5433)"
 done; done
+# One that lacks rows, and its old primary comes back from an older image, which lacks them too. That one is not taken for
+# the vault, also not when it has gone on for longer than the other had.
+fresh; pg_ctlcluster $PG_VERSION keyring stop -m fast; rm -rf /tmp/older; cp -a $P/keyring /tmp/older; pg_ctlcluster $PG_VERSION keyring start; until_state 5433 "SELECT count(*) FROM pg_stat_wal_receiver WHERE status = 'streaming'" 1
+dirty keep; dd if=/dev/zero of="$(piece_of 2)" bs=8192 seek=1 count=40 conv=notrunc 2>/dev/null; cp /tmp/crash.sh /tmp/at-promote; lost_host && bad "one that lacks rows is promoted"; still=$(big 5433)
+echo 127.0.0.2 >/tmp/unreachable; estate verify; rm /tmp/unreachable; sed -n 's/.*Before either, save what.*as root: \(.*\.dump\)  Then keep.*/\1/p' /tmp/out | head -n 1 >/tmp/save.sh; rm -f /root/keyring-*.dump; sh /tmp/save.sh
+[ "$(pg_restore -f - -a -t big /root/keyring-keyring_standby.dump | grep -c xxx)" = "$still" ] && [ "$still" -gt 0 ] && ok "one that lacks rows, and the lost host stays down: verify has the command that saves what is there" || bad "what it still has is not saved ($still rows): $(cat /tmp/save.sh)"
+at=$(lib pg_judged keyring_standby did); rm -rf $P/keyring; cp -a /tmp/older $P/keyring; pg_ctlcluster $PG_VERSION keyring start; until_state 5432 'SELECT 1' 1
+for w in "an older image" "an older image that went on"; do
+	[ "$w" = "an older image" ] || { while [ "$(q 5432 "SELECT pg_current_wal_lsn() > '$at'")" != t ]; do here "CREATE TABLE IF NOT EXISTS more (t text); INSERT INTO more SELECT repeat('y', 900) FROM generate_series(1, 20000)"; done; q 5432 CHECKPOINT; }
+	estate verify; grep -q "kr.*, a primary, is not shown to have them" /tmp/out || bad "$w: verify does not say it"
+	was=$(stat -c %i $P/keyring $P/keyring_standby | xargs); for c in "rejoin keyring" "promote keyring" install; do ! estate $c || bad "$w: $c goes through"; done
+	[ "$(stat -c %i $P/keyring $P/keyring_standby | xargs)/$(big 5433)" = "$was/$still" ] && ok "  the lost host comes back from $w: it is not taken for the vault, and nothing is changed" || bad "$w: $(big 5433) of $still rows"
+done
+# A person decides for the primary, with the commands of the message.
+sed -n 's/.*as root, with its cluster ([^)]*): \(.*pg_dropcluster [0-9]* CLUSTER\)\..*/\1/p' /tmp/out | head -n 1 | sed 's/CLUSTER/keyring_standby/g' >/tmp/by-hand.sh; [ -s /tmp/by-hand.sh ] || bad "by hand: no commands"
+sh /tmp/by-hand.sh; estate rejoin keyring && [ ! -e /etc/xogta/judged-keyring_standby ] && { estate verify; grep -q "keyring_standby follows it" /tmp/out; } && ! copies | grep -q stale && ok "  a person decides for it: rejoin makes the other again" || bad "rejoin after a person decided"
+estate discard-copies keyring; ls -d $P/*.kept-* >/dev/null && grep -q "stays: .*IT .*ROWS THAT THE VAULT LACKS" /tmp/out && ! grep -q "name it: estate" /tmp/out && ok "  and of the directory that was set aside it says that it has, or may have, rows that the vault lacks" || bad "a copy that has rows of its own"
+rm -rf /tmp/older $P/*.kept-*
 # Its end written over is found by the end alone: then all of it is read.
 steered later; [ "$(LOG_END=yes lib pg_facts keyring_standby | grep '^read=\|^log=' | xargs)" = "read=all log=lost" ] && ok "  and a log that was written over is lost in both ways" || bad "a log that was written over, by its end: $(LOG_END=yes lib pg_facts keyring_standby)"
 # Without that checkpoint a crash would open it, without an error, and rows would be missing.

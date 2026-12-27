@@ -1589,8 +1589,10 @@ pg_history() {
 #   up        yes or no
 #   sys tl end did   its database, timeline, the end of its WAL, and how far its rows are
 #   hist      the timelines it left, as 1@0/5000000,2@...
+#   was sums  of one that lacks rows it had: database@timeline@position, and the last of its log then (pg_judge)
 #   judged    yes, when it was to be promoted, and that did not come to its end (pg_judge)
-#   log       ok, lost (it answers with rows whose log was written over), or unknown
+#   log       ok, lost (it answers with rows whose log is gone or was written over), or unknown
+#   gone      the first file that is missing in that log, or is short
 #   startable no, and startwhy
 #   read      whether that is from all of its log since its checkpoint, or from the end of it
 #   last      the time of its last transaction, or of its last checkpoint
@@ -1651,7 +1653,7 @@ pg_dir_facts() {
 	if [ -n "$df_bad" ]; then printf 'kind=damaged\nwhy=its data directory is damaged: %s\n' "$df_bad"; return; fi
 	if [ -n "${3:-}" ]; then
 		df_lacks=$(pg_lacks "$3" "$1" "${2:-}") || { df_unread "it does not say on which timeline it is"; return; }
-		if [ -n "$df_lacks" ]; then printf 'kind=damaged\nwhy=it %s\n' "$df_lacks"; return; fi
+		if [ -n "$df_lacks" ]; then printf 'kind=damaged\nwhy=it %s\nwas=%s@%s@%s\nsums=%s\n' "$df_lacks" "$(pg_judged "$3" sys)" "$(pg_judged "$3" tl)" "$df_was" "$(pg_judged "$3" sum | paste -sd, -)"; return; fi
 		[ -z "$df_was" ] || echo judged=yes
 	fi
 	printf '%s\n' "$df_ctl" | sed -n -e 's/^Database system identifier: */sys=/p' -e 's/^Bytes per WAL segment: */seg=/p' -e 's/^Database cluster state: */state=/p'
@@ -1664,7 +1666,9 @@ pg_dir_facts() {
 	if [ -e "$1/standby.signal" ]; then
 		echo kind=standby
 		df_rc=0; pg_promotable "$1" "${2:-}" || df_rc=$?
-		case $df_rc in 0 ) echo log=ok ;; 1 ) echo log=lost ;; * ) echo log=unknown ;; esac
+		case $df_rc in 0 ) echo log=ok ;; 1 )
+				echo log=lost
+				[ "$lg_was" != "$lg_tl" ] || df_f=$(pg_has_segments "$1" "$lg_tl" $((0x$(lsn "$lg_redo") / sf_size)) $(((0x$(lsn "$lg_did") - 1) / sf_size))) || echo "gone=$df_f" ;; * ) echo log=unknown ;; esac
 		if pg_startable "$1" "${3:-}"; then echo startable=yes; else printf 'startable=no\nstartwhy=%s\n' "$fo_why"; fi
 		if [ -n "${2:-}" ]; then
 			# One that cannot be asked has not said "no".
@@ -1746,7 +1750,7 @@ pg_log() {
 	lg_from=${lg_tl#* } lg_tl=${lg_tl%% *}
 	if [ -n "${LOST_PRIMARY:-}${LOG_END:-}" ] && [ -n "${2:-}" ] && [ "$lg_was" = "$lg_tl" ] && sf_size=$(pg_seg_size "$1"); then
 		lg_n=$((0x$(lsn "${lg_now:-$lg_did}") / sf_size - 1)); [ "$lg_n" -ge 1 ] || lg_n=1
-		if pg_has_segments "$1" "$lg_tl" $((0x$(lsn "$lg_redo") / sf_size)) "$lg_n"; then
+		if pg_has_segments "$1" "$lg_tl" $((0x$(lsn "$lg_redo") / sf_size)) "$lg_n" >/dev/null; then
 			lg_n=$((lg_n * sf_size)); lg_near=$(later "$lg_from" "$(printf '%X/%X' $((lg_n / 4294967296)) $((lg_n % 4294967296)))")
 			if [ -n "$lg_now" ]; then
 				if pg_wal_read "$1" "$lg_tl" "$lg_near"; then lg_read=end; lg_end=$(later "$(later "$lg_cp" "$lg_end")" "$lg_now"); return 0; fi
@@ -1855,10 +1859,10 @@ pg_seg_file() {
 	return 1
 }
 FORK_KEPT=xogta-fork
-# pg_has_segments <data directory> <timeline> <first> <last>: whether each of them is in its log, by name and size.
+# pg_has_segments <data directory> <timeline> <first> <last>: whether each of them is in its log, by name and size. It says which is not.
 pg_has_segments() {
 	perl -e 'my ($d, $tl, $n, $to, $size) = @ARGV; my $per = 4294967296 / $size;
-		for (; $n <= $to; $n++) { my $f = sprintf("%s/pg_wal/%08X%08X%08X", $d, $tl, int($n / $per), $n % $per); -f $f && -s _ == $size or exit 1 }' "$1" "$2" "$3" "$4" "$sf_size"
+		for (; $n <= $to; $n++) { my $f = sprintf("%s/pg_wal/%08X%08X%08X", $d, $tl, int($n / $per), $n % $per); -f $f && -s _ == $size or print(substr($f, -24)), exit 1 }' "$1" "$2" "$3" "$4" "$sf_size"
 }
 
 # pg_keep_fork <data directory>: keeps the end of the timeline that a promotion left. The
@@ -2290,7 +2294,9 @@ pg_create_standby() {
 	install -d -o postgres -g postgres -m 0750 "$(dirname "$place")"
 	pg_rm "$clone"; as_owner_of "$(dirname "$clone")" mkdir -m 0700 "$clone"
 	sync "$(dirname "$clone")"
+	[ -e "$data" ] || pg_rm "$data" # a link to one that a person moved away
 	pg_createcluster "$PG_VERSION" "$cluster" -p "$port" >/dev/null
+	rm -f "/etc/xogta/judged-$cluster" # that was of another one
 	pg_rm "$data"
 	[ ! -e "$place" ] || as_owner_of "$(dirname "$place")" mv -T "$place" "$place.stale-$(date -u +%Y%m%dT%H%M%SZ)"
 	as_owner_of "$(dirname "$data")" ln -sfn "$place" "$data"
@@ -2343,15 +2349,22 @@ pg_create_standby() {
 # is true for as long as the same server runs, and until its first checkpoint after the promotion. One that restarts before
 # that replays its log again from its own checkpoint. If a part is gone or damaged, PostgreSQL ends there, opens the
 # database without an error, and rows are missing. So what was judged is on this host's disk from then on until that
-# checkpoint is made: which database, on which timeline, and how far it was. One that has replayed as far as that has all of
+# checkpoint is made: which database, on which timeline, how far it was, and the sums of the last of its log, by which
+# another side is known to have all that too. One that has replayed as far as that has all of
 # it, also after a restart. When its server began to run says nothing: after a crash of one of its processes PostgreSQL
 # replays the log again, and pg_postmaster_start_time stays as it was.
-pg_judged() { [ ! -e "/etc/xogta/judged-$1" ] || sed -n "s/^$2=//p" "/etc/xogta/judged-$1"; } # pg_judged <cluster> <sys, tl or did>
+pg_judged() { [ ! -e "/etc/xogta/judged-$1" ] || sed -n "s/^$2=//p" "/etc/xogta/judged-$1"; } # pg_judged <cluster> <sys, tl, did or sum>
 # pg_judge <cluster> <timeline> <position>
 pg_judge() {
 	jd_sys=$(pg_control "$(pg_data_of "$1")" | sed -n 's/^Database system identifier: *//p')
 	[ -n "$jd_sys" ] && [ -n "$2" ] && [ -n "$3" ] || fail "which database $1 is, and how far it goes, could not be written down. Nothing was changed"
-	printf 'sys=%s\ntl=%s\ndid=%s\n' "$jd_sys" "$2" "$3" | put_file "/etc/xogta/judged-$1" 0600 root:root
+	[ "$(pg_judged "$1" sys) $(pg_judged "$1" tl) $(pg_judged "$1" did)" != "$jd_sys $2 $3" ] || return 0
+	jd_sums=""
+	for jd_n in 2 32; do # until there is a commit or a checkpoint in them
+		jd_sums=$(pg_wal_sums "$(pg_data_of "$1")" "$2" "$3" "$jd_n") || jd_sums=""
+		case $jd_sums in *mark ) break ;; esac
+	done
+	printf 'sys=%s\ntl=%s\ndid=%s\n%s\n' "$jd_sys" "$2" "$3" "$(printf '%s\n' "$jd_sums" | sed 's/^/sum=/')" | put_file "/etc/xogta/judged-$1" 0600 root:root
 }
 # pg_reached <port> <position>: whether the standby there has replayed as far as that, now.
 pg_reached() { [ "$(su postgres -c "psql -p $1 -Atqc \"SELECT pg_is_in_recovery() AND pg_last_wal_replay_lsn() >= '$2'\"" 2>/dev/null)" = t ]; }

@@ -3210,8 +3210,26 @@ pair_state() {
 	if [ "$B_IP" != 127.0.0.1 ] && [ "${dsn%:*}" = "$B_IP" ]; then USED=B
 	elif [ "${dsn##*:}" = "$A_PORT" ]; then USED=A
 	elif [ "${dsn##*:}" = "$B_PORT" ]; then USED=B; fi
+	LACKS=""
+	for d_s in A B; do
+		if [ -n "$(of $d_s was)" ]; then LACKS=$d_s; other_has_it $d_s || { [ $? = 1 ] && LACKS=$d_s-lost; } || exit 1; fi
+	done
 	pair_decides
 	all_ran || exit 1
+}
+# other_has_it <A|B>: that side lacks rows that it had (pg_lacks in lib.sh). Whether the other one is shown to have them: it
+# is of that history up to there, by its timelines and by the sums of its log. 2 when it did not answer.
+other_has_it() {
+	h_o=$(other "$1") h_was=$(of "$1" was) h_sums=$(of "$1" sums)
+	h_did=${h_was##*@} h_tl=${h_was#*@}; h_tl=${h_tl%@*}
+	case $(of "$h_o" kind) in primary | standby ) ;; * ) return 1 ;; esac
+	[ "$(of "$h_o" sys)" = "${h_was%%@*}" ] || return 1
+	if [ "$(of "$h_o" tl)" = "$h_tl" ]; then h_to=$(of "$h_o" end); else h_to=$(left "$(of "$h_o" hist)" "$h_tl"); fi
+	[ -n "$h_to" ] && [ "$(later "$h_to" "$h_did")" = "$h_to" ] || return 1
+	case $h_sums in *,mark ) ;; * ) return 1 ;; esac
+	h_n=$(printf '%s\n' "$h_sums" | tool tr -cd , | tool wc -c)
+	h_has=$(ask_side "$h_o" ACT=sums TL="$h_tl" AT="$h_did" COUNT=$((h_n))) || no_answer || return 2
+	[ "$(printf '%s\n' "$h_has" | tool paste -sd, -)" = "$h_sums" ]
 }
 
 # pair_decides: whose vault it is, and what may be done. test/pair-states.txt has a line for
@@ -3252,9 +3270,13 @@ pair_decides() {
 		d_is=$(of $d_s kind) d_ot=$(of $d_o kind)
 		[ "$d_is/$d_ot" != unreachable/damaged ] || continue
 		if [ "$d_is/$d_ot" = damaged/unreachable ]; then
-			LOOK=yes SAY="$(at $d_s): $(of $d_s why). $(of $d_o NAME) does not answer$(ssh_said $d_o)" WAY="Do not use $(at $d_s). Bring $(of $d_o NAME) up, and run estate.sh verify, which says how to go on. If it is lost for good, restore the vault from your backup. What is there was not touched"; return
+			LOOK=yes SAY="$(at $d_s): $(of $d_s why). $(of $d_o NAME) does not answer$(ssh_said $d_o)" WAY="Do not use $(at $d_s). Bring $(of $d_o NAME) up, and run estate.sh verify, which says how to go on. If it is lost for good, restore the vault from your backup. What is there was not touched$(save_first $d_s)"; return
 		fi
 		case $d_ot in unreachable | none | damaged ) ;; * ) continue ;; esac
+		if [ "$LACKS" = $d_o-lost ] && [ "$d_ot" = damaged ] && [ "$d_is" != damaged ]; then
+			LOOK=yes SAY="$(at $d_o) $(of $d_o why). $(at $d_s), a $d_is, is not shown to have them, as when $(of $d_s NAME) was brought back from an older image. Its last row is of $(of $d_s last)"
+			by_hand; WAY="$WAY$(save_first $d_o)"; return
+		fi
 		case $d_is/$d_ot in
 			primary/unreachable )
 				if [ "$(of $d_s judged)" = yes ]; then
@@ -3278,7 +3300,7 @@ pair_decides() {
 				V=$d_o CAN=switch SAY="$(at $d_o) $([ "$d_ot" = none ] && echo "has no database" || of $d_o why). $(at $d_s) holds the vault's data: it is the standby that confirmed every row. Its last is of $(of $d_s last)"
 				WAY="Run estate.sh promote $vault"; host_replaced; only_if_able $d_s; return ;;
 			* )
-				LOOK=yes SAY="$(at $d_s) $(of $d_s why), and $(at $d_o) has no copy of it" WAY="Restore it from your backup. What is there was not touched"; return ;;
+				LOOK=yes SAY="$(at $d_s) $(of $d_s why), and $(at $d_o) has no copy of it" WAY="Restore it from your backup. What is there was not touched$(save_first $d_s)"; return ;;
 		esac
 	done
 	if [ "$(of A sys)" != "$(of B sys)" ]; then
@@ -3379,9 +3401,15 @@ dump_of() {
 	ask_side "$1" ACT=socket-login >/dev/null 2>&1 || true
 	echo "umask 077; su postgres -c 'pg_dump -Fc -p $(of "$1" PORT) -U $APPROLE $DB' >/root/$vault-$(of "$1" CL).dump"
 }
+# save_first <A|B>: of a side that lacks rows it had: how to take what it still has, before anything else is done.
+save_first() {
+	[ -n "$(of "$1" was)" ] || return 0
+	echo ". Before either, save what $(at "$1") still has, which can be nearly all, and more than your backup. On $(of "$1" NAME), as root: $([ "$(of "$1" up)" = yes ] || echo "pg_ctlcluster ${PG_VERSION:-17} $(of "$1" CL) start; ")$(dump_of "$1")  Then keep that file off $(of "$1" NAME)"
+}
 # why_not <A|B>, and make_able: why a standby cannot take over, and what changes that.
 why_not() {
-	if [ "$(of "$1" log)" = lost ]; then echo "the log it would need to start again was written over"
+	if [ -n "$(of "$1" gone)" ]; then echo "a file of the log it would need to start again is missing or short: $(of "$1" gone)"
+	elif [ "$(of "$1" log)" = lost ]; then echo "the log it would need to start again was written over"
 	elif [ "$(of "$1" log)" != ok ]; then echo "whether it still has the log of all its rows could not be read"
 	elif [ "$(of "$1" follows)" = paused ]; then echo "its replay is paused"
 	else of "$1" startwhy; fi
@@ -3406,6 +3434,14 @@ host_replaced() {
 # lost_log <A|B>: the first aid for a standby whose own log was written over.
 lost_log() {
 	l_p=$(at "$(other "$1")") l_cl=$(of "$1" CL) l_n=$(of "$1" NAME)
+	if [ -n "$(of "$1" gone)" ]; then
+		SAY="$(at "$1"), a standby, lacks a part of the log that it would need to start again with all its rows: the file $(of "$1" gone) in its pg_wal is missing or short"
+		if [ "$(of "$1" up)" = yes ]; then
+			SAY="URGENT: $SAY. It still answers. Its last row is of $(of "$1" last)"
+			WAY="Do not stop or restart $l_cl, nor $l_n: a restart can lose rows. Now, on $l_n: $(dump_of "$1")  Then keep that file off $l_n, and ask for help before anything else is run on this vault"
+		else SAY="$SAY. It is stopped" WAY="Do not start $l_cl: it could come up with fewer rows. Keep its data directory as it is, and ask for help"; fi
+		return
+	fi
 	if [ "$(of "$1" up)" = yes ]; then
 		SAY="URGENT: $(at "$1"), a standby, has rows that $l_p lacks, and has lost the log it would need to start again: $l_p was brought back from an older image and wrote over it. It still answers. Its last row is of $(of "$1" last)"
 		WAY="Do not stop or restart $l_cl, nor $l_n: a restart loses those rows. Now, 1. on $A_NAME: systemctl stop $UNITS  (until then, what was erased since that image can be read again)  2. on $l_n: $(dump_of "$1")  Then keep that file off $l_n, and ask for help before anything else is run on this vault"
@@ -3611,6 +3647,7 @@ copies_of() {
 not_asked() { echo "$(of "$1" NAME) did not say whether it has copies of this vault that were set aside. An erasure is not complete while there is one. Ask again: estate.sh discard-copies $vault"; }
 # copy_holds <A|B> <directory>: nothing, or why it may hold something that the vault lacks.
 # The vault's side is N, and its pair is in order.
+co_own="ROWS THAT THE VAULT LACKS"
 copy_holds() {
 	h_a=$A_FACTS h_b=$B_FACTS
 	ask_copy() { answer promote_on "$(of "$CO_ON" PUB)" DIR="$CO_DIR" "$@"; }
@@ -3622,13 +3659,13 @@ copy_holds() {
 	case $co_kind in primary | standby ) ;; * ) co_says="its files cannot be read: ${co_kind:-no answer}" ;; esac
 	[ -n "$co_says" ] || [ -n "$(of B sys)" ] || co_says="$(at "$N") did not say what it has"
 	[ -n "$co_says" ] || [ "$(of A sys)" = "$(of B sys)" ] || co_says="it is of another database"
-	[ -n "$co_says" ] || case $co_kind/$(of A log) in primary/* | standby/ok ) ;; standby/lost ) co_says="its log was written over" ;; * ) co_says="its log could not be read" ;; esac
+	[ -n "$co_says" ] || case $co_kind/$(of A log) in primary/* | standby/ok ) ;; standby/lost ) co_says="IT MAY HAVE $co_own: a part of its log is gone, damaged or written over" ;; * ) co_says="its log could not be read" ;; esac
 	# The end of its log is proved, and not only found: it was shut down, and says so.
 	[ -n "$co_says" ] || case $(of A state) in "shut down" | "shut down in recovery" ) ;; * ) co_says="it was not shut down cleanly" ;; esac
 	if [ -z "$co_says" ]; then
 		A_ASK=ask_copy B_ASK=ask_n; compare || exit 1; A_ASK="ask_side A" B_ASK="ask_side B"
 		[ "$SAME" = yes ] || co_says="the log that would show whether the vault has all of it is gone"
-		[ -n "$co_says" ] || [ "$A_MORE" = 0 ] || co_says="it has $A_MORE commits of its own"
+		[ -n "$co_says" ] || [ "$A_MORE" = 0 ] || co_says="IT HAS $co_own ($A_MORE commits)"
 	fi
 	A_FACTS=$h_a B_FACTS=$h_b
 	echo "${co_says:-nothing}"
@@ -3652,6 +3689,7 @@ copies_after() {
 			promote_on "$(of "$ca_s" PUB)" ACT=remove DIR="$ca_d" ||
 				warn "$ca_d on $(of "$ca_s" NAME) was not removed"
 		else
+			case $ca_why in *"$co_own"* ) warn "$vault: $ca_d on $(of "$ca_s" NAME) was kept: $ca_why. Keep it until somebody has looked at them (docs/ESTATE.md, \"Copies that are left\")"; continue ;; esac
 			warn "$vault: $ca_d on $(of "$ca_s" NAME) was kept: $ca_why. An erasure $KEPT. To remove it: estate.sh discard-copies $vault $ca_d"
 		fi
 	done 3<"$STATE/.copies"
@@ -3679,13 +3717,14 @@ cmd_discard_copies() {
 		dc_named=no; for dc_a in "$@"; do [ "$dc_a" != "$dc_d" ] || dc_named=yes; done
 		dc_why=$(copy_holds "$dc_s" "$dc_d") || dc_why="it could not be compared"
 		# What a person set aside goes when a person names it.
-		case $dc_d in *.kept-* ) [ "$dc_named" = yes ] || dc_why="it was set aside by hand" ;; esac
+		case $dc_d in *.kept-* ) [ "$dc_named" = yes ] || case $dc_why in nothing ) dc_why="it was set aside by hand" ;; *"$co_own"* ) ;; * ) dc_why="it was set aside by hand, and IT MAY HAVE $co_own: $dc_why" ;; esac ;; esac
 		if [ "$dc_why" = nothing ] || [ "$dc_named" = yes ]; then
 			audit "$vault: removing $dc_d on $(of "$dc_s" NAME) ($dc_size, $dc_date): $([ "$dc_why" = nothing ] && echo "the vault has all that is in it" || echo "named by the operator; $dc_why")"
 			promote_on "$(of "$dc_s" PUB)" ACT=remove DIR="$dc_d" || left=1
 		else
-			say "$(of "$dc_s" NAME):$dc_d ($dc_size, $dc_date) stays: $dc_why. If you need nothing of it, name it: estate.sh discard-copies $vault $dc_d"
 			left=1
+			case $dc_why in *"$co_own"* ) say "$(of "$dc_s" NAME):$dc_d ($dc_size, $dc_date) stays: $dc_why. Keep it until somebody has looked at them (docs/ESTATE.md, \"Copies that are left\")"; continue ;; esac
+			say "$(of "$dc_s" NAME):$dc_d ($dc_size, $dc_date) stays: $dc_why. If you need nothing of it, name it: estate.sh discard-copies $vault $dc_d"
 		fi
 	done 3<"$STATE/.copies"
 	rm -f "$STATE/.copies"

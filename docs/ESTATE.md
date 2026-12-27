@@ -1461,8 +1461,12 @@ The standby is cut off from that primary first, also if this then ends in a refu
 them again. Of its log only the end is read, when each piece of it is there and the end shows that nothing is
 missing; the rest is in its database. So it takes no longer after a big load than on a quiet day. **If that server
 restarts before the promotion is through, nothing is promoted by what was read before:** run it again, and all of
-its log is read. A database that then lacks rows is not used, and `verify` says so. Bring the lost host up. The new primary writes all
-of that to its disk before it serves. **If it cannot, `promote` stops and says not to restart that
+its log is read. A database that then lacks rows is not used, and `verify` says so. Bring the lost host up: `rejoin` makes the
+database again from it, when it is shown to have all that the other had. One that came back from an older image is not,
+and a person decides, as above. If the host is lost for good, restore your backup, and before that save what the database still has, with the
+command that `verify` prints.
+
+The new primary writes all of its rows to its disk before it serves. **If it cannot, `promote` stops and says not to restart that
 database.** Do not: it could come up without some of its rows, and it is the only copy. Free its disk, run
 `CHECKPOINT` in it as the message says, and then `estate.sh verify`.
 
@@ -1478,6 +1482,9 @@ removed as soon as the vault has shown that it works and the copy that it holds 
 vault lacks: it was shut down cleanly, its log is the vault's, and it committed nothing after
 that. If any of that cannot be shown it stays, and `verify` and `status` list it. **An erasure
 is not complete while such a copy exists.** A host that did not say what it has is named too.
+
+**When `discard-copies` says of one that it has, or may have, rows that the vault lacks, keep it** until somebody has looked at them: it can be
+the only place where they are.
 
     sh estate.sh discard-copies keyring                    # those that hold nothing
     sh estate.sh discard-copies keyring <directory>        # this one, whatever it holds
@@ -2324,7 +2331,8 @@ image of the host's disk is.
 
 **A vault's log.** To say that a vault's standby can take over, `verify` and `status` look that each piece of the log since
 the last checkpoint is there, read the end of it on both sides, and say that it was the end. When a piece is missing, or the end does not prove it, all of it is read.
-A restart after a crash needs all of the log. A piece that is damaged inside shows only when it is read, which takes as long as the log is:
+A restart after a crash needs all of the log. A piece that is damaged inside shows only when it is read, which takes as long as the log is.
+Do it from time to time while both hosts are up, as `rejoin` can then still make the standby again:
 
     sh estate.sh verify --whole-log
 
