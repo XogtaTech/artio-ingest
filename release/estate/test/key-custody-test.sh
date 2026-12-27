@@ -211,7 +211,7 @@ rm "$T/greets"
 kept() { find "$T/state/kr" -maxdepth 1 -name 'copy-keyring*' | wc -l | tr -d ' '; }
 was=$(kept)
 try "a check with nothing new" "check copy" "clean" check
-[ "$(kept)" = "$was" ] && good "makes no other copy" || bad "$(kept) copies, there were $was"
+! grep -q "loop detected" "$T/out" && [ "$(kept)" = "$was" ] && good "makes no other copy" || bad "$(kept) copies, there were $was"
 echo rotated >"$S/operational.1"
 try "a check after a rotation" "check copy" "clean" check
 [ "$(kept)" = $((was + 1)) ] && grep -qr '^wrapped$' "$T"/state/kr/copy-keyring.*/etc && good "keeps the copy from before it" || bad "the older copy is gone"

@@ -2275,8 +2275,10 @@ pair_host() {
 # release_host: which release each role of a host is, and whether that is the inventory's. In the
 # middle of an upgrade the hosts differ, so it is no failure.
 release_host() {
-	rh=$(ssh -o StrictHostKeyChecking=accept-new -o ConnectTimeout=10 "$SSH_USER@$3" "for r in $(echo "$2" | tr , ' '); do v=\$(readlink /opt/xogta/\$r/current) || v=none; echo \"\$r \${v##*/}\"; done" </dev/null 2>/dev/null) || rh="$2 unknown"
-	printf '%s\n' "$rh" | while read -r rh_r rh_v; do
+	# Our word begins each line, as a login can print something of its own.
+	rh=$(ssh -o StrictHostKeyChecking=accept-new -o ConnectTimeout=10 "$SSH_USER@$3" "for r in $(echo "$2" | tr , ' '); do v=\$(readlink /opt/xogta/\$r/current) || v=none; echo \"xogta-release \$r \${v##*/}\"; done" </dev/null 2>/dev/null) || rh=""
+	for rh_r in $(echo "$2" | tr , ' '); do
+		rh_v=$(printf '%s\n' "$rh" | awk -v r="$rh_r" '$1 == "xogta-release" && $2 == r && NF == 3 && $3 !~ /[^0-9A-Za-z._-]/ { v = $3 } END { print (v == "") ? "unknown" : v }')
 		[ "$rh_v" = "$VERSION" ] && rh_not="" || rh_not="  <- the inventory has $VERSION"
 		printf '  %-8s %-10s %s%s\n' "$1" "$rh_r" "$rh_v" "$rh_not"
 	done
@@ -4320,7 +4322,9 @@ keep_copy() {
 		fail "$vault: could not copy what a lost $A_NAME would need; the copy in $copy stays"
 	sync # it may be the only one, once the host is lost
 	if [ -d "$copy" ]; then
-		if diff -r "$copy" "$copy.new" >/dev/null; then rm -rf "${copy:?}.new"; return 0; fi
+		# A Mac's says "Directory loop detected" of the link to the key set in use, and compares all the same. When it
+		# cannot compare, both are kept.
+		if diff -r "$copy" "$copy.new" >/dev/null 2>&1; then rm -rf "${copy:?}.new"; return 0; fi
 		mv "$copy" "$copy.$(date -u +%Y%m%dT%H%M%SZ)"
 	fi
 	mv "$copy.new" "$copy"
