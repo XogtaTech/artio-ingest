@@ -19,6 +19,19 @@
   the vault's dumps, those made later too, until the KEKs are rotated: a move into a KMS wraps the same ones.
 - Estate installer: the standby's slot keeps the log from the moment it is made. The standby's archive has
   `artio-keyringd`, for the clean-up alone.
+- Estate installer: when a vault's primary is lost, `promote --old-primary-is-down` reads the end of the standby's log and not all of
+  it since the last checkpoint, when each piece is there and the end proves that nothing is missing. After the promotion it makes a
+  checkpoint before it restarts anything, and stops when it cannot. If that server restarts meanwhile, nothing is promoted by what was read
+  before, and a database that lacks rows after it is not used. The other side is taken for the vault then only when its log shows that it
+  has them, and `verify` prints how to save what is left. docs/ESTATE.md, "Failing a vault over".
+- Estate installer: `verify` and `status` read the end of a vault's log on both sides, and say so. `verify --whole-log` reads all of it since the last checkpoint.
+
+## v1.11.3 — 2026-12-27
+
+### Fixed
+- Estate installer: an install over an estate with a gate changes the gate first, on each host that it comes to, and then
+  begins with the rest. Before, the gate of the release that was there could still open for the standby when the install restarted its
+  Postgres or its primary. A connection that is up goes on meanwhile.
 
 ## v1.11.2 — 2026-12-26
 

@@ -107,6 +107,7 @@ if [ -z "$(db_elsewhere /etc/xogta/keyring/dsn)" ] && [ "$(local_db "$PG_PORT" p
 	vault_settings "$PG_PORT" keyring
 fi
 kek_now=$(kek_of_unit); [ -z "$kek_now" ] || kek_fits "$kek_now"
+gate_renew "$here/lib.sh"
 tls_prepare
 
 step "packages"
