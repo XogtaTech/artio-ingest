@@ -161,7 +161,7 @@ old_gate() { # as v1.11.1 leaves it: its program and unit, and it runs
 old_gate; : >/tmp/openings; : >/tmp/gaps; rm -f /tmp/enough
 (gap=0; while [ ! -e /tmp/enough ]; do if synced; then [ $gap = 0 ] || echo $gap >>/tmp/gaps; gap=0; else gap=$((gap + 1)); fi; sleep 0.1; done) & watcher=$!
 estate install && within 30 synced || bad "an install over the gate of v1.11.1: $(state)"
-sleep 3; : >/tmp/enough; wait $watcher; [ "$(opened)" = new ] && ok "both hosts installed at once: the gate opened $(grep -c . /tmp/openings) times, and never as the old one (without a synchronous standby, in tenths of a second: $(xargs </tmp/gaps))" || bad "openings: $(sort /tmp/openings | uniq -c | xargs)"
+sleep 3; : >/tmp/enough; wait $watcher; rm /tmp/enough; [ "$(opened)" = new ] && ok "both hosts installed at once: the gate opened $(grep -c . /tmp/openings) times, and never as the old one (without a synchronous standby, in tenths of a second: $(xargs </tmp/gaps))" || bad "openings: $(sort /tmp/openings | uniq -c | xargs)"
 # What it takes from a stream that is up, and one that is cut at just that moment.
 old_gate; pid=$(q 5433 'SELECT pid FROM pg_stat_wal_receiver'); (. $E/lib.sh; gate_renew $E/lib.sh); [ "$(q 5433 'SELECT pid FROM pg_stat_wal_receiver')" = "$pid" ] && ok "a stream that is up goes on while the gate is changed" || bad "the gate was changed, and the stream ended"
 from_cut() { fc_t=$(date +%s%N); q 5432 'SELECT pg_terminate_backend(pid) FROM pg_stat_replication' >/dev/null; [ -z "${1:-}" ] || (. $E/lib.sh; gate_renew $E/lib.sh); within 20 synced && [ "$(q 5433 'SELECT pid FROM pg_stat_wal_receiver')" != "$fc_p" ] || bad "cut: $(state)"; all="$all $((($(date +%s%N) - fc_t) / 1000000))"; }
