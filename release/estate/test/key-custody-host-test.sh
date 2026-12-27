@@ -49,6 +49,7 @@ if run keyring back; then bad "went back without a KEK that is in the set"; else
 moved keyring; run keyring back && [ ! -e $K/kms ] && [ ! -e /etc/xogta/keyring-kms.env ] && ok "back removes the set and the login" || bad "back"
 forgotten keyring
 [ -z "$(ls $K | grep '^kek')" ] && [ -s $KS/operational.3 ] && ! grep -q KEK /etc/xogta/keyring.env && ok "forget, when all of it is proved" || bad "forget"
+run keyring left; [ "$(cat /f/out)" = none ] && ok "  and then there is nothing left for it" || bad "left after forget: $(cat /f/out)"
 run keyring back && bad "went back to files that are gone" || { grep -q "nothing to go back to" /f/out && ok "and there is no way back to them" || bad "back after forget"; }
 
 # The part of 1.0.0.103's keyring role that makes KEKs, as it stands in it.
@@ -70,7 +71,8 @@ old_keyring && bad "1.0.0.103 made KEKs after forget" || { [ -z "$(ls $K | grep 
 
 # A forget that is killed after the first file.
 moved keyring; run keyring digest; d=$(cat /f/out); echo kek-restricted >/f/cut-at
-run keyring forget "$d"; rm /f/cut-at
+run keyring left; [ "$(cat /f/out)" = some ] || bad "left before forget: $(cat /f/out)"
+run keyring forget "$d"; rm /f/cut-at; run keyring left; [ "$(cat /f/out)" = some ] && ok "after one that was cut there is some left" || bad "left after a cut: $(cat /f/out)"
 [ ! -e $K/kek ] && [ -s $K/kek-restricted ] && [ ! -e $K/kms/forgotten ] && ok "a forget that is cut between two files is not recorded as done" || bad "a forget that is cut: $(ls $K)"
 old_keyring && bad "1.0.0.103 made KEKs after a forget that was cut" || ok "nor does 1.0.0.103 make a KEK then"
 run keyring back && bad "went back with a KEK gone" || ok "there is no way back"
@@ -82,6 +84,7 @@ echo newer >/f/kv/k_index.2; echo dek1 >/f/kv/dek.1; run custody digest
 run custody forget "$(cat /f/out)" && bad "custody: deleted a k_index that is only in the KV" || { [ -e /f/kv/k_index.2 ] && ok "custody: nor is a version that is only there" || bad "custody: k_index.2 is gone"; }
 forgotten custody
 [ -z "$(ls /f/kv)" ] && [ -e /etc/xogta/custody/kms/forgotten ] && ok "custody: forget destroys both keys, and records it" || bad "custody: forget"
+run custody left; [ "$(cat /f/out)" = none ] && ok "  and then there is nothing left for it" || bad "custody: left after forget: $(cat /f/out)"
 # The two lines of 1.0.0.103's custody role that make keys, as they stand in it.
 vault kv metadata get secret/tokenization/k_index >/dev/null 2>&1 ||
 	vault kv put secret/tokenization/k_index key="$(rand_hex 32)" >/dev/null

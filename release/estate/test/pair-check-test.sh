@@ -39,7 +39,8 @@ case \$* in
 	*ACT=reach* ) if [ -e "$T/\$H.cut" ]; then echo "Connection timed out"; else echo reached; fi; exit ;;
 	*ACT=copies* ) [ ! -e "$T/\$H.nocopies" ] || exit 1; [ ! -e "$T/\$H.copies" ] || cat "$T/\$H.copies"; exit ;;
 	*ACT=* ) exit ;;
-	*readlink\ /opt/xogta* ) case \$H in kr ) echo "keyring \$(cat "$T/kr.release" 2>/dev/null || echo 1.0.0)" ;; kr-sb ) echo standby 1.0.0 ;; * ) echo source 1.0.0 ;; esac; exit ;;
+	*readlink\ /opt/xogta* ) [ ! -e "$T/greets" ] || printf 'Welcome to this host.\n\nkeyring updates\n'; [ ! -e "$T/\$H.mute" ] || exit 255
+		case \$H in kr ) echo "xogta-release keyring \$(cat "$T/kr.release" 2>/dev/null || echo 1.0.0)" ;; kr-sb ) echo xogta-release standby 1.0.0 ;; * ) echo xogta-release source 1.0.0 ;; esac; exit ;;
 	*key-custody.sh*asked* ) cat "$T/\$H.keys" 2>/dev/null || echo rc=0; exit ;;
 	*vault-unseal.cred* ) [ ! -e "$T/\$H.quiet" ] || exit 255; [ ! -e "$T/\$H.nokey" ]; exit ;;
 esac
@@ -93,6 +94,8 @@ rm kr.keys
 # Which release each host is, of which an upgrade that stopped half-way leaves two.
 check "each host's release" "$(verify) $(says '^  kr       keyring    1.0.0$') $(says '^  kr-sb    standby    1.0.0$') $(says 'source     1.0.0$')" "0 1 1 1"
 echo 0.9.9 >kr.release; check "  one of another release is named, and no failure" "$(verify) $(says '^  kr       keyring    0.9.9  <- the inventory has 1.0.0$')" "0 1"; rm kr.release
+touch greets; check "  what a host says at a login is none" "$(verify) $(says 'Welcome\|updates\|the inventory has') $(says '^  kr       keyring    1.0.0$')" "0 0 1"; rm greets
+touch kr.mute; check "  of one that does not answer it is not known" "$(verify) $(says '^  kr       keyring    unknown  <- the inventory has 1.0.0$')" "0 1"; rm kr.mute
 # The databases are in order, and the service is not.
 touch units/xogta-artio-keyringd.service; check "a service that is up and ready" "$(verify) $(says 'every service answers that it is ready')" "0 1"
 printf 503 >18091.code; check "  one that is not ready is a failure, with its name and its journal" "$(verify) $(says 'kr  service xogta-artio-keyringd: active, and not ready (503)  <- level ERROR: this database has no key_version$') $(says 'a vault does not serve on: kr ')" "1 1 1"

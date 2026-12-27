@@ -16,6 +16,7 @@
 #   key-custody.sh rewrap   wrap every key again
 #   key-custody.sh remove <kind>.<version>   take out a key that no row needs
 #   key-custody.sh kms current|previous   the name of that KMS
+#   key-custody.sh left     none, when forget has run to its end and has nothing to destroy, or some
 #   key-custody.sh took     how many seconds the last restart took
 #   key-custody.sh reseal <who>   seal every card under the DEK in use, while custody serves
 #   key-custody.sh rotate <phase> <flag>...   artio-custody's rotate, on the key set
@@ -409,6 +410,7 @@ identity )
 	say "taken; the services use them at their next start" ;;
 rights ) roots_own "$CONF" "$ACCOUNT"; set_rights ;;
 kms ) kms_name_of "${2:-current}" ;;
+left ) if [ -e "$KMS_STATE" ] && [ -e "$KEYS/forgotten" ] && [ ! -e "$KEYS/forgetting" ]; then echo none; else echo some; fi ;;
 took ) cat "/etc/xogta/key-custody-$VAULT.took" 2>/dev/null || true ;;
 digest ) set_digest ;;
 id ) vault_db "$CONF/vaultsvc-dsn" "SELECT vault_id FROM custody_vault" ;;
