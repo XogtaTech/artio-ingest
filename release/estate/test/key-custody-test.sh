@@ -54,6 +54,7 @@ case $last in
 	*"key-custody.sh id" ) cat "$FAKE/vault-id" ;;
 	*"key-custody.sh kms "* ) [ ! -e "$FAKE/silent" ] || exit 255; cat "$FAKE/kms-${last##* }" 2>/dev/null; exit 0 ;;
 	*"key-custody.sh took" ) echo 7 ;;
+	*"key-custody.sh left" ) cat "$FAKE/left" 2>/dev/null || exit 2 ;;
 	*"key-custody.sh digest" ) cat "$FAKE/kms-digest" ;;
 	*"key-custody.sh copy >"* ) did copy; [ -d "$FAKE/host" ] || exit 1; echo xogta-answer; tar -C "$FAKE/host" -cf - etc | openssl base64; exit ;;
 	*"key-custody.sh request "* ) did "${last##*key-custody.sh }"; echo '{"a request"}'; exit "$(rc request)" ;;
@@ -189,6 +190,10 @@ SB=down try "none while the pair is not in order" "" "Nothing has been changed" 
 SB=down try "and none back" "" "Nothing has been changed" back
 echo two >"$T/kms-current"; echo one >"$T/kms-previous"
 try "a new key is wrapped by both custodians, and in the copy before it is used" "lend:to/custodian:two lend:previous/custodian:one add operational copy use takeback" "" add operational
+try "a third KMS is refused, with the way to retire the one before" "" "Retire it first: estate.sh key-custody keyring request-retire" request three
+echo none >"$T/left"; was=$(cat "$T/state/fence-audit.log")
+try "forget with nothing left to destroy says so, and how the KMS before is given up" "" "nothing left to destroy: forget has run here before, and the keys are in two. Nothing was changed. To give up one, the KMS before this one: estate.sh key-custody keyring request-retire" forget
+[ "$(cat "$T/state/fence-audit.log")" = "$was" ] && good "  and the operator's log has no line of it" || bad "the log: $(tail -n 1 "$T/state/fence-audit.log")"; rm "$T/left"
 try "the login of the previous KMS, renewed" "lend:to/identity/.:one identity previous takeback copy" "" identity one
 try "and of the one in use" "lend:to/identity/.:two identity takeback copy" "" identity two
 mkdir -p "$T/kms/three"; cp -R "$T/kms/one/." "$T/kms/three/"
@@ -211,7 +216,7 @@ rm "$T/greets"
 kept() { find "$T/state/kr" -maxdepth 1 -name 'copy-keyring*' | wc -l | tr -d ' '; }
 was=$(kept)
 try "a check with nothing new" "check copy" "clean" check
-[ "$(kept)" = "$was" ] && good "makes no other copy" || bad "$(kept) copies, there were $was"
+! printf '%s\n' "$out" | grep -q "loop detected" && [ "$(kept)" = "$was" ] && good "makes no other copy" || bad "$(kept) copies, there were $was"
 echo rotated >"$S/operational.1"
 try "a check after a rotation" "check copy" "clean" check
 [ "$(kept)" = $((was + 1)) ] && grep -qr '^wrapped$' "$T"/state/kr/copy-keyring.*/etc && good "keeps the copy from before it" || bad "the older copy is gone"

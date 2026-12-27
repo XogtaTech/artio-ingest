@@ -496,9 +496,6 @@ jobs:
         run: release/estate/test/failed-questions-test.sh
       - name: custody's units name the key versions in use
         run: release/estate/test/custody-key-versions-test.sh
-      # Real clusters and a real Vault: what an install may not replace.
-      - name: an install keeps a promoted database, a lost host's standby and the keys
-        run: release/estate/test/vault-data-test.sh
       # An upgrade's old pod going away is not a failed upgrade.
       - name: the wait for pods outlives one that goes away
         run: release/estate/test/until-ready-test.sh
@@ -577,6 +574,26 @@ jobs:
   # Cloudera floor's own old releases) never reach a release archive: both
   # packagers run ci/no-test-jars.sh on what they build, and this proves the
   # check refuses them and that both packagers still call it.
+  # Real clusters and a real Vault: what an install, a promotion and a restore may not replace or lose. An hour and a half in
+  # all, so in parts; the test itself sees that every section is in one, and that every part is here.
+  estate-vault-data:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    name: a vault keeps its rows and its keys (${{ matrix.part }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [installs, older-image, lost-host, logins, custody-vault] # vault-data-parts.txt
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: release/estate/test/vault-data-test.sh
+        env:
+          PART: ${{ matrix.part }}
+
   # Every state of a vault's two sides, made with real clusters, and in each what
   # install, promote and rejoin do and print. In four parts, as it takes half an hour.
   estate-pair-states:
@@ -890,7 +907,7 @@ jobs:
   # change was Markdown alone (code=false). Cancelled or failed always fails.
   ci-required:
     name: ci-required
-    needs: [changes, go-module, kafka-broker, cdp-compat, kafka-cdp, ship-s3, kerberos-cdp, contract-secrets, bus-renew, run-job, estate-pinned-downloads, estate-pair-states, estate-pair-systemd, estate-on-macos, estate-standby-gate, no-test-jars, release-channel, manifest-chain, extract-postgres, one-version, artio-ingest-api, artio-ingest-ui, windows]
+    needs: [changes, go-module, kafka-broker, cdp-compat, kafka-cdp, ship-s3, kerberos-cdp, contract-secrets, bus-renew, run-job, estate-pinned-downloads, estate-vault-data, estate-pair-states, estate-pair-systemd, estate-on-macos, estate-standby-gate, no-test-jars, release-channel, manifest-chain, extract-postgres, one-version, artio-ingest-api, artio-ingest-ui, windows]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5

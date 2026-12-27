@@ -169,7 +169,9 @@ h_set_aside_cut() {
 }
 h_older_image_standby_paused() {
 	resume=$(printf '%s\n' "$1" | sed -n 's/.*On kr-sb, run: \(su postgres.*"\)  and then.*/\1/p'); [ -n "$resume" ] || return 1
-	sh -c "$resume" >>/tmp/out 2>&1; estate promote keyring && ended B 200
+	sh -c "$resume" >>/tmp/out 2>&1; n=0; until [ "$(q 5433 'SELECT count(*) FROM pg_stat_wal_receiver')" = 0 ] || [ $n -gt 20 ]; do n=$((n + 1)); sleep 0.25; done
+	[ "$(q 5433 'SELECT (SELECT count(*) FROM pg_stat_wal_receiver), pg_is_wal_replay_paused()')" = "0|f" ] || { echo "it is still connected to the older primary, or paused" >>/tmp/out; return 1; }
+	estate promote keyring && ended B 200
 }
 h_older_image_standby_target() {
 	case $1 in *"take the recovery_target settings out of keyring_standby"* ) ;; * ) return 1 ;; esac

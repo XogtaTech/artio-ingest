@@ -15,17 +15,56 @@ was=$(stat -c %i $P/keyring_standby); again 100/100 "an install over a healthy p
 : >/tmp/no-greeting; estate rejoin keyring && grep -q "nothing to do" /tmp/out && ok "  and no host that greets at a login: the pair is in order" || bad "without a greeting"; rm /tmp/no-greeting
 [ "$(stat -c %i $P/keyring_standby)" = "$was" ] && ok "  its standby follows, and is not copied again" || bad "a standby in order was copied again"
 
-echo "-- both databases gone, and a copy of the vault's files kept"
+# What more than one section uses. Each section begins with a pair of its own, so that a part of them can run alone, as
+# vault-data-parts.txt has them; the three on custody's Vault stay together.
+minting() { for w in 1 2 3 4; do (i=0; while su postgres -c "psql -p 5432 -d keyring -qc 'INSERT INTO subject VALUES ($w$i)'" 2>/dev/null; do i=$((i + 1)); done) & done; }
+kek_part() { (echo 'set -eu; . /estate/lib.sh; . /etc/xogta/secrets.env; PG_PORT=5432 ENVFILE=/etc/xogta/keyring.env primary_at='; part keyring '^ensure_user keyvault' '^# Before anything is touched'; part keyring '^sync \/etc\/xogta' '^if \[ ! -s "\$SECRETS\/api-token"') >/tmp/kek.sh; sh /tmp/kek.sh >/tmp/out 2>&1; }
+older() { pg_ctlcluster $PG_VERSION keyring stop -m fast; mv $P/keyring /tmp/newer.$1; cp -a /tmp/older $P/keyring; pg_ctlcluster $PG_VERSION keyring start; }
+message() { here "SELECT pg_logical_emit_message(false, '', repeat('x', $1))" >/dev/null; }
+gap() { here "SELECT '$at'::pg_lsn - pg_current_wal_insert_lsn()"; }
+# A record of the new history begins where the standby stopped: its log looks whole there.
+# steered later: and the standby's checkpoint is later than its last commit, as on a vault that
+# is idle. Then only the log itself tells.
+steered() {
+	for try in 1 2 3 4 5 6; do
+		fresh; rm -rf /tmp/older /tmp/newer.*; pg_ctlcluster $PG_VERSION keyring stop -m fast; cp -a $P/keyring /tmp/older; pg_ctlcluster $PG_VERSION keyring start; sleep 6
+		q 5432 'INSERT INTO subject SELECT generate_series(101, 200)'; q 5432 'UPDATE subject SET id = id'; sleep 1
+		[ -z "${1:-}" ] || { sleep 2; q 5432 CHECKPOINT; sleep 1; q 5433 CHECKPOINT; sleep 1; (. $E/lib.sh; pg_stop_now keyring); } # a clean stop sends a record more
+		at=$(q 5433 'SELECT pg_last_wal_replay_lsn()'); older $try; here 'ALTER SYSTEM SET autovacuum = off'; here 'SELECT pg_reload_conf()' >/dev/null
+		was=$(gap); message 100; takes=$((was - $(gap) - 100)); [ "$takes" -lt 90 ] || takes=$((takes - 24)) # a page began in it
+		while [ "$(gap)" -gt 1200 ]; do message 500; done
+		pages=$(here "SELECT div('$at'::pg_lsn - '0/1', 8192) - div(pg_current_wal_insert_lsn() - '0/0', 8192)")
+		message $(($(gap) - takes - 3 - 24 * pages))
+		[ "$(gap)" != 0 ] || { here 'INSERT INTO subject SELECT generate_series(301, 320)'; here 'CREATE TABLE more AS SELECT generate_series(1, 20000)' >/dev/null; sleep 7; return 0; } # the server writes WAL of its own too: then again
+	done
+	bad "the test did not steer the WAL in $try tries: $(gap) bytes off"
+}
+until_state() { n=0; until [ "$(q $1 "$2")" = "$3" ] || [ $n -gt 60 ]; do n=$((n + 1)); sleep 0.5; done; }
+# image: A is from an older one, and only B has 100 of the 200 rows.
+image() {
+	# Autovacuum commits by itself, and that primary would then have something of its own.
+	fresh; q 5432 'ALTER SYSTEM SET autovacuum = off'; q 5432 'SELECT pg_reload_conf()' >/dev/null; rm -rf /tmp/older; pg_ctlcluster $PG_VERSION keyring stop -m fast; cp -a $P/keyring /tmp/older; pg_ctlcluster $PG_VERSION keyring start; until_state 5432 "SELECT 1 FROM pg_stat_replication WHERE sync_state = 'sync'" 1
+	q 5432 'INSERT INTO subject SELECT generate_series(101, 200)'; until_state 5433 'SELECT count(*) FROM subject' 200
+	[ "${1:-}" != stopped ] || pg_ctlcluster $PG_VERSION keyring_standby stop -m fast; older "image$(date +%s%N)"
+}
+says_log() { lib pg_facts "${1:-keyring_standby}" | grep '^log='; }
+# steps <name>: the commands under that mark.
+steps() { awk -v m="<!-- steps: $1 -->" '$0 == m { on = 1; next } on && /^    / { print substr($0, 5); had = 1; next } on && had && NF { exit }' /ESTATE.md; }
+
+# Each section begins with /tmp as it is here, so that none meets what another left, whatever stands before it. Not so one that goes on
+# from the one before: it says so in its first line, and is in the same part.
+find /tmp -mindepth 1 -maxdepth 1 >/root/tmp-kept
+clean_tmp() { find /tmp -mindepth 1 -maxdepth 1 | grep -vxFf /root/tmp-kept | while read -r ct_f; do rm -rf "$ct_f"; done; }
+
+clean_tmp; echo "-- both databases gone, and a copy of the vault's files kept"
 fresh; drop keyring keyring_standby; mkdir -p /work/estate-state/kr/copy-keyring
 refuses "both databases gone, and a copy of the vault's files kept" "is of one it had" install
 mv /work/estate-state/kr/copy-keyring /work/estate-state/kr/copy-keyring.20260101T000000Z
 refuses "and a copy that was never put in its place" "is of one it had" install
 rm -r /work/estate-state/kr/copy-keyring.*
 
-kek_part() { (echo 'set -eu; . /estate/lib.sh; . /etc/xogta/secrets.env; PG_PORT=5432 ENVFILE=/etc/xogta/keyring.env primary_at='; part keyring '^ensure_user keyvault' '^# Before anything is touched'; part keyring '^sync \/etc\/xogta' '^if \[ ! -s "\$SECRETS\/api-token"') >/tmp/kek.sh; sh /tmp/kek.sh >/tmp/out 2>&1; }
-echo "-- what a replaced side leaves"
+clean_tmp; echo "-- what a replaced side leaves"
 fresh # the databases were dropped above
-minting() { for w in 1 2 3 4; do (i=0; while su postgres -c "psql -p 5432 -d keyring -qc 'INSERT INTO subject VALUES ($w$i)'" 2>/dev/null; do i=$((i + 1)); done) & done; }
 q 5432 "CREATE TABLE dek (id int, ct text); INSERT INTO dek VALUES (1, 'WRAPPED-KEY-OF-SOMEBODY')"; q 5432 CHECKPOINT; sleep 1
 minting; sleep 2
 if estate promote keyring && [ -z "$(copies)" ]; then ok "a promote while people are taken leaves nothing"; else bad "a promote while people are taken left: $(copies)"; fi
@@ -56,7 +95,7 @@ estate discard-copies keyring $P/keyring_standby.stale-20260101T000005Z && bad "
 pg_ctlcluster $PG_VERSION keyring_standby start; sleep 2; mv $P/keyring_standby.stale-20260101T000005Z $P/keyring_standby.removing-20260101T000005Z
 estate promote keyring; case $(copies) in *removing* ) bad "a removal that was cut short is not finished" ;; * ) ok "a removal that was cut short is finished by the next" ;; esac
 
-echo "-- cut in the first install"
+clean_tmp; echo "-- cut in the first install"
 fresh; rows0() { [ "$(q 5432 "SELECT 1 FROM pg_stat_replication WHERE sync_state = 'sync'")" = 1 ] && [ "$(q 5433 'SELECT pg_is_in_recovery()')" = t ] && [ ! -e /etc/xogta/opening-keyring ]; }
 begun() { drop keyring keyring_standby; rm -f /etc/xogta/keyring/* /etc/xogta/keyring*.env; : >/etc/xogta/opening-keyring; }
 # As after a cut in the package step: dpkg is content, and the certificate that a new
@@ -114,14 +153,14 @@ mkdir -p /run/xogta; echo "the keyring role on kr failed" >/run/xogta/failed-key
 (. $E/lib.sh; sleep() { :; }; OF_VAULT=keyring; pg_wait_attached 5999 300) >/tmp/out 2>&1 && bad "it waits for one that failed" || { grep -q "role on kr failed" /tmp/out && ok "one half does not wait for the other when that has failed" || bad "the other half failed"; }
 rm /run/xogta/failed-keyring
 
-echo "-- a commit that waits for a standby"
+clean_tmp; echo "-- a commit that waits for a standby"
 fresh; pg_ctlcluster $PG_VERSION keyring_standby stop
 (su postgres -c "psql -p 5432 -d keyring -qc 'INSERT INTO subject VALUES (9001)'" >/dev/null 2>&1; echo $? >/tmp/waited) & sleep 1
 (. $E/lib.sh; . /etc/xogta/estate.conf; . /test/pg-tune-stub.sh; pg_create_primary keyring 5432 pw 127.0.0.3/32; pg_tls keyring; pg_app_role 5432 keyring keyvault_app pw2) >/tmp/out 2>&1 || bad "the installer's own statements"
 sleep 1; [ ! -e /tmp/waited ] && ok "an install does not let it report success, and its own statements do not wait" || bad "a commit that waited returned $(cat /tmp/waited)"
 pkill -f 'INSERT INTO subject VALUES .9001' 2>/dev/null; pg_ctlcluster $PG_VERSION keyring_standby start; wait; rm -f /tmp/waited
 
-echo "-- a standby that comes back while rows are written without a pause"
+clean_tmp; echo "-- a standby that comes back while rows are written without a pause"
 # Its primary refuses it for some seconds, so that it is asked for the first time before it follows, and again after.
 comes_back() { # comes_back <the primary's port> <the standby's>
 	q $2 "ALTER SYSTEM SET wal_retrieve_retry_interval = '300ms'"; q $2 'SELECT pg_reload_conf()' >/dev/null
@@ -136,7 +175,7 @@ comes_back() { # comes_back <the primary's port> <the standby's>
 fresh; comes_back 5432 5433; [ $wrong = 0 ] && grep -q "keyring_standby follows it" /tmp/out && ok "asked twelve times, it is never said to have rows that the primary lacks" || bad "a pair in order is said not to be, $wrong times of 12"
 estate promote keyring || bad "promote"; comes_back 5433 5432; [ $wrong = 0 ] && grep -q "keyring follows it" /tmp/out && ok "  and not with the primary on the other host" || bad "a pair in order on the other host is said not to be, $wrong times of 12"
 
-echo "-- below estate.sh: the clone itself"
+clean_tmp; echo "-- below estate.sh: the clone itself"
 fresh
 clone() { (. $E/lib.sh; . /etc/xogta/estate.conf; . /test/pg-tune-stub.sh; sleep() { :; }; pg_create_standby keyring_standby 5433 127.0.0.1 "$1" pw) >/tmp/out 2>&1; }
 drop keyring
@@ -149,27 +188,7 @@ fresh; drop keyring_standby; pg_ctlcluster $PG_VERSION keyring stop; ! su postgr
 (sleep 3; pg_ctlcluster $PG_VERSION keyring start) & (cd /root; . $E/lib.sh; . /etc/xogta/estate.conf; . /test/pg-tune-stub.sh; sleep() { command sleep 1; }; export PG_BASEBACKUP_TRIES=60; pg_create_standby keyring_standby 5433 127.0.0.1 5432 pw) >/tmp/out 2>&1; rc=$?; wait
 [ $rc = 0 ] && grep -q "waiting for 127.0.0.1:5432" /tmp/out && [ "$(rows 5433)" = 100 ] && ok "a copy whose first try comes too early is made at a later one" || bad "a copy whose first try comes too early: $rc"
 
-echo "-- a primary from an older image, and the log of its standby"
-older() { pg_ctlcluster $PG_VERSION keyring stop -m fast; mv $P/keyring /tmp/newer.$1; cp -a /tmp/older $P/keyring; pg_ctlcluster $PG_VERSION keyring start; }
-message() { here "SELECT pg_logical_emit_message(false, '', repeat('x', $1))" >/dev/null; }
-gap() { here "SELECT '$at'::pg_lsn - pg_current_wal_insert_lsn()"; }
-# A record of the new history begins where the standby stopped: its log looks whole there.
-# steered later: and the standby's checkpoint is later than its last commit, as on a vault that
-# is idle. Then only the log itself tells.
-steered() {
-	for try in 1 2 3 4 5 6; do
-		fresh; rm -rf /tmp/older /tmp/newer.*; pg_ctlcluster $PG_VERSION keyring stop -m fast; cp -a $P/keyring /tmp/older; pg_ctlcluster $PG_VERSION keyring start; sleep 6
-		q 5432 'INSERT INTO subject SELECT generate_series(101, 200)'; q 5432 'UPDATE subject SET id = id'; sleep 1
-		[ -z "${1:-}" ] || { sleep 2; q 5432 CHECKPOINT; sleep 1; q 5433 CHECKPOINT; sleep 1; (. $E/lib.sh; pg_stop_now keyring); } # a clean stop sends a record more
-		at=$(q 5433 'SELECT pg_last_wal_replay_lsn()'); older $try; here 'ALTER SYSTEM SET autovacuum = off'; here 'SELECT pg_reload_conf()' >/dev/null
-		was=$(gap); message 100; takes=$((was - $(gap) - 100)); [ "$takes" -lt 90 ] || takes=$((takes - 24)) # a page began in it
-		while [ "$(gap)" -gt 1200 ]; do message 500; done
-		pages=$(here "SELECT div('$at'::pg_lsn - '0/1', 8192) - div(pg_current_wal_insert_lsn() - '0/0', 8192)")
-		message $(($(gap) - takes - 3 - 24 * pages))
-		[ "$(gap)" != 0 ] || { here 'INSERT INTO subject SELECT generate_series(301, 320)'; here 'CREATE TABLE more AS SELECT generate_series(1, 20000)' >/dev/null; sleep 7; return 0; } # the server writes WAL of its own too: then again
-	done
-	bad "the test did not steer the WAL in $try tries: $(gap) bytes off"
-}
+clean_tmp; echo "-- a primary from an older image, and the log of its standby"
 steered; (. $E/lib.sh; . /etc/xogta/estate.conf; pg_facts keyring_standby) >/tmp/out 2>&1
 grep -qx log=lost /tmp/out && ok "a log that was written over is known, also where a record of the other history begins at the same place" || bad "a log that was written over"
 steered later; lib pg_facts keyring_standby >/tmp/out
@@ -177,19 +196,11 @@ steered later; lib pg_facts keyring_standby >/tmp/out
 (. $E/lib.sh; lg_did=$at lg_cp=0/0 lg_redo=0/0 lg_time=""; pg_wal_read $P/keyring_standby 1 "$(printf '0/%X000000' $((0x${at#*/} / 16777216)))" && [ "$lg_leads" = yes ]) || bad "the test: no record of the other history ends where the standby is ($at)"
 grep -qx log=lost /tmp/out && ok "  and on a vault that was idle after its last checkpoint" || bad "a log written over after an idle standby's checkpoint: $(grep '^log=' /tmp/out)"
 
-echo "-- a promotion that fails, and a log lost at the wrong moment"
-until_state() { n=0; until [ "$(q $1 "$2")" = "$3" ] || [ $n -gt 60 ]; do n=$((n + 1)); sleep 0.5; done; }
+clean_tmp; echo "-- a promotion that fails, and a log lost at the wrong moment"
 PROMOTE_TRIES=3; export PROMOTE_TRIES
 fresh; : >/tmp/no-promote
 if estate promote keyring; then bad "a promotion without effect"; else [ "$(rows 5432)/$(rows 5433)" = 100/100 ] && [ "$(q 5432 'SELECT pg_is_in_recovery()')" = f ] && grep -q "is the primary as before" /tmp/out && ok "of a pair in order: the old primary and the services are back" || bad "a promotion without effect: rows $(rows 5432)/$(rows 5433)"; fi
 rm /tmp/no-promote
-# image: A is from an older one, and only B has 100 of the 200 rows.
-image() {
-	# Autovacuum commits by itself, and that primary would then have something of its own.
-	fresh; q 5432 'ALTER SYSTEM SET autovacuum = off'; q 5432 'SELECT pg_reload_conf()' >/dev/null; rm -rf /tmp/older; pg_ctlcluster $PG_VERSION keyring stop -m fast; cp -a $P/keyring /tmp/older; pg_ctlcluster $PG_VERSION keyring start; until_state 5432 "SELECT 1 FROM pg_stat_replication WHERE sync_state = 'sync'" 1
-	q 5432 'INSERT INTO subject SELECT generate_series(101, 200)'; until_state 5433 'SELECT count(*) FROM subject' 200
-	[ "${1:-}" != stopped ] || pg_ctlcluster $PG_VERSION keyring_standby stop -m fast; older "image$(date +%s%N)"
-}
 for b in running stopped; do
 	image $b; : >/tmp/no-promote
 	if estate promote keyring; then bad "a promotion without effect, B $b"; else
@@ -208,7 +219,7 @@ if estate promote keyring; then bad "a log lost before the fence"; else
 fi
 unset PROMOTE_TRIES
 
-echo "-- a question that fails is no answer"
+clean_tmp; echo "-- a question that fails is no answer"
 fresh; at=$(q 5432 'SELECT pg_current_wal_flush_lsn()'); first=$at; q 5432 'INSERT INTO subject SELECT generate_series(101, 200)'; sleep 1; end=$(q 5432 'SELECT pg_current_wal_flush_lsn()')
 # What the primary wrote of a record that is not whole yet is up to the start of a page.
 part_of() { q 5432 CHECKPOINT; at=$(q 5432 'SELECT pg_current_wal_insert_lsn()'); here "SELECT pg_logical_emit_message(false, '', repeat('x', 30000), true)" >/dev/null; sleep 1; lib pg_tail $P/keyring 1 "$at" "$(here "SELECT '$at'::pg_lsn - ('$at'::pg_lsn - '0/0') % 8192 + 16384")" 5432; }
@@ -258,7 +269,7 @@ if estate promote keyring; then bad "a comparison that failed after the promotio
 fi
 estate rejoin keyring && [ "$(rows 5432)/$(rows 5433)/$(q 5432 'SELECT pg_is_in_recovery()')" = 100/100/t ] && grep -q "@127.0.0.3:5433" /etc/xogta/keyring/dsn && ok "  and rejoin, as it says, ends in order" || bad "rejoin after that: rows $(rows 5432)/$(rows 5433)"
 
-echo "-- an older image, and the network between the two hosts is cut"
+clean_tmp; echo "-- an older image, and the network between the two hosts is cut"
 image stopped; : >/tmp/cut
 for w in "promote keyring" verify; do
 	if estate $w; then bad "$w with the network cut"; else [ "$(rows 5432)/$(rows 5433)" = 100/ ] && grep -q "kr and kr-sb do not reach each other" /tmp/out && ok "$w says so, and changes nothing" || bad "$w with the network cut: rows $(rows 5432)/$(rows 5433)"; fi
@@ -267,7 +278,7 @@ stops=$(sed -n 's/.*First stop the older side, on kr as root: \(systemctl stop .
 [ -n "$stops" ] && sh -c "$stops" >>/tmp/out 2>&1; rm /tmp/cut
 estate promote keyring && [ "$(rows 5432)/$(rows 5433)" = 200/200 ] && ok "  and after what it says to do, promote has every row" || bad "promote after the network is back: rows $(rows 5432)/$(rows 5433)"
 
-echo "-- an ordinary week"
+clean_tmp; echo "-- an ordinary week"
 fresh; sed '/^case ${1:-} in$/,$d' $E/estate.sh >/tmp/part.sh
 for p in 5432 5433; do for s in "max_wal_size = '64MB'" "min_wal_size = '32MB'" "checkpoint_timeout = '30s'"; do q $p "ALTER SYSTEM SET $s"; done; q $p 'SELECT pg_reload_conf()' >/dev/null; done
 # zeros <cluster>: a segment for later, filled with zeros, that the disk lists before any other.
@@ -317,7 +328,7 @@ asked $n >/tmp/busy; [ "$(grep -c "$n LOOK=no CAN=ok switch: " /tmp/busy)" = 1 ]
 asked $n >/tmp/restarts; ! grep -v "LOOK=no CAN=\(ok switch\|settle\|settle switch\): " /tmp/restarts | grep -q . && ok "  and while its standby restarts again and again: each time an answer, and none for a person" || { bad "a standby that restarts, asked $n times"; cat /tmp/restarts; }
 : >/tmp/enough; pkill -f 'psql -p 5432 -d keyring -qc INSERT'; pg_ctlcluster $PG_VERSION keyring stop -m immediate; wait; rm /tmp/enough
 
-echo "-- an install cut after the vault opened, before its services were there"
+clean_tmp; echo "-- an install cut after the vault opened, before its services were there"
 # As 1.0.0.103 leaves a host that is cut right after its first card: rows, and no file that
 # names the database, so nothing to point at the other side. Every command that is printed is
 # run, until install goes through.
@@ -339,8 +350,7 @@ for i in 1 2 3; do
 	[ "$e_rc" = 0 ] && ! grep -q "cannot be compared\|Decide which" /tmp/out && [ "$(rows 5432)/$(rows 5433)" = 100/100 ] && ok "a pair minutes old, both sides killed: rejoin puts it in order ($i)" || bad "a pair minutes old, both sides killed ($i), exit $e_rc"
 done
 
-echo "-- where the standby's own checkpoint is"
-says_log() { lib pg_facts "${1:-keyring_standby}" | grep '^log='; }
+clean_tmp; echo "-- where the standby's own checkpoint is"
 fresh; [ "$(says_log)" = log=ok ] && ok "a standby just copied, with no checkpoint of its own yet" || bad "just copied: $(says_log)"
 # One that is starting up: said every half minute, and a standby is given up on, a primary not.
 # shellcheck disable=SC2034 # read by pg_in_force
@@ -379,7 +389,7 @@ here 'INSERT INTO subject VALUES (9003)' 5433; crosses; until_state 5432 'SELECT
 [ "$(says_log keyring)" = log=ok ] && ok "one that crossed to a new timeline after its checkpoint" || bad "one that crossed: $(says_log keyring)"
 q 5433 CHECKPOINT; sleep 1; q 5432 CHECKPOINT; sleep 1; [ "$(says_log keyring)" = log=ok ] && ok "  and with a checkpoint on that one" || bad "one that crossed, with a checkpoint since: $(says_log keyring)"
 
-echo "-- the primary's host is lost"
+clean_tmp; echo "-- the primary's host is lost"
 # The standby has replayed all of its log, and only the end of it is read, however much it is, when each piece of it is
 # there. It is cut off first, makes a checkpoint right after its promotion, and is not restarted before. If it restarts all
 # the same, nothing is promoted by what was read before, and one that lacks rows is never called a vault.
@@ -440,11 +450,21 @@ for w in whole damaged; do for how in crash:up crash:promote stop:promote crash:
 done; done
 # One that lacks rows, and its old primary comes back from an older image, which lacks them too. That one is not taken for
 # the vault, also not when it has gone on for longer than the other had.
+lacking() {
 fresh; pg_ctlcluster $PG_VERSION keyring stop -m fast; rm -rf /tmp/older; cp -a $P/keyring /tmp/older; pg_ctlcluster $PG_VERSION keyring start; until_state 5433 "SELECT count(*) FROM pg_stat_wal_receiver WHERE status = 'streaming'" 1
 dirty keep; dd if=/dev/zero of="$(piece_of 2)" bs=8192 seek=1 count=40 conv=notrunc 2>/dev/null; cp /tmp/crash.sh /tmp/at-promote; lost_host && bad "one that lacks rows is promoted"; still=$(big 5433)
+}
+older_back() { at=$(lib pg_judged keyring_standby did); rm -rf $P/keyring; cp -a /tmp/older $P/keyring; pg_ctlcluster $PG_VERSION keyring start; until_state 5432 'SELECT 1' 1; }
+by_hand() { sed -n 's/.*as root, with its cluster ([^)]*): \(.*pg_dropcluster [0-9]* CLUSTER\)\..*/\1/p' /tmp/out | head -n 1 | sed "s/CLUSTER/$1/g" >/tmp/by-hand.sh; [ -s /tmp/by-hand.sh ] || bad "by hand: no commands"; sh /tmp/by-hand.sh; }
+as_printed() { # the command with which a person goes on with the side that lacks rows
+	cmd=$(grep -o "estate.sh promote keyring --with-rows-missing=[a-z_]*\( --old-primary-is-down=powered-off\)\{0,1\}" /tmp/out | head -n 1); [ -n "$cmd" ] || { bad "no command to go on as it is"; return 1; }
+	estate ${cmd#estate.sh }
+}
+as_it_was() { [ "$(q 5433 'SELECT pg_is_in_recovery()')/$(big 5433)" = "f/$still" ] && [ "$still" -gt 0 ] && [ ! -e /etc/xogta/judged-keyring_standby ] && grep -q "goes on with .*keyring_standby as it is: it lacks rows" /work/estate-state/fence-audit.log; }
+lacking
 echo 127.0.0.2 >/tmp/unreachable; estate verify; rm /tmp/unreachable; sed -n 's/.*Before either, save what.*as root: \(.*\.dump\)  Then keep.*/\1/p' /tmp/out | head -n 1 >/tmp/save.sh; rm -f /root/keyring-*.dump; sh /tmp/save.sh
 [ "$(pg_restore -f - -a -t big /root/keyring-keyring_standby.dump | grep -c xxx)" = "$still" ] && [ "$still" -gt 0 ] && ok "one that lacks rows, and the lost host stays down: verify has the command that saves what is there" || bad "what it still has is not saved ($still rows): $(cat /tmp/save.sh)"
-at=$(lib pg_judged keyring_standby did); rm -rf $P/keyring; cp -a /tmp/older $P/keyring; pg_ctlcluster $PG_VERSION keyring start; until_state 5432 'SELECT 1' 1
+older_back
 for w in "an older image" "an older image that went on"; do
 	[ "$w" = "an older image" ] || { while [ "$(q 5432 "SELECT pg_current_wal_lsn() > '$at'")" != t ]; do here "CREATE TABLE IF NOT EXISTS more (t text); INSERT INTO more SELECT repeat('y', 900) FROM generate_series(1, 20000)"; done; q 5432 CHECKPOINT; }
 	estate verify; grep -q "kr.*, a primary, is not shown to have them" /tmp/out || bad "$w: verify does not say it"
@@ -452,10 +472,35 @@ for w in "an older image" "an older image that went on"; do
 	[ "$(stat -c %i $P/keyring $P/keyring_standby | xargs)/$(big 5433)" = "$was/$still" ] && ok "  the lost host comes back from $w: it is not taken for the vault, and nothing is changed" || bad "$w: $(big 5433) of $still rows"
 done
 # A person decides for the primary, with the commands of the message.
-sed -n 's/.*as root, with its cluster ([^)]*): \(.*pg_dropcluster [0-9]* CLUSTER\)\..*/\1/p' /tmp/out | head -n 1 | sed 's/CLUSTER/keyring_standby/g' >/tmp/by-hand.sh; [ -s /tmp/by-hand.sh ] || bad "by hand: no commands"
-sh /tmp/by-hand.sh; estate rejoin keyring && [ ! -e /etc/xogta/judged-keyring_standby ] && { estate verify; grep -q "keyring_standby follows it" /tmp/out; } && ! copies | grep -q stale && ok "  a person decides for it: rejoin makes the other again" || bad "rejoin after a person decided"
+estate promote keyring --with-rows-missing=keyring_standby && bad "it goes on with one side while the other is there"
+by_hand keyring_standby; estate rejoin keyring && [ ! -e /etc/xogta/judged-keyring_standby ] && { estate verify; grep -q "keyring_standby follows it" /tmp/out; } && ! copies | grep -q stale && ok "  a person decides for it: rejoin makes the other again" || bad "rejoin after a person decided"
 estate discard-copies keyring; ls -d $P/*.kept-* >/dev/null && grep -q "stays: .*IT .*ROWS THAT THE VAULT LACKS" /tmp/out && ! grep -q "name it: estate" /tmp/out && ok "  and of the directory that was set aside it says that it has, or may have, rows that the vault lacks" || bad "a copy that has rows of its own"
-rm -rf /tmp/older $P/*.kept-*
+rm -rf $P/*.kept-*
+# Or for the one that lacks rows: the other is set aside, or its host stays down.
+lacking; older_back; estate rejoin keyring; by_hand keyring; estate verify; as_printed && as_it_was && [ "$(big 5432)" = "$still" ] && { estate verify; grep -q "keyring follows it" /tmp/out; } && ok "  or for the one that lacks rows, with the command that is printed: it is the vault with what it has, and the other is made again" || bad "a person decides for the one that lacks rows: $(big 5433) of $still"
+rm -rf $P/*.kept-*; lacking; echo 127.0.0.2 >/tmp/unreachable; estate verify; as_printed && as_it_was && ok "  and while the lost host stays down" || bad "the lost host stays down, and it goes on as it is: $(big 5433) of $still"; rm /tmp/unreachable
+lacking; pg_ctlcluster $PG_VERSION keyring start; until_state 5432 'SELECT 1' 1; estate promote keyring --with-rows-missing=keyring_standby && bad "it goes on without rows that the other side has" || { grep -q "has all those rows" /tmp/out && ok "  and not when the other side has all those rows" || bad "why not"; }; estate rejoin keyring || bad "rejoin after that"
+rm -rf /tmp/older
+# The crash comes right after the promotion: PostgreSQL goes on on the timeline of the lost primary, and the files of the new
+# one stay. Whoever goes on with it gets a timeline from where it is, by the same command again when a run is cut. The lost
+# host then comes back with every row, and is not stopped for the one that lacks some.
+timeline() { q 5433 "SELECT ('x' || substr(pg_walfile_name(pg_current_wal_lsn()), 1, 8))::bit(32)::int"; }
+dirty; dd if=/dev/zero of="$(piece_of 2)" bs=8192 seek=1 count=40 conv=notrunc 2>/dev/null; cp /tmp/crash.sh /tmp/at-checkpoint; lost_host && bad "one that lacks rows after its promotion goes through"; still=$(big 5433)
+[ "$(timeline)" = 1 ] && [ -e $P/keyring_standby/pg_wal/00000002.history ] || bad "the test: timeline $(timeline)"
+echo 127.0.0.2 >/tmp/unreachable; estate verify; : >/tmp/no-promote; as_printed && bad "a promotion that has no effect goes through"; rm /tmp/no-promote; [ -e /etc/xogta/judged-keyring_standby ] || bad "what was judged is gone before the promotion"
+estate ${cmd#estate.sh } && as_it_was && [ "$(timeline)" -gt 2 ] && ! grep -q recovery_target $P/keyring_standby/postgresql.auto.conf && ok "  after a crash right after the promotion too: it gets a timeline of its own, by the same command again when it was cut" || bad "on with one that crashed after its promotion: $(big 5433) of $still, timeline $(timeline)"
+rm /tmp/unreachable; pg_ctlcluster $PG_VERSION keyring start; until_state 5432 'SELECT 1' 1; estate verify; ! grep -q "it is the vault's\|Run estate.sh rejoin" /tmp/out && grep -q "kr/keyring has .* commit" /tmp/out || bad "verify, when the lost host is back with every row"
+! estate rejoin keyring && ! estate install && [ "$(big 5432)/$(big 5433)" = "180001/$still" ] && ok "  the lost host comes back with every row: neither is stopped or replaced, and a person decides" || bad "the lost host is back: $(big 5432)/$(big 5433)"
+by_hand keyring_standby; estate rejoin keyring && [ "$(big 5432)/$(big 5433)" = 180001/180001 ] && ok "  for that one, and every row is on both" || bad "rejoin with every row: $(big 5432)/$(big 5433)"; rm -rf $P/*.kept-*
+# The power goes when the promotion's record is on the disk and the control file is not: no row is missing, and it is on
+# the old timeline. That is said of it while it runs, when it is stopped, and with a standby beside it.
+fresh; q 5432 CHECKPOINT; sleep 1; q 5433 CHECKPOINT; here 'INSERT INTO subject VALUES (9201)'; sleep 2; pg_ctlcluster $PG_VERSION keyring stop -m immediate; cp -p $P/keyring_standby/global/pg_control /tmp/control.was
+/usr/bin/pg_ctlcluster $PG_VERSION keyring_standby promote; (. $E/lib.sh; . /etc/xogta/estate.conf; pg_stop_now keyring_standby); cp -p /tmp/control.was $P/keyring_standby/global/pg_control; pg_ctlcluster $PG_VERSION keyring_standby start; until_state 5433 'SELECT pg_is_in_recovery()' f
+on_1() { [ "$(lib pg_facts keyring_standby | grep '^tl=\|^hist=' | xargs)" = "tl=1 hist=" ]; }
+[ "$(timeline)" = 1 ] && [ -e $P/keyring_standby/pg_wal/00000002.history ] && on_1 && ok "files of a later timeline are left, and a primary that runs is asked for its own" || bad "a primary with files of a later timeline: $(timeline), $(lib pg_facts keyring_standby | xargs)"
+pg_ctlcluster $PG_VERSION keyring_standby stop -m fast; on_1 && ok "  one that is stopped is read as PostgreSQL would start it" || bad "stopped, with files of a later timeline: $(lib pg_facts keyring_standby | xargs)"
+pg_ctlcluster $PG_VERSION keyring_standby start; until_state 5433 'SELECT 1' 1; mv "$(readlink -f $D/keyring)" $P/keyring.kept-1; pg_dropcluster $PG_VERSION keyring 2>/dev/null; estate rejoin keyring; for n in 1 2 3; do q 5433 "INSERT INTO subject VALUES (931$n)"; done; sleep 2
+estate verify; grep -q "kr-sb/keyring_standby is the vault's primary, and kr/keyring follows it" /tmp/out && [ "$(rows 5432)" = "$(rows 5433)" ] && ok "  and its pair is in order" || bad "a pair with files of a later timeline: $(rows 5432)/$(rows 5433)"; rm -rf $P/*.kept-*
 # Its end written over is found by the end alone: then all of it is read.
 steered later; [ "$(LOG_END=yes lib pg_facts keyring_standby | grep '^read=\|^log=' | xargs)" = "read=all log=lost" ] && ok "  and a log that was written over is lost in both ways" || bad "a log that was written over, by its end: $(LOG_END=yes lib pg_facts keyring_standby)"
 # Without that checkpoint a crash would open it, without an error, and rows would be missing.
@@ -469,7 +514,7 @@ lost_host && bad "a standby without its last segment is promoted" || { [ "$(q 54
 steered later; [ "$(says_log)" = log=lost ] || bad "the test wrote over no log: $(says_log)"; had=$(rows 5433); began=$(q 5433 'SELECT pg_postmaster_start_time()'); pg_ctlcluster $PG_VERSION keyring stop -m immediate
 lost_host && bad "a standby whose log was written over is promoted" || { [ "$(q 5433 'SELECT pg_is_in_recovery()')/$(rows 5433)/$(q 5433 'SELECT pg_postmaster_start_time()')" = "t/$had/$began" ] && grep -q "was cut off from" /tmp/out && ok "the end of its log written over: refused, and it still answers with all its rows" || bad "a log that was written over, and the primary lost"; }
 
-echo "-- the time of the last commit, and of the checkpoint"
+clean_tmp; echo "-- the time of the last commit, and of the checkpoint"
 # pg_promotable compares the two to know whether the standby's log is whole. Each of these is a
 # vault in order that nobody writes to after that. TIMES has others than these to ask, and LOST
 # the ones in which the log then really is lost: that is never called whole.
@@ -504,12 +549,12 @@ for t in ${TIMES:-later same second_before second_after primary_restarted standb
 	case $t/$(rows 5433) in just_copied/* ) ;; */200 | */201 ) bad "$t: the test did not write over the log: its rows are there after a restart" ;; esac
 done
 
-echo "-- an install of the vault's host alone, whose standby has to be copied again"
+clean_tmp; echo "-- an install of the vault's host alone, whose standby has to be copied again"
 fresh; q 5432 CHECKPOINT; pg_ctlcluster $PG_VERSION keyring stop -m fast; rm -rf /tmp/older; cp -a $P/keyring /tmp/older; pg_ctlcluster $PG_VERSION keyring start; sleep 1
 for i in 1 2 3; do q 5432 CHECKPOINT; here "SELECT pg_logical_emit_message(false, '', repeat('x', 9000))" >/dev/null; done; q 5432 CHECKPOINT; sleep 2; pg_ctlcluster $PG_VERSION keyring_standby stop -m fast; older only
 if ONLY=kr estate install; then bad "a standby was set aside that nobody copies"; else [ -e $P/keyring_standby/standby.signal ] && [ ! -s /tmp/installed ] && grep -q "Run estate.sh rejoin keyring" /tmp/out && estate rejoin keyring && ONLY=kr estate install && ok "is refused, and goes through after rejoin" || bad "an install of the vault's host alone"; fi
 
-echo "-- what a database writes into its log"
+clean_tmp; echo "-- what a database writes into its log"
 # With the settings of the real pg_tune, of which the boxes otherwise have a stand-in. Everything is slow.
 log_of() { cat "$(readlink -f /var/lib/postgresql/$PG_VERSION/$1)"/log/*; }
 logs() { # logs <file of settings>: both sides with them, a batch as the keyring sends it, and a row that is refused
@@ -535,21 +580,19 @@ logs /tmp/settings; for c in keyring keyring_standby; do log_of $c | grep -q "du
 cat /tmp/settings >>/etc/postgresql/$PG_VERSION/keyring/conf.d/10-xogta.conf; (. $E/lib.sh; pg_in_force keyring) >/tmp/out 2>&1 && ok "  the settings are asked for" || bad "settings in force"
 q 5432 "ALTER SYSTEM SET log_parameter_max_length = -1"; q 5432 'SELECT pg_reload_conf()' >/dev/null; sleep 1; (. $E/lib.sh; pg_in_force keyring) >/tmp/out 2>&1 && bad "a log with parameters is in order" || { grep -q "people's keys in its log" /tmp/out && ok "  and when something else sets them, it says so" || bad "settings that something else sets"; }
 
-echo "-- hosts of an earlier release"
+clean_tmp; echo "-- hosts of an earlier release"
 fresh; echo 'fail() { echo "error: $*" >&2; exit 1; }' >/opt/xogta/keyring/current/role/lib.sh
 estate promote keyring && estate promote keyring && [ "$(rows 5432)/$(rows 5433)" = 100/100 ] && ok "promote and back, with this release's functions" || bad "promote on hosts of an earlier release"
 cp $E/lib.sh /opt/xogta/keyring/current/role/
 mkdir -p /alone; cp $E/estate.sh /alone/
 if (cd /work && sh /alone/estate.sh promote keyring) >/tmp/out 2>&1; then bad "estate.sh without its functions reports success"; else [ "$(rows 5432)/$(rows 5433)" = 100/100 ] && grep -q "no lib.sh beside" /tmp/out && ok "estate.sh without them does nothing, and says so" || bad "estate.sh without its functions"; fi
 
-echo "-- a vault restored from a backup alone, with the commands of docs/ESTATE.md"
+clean_tmp; echo "-- a vault restored from a backup alone, with the commands of docs/ESTATE.md"
 # The guide, block by block, for the keyring; custody's hosts are stand-ins, but for the block
 # that sets a standby aside. /work is the living estate's directory. The blocks go into an
 # interactive zsh, as on a Mac: it takes no comments, and has a history.
 apt-get install -yq --no-install-recommends zsh >/dev/null 2>&1; command -v zsh >/dev/null || { bad "no zsh to run the guide with"; exit 1; }
 paste() { { echo 'PS1="" PS2="" PROMPT_EOL_MARK=""; echo; echo "=pasted"'; cat "$1"; } | TERM=dumb zsh -f -i 2>&1 | tr -d '\r' | sed -e '1,/^=pasted$/d' -e 's/^[%[:space:]]*//'; } # without its prompts
-# steps <name>: the commands under that mark.
-steps() { awk -v m="<!-- steps: $1 -->" '$0 == m { on = 1; next } on && /^    / { print substr($0, 5); had = 1; next } on && had && NF { exit }' /ESTATE.md; }
 mv $B/systemctl $B/systemctl.stub; cat >$B/systemctl <<'X'
 #!/bin/sh
 for a in "$@"; do case $a in postgresql@17-* ) pg_ctlcluster 17 "${a#postgresql@17-}" "$1" ;; esac; done
@@ -685,7 +728,7 @@ step restore-keyring; stopped "this is not the directory of a restore" || bad "a
 [ "$(living)" = "$before" ] && ok "every step twice and out of order: the living estate's directory is as it was" || bad "the living estate's directory was changed"
 mv $B/systemctl.stub $B/systemctl; rm $B/scp $B/shasum /work/estate.sh /work/lib.sh; rm -rf "${P:?}"/keyring.empty "${P:?}"/keyring_standby.empty /work/restore /work/backup
 
-echo "-- a thief who has the login of a vault's database"
+clean_tmp; echo "-- a thief who has the login of a vault's database"
 # What the thief plants tries to make its login a superuser, and says in the server's log as
 # whom it ran. Everything here is run on a fresh vault, and on one as 1.0.0.103 made it.
 plant='CREATE FUNCTION public.planted() RETURNS boolean LANGUAGE plpgsql AS $f$ DECLARE r text; BEGIN RAISE LOG $$planted, run by %$$, session_user; FOR r IN SELECT rolname FROM pg_catalog.pg_roles WHERE rolname IN ($$keyvault_app$$, $$tok_app$$) LOOP EXECUTE $$ALTER ROLE $$ || r || $$ SUPERUSER$$; END LOOP; RETURN true; EXCEPTION WHEN OTHERS THEN RETURN true; END $f$;
@@ -953,7 +996,7 @@ c postgres 'ALTER DATABASE tokenization OWNER TO tok_app; GRANT TRIGGER ON delta
 sh /tmp/login.sh 'echo it went on' >/tmp/out 2>&1; ! grep -q "it went on" /tmp/out && grep -q "^DROP TRIGGER t on" /tmp/out && [ "$(keys_login)" = "false true false" ] && ok "  and there is none beside something of the thief's" || bad "database_login beside a trigger"
 drop custody; rm -rf /etc/xogta/custody /tmp/shards
 
-echo "-- the KEKs lost, and the rows not"
+clean_tmp; echo "-- the KEKs lost, and the rows not"
 fresh
 no_kek() { # no_kek <what> <words>
 	rm -f /etc/xogta/keyring/kek* /etc/xogta/keyring.env
@@ -969,7 +1012,7 @@ if kek_part; then bad "keyring: an empty KEK file"; else [ ! -s /etc/xogta/keyri
 q 5432 'TRUNCATE subject'; rm -f /etc/xogta/keyring/kek* /etc/xogta/keyring.env
 kek_part && [ -s /etc/xogta/keyring/kek ] && ok "keyring: a vault with no rows gets its KEKs" || bad "keyring: a vault with no rows"
 
-echo "-- custody's Vault lost, and the cards not"
+clean_tmp; echo "-- custody's Vault lost, and the cards not"
 useradd -r vault 2>/dev/null
 export VAULT_ADDR=http://127.0.0.1:8200
 mkdir -p /var/lib/vault /run/xogta
@@ -1045,14 +1088,14 @@ mv /tmp/custody.off /var/lib/postgresql/$PG_VERSION/custody; mv /srv/pg.off /srv
 su postgres -c "psql -p 5434 -d tokenization -qc 'TRUNCATE vault'"
 custody A=1 && ok "custody: a vault with no cards is made" || bad "custody: a vault with no cards"
 
-echo "-- a new Vault whose only unseal key is still in memory"
+echo "-- a new Vault whose only unseal key is still in memory" # goes on from the one before
 sed -n '/^if \[ "$handoff" = yes \]; then/,/^fi$/p' $E/roles/custody/setup.sh >/tmp/wait.sh
 [ "$(wc -l </tmp/wait.sh)" -gt 5 ] || bad "custody: the wait for the unseal key to be taken is gone"
 waits() { (. $E/lib.sh; sleep() { command sleep 1; }; export handoff=yes HANDOFF_ENV=/tmp/handoff OPERATOR_ENV=/tmp/op HANDOFF_TRIES=4; . /tmp/wait.sh; echo went on) >/tmp/out 2>&1; }
 : >/tmp/handoff; waits; grep -q "went on" /tmp/out && bad "custody: keys would be made while the unseal key is only in memory" || { grep -q "only unseal key" /tmp/out && ok "custody: no key is made in a Vault nobody else can open" || bad "custody: the wait"; }
 (sleep 2; rm /tmp/handoff) & waits; grep -q "went on" /tmp/out && ok "custody: it goes on once the operator has the unseal key" || bad "custody: it does not go on"
 
-echo "-- a new Vault, and the install cut before the operator had anything of it"
+echo "-- a new Vault, and the install cut before the operator had anything of it" # goes on from the one before
 kill "$(cat /tmp/vault.pid)"; sleep 1; rm -rf /var/lib/vault /etc/xogta/vault-u* /run/xogta/handoff; mkdir /var/lib/vault; vault_up
 su postgres -c "psql -p 5434 -d tokenization -qc 'TRUNCATE vault'"
 sed '/vault secrets enable -path=secret/,$d' /tmp/custody.sh >/tmp/custody-cut.sh # it has initialised it, and made no key
@@ -1079,4 +1122,5 @@ sed '/^	systemctl restart vault && vault_wait && vault_unseal &&/i exit 9' /tmp/
 [ -e /tmp/timer.xogta-generate-root-close ] || bad "the test did not stop it with the timer set"
 custody "KEY=$KEY" && ! grep -q "already loaded" /tmp/out && ok "custody: killed while it was open and run again at once: it goes through" || bad "custody: run again at once after a kill"
 : >/tmp/timer.stays; printf '#!/bin/sh\nexit 1\n' >$B/systemd-run; custody "KEY=$KEY" && bad "custody: it opened Vault with no timer to close it" || { grep -q "could not be made just now: the timer that closes this again could not be set.*Run estate.sh install again" /tmp/out && [ ! -e /run/xogta-vault-open.hcl ] && ok "custody: with no timer it does not open it, and says what to do" || bad "custody: with no timer"; }
+# -- the end
 exit "$fails"
