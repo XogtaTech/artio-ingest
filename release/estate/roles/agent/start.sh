@@ -17,7 +17,8 @@ cd /run/xogta-agent
 cp "$A/bus-dsn" bus-dsn
 mkfifo signing-key
 chmod 0400 bus-dsn signing-key
-chown "$AGENT_USER" . bus-dsn signing-key
+chown "$AGENT_USER" bus-dsn signing-key
+chown "root:${AGENT_USER#*:}" .; chmod 0750 . # what is in it changes by nobody but root
 { cat "$A/signing-key.pem" >signing-key && rm -f signing-key bus-dsn; } &
 
 exec docker run --rm --name xogta-orchestra-agent --log-driver none \

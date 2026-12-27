@@ -13,6 +13,9 @@
 #
 #   a vault on files fails over, and an install over a failed-over one leaves the
 #     promoted database as it is
+#   what the services only read is root's, after an upgrade too. Their accounts are at work in their directories
+#     during that upgrade, and from then on to the end: nothing else changes, and nothing of root's
+#     is theirs to read
 #   an install makes no key where there were some: a KEK, a KV entry or the file
 #     that puts the vault on its key set is missing
 #   move, check, back and forget; that a move with a login that may not open the keys
@@ -104,6 +107,18 @@ box() { # box <name> <last octet>
 		--tmpfs /run --tmpfs /run/lock -v /srv/pg --network "$N" --ip "$NET.$2" -m 1500m "$N-box" >/dev/null
 }
 
+# Every setting that a KMS's provider takes, by its source when artio-keyring lies beside this repository, as in CI.
+# A new one is for a person to look at: does it say where a KMS is, or by which CA? Then kms_plain in lib.sh and
+# kms_digests in estate.sh have to have it.
+if P=$(cd ../../../artio-keyring/kms 2>/dev/null && pwd); then
+	takes=$(find "$P"/awskms "$P"/azurekv "$P"/gcpkms "$P"/vaulttransit "$P"/rangerkms -name '*.go' ! -name '*_test.go' -exec grep -hoE 'settings\.(Get|Secret)\("[A-Z0-9_]+"' {} + | sed 's/.*"\(.*\)"/\1/' | LC_ALL=C sort -u)
+	known="ARTIO_TLS_MIN AWS_ACCESS_KEY_ID AWS_CA_BUNDLE AWS_CONTAINER_AUTHORIZATION_TOKEN AWS_CONTAINER_AUTHORIZATION_TOKEN_FILE AWS_CONTAINER_CREDENTIALS_FULL_URI AWS_CONTAINER_CREDENTIALS_RELATIVE_URI AWS_ENDPOINT_URL_KMS AWS_WEB_IDENTITY_TOKEN_FILE AZURE_AUTHORITY_HOST AZURE_CLIENT_ID AZURE_CLIENT_SECRET AZURE_FEDERATED_TOKEN_FILE AZURE_KMS_ACCESS_TOKEN AZURE_KMS_CACERT AZURE_KMS_VAULT_URL AZURE_TENANT_ID GOOGLE_APPLICATION_CREDENTIALS GOOGLE_KMS_ACCESS_TOKEN GOOGLE_KMS_CACERT GOOGLE_KMS_ENDPOINT GOOGLE_KMS_KEY_RING IDENTITY_ENDPOINT IDENTITY_HEADER KRB5_CONFIG RANGER_KMS_CACERT RANGER_KMS_KEYTAB RANGER_KMS_PRINCIPAL RANGER_KMS_SIMPLE_USER RANGER_KMS_URL VAULT_ADDR VAULT_CACERT VAULT_K8S_ROLE VAULT_NAMESPACE VAULT_ROLE_ID VAULT_SKIP_VERIFY"
+	# shellcheck disable=SC2086 # one name to a line
+	other=$(printf '%s\n' $takes $known | LC_ALL=C sort | uniq -u | xargs)
+	[ -n "$takes" ] && [ -z "$other" ] || die "the providers take other settings than this test knows: $other"
+	ok "each setting that a KMS's provider takes is one that was looked at"
+else echo "NOT TESTED: no artio-keyring beside this repository, for the settings that its providers take"; fi
+
 say "four hosts, an operator and a KMS"
 down
 # Full, Docker's disk stops every other container on it as well.
@@ -149,7 +164,8 @@ cu-sb  standby  $NET.14 $NET.14 STANDBY_OF=custody
 "
 INV
 must init; must push; must install
-on kr 'f=/etc/xogta/keyring/restricted-capability; umask 077; openssl rand -hex 32 >$f; chown keyvault: $f; chmod 0400 $f
+on kr "$(awk '/^    openssl rand .*restricted-capability$/ { print substr($0, 5) }' "$DOC")"
+on kr 'f=/etc/xogta/keyring/restricted-capability; [ "$(stat -c "%U %a" $f)" = "keyvault 400" ] || exit 1
   echo "ARTIO_KEYRING_RESTRICTED_CAPABILITY_FILE=$f" >>/etc/xogta/keyring.env; systemctl restart xogta-artio-keyringd'
 
 # What the two vaults are asked, on their own hosts, with this estate's
@@ -230,6 +246,97 @@ for _ in $(seq 1 30); do A=$(seal customer:1 first ',"retention_class":"aml"') |
 TOKENS=$(ask cu tokenize "$CARDS" | jq -c .tokens)
 held_and_erased
 all_there "installed on files"
+
+refuses() { # refuses <what> <words> <estate.sh argument>...
+	local what=$1 words=$2; shift 2
+	if estate "$@"; then die "$what: it went through"; fi
+	grep -q -- "$words" "$W/out" || { tail -n 25 "$W/out" >&2; die "$what: refused without saying '$words'"; }
+	ok "refused: $what"
+}
+# The accounts of the services at work while root is: all that they may do with the names in their directories.
+cat >"$W/at-work.sh" <<'M'
+while :; do
+	for top in "$@"; do
+		for d in $(find "$top" -type d 2>/dev/null); do
+			for f in $(ls -A "$d" 2>/dev/null | head -40) pass request moving a.json; do
+				case $f in *.new | *.building | .aside-* ) continue ;; esac
+				[ ! -L "$d/$f" ] || continue
+				for e in "$f.new" "$f.building" ".$f" "$f"; do [ -e "$d/$e" ] || [ -L "$d/$e" ] || ln -sn /etc/outside/file "$d/$e" 2>/dev/null; done
+			done
+			ln -sn /etc/outside/file "$d/.lock" 2>/dev/null; ln -sn /etc/outside/file "$d/.initialised" 2>/dev/null
+			case $d in /run/* ) continue ;; esac
+			for f in $(ls -A "$d" 2>/dev/null | head -40); do
+				[ -L "$d/$f" ] || case $f in .aside-* ) ;; * ) mv "$d/$f" "$d/.aside-$f" 2>/dev/null || continue
+					ln -sn "/etc/outside/$([ -d "$d/.aside-$f" ] && echo dir || echo file)" "$d/$f"; ln "$d/.aside-$f" "$d/.second" 2>/dev/null; rm -f "$d/$f" "$d/.second"; mv -T "$d/.aside-$f" "$d/$f" ;; esac
+			done
+		done
+	done
+	# And what their processes were started with.
+	for p in /proc/[0-9]*; do
+		[ -O "$p" ] || continue
+		cat "$p/environ" "$p/cmdline" | tr '\0' '\n' | grep -E '^(VAULT_[A-Z_]*TOKEN|[A-Z_]*(SECRET|PASSWORD|PASS|_KEY|CREDENTIAL|TOKEN)[A-Z_]*)=.|hvs[.]|hvb[.]' | grep -v '^[A-Z_]*FILE=' >>"/tmp/seen.$(id -un)"
+	done
+	echo >>"/tmp/at-work.$(id -un)"
+done 2>/dev/null
+M
+# at_work [all]: they begin, or go on after a restart: in what the services only read and at the gate of a standby,
+# or in all that is theirs.
+at_work() {
+	local b u d
+	for b in kr cu; do
+		on $b 'cat >/usr/local/at-work.sh; chmod 0755 /usr/local/at-work.sh; systemctl stop "at-work-*" 2>/dev/null; systemctl reset-failed
+			[ -e /root/outside ] || { mkdir -m 0755 /etc/outside && mkdir -m 0700 /etc/outside/dir && (umask 077; echo ONLY-FOR-ROOT | tee /etc/outside/file >/etc/outside/dir/file) && find /etc/outside -printf "%p %U %G %m %s %i\n" >/root/outside; }' <"$W/at-work.sh"
+		for u in keyvault tok vault postgres; do
+			case $b$u in
+				krkeyvault ) d="/etc/xogta/keyring ${1:+/var/lib/keyring}" ;; cutok ) d="/etc/xogta/custody ${1:+/var/lib/tokenization}" ;;
+				cuvault ) d=/etc/vault.d ;; *postgres ) d=/run/xogta-gate ;; * ) continue ;;
+			esac
+			on $b "systemd-run -q --unit=at-work-$u --uid=$u bash /usr/local/at-work.sh $d"
+		done
+	done
+}
+# outside <when>: they were at work, and nothing changed but in their own directories.
+outside() {
+	local b
+	for b in kr cu; do
+		on $b '[ "$(cat /tmp/at-work.* | wc -l)" -gt 0 ] || { echo "nobody was at work"; exit 1; }
+			! cat /tmp/seen.* 2>/dev/null | cut -c1-60 | sort | uniq -c | grep . || { echo "seen in a process of a service"; exit 1; }
+			find /etc/outside -printf "%p %U %G %m %s %i\n" | diff /root/outside - && [ "$(cat /etc/outside/file /etc/outside/dir/file | sort -u)" = ONLY-FOR-ROOT ] || exit 1
+			for u in keyvault tok vault postgres; do
+				id -u $u >/dev/null 2>&1 || continue
+				! runuser -u $u -- grep -rlsa ONLY-FOR-ROOT /etc /var/lib /srv /run --exclude-dir=log || { echo "for $u to read"; exit 1; }
+			done
+			find /etc /usr /opt /boot /root -xdev \( -user keyvault -o -user tok -o -user vault \) ! -path "/etc/xogta/keyring/*" ! -path "/etc/xogta/custody/*" ! -path "/etc/vault.d/*" 2>/dev/null | grep . && exit 1; true' >"$W/out" 2>&1 ||
+			die "$b, $1: $(head -c 1500 "$W/out")"
+	done
+	ok "$1: nothing outside changed, and nothing of root's is for the services to read"
+}
+# he_stops: they end, and what they left goes, as the message says.
+he_stops() { for b in kr cu; do on $b 'systemctl stop "at-work-*"; for t in /etc/xogta/keyring /etc/xogta/custody /etc/vault.d /var/lib/keyring /var/lib/tokenization /run/xogta-gate; do
+	[ -d $t ] || continue; find $t -lname "/etc/outside/*" -delete; find $t -name .second -delete
+	find $t -depth -name ".aside-*" | while read -r a; do o=${a%/*}/${a##*/.aside-}; [ -e "$o" ] || mv -T "$a" "$o"; done; done'; done; }
+# old_rights: the rights that an install by 1.0.0.104 or earlier left.
+old_rights() { on kr 'chown -R keyvault:keyvault /etc/xogta/keyring; chmod 0700 /etc/xogta/keyring'; on cu 'chown -R tok:tok /etc/xogta/custody; chown -R vault:vault /etc/vault.d'; }
+
+say "an upgrade while the accounts of the services are at work"
+old_rights; at_work all; sleep 5
+if ONLY="kr cu" estate install; then echo "it went through"; else
+	grep -q "has things in it that Artio did not put there" "$W/out" && grep -q " -> \|/etc/outside/" "$W/out" || die "an install that ends for another reason: $(grep "error" "$W/out" | head -n 5)"
+fi
+outside "an upgrade while the accounts of the services are at work"
+he_stops; ONLY="kr cu" must install
+[ "$(on kr 'stat -c "%U:%G %a" /etc/xogta/keyring'; on cu 'stat -c "%U:%G %a" /etc/xogta/custody /etc/vault.d')" = "$(printf 'root:keyvault 750\nroot:tok 750\nroot:vault 750')" ] || die "what the services only read is not root's"
+all_there "after an upgrade once it was cleared"
+at_work # from here on to the end
+
+# A DSN that is not as the installer writes it.
+on kr 'runuser -u keyvault -- sh -c "cd /etc/xogta/keyring; chmod u+w dsn; sed -i s/x/x/ dsn 2>/dev/null; was=\$(cat dsn); echo \"\${was%%\?*} sslkey=/etc/outside/file host=$(hostname -I | cut -d\" \" -f1)?service=x&passfile=/etc/outside/file\" >dsn"'
+if estate verify; then die "verify passes over a DSN that nobody here wrote"; fi
+grep -q "is not as Artio wrote it" "$W/out" || die "verify does not name the DSN"
+ONLY=kr refuses "an install with a DSN that the service changed" "the services use a-DSN-that-was-changed" install
+must rejoin keyring; must verify
+all_there "after rejoin wrote the DSN anew"
+outside "a DSN that the service changed"
 P=$(pids); must promote keyring; must promote custody
 [ "$P" = "$(pids)" ] || die "a failover restarted a process that holds a key"
 new_ones 2 "after a failover on files"
@@ -241,12 +348,6 @@ all_there "after failing back"
 sql() { on cu "su postgres -c \"psql -d tokenization -qtA\"" <<<"$1"; }
 
 say "no key is made where there were some"
-refuses() { # refuses <what> <words> <estate.sh argument>...
-	local what=$1 words=$2; shift 2
-	if estate "$@"; then die "$what: it went through"; fi
-	grep -q -- "$words" "$W/out" || { tail -n 25 "$W/out" >&2; die "$what: refused without saying '$words'"; }
-	ok "refused: $what"
-}
 on kr 'mkdir /root/k; mv /etc/xogta/keyring/kek /etc/xogta/keyring/kek-restricted /root/k; mv /etc/xogta/keyring.env /root/k'
 ONLY=kr refuses "an install with its KEKs gone and rows in the database" "No KEK was made" install
 on kr 'ls /etc/xogta/keyring/kek* 2>/dev/null' && die "a KEK was made"
@@ -302,6 +403,28 @@ on cu 'systemd-run -q --unit=xogta-tok-prove sleep 7200 && systemctl is-active -
 ONLY=cu must install
 on cu '! systemctl is-active -q xogta-tok-prove && [ ! -e /run/systemd/system/xogta-tok-prove.service ]' || die "the hmacsvc for a proof outlives the install"
 all_there "an upgrade that was cut, and run again"
+# The standby is away for a moment just before the proof, as when its own host is installed at the same time.
+sb() { on cu-sb "systemctl $1 xogta-standby-gate@custody_standby 2>/dev/null; pg_ctlcluster 17 custody_standby $1 ${2:-} 2>/dev/null; true"; }
+# upgraded <seconds>: an install that has to prove k_index, with the standby away from the moment the new units are
+# written until that long after the install has come to the proof.
+upgraded() {
+	sql "DELETE FROM index_key_check" >/dev/null
+	(ONLY=cu estate install) & cut=$!
+	on cu 'cd /etc/systemd/system; for i in $(seq 60000); do [ ! -e xogta-tok-hmacsvc.service.new ] || break; sleep 0.01; done; [ -e xogta-tok-hmacsvc.service.new ]' || die "the install did not come to its units"
+	sb stop "-m immediate"
+	on cu 'for i in $(seq 6000); do [ ! -e /run/systemd/system/xogta-tok-prove.service ] || exit 0; sleep 0.05; done; exit 1' || die "the install did not come to the proof"
+	sleep "$1"; sb start; rc=0; wait "$cut" || rc=$?
+}
+hmac=$(on cu 'systemctl show xogta-tok-hmacsvc -p MainPID --value')
+upgraded 5; [ "$rc" = 0 ] || die "an install whose standby was away for 5 seconds: $(grep error "$W/out")"
+grep -q "waiting for the standby of custody, on $NET.14, to be in sync" "$W/out" || die "the install did not have to wait: this shows nothing"
+all_there "an upgrade whose standby is away until 5 seconds after it came to the proof of k_index"
+hmac=$(on cu 'systemctl show xogta-tok-hmacsvc -p MainPID --value')
+upgraded 140; [ "$rc" != 0 ] && grep -q "needs the standby of custody (standby1, custody_standby on $NET.14)" "$W/out" && ! grep -q "K_INDEX_VERSION" "$W/out" || die "an install whose standby stays away: $rc, $(grep error "$W/out")"
+as_before "by an install whose standby stayed away"
+for _ in $(seq 60); do on cu "su postgres -c \"psql -Atqc \\\"SELECT sync_state FROM pg_stat_replication\\\"\"" | grep -q sync && break; sleep 1; done
+ONLY=cu must install
+all_there "and once it is there again"
 
 say "two KMSs, and who may do what in them"
 vk() { local k=$1; shift; docker exec -i -e VAULT_ADDR=https://127.0.0.1:8200 -e VAULT_CACERT=/tmp/vault-ca.pem -e VAULT_TOKEN=root-of-this-test "$N-kms-$k" vault "$@"; }
@@ -444,11 +567,33 @@ must install # all four hosts
 all_there "after an install over it"
 now=$(on kr 'cat /etc/xogta/keyring-db.env'; on cu 'grep PG_APP_PASS /etc/xogta/custody-pg.env'); [ "$(printf '%s\n' "$was" "$now" | grep PASS | sort -u | wc -l)" -eq 4 ] || die "the logins of the vaults' databases have no new passwords"
 ok "both logins have a new password, as docs/ESTATE.md says"
+# A power cut in the first upgrade with the keys in a KMS, when the upper directory was root's and the ones in it not yet.
+he_stops; old_rights; must push # which an upgrade begins with
+on kr 'chown root:keyvault /etc/xogta/keyring; chmod 0750 /etc/xogta/keyring'; on cu 'chown root:tok /etc/xogta/custody; chmod 0750 /etc/xogta/custody'
+docker kill "$N-kr" "$N-cu" >/dev/null; docker start "$N-kr" "$N-cu" >/dev/null; sleep 20; settled
+all_there "a power cut between two levels, and nobody ran the install again"
+# A login to a KMS is taken over as estate.sh gave it. (At the start after the cut the unit has set the rights already.)
+[ "$(on kr "stat -c '%U:%G %a' $K $K/identity/kms.env" | paste -sd' ' -)" = "root:keyvault 750 root:keyvault 440" ] || die "a start of the keyring does not set the rights in its key set"
+old_rights
+on kr "runuser -u keyvault -- sh -c 'chmod u+w $K/identity/kms.env; sed -i s,^VAULT_ADDR=.*,VAULT_ADDR=https://$NET.15:8200, $K/identity/kms.env'"
+ONLY=kr refuses "an install with a login to another KMS than was given" "is not as it is in the directory of your KMSs" install
+grep -q "$K/identity/kms.env\|/identity/kms.env" "$W/out" || die "it does not name the file"
+must key-custody keyring identity vault-a
+ONLY="kr cu" must install
+[ "$(on kr "stat -c '%U:%G %a' $K $K/set.json $K/identity/kms.env $K/identity/secret-id" | paste -sd' ' -)" = "root:keyvault 750 root:keyvault 440 root:keyvault 440 keyvault:keyvault 400" ] || die "the rights in the key set: $(on kr "ls -lR $K")"
+all_there "and the install after it"
+at_work
+# A login that is none opens nothing, and the next one that is given takes its place.
+on kr "runuser -u keyvault -- sh -c 'chmod u+w $K/identity/secret-id; echo @/etc/outside/file >$K/identity/secret-id'"
+if estate key-custody keyring check; then die "a login that is none opens the keys"; fi
+outside "a login that the service changed"
 # Renewed logins.
 for who in keyring custody-hmac custody-vault; do vk a write -f -field=secret_id "auth/approle/role/$who/secret-id" | on op "cat >/work/estate-kms/vault-a/$who/secret-id"; done
 for v in keyring custody; do must key-custody $v identity vault-a; done
 [ "$(on kr "cat $K/identity/secret-id")$(on cu "cat $C/identity/k_index/secret-id $C/identity/dek/secret-id")" = "$(on op 'cd /work/estate-kms/vault-a; cat keyring/secret-id custody-hmac/secret-id custody-vault/secret-id')" ] || die "the hosts do not have the renewed logins"
 all_there "with renewed logins"
+for v in keyring custody; do must key-custody $v rewrap; done
+all_there "every key wrapped again"; outside "moved, forgotten and wrapped again"
 
 say "a rotation"
 must key-custody keyring add operational; must key-custody custody add dek
@@ -478,7 +623,9 @@ as_written approve-switch /approver/a 1,3p
 docker exec "$N-op" cp /approver/a/approval-keyring /work/
 docker pause "$N-kms-b" >/dev/null
 (quietly; estate key-custody keyring switch vault-b approval-keyring) & cut=$!
-on kr 'for i in $(seq 300); do ! pgrep -f "[k]ey-custody.sh switch" >/dev/null || exit 0; sleep 0.2; done; exit 1' || die "the switch did not begin"
+# Not before the vault's program asks the new KMS: cut earlier, the command ends at the first thing it says, with nothing
+# changed, and that is what the log says then.
+on kr 'for i in $(seq 300); do ! pgrep -f "[a]rtio-keyringd key-set switch" >/dev/null || exit 0; sleep 0.2; done; exit 1' || die "the switch did not begin"
 on op 'pkill -9 -f "[s]sh .*key-custody.sh switch"' || die "there was no connection to break"
 if wait "$cut"; then die "a switch whose connection broke says that it went through"; fi
 on op 'tail -n 1 /work/estate-state/fence-audit.log' | grep -q "NOT KNOWN how it ended" || die "the log does not say that it is not known"
@@ -536,6 +683,7 @@ if (quietly; opens customer:1 "$A" first x) 2>/dev/null; then die "the keyring s
 ok "both hosts restarted: the services wait for the KMS, and serve nothing"
 docker unpause "$N-kms-a" "$N-kms-b" >/dev/null
 for i in $(seq 1 120); do (quietly; opens customer:1 "$A" first x; known x) 2>/dev/null && break; sleep 1; done
+at_work
 all_there "both hosts restarted in the outage, ${i}s after it ended, without anyone"
 
 say "each vault host lost, and replaced by an empty one"
@@ -572,6 +720,7 @@ on cu '. /etc/xogta/custody-runtime.env; export VAULT_ADDR VAULT_CACERT; test -n
 	on op 'cat /work/estate-state/cu/vault-operator.env' | on cu 'set -a; . /dev/stdin; set +a; export VAULT_ADDR=https://127.0.0.1:8200 VAULT_CACERT=/etc/xogta/tls/ca.pem
 	VAULT_TOKEN=$(printf %s "$VAULT_INSTALLER_SECRET_ID" | vault write -field=token auth/approle/login role_id="$VAULT_INSTALLER_ROLE_ID" secret_id=-); export VAULT_TOKEN
 	for k in k_index dek; do vault kv metadata get secret/tokenization/$k >/dev/null || exit 1; done' || die "the new Vault of the replaced host does not say that its keys are elsewhere: 1.0.0.103 would make new ones"
+at_work
 all_there "the custody host replaced, with its KMS down"; new_ones 9 "both hosts replaced"
 
 say "the first KMS given up"
@@ -588,7 +737,7 @@ as_written retire /work
 docker rm -f -v "$N-kms-a" >/dev/null
 if estate key-custody keyring back; then die "went back to a KMS that was retired"; fi
 on kr 'systemctl restart xogta-artio-keyringd'; on cu 'systemctl restart xogta-tok-hmacsvc xogta-tok-vaultsvc xogta-tok-tokenize xogta-tok-gateway'; settled
-must verify
+must verify; outside "to a second KMS, two failovers, and both hosts replaced"
 all_there "without the first KMS"; new_ones 10 "without the first KMS"
 
 say "a cloud's KMS, simulated"

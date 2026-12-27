@@ -23,7 +23,7 @@ within() {
 	took=$((($(date +%s%N) - w_from) / 1000000))
 }
 says() { state | grep -q "$1"; }
-no_password() { [ -z "$(find $RUN -name 'pass*' 2>/dev/null)" ]; }
+no_password() { [ -z "$(find $RUN -name '*pass*' 2>/dev/null)" ]; }
 facts() { (. $E/lib.sh; . /etc/xogta/estate.conf; pg_facts "$1") 2>/dev/null; }
 crash() { (. $E/lib.sh; . /etc/xogta/estate.conf; pg_stop_now "$1"); }
 up() { real start "postgresql@$PG_VERSION-$1"; }
@@ -145,6 +145,7 @@ estate verify; grep -q "keyring_standby: standby, streaming, WITHOUT A GATE" /tm
 : >/tmp/gaps; (gap=0; while [ ! -e /tmp/enough ]; do if synced; then [ $gap = 0 ] || echo $gap >>/tmp/gaps; gap=0; else gap=$((gap + 1)); fi; sleep 0.1; done) &
 for h in kr-sb kr; do
 	if ONLY=$h estate install; then ok "$h alone"; else bad "$h alone"; fi
+	n=0; for _ in $(seq 80); do synced || n=$((n + 1)); sleep 0.1; done; [ "$n" = 0 ] && ok "  the pair is in sync when it ends, and nothing is cut after that" || bad "after the install of $h ended the standby was not in sync $n times in 8 seconds"
 	within 30 synced || bad "no standby after $h alone: $(state)"
 done
 : >/tmp/enough; wait; rm /tmp/enough

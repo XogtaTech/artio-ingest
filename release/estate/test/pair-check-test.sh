@@ -73,7 +73,7 @@ well() {
 }
 fails=0
 check() { if [ "$2" = "$3" ]; then echo "ok   $1"; else echo "FAIL $1: got '$2', want '$3'"; cat out; fails=$((fails + 1)); fi; }
-verify() { rc=0; sh "$HERE/../estate.sh" verify >out 2>&1 || rc=$?; echo "$rc"; }
+verify() { rc=0; VERIFY_WAIT=${VERIFY_WAIT:-0} sh "$HERE/../estate.sh" verify >out 2>&1 || rc=$?; echo "$rc"; }
 says() { grep -c -- "$1" out || true; }
 # disk <host> <KB left> <percent>
 disk() { printf 'Filesystem 1024-blocks Used Available Capacity Mounted on\n/dev/x 100 90 %s %s%% /srv/pg\n' "$2" "$3" >"$1.df"; }
@@ -127,6 +127,10 @@ well; facts standby yes no "" >kr-sb.facts; echo attached=sync >>kr.facts
 check "  and when both sides differ, it says so" "$(verify) $(says 'has kr-sb/keyring_standby as attached (sync), which says that it is not connected') $(says 'Only if it stays so, run estate.sh rejoin keyring')" "1 1 1"
 well; facts standby yes no "" >kr-sb.facts
 check "  one that says so each time, and the primary as well, is to be rebuilt" "$(verify) $(says 'kr-sb/keyring_standby does not follow it') $(says 'Run estate.sh rejoin keyring')" "1 1 1"
+well
+# Postgres can be restarted by the host itself, and a pair in order again a moment later.
+echo "f|localhost,10.0.0.11||0||9" >kr.answer
+(sleep 4; echo "f|localhost,10.0.0.11|standby1 10.0.0.12 sync|1||9" >kr.answer) & check "a standby that is missing for a moment is asked for again" "$(VERIFY_WAIT=30 verify) $(says 'kr  asks again, for up to a minute: keyring: primary, no standby attached')" "0 1"; wait
 well
 # After a restart in which the tunnel came second.
 echo "LISTEN 0 200 127.0.0.1:5432 0.0.0.0:*" >kr.ss
@@ -226,8 +230,14 @@ bad='/srv/pg/postgresql/17/custody.stale-1$(touch\${IFS}ran)'
 	[ ! -e ran ]
 ) >out 2>&1 && check "a value with a command in it runs nothing on a vault's host" 1 1 || check "a value with a command in it runs nothing on a vault's host" 0 1
 # The id of a vault, for the list of a copy of its keys: from a table that the vault's login owns.
-eval "$(sed -n '/^vault_of() {/,/^}/p' "$HERE/../estate.sh")"; echo 'postgres://u:p@h:1/d?x=y' >dsn
+eval "$(sed -n '/^vault_of() {/,/^}/p' "$HERE/../estate.sh"; sed -n '/^dsn_clean() {/,/^}/p' "$HERE/../lib.sh")"; echo 'postgres://u:p@h:1/d?x=y' >dsn
 printf '#!/bin/sh\ncat "%s/id"\n' "$T" >bin/psql
 echo 01234567-89ab-cdef-0123-456789abcdef >id; check "the id of a vault" "$(vault_of dsn)" 01234567-89ab-cdef-0123-456789abcdef
 printf '01234567-89ab-cdef-0123-456789abcdef\ncount 0\n' >id; check "  and more than an id is none" "$(vault_of dsn || echo none)" none
+# Root's client takes from a service's DSN what the installer writes there.
+warn() { :; }
+check "a DSN is made anew of what the installer writes" "$(dsn_clean dsn)" "postgres://u:p@h:1/d?sslmode=verify-full&sslrootcert=/etc/xogta/tls/ca.pem"
+n=0; for v in 'postgres://u:p@h:1/d sslkey=/x?x' 'postgres://u:p@h:1/d?pool_max_conns=9&sslkey=/x' 'postgres://u:p@/tmp/s:1/d?x' 'postgres://u:p@h,other:1/d' "postgres://u:p'@h:1/d" 'host=h service=x' 'postgres://u:p@h:1/d?pool_max_conns=9;id'; do
+	echo "$v" >dsn; case $(dsn_clean dsn || echo none) in none | "postgres://u:p@h:1/d?sslmode=verify-full&sslrootcert=/etc/xogta/tls/ca.pem" | "postgres://u:p@h:1/d?sslmode=verify-full&sslrootcert=/etc/xogta/tls/ca.pem&pool_max_conns=9" ) n=$((n + 1)) ;; * ) echo "$v: $(dsn_clean dsn)" ;; esac
+done; check "  and nothing else of it goes in" "$n" 7
 [ "$fails" = 0 ] || exit 1

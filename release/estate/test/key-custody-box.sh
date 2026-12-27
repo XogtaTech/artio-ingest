@@ -40,9 +40,10 @@ echo 200
 X
 cat >$S/psql <<'X'
 #!/bin/sh
-case " $* " in *" -c "* | *"-qtAc "* | *"c SELECT"* ) in="" ;; * ) in=$(cat) ;; esac
+case " $* " in *" -c "* | *"qtAc "* | *"c SELECT"* ) in="" ;; * ) in=$(cat) ;; esac
 case "$in $*" in
 	*"FROM key_version"* ) cat /f/dek-in-use 2>/dev/null || echo 0 ;;
+	*pg_stat_replication* ) echo "standby1: streaming, sync IN SYNC" ;;
 	*vault_id* ) echo 11111111-1111-1111-1111-111111111111 ;;
 	* ) printf '%s\n' "$in" >>/f/sql ;;
 esac
@@ -58,6 +59,8 @@ case "$*" in
 	* ) echo '{"msg":"key check: k_index","kind":"k_index","version":1,"index":"pan_index","result":"matches"}' ;;
 esac
 X
+# Who runs what is seen on real hosts (key-custody-estate.sh). Here all of it is root.
+printf '#!/bin/sh\nwhile [ "$1" != -- ]; do shift; done; shift\nexec "$@"\n' >$S/setpriv
 # One that can be killed between two files.
 cat >$S/shred <<'X'
 #!/bin/sh

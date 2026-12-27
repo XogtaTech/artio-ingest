@@ -22,7 +22,7 @@ mv /work/estate-state/kr/copy-keyring /work/estate-state/kr/copy-keyring.2026010
 refuses "and a copy that was never put in its place" "is of one it had" install
 rm -r /work/estate-state/kr/copy-keyring.*
 
-kek_part() { (echo 'set -eu; . /estate/lib.sh; . /etc/xogta/secrets.env; PG_PORT=5432 ENVFILE=/etc/xogta/keyring.env primary_at='; part keyring '^SECRETS=\/etc' '^if \[ ! -s "\$SECRETS\/api-token"') >/tmp/kek.sh; sh /tmp/kek.sh >/tmp/out 2>&1; }
+kek_part() { (echo 'set -eu; . /estate/lib.sh; . /etc/xogta/secrets.env; PG_PORT=5432 ENVFILE=/etc/xogta/keyring.env primary_at='; part keyring '^ensure_user keyvault' '^# Before anything is touched'; part keyring '^sync \/etc\/xogta' '^if \[ ! -s "\$SECRETS\/api-token"') >/tmp/kek.sh; sh /tmp/kek.sh >/tmp/out 2>&1; }
 echo "-- what a replaced side leaves"
 fresh # the databases were dropped above
 minting() { for w in 1 2 3 4; do (i=0; while su postgres -c "psql -p 5432 -d keyring -qc 'INSERT INTO subject VALUES ($w$i)'" 2>/dev/null; do i=$((i + 1)); done) & done; }
@@ -129,6 +129,10 @@ clone 5432 && bad "cloned from nothing" || { [ "$(rows 5433)" = 100 ] && grep -q
 (. $E/lib.sh; . /etc/xogta/estate.conf; . /test/pg-tune-stub.sh; pg_create_primary keyring 5432 pw; pg_tls keyring; pg_ctlcluster $PG_VERSION keyring restart) >/dev/null 2>&1
 clone 5432; [ "$(rows 5433)" = 100 ] && grep -q "is another" /tmp/out && ok "a standby is kept beside another database" || bad "a standby beside another, empty database"
 fresh; must estate promote keyring; clone 5432; [ "$(q 5433 'SELECT pg_is_in_recovery()')" = f ] && grep -q "failed over to it" /tmp/out && ok "and a promoted one is not made a standby again" || bad "a promoted one was replaced"
+# As in a first install, whose primary is up later than the standby's host asks. Root is where postgres may not go.
+fresh; drop keyring_standby; pg_ctlcluster $PG_VERSION keyring stop; ! su postgres -c 'cd /root' 2>/dev/null || bad "postgres may go to /root, so this shows nothing"
+(sleep 3; pg_ctlcluster $PG_VERSION keyring start) & (cd /root; . $E/lib.sh; . /etc/xogta/estate.conf; . /test/pg-tune-stub.sh; sleep() { command sleep 1; }; export PG_BASEBACKUP_TRIES=60; pg_create_standby keyring_standby 5433 127.0.0.1 5432 pw) >/tmp/out 2>&1; rc=$?; wait
+[ $rc = 0 ] && grep -q "waiting for 127.0.0.1:5432" /tmp/out && [ "$(rows 5433)" = 100 ] && ok "a copy whose first try comes too early is made at a later one" || bad "a copy whose first try comes too early: $rc"
 
 echo "-- a primary from an older image, and the log of its standby"
 older() { pg_ctlcluster $PG_VERSION keyring stop -m fast; mv $P/keyring /tmp/newer.$1; cp -a /tmp/older $P/keyring; pg_ctlcluster $PG_VERSION keyring start; }
@@ -466,7 +470,7 @@ planted_ran() { grep -h "planted, run by" /var/log/postgresql/*-keyring.log | se
 fresh; schema; q 5432 "INSERT INTO subject SELECT i, sha256(('key of ' || i)::bytea), 1 FROM generate_series(1, 150) i; INSERT INTO retained_copy VALUES (3, sha256('kept'), 1)"
 plant_guide; truncate -cs 0 /var/log/postgresql/*-keyring.log
 for k in kek kek-restricted; do openssl rand -hex 32 >/etc/xogta/keyring/$k; done; echo "ARTIO_KEYRING_X=of-the-old-host" >/etc/xogta/keyring.env; was=$(cat /etc/xogta/keyring/kek)
-cp $E/estate.sh $E/lib.sh /work/; mkdir -p /work/estate-state/cu; echo living >/work/estate-state/cu/vault-operator.env
+for r in keyring custody; do mkdir -p /opt/xogta/$r/current/role; cp $E/lib.sh $E/roles/$r/key-custody.sh /opt/xogta/$r/current/role/; done; cp $E/estate.sh $E/lib.sh /work/; mkdir -p /work/estate-state/cu; echo living >/work/estate-state/cu/vault-operator.env
 take() { # take <new directory>: the guide's lines for the keyring
 	mkdir "$1"; { echo "KR=127.0.0.2 KR_DB=127.0.0.2 B=$1"; echo 'ssh() { echo "** Welcome **" >&2; command ssh "$@"; }'; steps backup | sed -n '/^echo "select .people/,/keyring.sql"$/p'; steps backup | sed -n '/^{ printf/,/keyring-dump.sql"$/p'; steps backup | sed -n '/ssh root@$KR_DB/,/said"$/p'; steps backup | grep 'ssh -n root@$KR .*keyring'; } >/tmp/take.sh
 	(cd /work && paste /tmp/take.sh) >/tmp/out 2>&1; [ "$(grep -c '^ok ' /tmp/out)" = 2 ]
@@ -647,7 +651,7 @@ grep -q "^ *1 | *1$" /tmp/out && grep -q "^ *2 | *1$" /tmp/out && [ "$(q 5432 'S
 drop keyring_standby keyring custody; mkdir -p /tmp/bin /etc/xogta/custody /tmp/shards/shards; useradd -r tok 2>/dev/null; cp /test/custody-schema.sql /tmp/schema.sql
 printf '#!/bin/sh\ncase "$1" in -key-custody ) sed -n "/^-- Which vault this is/,\\$p" /tmp/schema.sql ;; * ) cat /tmp/schema.sql ;; esac\n' >/tmp/bin/tok-schemagen; printf '#!/bin/sh\nexit 0\n' >/tmp/bin/tok-shardinit; chmod +x /tmp/bin/tok-*
 {
-	echo 'set -eu; here=/estate; . /estate/lib.sh; . /test/pg-tune-stub.sh; PG_PORT=5432 PARTITIONS=2 BIN=/tmp/bin CONF=/etc/xogta/custody STATE=/tmp/shards PG_APP_PASS=pw TLS=/etc/xogta/tls primary_at='
+	echo 'set -eu; here=/estate; . /estate/lib.sh; . /test/pg-tune-stub.sh; until_in_sync() { :; }; PG_PORT=5432 PARTITIONS=2 BIN=/tmp/bin CONF=/etc/xogta/custody STATE=/tmp/shards PG_APP_PASS=pw TLS=/etc/xogta/tls primary_at='
 	part custody '^# Before anything is touched, where' '^tls_prepare'
 	echo 'touch /tmp/changed; pg_create_primary custody 5432 pw'
 	part custody '^\[ -n "$primary_at" \] || { vault_roles' '^# Each of vaultsvc'
@@ -860,7 +864,7 @@ mkdir -p /var/lib/vault /run/xogta
 printf 'disable_mlock = true\nstorage "file" { path = "/var/lib/vault" }\nlistener "tcp" {\n address = "127.0.0.1:8200"\n tls_disable = true\n}\n' >/etc/vault.hcl
 vault_up() { [ ! -s /tmp/vault.pid ] || kill "$(cat /tmp/vault.pid)" 2>/dev/null; sleep 1; vault server -config=/etc/vault.hcl >/tmp/vault.log 2>&1 & echo $! >/tmp/vault.pid; n=0; until vault status >/dev/null 2>&1 || [ $? = 2 ] || [ $n -gt 20 ]; do n=$((n + 1)); sleep 0.5; done; }
 {
-	echo 'set -eu; . /estate/lib.sh; PG_PORT=5434 VAULT_UNSEAL=local VAULT_CACERT=/dev/null CONF=/etc/xogta/custody BIN=/tmp/bin'
+	echo 'set -eu; . /estate/lib.sh; PG_PORT=5434 VAULT_UNSEAL=local VAULT_CACERT=/dev/null CONF=/etc/xogta/custody BIN=/tmp/bin VAULT_PROGRAM=$(command -v vault)'
 	echo 'vault_wait() { sleep 1; }; unseal_key_here() { cat /tmp/here-key 2>/dev/null; }'
 	echo 'systemctl() { case "$*" in "stop vault" ) kill "$(cat /tmp/vault.pid)"; sleep 1 ;; "start vault" ) c=$(sed -n "s/.*-config=//p" /run/systemd/system/vault.service.d/*.conf 2>/dev/null) || c=""; echo "${c:-usual}" >>/tmp/configs; vault server -config="${c:-/etc/vault.hcl}" >/tmp/vault.log 2>&1 & echo $! >/tmp/vault.pid; sleep 2 ;; "restart vault" ) systemctl stop vault; systemctl start vault ;; esac; }'
 	echo 'curl() { cat >/dev/null; vault operator unseal "$VAULT_UNSEAL_KEY" >/dev/null; }'
