@@ -101,7 +101,10 @@ run keyring copy; cp /f/out /f/c.tar; tar -tf /f/c.tar >/f/out
 grep -q '/current/operational.3$' /f/out && grep -q 'kms/active$' /f/out && grep -q 'identity/name$' /f/out && grep -q '^etc/xogta/keyring-kms.env$' /f/out && ok "the copy has the set in use, whole" || bad "the copy"
 tar -xOf /f/c.tar | grep -v '^artio-wrapped' | grep -q '[3-6]\{6\}aa' && bad "the copy holds a KEK in the clear" || ok "and no KEK in the clear"
 grep -q 'identity/kms.env\|secret-id\|bak\|new\|left' /f/out && bad "the copy holds what logs in to the KMS, or what lay beside it" || ok "nor what logs in to the KMS, nor what lay beside it"
-echo 333333aa >$KS/operational.3
+# What was looked at is what is copied.
+printf '#!/bin/sh\ncase "$*" in *-cf* ) [ ! -e /f/at-tar ] || echo 333333aa >%s/operational.3 ;; esac\nexec /usr/bin/tar "$@"\n' "$KS" >/usr/local/bin/tar; chmod +x /usr/local/bin/tar
+: >/f/at-tar; run keyring copy; cp /f/out /f/c.tar; rm /f/at-tar /usr/local/bin/tar; grep -q '^333333aa' $KS/operational.3 || bad "the test changes nothing"
+tar -tf /f/c.tar | grep -q '/current/operational.3$' && ! tar -xOf /f/c.tar | grep -q '^333333aa' && [ -z "$(ls -d /run/xogta/copy.* 2>/dev/null)" ] && ok "the copy is of the files that were looked at" || bad "a copy of other files"
 run keyring copy && bad "copied a KEK in the clear, under a wrapped one's name" || ok "a file that is not wrapped is not copied"
 
 # verify asks every minute; the KMSs are asked once an hour.
@@ -136,6 +139,10 @@ fresh; lend one; run keyring move && [ -e /etc/xogta/keyring-kms.env ] && grep -
 # One that came after the start, which only the metric knows, and a check that ran out of time.
 fresh; echo 'artio_keyring_missing_kek_versions{kind="restricted"} 0' >>/f/ready; run keyring asked && ok "a metric that says none" || bad "a metric of none"
 fresh; echo 'artio_keyring_missing_kek_versions{kind="restricted"} 1' >>/f/ready; run keyring asked && bad "verify does not ask the metric" || { grep -q "MISSING: rows are under a KEK" /f/out && ok "a KEK that went missing since the start" || bad "the metric"; }
+# Metrics that do not answer say nothing: verify goes on to the service, and no key is made or destroyed.
+moved keyring; run keyring digest; d=$(cat /f/out); touch /f/no-metrics; run keyring asked && grep -q "it is not known whether rows need a KEK" /f/out && ok "metrics that do not answer: verify says so" || bad "asked, without metrics"
+run keyring check && bad "check passes without metrics" || ok "  check does not pass"
+run keyring forget "$d" && bad "forget goes through without metrics" || { [ -s /etc/xogta/keyring/kek ] && [ ! -e $K/kms/forgetting ] && ok "  and forget destroys nothing" || bad "forget, without metrics"; }; rm /f/no-metrics
 moved keyring; touch /f/unchecked; run keyring asked; grep -q "start it again when the database is less busy" /f/out && ok "a check that ran out of time says what to do" || bad "NOT CHECKED, asked"
 run keyring check && bad "check passes what was not checked" || { grep -q "neither check nor forget goes through" /f/out && ok "and that check does not pass until then" || bad "NOT CHECKED, check"; }; rm /f/unchecked
 
@@ -144,6 +151,39 @@ moved keyring custody
 lend one; touch /f/down-one; run keyring identity && bad "a login that opens nothing was taken" || ok "a login that does not open the keys is not taken"
 rm /f/down-one; lend one; echo 'NEW=1' >>/run/xogta/key-custody-keyring/to/identity/kms.env
 run keyring identity && grep -q NEW $KS/identity/kms.env && [ "$(on keyring)" = one ] && ok "a renewed one is" || bad "a renewed login"
+# As an earlier release left the key sets, with a KMS in one login, or in both, that the operator does not know: an install stops at it, and the login that is given once
+# more has to do without what that install would have set right.
+as_before() { chown -R keyvault:keyvault $K/kms; for i in "$@"; do echo 'OTHER=1' >>$K/kms/active/$i/identity/kms.env; done; : >/etc/xogta/kms-known; }
+as_before current; run keyring rights && bad "a login to another KMS is made root's" || ok "a login to another KMS, in key sets as an earlier release left them: an install stops"
+lend one; run keyring identity && ! grep -q OTHER $KS/identity/kms.env && [ "$(stat -c %U $K/kms/active/ $KS $KS/operational.3 $KS/identity/kms.env | sort -u)" = root ] && run keyring rights && ok "  and goes on once the login was given again" || bad "the login once more, in key sets of an earlier release"
+forgotten keyring; lend two one; run keyring switch || bad "to a second KMS"; as_before current previous
+lend two; run keyring identity && bad "one login is taken while the other is not known" || { grep -q "Give the login of that one first" /f/out && grep -q /previous/ /f/out && grep -q OTHER $KS/identity/kms.env && ok "  both: the one in use does not change first" || bad "the first of two"; }
+lend one; run keyring identity previous && bad "a login is taken while the one in use is not known" || { grep -q "Now give the login of the one in use" /f/out && grep -q /current/ /f/out && ok "  the previous one's file is put back, and the one in use is asked for" || bad "the previous of two"; }
+lend two; run keyring identity && lend one && run keyring identity previous && run keyring rights && [ "$(on keyring)" = two ] && ! grep -rq OTHER $K/kms && ok "  and both are in order, one after the other" || bad "the second of two"
+# What is compared is the copy that is installed.
+moved keyring; chown keyvault:keyvault $KS/identity/kms.env; sha256sum <$KS/identity/kms.env | cut -d' ' -f1 >/etc/xogta/kms-known
+sed 's/^\tfind "$KEYS" -type d -exec chown "root:$ACCOUNT"/\techo OTHER=1 >>"$KEYS\/active\/current\/identity\/kms.env"\n&/' /src/lib.sh >/opt/xogta/keyring/current/role/lib.sh; cmp -s /src/lib.sh /opt/xogta/keyring/current/role/lib.sh && bad "the test changes nothing"
+run keyring rights && bad "a file that is not the one that was compared is installed" || { grep -q "is not as it is in the directory of your KMSs" /f/out && [ "$(stat -c %U $KS/identity/kms.env)" = keyvault ] && [ -z "$(ls -d /etc/xogta/.key-set-copy.* 2>/dev/null)" ] && ok "the installer compares the copy that it installs" || bad "the copy that is installed"; }
+cp /src/lib.sh /opt/xogta/keyring/current/role/
+moved keyring; chown keyvault:keyvault $KS/identity/kms.env; sha256sum <$KS/identity/kms.env | cut -d' ' -f1 >/etc/xogta/kms-known; was=$(cat $KS/identity/kms.env)
+exec 7>$KS/identity/kms.env.new; run keyring rights && echo OTHER=1 >&7; exec 7>&-
+[ "$(cat $KS/identity/kms.env)" = "$was" ] && [ "$(stat -c %U $KS/identity/kms.env)" = root ] && ok "  which is a file of its own" || bad "the copy went into a file that was there"
+mkdir /etc/xogta/.key-set-copy.left; run keyring rights && [ -z "$(ls -d /etc/xogta/.key-set-copy.* 2>/dev/null)" ] && ok "  and what a cut left of one goes" || bad "a copy stays"
+# A set that a cut left beside the one in use.
+cp -R $K/kms/$(readlink $K/kms/active) $K/kms/set-left; echo OTHER=1 >>$K/kms/set-left/current/identity/kms.env; chown -R keyvault:keyvault $K/kms/set-left
+lend one; for w in rights identity; do run keyring $w && bad "$w goes on with a set that is not in use" || { grep -q "^$K/kms/set-left$" /f/out && ok "a set that is not in use is named, to be removed ($w)" || bad "a set that is not in use ($w)"; }; done
+rm -r $K/kms/set-left $KS/identity/kms.env.new 2>/dev/null; lend one; run keyring identity && ok "  and then it goes on" || bad "after a set that was not in use"
+moved keyring
+# Google's file, by its kind, in a login as an earlier release left it: root goes by one for a federation, and a service account's stays a login.
+google() { # google <kind>: who it belongs to after the rights are set
+	printf '{"type": "%s", "credential_source": {"file": "/run/token"}}\n' "$1" >$KS/identity/g.json; echo 'GOOGLE_APPLICATION_CREDENTIALS=@g.json' >>$KS/identity/kms.env
+	chown keyvault:keyvault $KS/identity/g.json $KS/identity/kms.env; chmod 0400 $KS/identity/g.json; { sha256sum <$KS/identity/kms.env; [ "$1" = service_account ] || [ -n "${2:-}" ] || sha256sum <$KS/identity/g.json; } | cut -d' ' -f1 >/etc/xogta/kms-known
+	run keyring rights; g_rc=$?; stat -c '%U:%G %a' $KS/identity/g.json; sed -i '/GOOGLE/d' $KS/identity/kms.env; rm $KS/identity/g.json; return $g_rc
+}
+[ "$(google external_account)" = "root:keyvault 440" ] && ok "Google's file for a federation becomes root's, for the vault to read" || bad "a federation's file"
+[ "$(google service_account)" = "keyvault:keyvault 400" ] && ok "  a service account's, which holds a key, stays the vault's" || bad "a service account's file"
+google external_account other >/dev/null && bad "a federation's file that is another than the operator's was taken" || { grep -q "g.json" /f/out && ok "  and one that is not as the operator has it is not taken" || bad "a federation's file that is another"; }
+rm -f /etc/xogta/kms-known
 
 # A rotation of the DEK that had begun when the keys move: new cards stay under the new one,
 # though none has been sealed yet, and the old one comes along.

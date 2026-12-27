@@ -8,8 +8,9 @@
 #     sh release/estate/package-estate.sh /tmp/dist
 #   release/estate/test/key-custody-estate.sh /tmp/dist 0.0.1     # KEEP=1 keeps the containers
 #
-# It takes about 55 minutes, 5 GB of memory and 4 GB of disk, and removes what it made. PART=files, kms or outage runs a
-# part of it, on hosts of its own: CI runs the three side by side. outage goes the short way to the second KMS first.
+# It takes about 55 minutes, 5 GB of memory and 4 GB of disk, and removes what it made. PART=files, day, kms or outage runs a
+# part of it, on hosts of its own: CI runs them side by side. day has the keyring's day, and before it an upgrade, when
+# UPGRADE_FROM="<dist dir> <version>" names an earlier release: that directory has its estate.sh as well. outage goes the short way to the second KMS first.
 # What it checks:
 #
 #   a vault on files fails over, and an install over a failed-over one leaves the
@@ -39,7 +40,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 DOC=$(cd ../../docs && pwd)/ESTATE.md
 DIST=$(cd "${1:?usage: $0 <dist dir> <version>}" && pwd) VERSION=${2:?usage: $0 <dist dir> <version>}
-PARTS="files kms outage"
+PARTS="files day kms outage"
 case " $PARTS " in *" ${PART:=} "* ) ;; * ) [ -z "$PART" ] || { echo "PART is one of: $PARTS"; exit 1; } ;; esac
 in_part() { [ -z "$PART" ] || [ "$PART" = "$1" ]; }
 # Every part is a job, or it would not run.
@@ -154,11 +155,14 @@ for _ in $(seq 1 60); do on op 'systemctl is-system-running --wait' >/dev/null 2
 on op 'ssh-keygen -q -t ed25519 -N "" -f /root/.ssh/id_ed25519; mkdir -p /work/dist-estate'
 key=$(on op 'cat /root/.ssh/id_ed25519.pub')
 for b in kr kr-sb cu cu-sb; do on "$b" "echo '$key' >/root/.ssh/authorized_keys; chmod 600 /root/.ssh/authorized_keys; systemctl enable --now ssh >/dev/null 2>&1"; done
-docker cp -q estate.sh "$N-op:/work/estate.sh"
-tar -C "$DIST" -cf - install.sh "$VERSION" | docker exec -i "$N-op" tar -C /work/dist-estate -xf -
+NEW=$VERSION
+release_of() { docker cp -q "$1" "$N-op:/work/estate.sh"; tar -C "$2" -cf - install.sh "$3" | docker exec -i "$N-op" tar -C /work/dist-estate -xf -; }
+if [ "$PART" = day ] && [ -n "${UPGRADE_FROM:-}" ]; then
+	VERSION=${UPGRADE_FROM##* }; say "first the release $VERSION"; release_of "${UPGRADE_FROM% *}/estate.sh" "${UPGRADE_FROM% *}" "$VERSION"
+else release_of estate.sh "$DIST" "$VERSION"; fi
 on op 'mkdir -p /approver/a /approver/b'
-arch=$(basename "$(ls "$DIST/$VERSION"/xogta-keyring-*.tar.gz)" .tar.gz); arch=${arch##*-}
-tar -xzOf "$DIST/$VERSION/xogta-approver-$VERSION-linux-$arch.tar.gz" "xogta-approver-$VERSION-linux-$arch/tok-keys" | on op 'cat >/usr/local/bin/tok-keys; chmod +x /usr/local/bin/tok-keys'
+arch=$(basename "$(ls "$DIST/$NEW"/xogta-keyring-*.tar.gz)" .tar.gz); arch=${arch##*-}
+tar -xzOf "$DIST/$NEW/xogta-approver-$NEW-linux-$arch.tar.gz" "xogta-approver-$NEW-linux-$arch/tok-keys" | on op 'cat >/usr/local/bin/tok-keys; chmod +x /usr/local/bin/tok-keys'
 docker exec -i "$N-op" sh -c 'cat >/work/estate.inventory' <<INV
 ESTATE_NAME=t
 VERSION=$VERSION
@@ -437,6 +441,89 @@ ONLY=cu must install
 all_there "and once it is there again"
 fi
 
+if in_part day; then
+if [ "$VERSION" = "$NEW" ]; then [ -z "${GITHUB_ACTIONS:-}" ] || die "UPGRADE_FROM names no earlier release"; echo "NOT TESTED: UPGRADE_FROM names no earlier release (see the head of this script)"; else
+	say "an upgrade from $VERSION, while people are taken in"
+	erased() { ask kr erase "{\"subject\":\"$1\",\"reason\":\"the test\"}" | jq -e '.keys_destroyed | length > 0' >/dev/null || die "the erasure of $1: $(cat "$W/asked")"; }
+	gone() { # the vault says so itself: any other answer that is no value would not do
+		ask kr decrypt "{\"subjects\":[\"$1\"],\"values\":[\"$2\"]}" | jq -e '.error == "subject has been erased"' >/dev/null || die "$1 was erased, $3: $(cat "$W/asked")"
+	}
+	before=$(seal customer:before x) && after=$(seal customer:after y) && [ -n "$before" ] && [ -n "$after" ] || die "nobody is taken in"
+	erased customer:before
+	# Somebody new all the time. Each who was given a sealed value has to open after it.
+	on kr 'cat >/root/meanwhile.sh; rm -f /root/enough /root/taken' <<'M'
+n=0; while [ ! -e /root/enough ]; do
+	n=$((n + 1)); got=$(bash /root/ask.sh encrypt "{\"dataset\":\"d\",\"subjects\":[\"meanwhile:$n\"],\"values\":[\"v$n\"]}"); v=$(printf '%s' "$got" | jq -r '.values[0] // empty' 2>/dev/null)
+	if [ -n "$v" ]; then echo "$n $v $(date +%s)" >>/root/taken; else printf '%s\n' "$got" | cut -c1-200 >>/root/refused; fi; sleep 0.2
+done
+M
+	docker exec -d "$N-kr" bash /root/meanwhile.sh
+	VERSION=$NEW; release_of estate.sh "$DIST" "$VERSION"; on op "sed -i 's/^VERSION=.*/VERSION=$VERSION/' /work/estate.inventory"
+	must init; must push; must install; sleep 3; on kr 'touch /root/enough'
+	[ "$(on kr 'basename "$(readlink -f /opt/xogta/keyring/current)"')" = "$VERSION" ] || die "the keyring is not of this release"
+	on kr 'c=0; l=0 most=0; while read -r n v at; do c=$((c + 1)); [ $l = 0 ] || [ $((at - l)) -le $most ] || most=$((at - l)); l=$at; [ "$(bash /root/ask.sh decrypt "{\"subjects\":[\"meanwhile:$n\"],\"values\":[\"$v\"]}" | jq -r ".values[0] // empty")" = "v$n" ] || { echo "meanwhile:$n does not open"; exit 1; }; done </root/taken
+		echo "taken in meanwhile: $c, the longest time without: $most s, refused: $(cat /root/refused 2>/dev/null | wc -l)"; sort /root/refused 2>/dev/null | uniq -c | sort -rn | head -5; [ "$c" -gt 20 ] && [ $most -le 60 ]' || die "whoever was taken in during the upgrade, or more than a minute in which nobody was"
+	all_there "after the upgrade"; new_ones 20 "after the upgrade"
+	gone customer:before "$before" "after the upgrade"; opens customer:after "$after" y "after the upgrade"; erased customer:after; gone customer:after "$after" "an erasure after the upgrade"
+	ok "an upgrade with people in it: who was taken in before and during it opens, and who was erased before or after it does not"
+fi
+say "the keyring's day, as docs/ESTATE.md sets it up"
+# The operator's box is the target too. The time is half a day away, so that only this test starts it.
+must verify; grep -q "nobody takes its daily backup from here" "$W/out" || die "verify does not say that nobody takes the keyring's backups"
+on op 'systemctl enable --now ssh >/dev/null 2>&1; useradd -m -p "*" dumps; install -d -o dumps -m 0700 /srv/keyring-dumps /home/dumps/.ssh
+	cd /work; sh estate.sh keyring-dumps target >/usr/local/lib/keyring-dumps.sh; su dumps -s /bin/sh -c "sh /usr/local/lib/keyring-dumps.sh /srv/keyring-dumps setup"
+	openssl req -x509 -newkey rsa:3072 -nodes -days 9 -subj /CN=holder -addext keyUsage=critical,keyEncipherment -keyout holder.key -out dumps-holder.pem 2>/dev/null
+	cat >>estate.inventory <<X
+KEYRING_DUMPS_FOR=dumps-holder.pem
+KEYRING_DUMPS_FINGERPRINT="$(openssl x509 -noout -fingerprint -sha256 -in dumps-holder.pem | sed "s/.*=//")"
+KEYRING_DUMPS_TO="
+dumps@'"$NET.15"' $(cut -d" " -f1,2 /etc/ssh/ssh_host_ed25519_key.pub)
+"
+KEYRING_DAY=$(date -u -d "+12 hours" +%H:%M)
+X'
+must init; ONLY="kr kr-sb" must push; ONLY="kr kr-sb" must install
+on op 'cd /work && sh estate.sh keyring-dumps logins /srv/keyring-dumps >/home/dumps/.ssh/authorized_keys && chown -R dumps /home/dumps/.ssh && [ "$(wc -l </home/dumps/.ssh/authorized_keys)" = 2 ]' || die "the logins for the target"
+on kr 'systemd-analyze verify /etc/systemd/system/xogta-keyring-day.timer /etc/systemd/system/xogta-keyring-day.service 2>&1 | grep xogta-keyring-day' && die "systemd has something against the units"
+# Meanwhile the vault's own login, by which an install asks, looks who is at work in the database.
+on kr 'nohup sh -c ". /opt/xogta/keyring/current/role/lib.sh; set +e; while [ ! -e /tmp/enough ]; do vault_db /etc/xogta/keyring/dsn \"SELECT DISTINCT application_name FROM pg_stat_activity WHERE datname = current_database()\"; sleep 0.1; done" >/tmp/at-work 2>/dev/null </dev/null &'
+must keyring-dumps run; cat "$W/out" | sed 's/^/     /' | cut -c1-200
+on kr 'touch /tmp/enough; grep -qx "artio-keyring-day" /tmp/at-work' || { on kr 'sort -u /tmp/at-work' >&2; die "an install would not see the day at work in the database"; }
+on op '[ "$(ls /srv/keyring-dumps | grep -vx id)" = 1 ]' || die "there is no dump at the target"
+# The first run of all, where the standby's part has to wait for the login that the primary's makes.
+grep -q "clean ok nothing is left of an erased key" <(on kr 'cat /var/lib/xogta/keyring-day/result') || { on kr-sb 'cat /var/lib/xogta/keyring-day/result; tail -n 3 /var/lib/xogta/keyring-day/clean.*' >&2; die "the first clean-up did not prove that nothing is left"; }
+grep -q "keeps 1 dumps, the newest 0 hours old" "$W/out" || die "what verify says of the dumps"
+[ "$(on kr 'su postgres -c "psql -d keyring -XqtAc \"SELECT count(*) FILTER (WHERE live_store_gone_at IS NULL) || chr(47) || (count(*) > 0) FROM erasure_event\""')" = 0/true ] || die "an erasure is not proved to be gone from the live store"
+must verify
+# This machine has no Digest::SHA, as Ubuntu's perl-base comes without it.
+on op 'cd /work && ! sh estate.sh keyring-dumps check /srv/keyring-dumps/1' >"$W/out" 2>&1 && grep -q "could not be checked" "$W/out" && ! grep -q "is NOT a dump" "$W/out" || die "a check that cannot be made is taken for an answer"
+on op 'DEBIAN_FRONTEND=noninteractive apt-get install -yq --no-install-recommends perl >/dev/null 2>&1'
+on op 'cd /work && sh estate.sh keyring-dumps check /srv/keyring-dumps/1 && word=$(sh estate.sh keyring-dumps open /srv/keyring-dumps/1 --key holder.key --to /root/opened | sed -n "s/^  word //p") && sh estate.sh keyring-dumps opened $word && [ -s /root/opened/keyring.dump ] && [ -s /root/opened/keyring.counts ] && rm -r /root/opened' >"$W/out" 2>&1 || die "the dump, checked and opened"
+on op 'cp -r /srv/keyring-dumps/1 /root/false && sed -i "s/^count erased.*/count erased|0/" /root/false/list && cd /work && ! sh estate.sh keyring-dumps check /root/false' >"$W/out" 2>&1 && grep -q "NOT a dump of this estate" "$W/out" || die "a list that was changed"
+must keyring-dumps run; grep -q "has today's dump already" <(on kr 'cat /var/lib/xogta/keyring-day/result') || die "a second run on a day"
+ok "the keyring's day on installed hosts: a dump at the target, checked, opened, and its word given back; the second run of the day finds it"
+# Another disk in the target's place. Its first one is waited for until somebody says that its dumps are deleted.
+on op 'mv /srv/keyring-dumps /srv/first-disk; install -d -o dumps -m 0700 /srv/keyring-dumps; cp -a /srv/first-disk/. /srv/keyring-dumps; su dumps -s /bin/sh -c "sh /usr/local/lib/keyring-dumps.sh /srv/keyring-dumps setup"' || die "a second setup"
+first=$(on op 'cut -d" " -f1 /srv/first-disk/id')
+must keyring-dumps run; grep -q "nobody's date is stated: dumps are kept where nobody answers: .*$first" "$W/out" || die "a disk that was replaced is not waited for"
+estate keyring-dumps gone 0123456789abcdef0123456789abcdef && die "an id that nobody waits for is given up"
+grep -q "nobody waits for a target with the id" "$W/out" || die "why an id is not given up"
+estate keyring-dumps gone unknown && die "it is said of unknown targets, and there are none"
+must keyring-dumps gone "$first" --by "The Operator"; must keyring-dumps run
+on kr 'grep "^dates ok" /var/lib/xogta/keyring-day/result && [ "$(su postgres -c "psql -d keyring -XqtAc \"SELECT said_by FROM dump_word WHERE target = '"'$first'"'\"")" = "The Operator" ]' >/dev/null || { on kr 'cat /var/lib/xogta/keyring-day/result' >&2; die "the word is not in the vault, or the dates do not go on"; }
+on kr-sb "p=\$(pg_lsclusters -h | awk '\$2 == \"keyring_standby\" { print \$3 }'); [ \"\$(echo \"SELECT count(*) FROM dump_word WHERE target = '$first'\" | su postgres -c \"psql -p \$p -d keyring -XqtA\")\" = 1 ]" || die "the standby does not have the word"
+ok "another disk at the target: no date until somebody says that the first one's dumps are deleted, and then their word is in the vault"
+# While a run is at work nobody can say who answers it.
+on kr 'nohup flock /var/lib/xogta/keyring-day/lock sleep 40 >/dev/null 2>&1 & sleep 1'
+estate keyring-dumps gone unknown && die "something is recorded while a run is at work"; grep -q "is at work on" "$W/out" || die "why nothing is recorded while a run is at work"
+on kr 'flock -w 60 /var/lib/xogta/keyring-day/lock true'
+# As a run leaves it that the power took. The next one, below, ends it.
+on kr 'touch /var/lib/xogta/keyring-day/result.new'; estate verify && die "verify is content with a run that did not end"; grep -q "kr: run: it began and did not come to its end" "$W/out" || die "verify does not say that a run did not end"
+estate keyring-dumps gone unknown && die "something is recorded by what a run saw that did not end"; grep -q "its last run did not come to its end" "$W/out" || die "why nothing is recorded after a run that did not end"
+must keyring-dumps restored --by "The Operator"; must keyring-dumps run; grep -q "until you answer this: is there a dump of this vault at any other place" "$W/out" || die "a vault that came back does not ask"
+must keyring-dumps gone unknown --by "The Operator"; must keyring-dumps run; on kr 'grep -q "^dates ok" /var/lib/xogta/keyring-day/result' || die "the dates do not go on after the answer"
+ok "a vault that came back from an image: whoever did that says so, the run asks for targets that it cannot know, and goes on after the answer"
+fi
+
 if in_part kms || in_part outage; then
 [ -z "$PART" ] || at_work # from here on to the end
 say "two KMSs, and who may do what in them"
@@ -552,7 +639,22 @@ on cu "mv /root/k_index.1 $C/"
 echo x >"$W/approval"; docker cp -q "$W/approval" "$N-op:/work/approval"
 refuses "a second KMS while the files are there" "still be in" key-custody keyring request vault-b
 for v in keyring custody; do must key-custody "$v" back; done
+# Somebody kept a copy of the hex files from before.
+on kr 'install -d -m 0700 /root/old && cp /etc/xogta/keyring/kek /etc/xogta/keyring/kek-restricted /root/old/'
 as_written move /work
+# old_keks <version> <version>...: a dump of now, in a server beside the vault's, and the old copy of the
+# hex files: which versions' rows these open. It says "<version> <rows that opened of those tried>".
+old_keks() {
+	on kr 'set -e; cd /tmp; trap "pg_dropcluster --stop 17 scratch >/dev/null 2>&1; rm -f /root/d /root/scratch-dsn" EXIT
+		su postgres -c "pg_dump -Fc keyring" >/root/d; pg_createcluster 17 scratch -p 5555 >/dev/null; pg_ctlcluster 17 scratch start
+		printf "CREATE ROLE keyvault_app LOGIN SUPERUSER PASSWORD \047x\047;\nCREATE DATABASE keyring OWNER keyvault_app;\n" | su postgres -c "psql -p 5555 -q -v ON_ERROR_STOP=1"; su postgres -c "pg_restore -p 5555 --exit-on-error -d keyring" </root/d
+		(umask 077; echo "postgres://keyvault_app:x@localhost:5555/keyring?sslmode=disable" >/root/scratch-dsn)
+		ARTIO_KEYRING_DSN_FILE=/root/scratch-dsn ARTIO_KEYRING_KEK_FILE=/root/old/kek ARTIO_KEYRING_KEK_RESTRICTED_FILE=/root/old/kek-restricted \
+			/opt/xogta/keyring/current/bin/artio-keyringd -require-secret-files -kek-version 1 -check-keks 2>&1 || true' >"$W/old-keks"
+}
+old_keks
+grep -q '"kind":"operational","version":1,"rows_tried":\([1-9][0-9]*\),"rows_opened":\1' "$W/old-keks" || { cat "$W/old-keks" >&2; die "a dump made after forget does not open with the old copy of the KEKs: say something else in docs/ESTATE.md"; }
+ok "an old copy of the KEKs opens a dump that was made after forget: the KMS has the same ones"
 for v in keyring custody; do on op 'cat /work/estate-state/fence-audit.log' | grep -q "key-custody $v forget: done" || die "the operator's log has no $v forget"; done
 on kr '! ls /etc/xogta/keyring/kek* 2>/dev/null && ! ls -d /run/xogta/key-custody* 2>/dev/null' || die "a hex KEK or a lent login is left on kr"
 on cu '! ls -d /run/xogta/key-custody* /run/xogta/kv-reader 2>/dev/null' || die "a lent login is left on cu"
@@ -622,6 +724,11 @@ say "a rotation"
 must key-custody keyring add operational; must key-custody custody add dek
 on kr "test -s $K/operational.2" && on cu "test -s $C/dek.2 && grep -q -- '-current-dek 2' /etc/xogta/custody-kms.env" || die "a new key is not there, or not in use"
 new_ones 4 "under new keys"
+old_keks
+# That it opens those of version 1 was shown above. With one of version 2 there, it does not even begin.
+grep -q "a row is recorded under the operational KEK version 2, above this vault's current version 1: the newer KEK is missing here" "$W/old-keks" ||
+	{ cat "$W/old-keks" >&2; die "what the old copy of the KEKs opens of a dump made under new ones"; }
+ok "  and of a dump made under a new KEK it opens nobody who is under that one"
 refuses "removing a DEK that cards are under" "still need" key-custody custody remove dek.1
 must key-custody custody reseal; must key-custody custody remove dek.1
 [ "$(sql "SELECT string_agg(version || retired::text, ',' ORDER BY version) FROM key_version WHERE kind = 'dek'")" = 1true,2false ] || die "the database does not say that dek.1 was retired"

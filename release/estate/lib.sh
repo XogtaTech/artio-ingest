@@ -347,6 +347,10 @@ KMS_KNOWN=/etc/xogta/kms-known
 kms_plain() {
 	echo kms.env; echo name
 	as_owner_of "$1" timeout 60 sed -nE 's/^(VAULT_CACERT|RANGER_KMS_CACERT|AWS_CA_BUNDLE|AZURE_KMS_CACERT|GOOGLE_KMS_CACERT|KRB5_CONFIG)=@([^/]+)$/\2/p' "$1/kms.env"
+	# Google's is a login when it is a service account's, with its key in it. One for a federation names another file, where
+	# the token is, and no secret: root goes by it.
+	kp_g=$(as_owner_of "$1" timeout 60 sed -n 's/^GOOGLE_APPLICATION_CREDENTIALS=@\([^/]*\)$/\1/p' "$1/kms.env")
+	[ -z "$kp_g" ] || ! as_owner_of "$1" timeout 60 head -c 1000000 "$1/$kp_g" 2>/dev/null | tr -d '\n' | grep -qE '"type"[[:space:]]*:[[:space:]]*"external_account"' || printf '%s\n' "$kp_g"
 }
 # kms_strange: those of them that the service could change, and that are not as estate.sh gave them.
 kms_strange() {
@@ -359,33 +363,83 @@ kms_strange() {
 	done
 }
 kms_known() {
+	kms_unused
 	kk_not=$(kms_strange)
-	[ -z "$kk_not" ] || fail "where $VAULT logs in to its KMS was the service's to change until now, and this is not as it is in the directory of your KMSs (KMS_DIR, estate-kms):
-$kk_not
-Nothing was changed, and what runs here goes on. Is that KMS missing there, put it back and run estate.sh push. Else give the login once more, estate.sh key-custody $VAULT identity <KMS>. For a file below \"previous\", which is of a second KMS that is not retired: identity <KMS> previous, or retire that one. Then run this again. If nobody here changed it, somebody works as $ACCOUNT: docs/ESTATE.md, \"Files that a service's account cannot change\""
+	[ -z "$kk_not" ] || kms_unknown "$kk_not"
 }
-# kms_take <current|previous>: for a login that is given once more, before the program reads the one there is.
+# kms_unused: ends this for a file like that in a set which is neither the one in use nor the previous one: no login can be given for it.
+kms_unused() {
+	ku_d=$(kms_strange | while IFS= read -r ku_f; do [ -n "$(kms_side "$ku_f")" ] || printf '%s\n' "$ku_f"; done | sed "s#^\($KEYS/[^/]*\)/.*#\1#" | sort -u)
+	[ -z "$ku_d" ] || fail "a command that was cut short left a key set that is not in use, and where it logs in is not as in the directory of your KMSs:
+$ku_d
+The vault does not need it. Remove that directory, and run this again. Nothing was changed"
+}
+kms_unknown() { # kms_unknown <files>
+	fail "where $VAULT logs in to its KMS was the service's to change until now, and this is not as it is in the directory of your KMSs (KMS_DIR, estate-kms):
+$1
+Nothing was changed, and what runs here goes on. Is that KMS missing there, put it back and run estate.sh push. Else give the login once more, estate.sh key-custody $VAULT identity <KMS>: that of the KMS whose file it is, which is the second one for a file below \"previous\". Then run this again. If nobody here changed it, somebody works as $ACCOUNT: docs/ESTATE.md, \"Files that a service's account cannot change\""
+}
+# kms_take <current|previous>: for a login that is given once more, before the program reads the one there is. An install that stops
+# at such a login has not come to the rights yet, so they are set here. The previous KMS's comes first, so that the one in use changes
+# at the end, in one go with its login.
 kms_take() {
+	kms_unused
+	kt_not=$(kms_strange | while IFS= read -r kt_f; do kt_of=$(kms_side "$kt_f"); [ "$kt_of" = "$1" ] || printf '%s\n' "$kt_f"; done)
+	[ -z "$kt_not" ] || [ "$1" = previous ] || fail "this is of the other KMS, and not as in the directory of your KMSs either:
+$kt_not
+Give the login of that one first, estate.sh key-custody $VAULT identity <KMS>. Nothing was changed"
 	kms_strange | while IFS= read -r kt_f; do
-		kt_from=$(lent)/to/identity
-		case $(readlink -f "$kt_f") in "$(readlink -f "$KEYS/active/$1")"/* ) kt_n=${kt_f##*/identity/} ;; * ) continue ;; esac
-		[ ! -f "$kt_from/$kt_n" ] || put_file "$kt_f" 0440 "root:$ACCOUNT" <"$kt_from/$kt_n"
+		kt_from=$(lent)/to/identity kt_n=${kt_f##*/identity/}
+		[ "$(kms_side "$kt_f")" = "$1" ] && [ -f "$kt_from/$kt_n" ] || continue
+		put_file "$kt_f" 0440 "root:$ACCOUNT" <"$kt_from/$kt_n"
 	done
+	[ -z "$kt_not" ] || fail "what says where that KMS is has been put back. Now give the login of the one in use, whose file is not as in the directory of your KMSs either, and then this one again: estate.sh key-custody $VAULT identity <KMS>
+$kt_not"
+	set_rights # the program refuses root in key sets that the service can change
+}
+kms_side() { case $(readlink -f "$1") in "$(readlink -f "$KEYS/active/current")"/* ) echo current ;; "$(readlink -f "$KEYS/active/previous")"/* ) echo previous ;; esac; }
+# kms_own <file>: a file of a key set becomes root's, for the service to read. What is compared is the copy, which takes its place. It is
+# made in a new directory of root's, where nobody else can have prepared anything, on the same disk.
+KMS_COPIES=/etc/xogta/.key-set-copy
+kms_own() {
+	[ "$(stat -c %U "$1")" != "$ACCOUNT" ] || {
+		ko_d=$(mktemp -d "$KMS_COPIES.XXXXXX") && cp "$1" "$ko_d/copy" && chown "root:$ACCOUNT" "$ko_d/copy" || return 1
+		case $1 in
+		*/identity/name ) ;;
+		*/identity/* ) grep -qxsF "$(sha256sum <"$ko_d/copy" | cut -d' ' -f1)" $KMS_KNOWN || { rm -rf "$ko_d"; kms_unknown "$1"; } ;;
+		esac
+		sync "$ko_d/copy" && mv -fT "$ko_d/copy" "$1" && rmdir "$ko_d" || return 1
+	}
+	chown "root:$ACCOUNT" "$1" && chmod 0440 "$1"
 }
 set_rights() {
 	[ -d "$KEYS" ] && [ "$(owner_on "$KEYS")" = 0 ] || return 0
 	kms_known
+	rm -rf "$KMS_COPIES".* # of one that was cut
 	find "$KEYS" -type d -exec chown "root:$ACCOUNT" {} + -exec chmod 0750 {} + || return 1
+	# Each kms.env first, as it says which of the other files are no login.
+	find "$KEYS" -type f -name kms.env -path '*/identity/*' | while IFS= read -r sr_e; do kms_own "$sr_e" || exit 1; done || return 1
 	sr_plain=$(find "$KEYS" -type f -name kms.env -path '*/identity/*' | while IFS= read -r sr_e; do
 		sr_d=$(dirname "$sr_e"); kms_plain "$sr_d" | while IFS= read -r sr_f; do printf '%s\n' "$sr_d/$sr_f"; done
 	done; find "$KEYS" -type f -path '*/identity/name')
 	find "$KEYS" -type f | while IFS= read -r sr_f; do
 		case $sr_f in */identity/* ) printf '%s\n' "$sr_plain" | grep -qxF "$sr_f" || { chown "$ACCOUNT:$ACCOUNT" "$sr_f" && chmod 0400 "$sr_f" || exit 1; continue; } ;; esac
-		[ "$(stat -c %U "$sr_f")" != "$ACCOUNT" ] || { cp "$sr_f" "$sr_f.new" && mv -fT "$sr_f.new" "$sr_f" || exit 1; }
-		chown "root:$ACCOUNT" "$sr_f" && chmod 0440 "$sr_f" || exit 1
+		kms_own "$sr_f" || exit 1
 	done || return 1
 	sync
 }
+# tar_of <name below />...: the copy that key-custody.sh gives, of those that are there. The keys in it are looked at where
+# they were copied to: each is a wrapped one, or nothing is copied.
+tar_of() (
+	umask 077; mkdir -p /run/xogta; to=$(mktemp -d /run/xogta/copy.XXXXXX); trap 'rm -rf "$to"' EXIT; trap 'exit 130' INT TERM HUP
+	cd /
+	for f in "$@"; do shift; [ ! -e "$f" ] || set -- "$@" "$f"; done
+	cp -a --parents "$@" "$to" || fail "what is to be copied could not be read"
+	for f in "$@"; do case $f in "${KEYS#/}"/*/current/*.[0-9]* | "${KEYS#/}"/*/previous/*.[0-9]* )
+		! grep -Evq '^artio-wrapped-key-v[0-9]*\.|^$' "$to/$f" || fail "/$f is not a wrapped key; nothing was copied" ;;
+	esac; done
+	tar -C "$to" -cf - "$@"
+)
 
 # set_versions <kind>: the versions in the set in use, oldest first.
 set_versions() { (cd "$KEYS/active/current" 2>/dev/null && ls "$1".[0-9]* 2>/dev/null) | sed 's/.*\.//' | sort -n; }
@@ -1469,7 +1523,7 @@ pg_create_primary() {
 	printf "ALTER ROLE replicator WITH REPLICATION LOGIN PASSWORD '%s';\n" "$scram" |
 		pg_own "$port" "-q -v ON_ERROR_STOP=1" >/dev/null
 	pg_own "$port" "-qtAc \"SELECT 1 FROM pg_replication_slots WHERE slot_name='standby1'\"" | grep -q 1 ||
-		pg_own "$port" "-qtAc \"SELECT pg_create_physical_replication_slot('standby1')\"" >/dev/null
+		pg_own "$port" "-qtAc \"SELECT pg_create_physical_replication_slot('standby1', true)\"" >/dev/null
 }
 
 # pg_own <port> <psql arguments>: a statement of the installer's own. It does not wait for
@@ -1664,7 +1718,7 @@ pg_dir_facts() {
 	df_last=$lg_last
 	[ -n "$df_last" ] || df_last=$(TZ=UTC date -d "$(printf '%s\n' "$df_ctl" | sed -n 's/^Time of latest checkpoint: *//p')" '+%Y-%m-%d %H:%M:%S' 2>/dev/null || true)
 	echo "last=${df_last:-unknown} UTC"
-	df_ask() { su postgres -c "psql -p $2 -Atqc \"$1\"" 2>/dev/null || true; }
+	df_ask() { su postgres -c "psql -d postgres -p $2 -Atqc \"$1\"" 2>/dev/null || true; }
 	if [ -e "$1/standby.signal" ]; then
 		echo kind=standby
 		df_rc=0; pg_promotable "$1" "${2:-}" || df_rc=$?
@@ -1674,8 +1728,9 @@ pg_dir_facts() {
 		if pg_startable "$1" "${3:-}"; then echo startable=yes; else printf 'startable=no\nstartwhy=%s\n' "$fo_why"; fi
 		if [ -n "${2:-}" ]; then
 			# One that cannot be asked has not said "no".
-			df_f=$(su postgres -c "psql -p $2 -Atqc \"SELECT CASE WHEN pg_is_wal_replay_paused() THEN 'paused' WHEN (SELECT status FROM pg_stat_wal_receiver) = 'streaming' THEN 'streaming' ELSE 'no' END\"" 2>&1) && df_f=$(printf '%s\n' "$df_f" | tail -n 1) || df_f="failed: $(printf '%s\n' "$df_f" | grep -v '^$' | tail -n 1 | cut -c1-200)"
+			df_f=$(su postgres -c "psql -d postgres -p $2 -Atqc \"SELECT CASE WHEN pg_is_wal_replay_paused() THEN 'paused' WHEN (SELECT status FROM pg_stat_wal_receiver) = 'streaming' THEN 'streaming' ELSE 'no' END\"" 2>&1) && df_f=$(printf '%s\n' "$df_f" | tail -n 1) || df_f="failed: $(printf '%s\n' "$df_f" | grep -v '^$' | tail -n 1 | cut -c1-200)"
 			case $df_f in paused | streaming | no ) echo "follows=$df_f" ;; * ) printf 'follows=unknown\nfollowswhy=%s\n' "$df_f" ;; esac
+			echo "address=$(df_ask "SELECT CASE current_setting('primary_conninfo') WHEN '' THEN 'none' ELSE 'set' END" "$2")"
 		fi
 	else
 		echo kind=primary
@@ -1694,7 +1749,7 @@ pg_dir_facts() {
 pg_timeline() {
 	pt_tl=$(printf '%s\n' "$2" | sed -n "s/^Latest checkpoint's TimeLineID: *//p") pt_at=$(printf '%s\n' "$2" | sed -n "s/^Latest checkpoint's REDO location: *//p")
 	[ -n "$pt_tl" ] && [ -n "$pt_at" ] || return 1
-	pt_is=""; [ -z "${3:-}" ] || pt_is=$(su postgres -c "psql -p $3 -Atqc \"SELECT ('x' || substr(pg_walfile_name(pg_current_wal_lsn()), 1, 8))::bit(32)::int WHERE NOT pg_is_in_recovery()\"" 2>/dev/null) || pt_is=""
+	pt_is=""; [ -z "${3:-}" ] || pt_is=$(su postgres -c "psql -d postgres -p $3 -Atqc \"SELECT ('x' || substr(pg_walfile_name(pg_current_wal_lsn()), 1, 8))::bit(32)::int WHERE NOT pg_is_in_recovery()\"" 2>/dev/null) || pt_is=""
 	if [ -n "$pt_is" ]; then
 		[ "$pt_is" = "$pt_tl" ] || { pt_at=$(pg_history "$1" "$pt_is" | sed -n '$s/^[0-9]* //p'); [ -n "$pt_at" ] || return 1; }
 		echo "$pt_is $pt_at"; return 0
@@ -1745,12 +1800,12 @@ pg_log() {
 	if [ "$(lg_of "Min recovery ending loc's timeline")" = "$lg_was" ]; then lg_did=$(lg_of 'Minimum recovery ending location'); fi
 	# Before the log is read, so that it has all that is said here.
 	if [ -n "${2:-}" ]; then
-		lg_up=$(su postgres -c "psql -p $2 -Atqc 'SELECT pg_last_wal_replay_lsn()'" 2>/dev/null) || lg_up=""
+		lg_up=$(su postgres -c "psql -d postgres -p $2 -Atqc 'SELECT pg_last_wal_replay_lsn()'" 2>/dev/null) || lg_up=""
 		[ -z "$lg_up" ] || lg_did=$(later "$lg_did" "$lg_up")
 		# A primary that is up says how far it is. What is read from its files can be short: right
 		# after a copy was made of it, its last segment has ended and the next is not there yet.
-		lg_now=$(su postgres -c "psql -p $2 -Atqc 'SELECT CASE WHEN NOT pg_is_in_recovery() THEN pg_current_wal_flush_lsn() END'" 2>/dev/null) || lg_now=""
-		lg_time=$(su postgres -c "psql -p $2 -Atq" 2>/dev/null <<-'SQL'
+		lg_now=$(su postgres -c "psql -d postgres -p $2 -Atqc 'SELECT CASE WHEN NOT pg_is_in_recovery() THEN pg_current_wal_flush_lsn() END'" 2>/dev/null) || lg_now=""
+		lg_time=$(su postgres -c "psql -d postgres -p $2 -Atq" 2>/dev/null <<-'SQL'
 			SELECT to_char(pg_last_xact_replay_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS.US') || '|' ||
 			       CASE WHEN pg_last_xact_replay_timestamp() < checkpoint_time + interval '2 seconds' THEN 'near' ELSE 'after' END
 			  FROM pg_control_checkpoint() WHERE pg_last_xact_replay_timestamp() IS NOT NULL
@@ -1767,7 +1822,7 @@ pg_log() {
 			lg_n=$((lg_n * sf_size)); lg_near=$(later "$lg_from" "$(printf '%X/%X' $((lg_n / 4294967296)) $((lg_n % 4294967296)))")
 			if [ -n "$lg_now" ]; then
 				if pg_wal_read "$1" "$lg_tl" "$lg_near"; then lg_read=end; lg_end=$(later "$(later "$lg_cp" "$lg_end")" "$lg_now"); return 0; fi
-			elif [ -n "$lg_time" ] && lg_got=$(su postgres -c "psql -p $2 -Atqc 'SELECT pg_last_wal_receive_lsn() WHERE pg_is_in_recovery()'" 2>/dev/null) && [ -n "$lg_got" ] &&
+			elif [ -n "$lg_time" ] && lg_got=$(su postgres -c "psql -d postgres -p $2 -Atqc 'SELECT pg_last_wal_receive_lsn() WHERE pg_is_in_recovery()'" 2>/dev/null) && [ -n "$lg_got" ] &&
 				pg_wal_read "$1" "$lg_tl" "$lg_near" && [ "$lg_leads/$lg_has" = yes/yes ] &&
 				[ "$(lsn "$(later "$lg_end" "$lg_got")")" = "$(lsn "$lg_end")" ] && pg_reached "$2" "$lg_did"; then lg_read=end; return 0; fi
 		fi
@@ -2009,7 +2064,7 @@ pg_promotable() {
 	[ -n "${2:-}" ] || return 0
 	if [ "$lg_asked" = no ]; then
 		# One that is starting or ending has only what its files say. Any other may hold more.
-		case $(su postgres -c "psql -p $2 -Atqc 'SELECT 1'" 2>&1) in
+		case $(su postgres -c "psql -d postgres -p $2 -Atqc 'SELECT 1'" 2>&1) in
 			*"starting up"* | *"not yet accepting connections"* | *"not accepting connections"* | *"shutting down"* | *"connection to server"*"No such file or directory"* ) return 0 ;;
 		esac
 		return 2
@@ -2198,7 +2253,7 @@ pg_keeps() {
 	pg_conninfo "$1" "$(pg_data_of "$1")"
 	pg_ctlcluster "$PG_VERSION" "$1" reload >/dev/null 2>&1 || pg_ctlcluster "$PG_VERSION" "$1" start >/dev/null 2>&1 || true
 	ke_port=$(pg_port_of "$1") ke_n=0
-	until [ "$(su postgres -c "psql -p $ke_port -Atqc 'SELECT status FROM pg_stat_wal_receiver'" 2>/dev/null)" = streaming ]; do
+	until [ "$(su postgres -c "psql -d postgres -p $ke_port -Atqc 'SELECT status FROM pg_stat_wal_receiver'" 2>/dev/null)" = streaming ]; do
 		ke_n=$((ke_n + 1)); [ "$ke_n" -lt "${PG_KEEP_TRIES:-45}" ] || return 1
 		sleep 2
 	done
@@ -2243,6 +2298,12 @@ pg_remove_copy() {
 	for rc_p in /proc/[0-9]*; do
 		[ "$(readlink -f "$rc_p/cwd" 2>/dev/null)" != "$1" ] || fail "a process runs in $1"
 	done
+	# The keyring's clean-up asks for this server until it is told that the directory is gone.
+	case $rc_n in keyring* )
+		if rc_s=$(pg_server_name "$1"); then
+			mkdir -p "$KDS"; { grep -v "^$rc_s " "$KDS/deleted" 2>/dev/null || true; echo "$rc_s $1 ${2:-by hand} on $(uname -n)"; } | put_file "$KDS/deleted" 0600
+		fi ;;
+	esac
 	rc_to=$1
 	case $rc_n in *.removing-* ) ;; * )
 		rc_to="${1%.*}.removing-${1##*-}"
@@ -2381,7 +2442,7 @@ pg_judge() {
 	printf 'sys=%s\ntl=%s\ndid=%s\n%s\n' "$jd_sys" "$2" "$3" "$(printf '%s\n' "$jd_sums" | sed 's/^/sum=/')" | put_file "/etc/xogta/judged-$1" 0600 root:root
 }
 # pg_reached <port> <position>: whether the standby there has replayed as far as that, now.
-pg_reached() { [ "$(su postgres -c "psql -p $1 -Atqc \"SELECT pg_is_in_recovery() AND pg_last_wal_replay_lsn() >= '$2'\"" 2>/dev/null)" = t ]; }
+pg_reached() { [ "$(su postgres -c "psql -d postgres -p $1 -Atqc \"SELECT pg_is_in_recovery() AND pg_last_wal_replay_lsn() >= '$2'\"" 2>/dev/null)" = t ]; }
 # pg_lacks <cluster> <data directory> [<port, if it is up>]: why it has not all that it had when it was judged, or nothing.
 # After pg_log, for one that is down or a standby.
 pg_lacks() {
@@ -2395,7 +2456,7 @@ pg_lacks() {
 	fi
 	# Promoted: it left that timeline there, or later.
 	if [ -n "${3:-}" ]; then
-		la_on=$(su postgres -c "psql -p $3 -Atqc \"SELECT ('x' || substr(pg_walfile_name(pg_current_wal_lsn()), 1, 8))::bit(32)::int\"" 2>/dev/null) || la_on=""
+		la_on=$(su postgres -c "psql -d postgres -p $3 -Atqc \"SELECT ('x' || substr(pg_walfile_name(pg_current_wal_lsn()), 1, 8))::bit(32)::int\"" 2>/dev/null) || la_on=""
 		[ -n "$la_on" ] || return 2
 	else
 		la_on=$lg_was
@@ -2411,11 +2472,11 @@ pg_promoted() {
 	pm_port=$(pg_port_of "$1")
 	# After a crash it starts up again by itself, and says nothing meanwhile.
 	pm_ask() { pm_n=0; until pm_said=$(pm_once) && [ -n "$pm_said" ]; do pm_n=$((pm_n + 1)); [ "$pm_n" -lt "${PROMOTE_TRIES:-60}" ] || return 1; sleep 1; done; echo "$pm_said"; }
-	pm_once() { su postgres -c "psql -p $pm_port -Atqc \"SELECT timeline_id || ' ' || ('x' || substr(pg_walfile_name(pg_current_wal_lsn()), 1, 8))::bit(32)::int FROM pg_control_checkpoint()\"" 2>/dev/null; }
+	pm_once() { su postgres -c "psql -d postgres -p $pm_port -Atqc \"SELECT timeline_id || ' ' || ('x' || substr(pg_walfile_name(pg_current_wal_lsn()), 1, 8))::bit(32)::int FROM pg_control_checkpoint()\"" 2>/dev/null; }
 	pm_not="$1 does not say whether it has made a checkpoint since its promotion. Do not restart it before it has: it could come up without rows that it has now. Run this again"
 	pm_is=$(pm_ask) || fail "$pm_not"
 	if [ "${pm_is% *}" != "${pm_is#* }" ]; then
-		su postgres -c "psql -p $pm_port -Atqc CHECKPOINT" >/dev/null 2>&1 || true
+		su postgres -c "psql -d postgres -p $pm_port -Atqc CHECKPOINT" >/dev/null 2>&1 || true
 		pm_is=$(pm_ask) || fail "$pm_not"
 		[ "${pm_is% *}" = "${pm_is#* }" ] ||
 			fail "$1 was promoted, and has made no checkpoint since. DO NOT RESTART THIS DATABASE, nor its host: it could come up without rows that it has now. See why in /var/log/postgresql/postgresql-$PG_VERSION-$1.log (a full disk?), then run CHECKPOINT in it, and estate.sh verify, which says how to go on"
@@ -2443,7 +2504,7 @@ pg_from_here() {
 	pg_control "$fh_d" | grep -q "^Database cluster state: *shut down$" || fail "$1 was not shut down cleanly. Run this again"
 	as_owner_of "$fh_d" touch "$fh_d/standby.signal"; sync "$fh_d"
 	pg_comes_up "$1"
-	[ "$(su postgres -c "psql -p $fh_p -Atqc 'SELECT pg_is_in_recovery()'" 2>/dev/null)" = t ] || fail "$1 did not start as a standby. Run this again"
+	[ "$(su postgres -c "psql -d postgres -p $fh_p -Atqc 'SELECT pg_is_in_recovery()'" 2>/dev/null)" = t ] || fail "$1 did not start as a standby. Run this again"
 }
 
 # pg_in_force <cluster>: Postgres itself says that it runs with our settings: that some come
@@ -2454,7 +2515,7 @@ pg_in_force() {
 	# What it may write of a statement's parameters. A host of an earlier release does not say.
 	if_log=$(sed -n 's/^log_parameter_max_length = //p' "$if_conf/10-xogta.conf" 2>/dev/null) || true; if_log=${if_log:-*}
 	while :; do
-		if_n=0; until if_is=$(su postgres -c "psql -p $(pg_port_of "$1") -Atqc \"SELECT (SELECT count(*) FROM pg_settings WHERE sourcefile LIKE '$if_conf/%') || ' ' || current_setting('log_parameter_max_length') || ' ' || current_setting('ssl')\"" 2>&1) && [ -n "$if_is" ]; do
+		if_n=0; until if_is=$(su postgres -c "psql -d postgres -p $(pg_port_of "$1") -Atqc \"SELECT (SELECT count(*) FROM pg_settings WHERE sourcefile LIKE '$if_conf/%') || ' ' || current_setting('log_parameter_max_length') || ' ' || current_setting('ssl')\"" 2>&1) && [ -n "$if_is" ]; do
 			# After a crash it replays its log first, however long that takes.
 			case $if_is in *"starting up"* | *"not yet accepting connections"* | *"not accepting connections"* )
 				if_s=$((if_s + 1)); [ $((if_s % 30)) -ne 0 ] || say "  $1 is starting up: it replays its log"
@@ -2481,7 +2542,7 @@ pg_in_force() {
 pg_comes_up() {
 	cu_said=$(pg_ctlcluster "$PG_VERSION" "$1" start 2>&1) || true
 	cu_n=0 cu_s=0
-	until cu_now=$(su postgres -c "psql -p $(pg_port_of "$1") -Atqc 'SELECT 1'" 2>&1) && [ "$cu_now" = 1 ]; do
+	until cu_now=$(su postgres -c "psql -d postgres -p $(pg_port_of "$1") -Atqc 'SELECT 1'" 2>&1) && [ "$cu_now" = 1 ]; do
 		# One that replays much log says that it is starting up, however long that takes.
 		case $cu_now in
 			*"starting up"* | *"not yet accepting connections"* | *"not accepting connections"* )
@@ -2574,7 +2635,7 @@ gate_where() {
 		ga_at=$(pg_position "$ga_data" "$ga_port") || { GATE_WHY="how far this standby goes could not be read"; return 1; }
 		ga_tl=${ga_at%% *} ga_did=${ga_at##* } ga_end=${ga_at#* }; ga_end=$(later "${ga_end% *}" "$ga_did"); return 0
 	fi
-	ga_at=$(su postgres -c "psql -p $ga_port -Atq -F ' ' -c 'SELECT coalesce(pg_last_wal_replay_lsn()::text, chr(45)), coalesce(pg_last_wal_receive_lsn()::text, chr(45))'" 2>/dev/null) || ga_at=""
+	ga_at=$(su postgres -c "psql -d postgres -p $ga_port -Atq -F ' ' -c 'SELECT coalesce(pg_last_wal_replay_lsn()::text, chr(45)), coalesce(pg_last_wal_receive_lsn()::text, chr(45))'" 2>/dev/null) || ga_at=""
 	# Postgres sets the second once it has read all the log it has, and asks for more.
 	case $ga_at in "" ) GATE_WHY="this standby does not answer"; return 1 ;; *-* ) GATE_WHY="this standby still reads its own log"; return 1 ;; esac
 	ga_end=$(later "${ga_at% *}" "${ga_at#* }")
@@ -2642,7 +2703,7 @@ gate_run() {
 	gate_close "$1"
 	# su writes to the log of logins each time, and this unit asks often.
 	su() { env -i PATH="$PATH" LANG="${LANG:-C}" setpriv --reuid="$1" --regid="$1" --init-groups sh -c "$3"; }
-	gate_own() { su postgres -c "psql -p $gr_port -Atq -F ' ' -c \"SELECT pg_is_in_recovery(), CASE current_setting('primary_conninfo') WHEN '' THEN 'cut-off' ELSE 'set' END, (SELECT status || ' ' || pid FROM pg_stat_wal_receiver)\"" 2>/dev/null; }
+	gate_own() { su postgres -c "psql -d postgres -p $gr_port -Atq -F ' ' -c \"SELECT pg_is_in_recovery(), CASE current_setting('primary_conninfo') WHEN '' THEN 'cut-off' ELSE 'set' END, (SELECT status || ' ' || pid FROM pg_stat_wal_receiver)\"" 2>/dev/null; }
 	gr_quiet=0 gr_shut=0
 	while :; do
 		gr_port=$(pg_port_of "$1") gr_is="" GATE_FILES=no
@@ -2744,7 +2805,7 @@ gate_on() {
 	[ -d /run/systemd/system ] || return 0
 	gn_port=$(pg_port_of "$1")
 	gn_up() {
-		gn_n=0; until [ "$(su postgres -c "psql -p $gn_port -Atqc 'SELECT status FROM pg_stat_wal_receiver'" 2>/dev/null)" = streaming ]; do
+		gn_n=0; until [ "$(su postgres -c "psql -d postgres -p $gn_port -Atqc 'SELECT status FROM pg_stat_wal_receiver'" 2>/dev/null)" = streaming ]; do
 			gn_n=$((gn_n + 1)); [ "$gn_n" -lt "$1" ] || return 1; sleep 1
 		done
 	}
@@ -2880,7 +2941,7 @@ pg_app_role() {
 	port=$1 db=$2 role=$3 pass=$4 owner=${5:-$3}
 	# The password goes in on stdin, never as an argument: a psql command line
 	# is visible in ps to every account on the box.
-	su postgres -c "psql -p $port -qtAc \"SELECT 1 FROM pg_roles WHERE rolname='$role'\"" | grep -q 1 ||
+	su postgres -c "psql -d postgres -p $port -qtAc \"SELECT 1 FROM pg_roles WHERE rolname='$role'\"" | grep -q 1 ||
 		printf "CREATE ROLE %s LOGIN;\n" "$role" |
 			pg_own "$port" "-q -v ON_ERROR_STOP=1" >/dev/null
 	# Set every run, like the replication role's. A role that survives a
@@ -2892,7 +2953,7 @@ pg_app_role() {
 	scram=$(pg_scram "$pass") || exit 1
 	printf "ALTER ROLE %s LOGIN PASSWORD '%s';\n" "$role" "$scram" |
 		pg_own "$port" "-q -v ON_ERROR_STOP=1" >/dev/null
-	su postgres -c "psql -p $port -qtAc \"SELECT 1 FROM pg_database WHERE datname='$db'\"" | grep -q 1 ||
+	su postgres -c "psql -d postgres -p $port -qtAc \"SELECT 1 FROM pg_database WHERE datname='$db'\"" | grep -q 1 ||
 		su postgres -c "PGOPTIONS='-c synchronous_commit=local' createdb -p $port -O $owner $db"
 	[ "$owner" = postgres ] || pg_own "$port" "-d $db -qc \"GRANT ALL ON SCHEMA public TO $role\"" >/dev/null
 	# pg_stat_replication shows its columns as NULL to an unprivileged caller,
@@ -3099,7 +3160,7 @@ SQL
 pg_wait_attached() {
 	port=$1 tries=${2:-180}
 	while [ "$tries" -gt 0 ]; do
-		state=$(su postgres -c "psql -p $port -qtAc \"SELECT state FROM pg_stat_replication WHERE application_name='standby1'\"" 2>/dev/null || true)
+		state=$(su postgres -c "psql -d postgres -p $port -qtAc \"SELECT state FROM pg_stat_replication WHERE application_name='standby1'\"" 2>/dev/null || true)
 		[ "$state" = streaming ] && return 0
 		[ $((tries % 15)) -ne 5 ] || say "  still waiting for the standby to attach to port $port"
 		tries=$((tries - 1))
@@ -3117,7 +3178,7 @@ pg_enable_sync() {
 	cluster=$1 port=$2
 	conf="/etc/postgresql/$PG_VERSION/$cluster/conf.d/30-xogta-sync.conf"
 	printf "synchronous_standby_names = 'standby1'\n" | put_file "$conf" 0644
-	su postgres -c "psql -p $port -qtAc 'SELECT pg_reload_conf()'" >/dev/null
+	su postgres -c "psql -d postgres -p $port -qtAc 'SELECT pg_reload_conf()'" >/dev/null
 }
 
 # pg_wait_sync <primary port>: the pair is not up until the primary says the
@@ -3125,7 +3186,7 @@ pg_enable_sync() {
 pg_wait_sync() {
 	port=$1 tries=${2:-120}
 	while [ "$tries" -gt 0 ]; do
-		state=$(su postgres -c "psql -p $port -qtAc \"SELECT sync_state FROM pg_stat_replication WHERE application_name='standby1'\"" 2>/dev/null || true)
+		state=$(su postgres -c "psql -d postgres -p $port -qtAc \"SELECT sync_state FROM pg_stat_replication WHERE application_name='standby1'\"" 2>/dev/null || true)
 		[ "$state" = sync ] && return 0
 		[ $((tries % 30)) -ne 10 ] || say "  still waiting for the standby to be synchronous (it is ${state:-not attached})"
 		tries=$((tries - 1))
@@ -3611,4 +3672,546 @@ dockerconfigjson() {
 	_dc_auth=$(printf '%s:%s' "$2" "$3" | base64 | tr -d '\n')
 	printf '{"auths":{"%s":{"username":"%s","password":"%s","auth":"%s"}}}' "$1" "$2" "$3" "$_dc_auth"
 	unset _dc_auth
+}
+
+# ------------------------------------------------------------- the keyring's day --
+#
+# Once a day each host of the keyring runs this:
+#   clean   what an erased key leaves in Postgres's own files and log is overwritten, by
+#           artio-keyringd clean, one of them at work on each host (artio-keyring, ADR 0005)
+#   dump    the database as it is then, encrypted for whoever keeps the backups, and sent to one or
+#           two targets, each of which keeps the newest 30
+#   dates   from what they keep, the day on which no dump has an erased person's wrapped key any more
+# The host with the primary does the dump and the dates. docs/ESTATE.md, "The keyring's day".
+#
+# What decides is numbers and not dates, as a clock can jump. Each dump of ours has a number, in a
+# list that we sign. The target has numbers of its own for the order in which they came. It deletes
+# only when a new one has arrived whole.
+#
+# KD has what estate.sh push brings: for.pem, targets, secret. KDS is what the run writes.
+KD=/etc/xogta/keyring-day KDS=/var/lib/xogta/keyring-day KD_BIN=/usr/local/lib/xogta/keyring-day.sh
+KD_ANSWER=12000000 # what a target may say at once, in bytes: 31 lists, of 256 KB at most
+KD_PIECE=${KD_PIECE:-256M} # of a dump, in one encrypted piece: opening one takes three times that in memory
+
+# kd_now: the one place that asks the clock, in seconds.
+kd_now() { date -u +%s; }
+kd_date() { date -u -d "@$1" +%Y-%m-%dT%H:%M:%SZ; }
+# kd_here: the clusters of the keyring on this host.
+kd_here() { pg_lsclusters -h | awk -v v="$PG_VERSION" '$1 == v && ($2 == "keyring" || $2 == "keyring_standby") { print $2 }'; }
+# **Nothing here is in the vault's database as Postgres's superuser.** The daemon's login owns the
+# tables, so whoever has it can put a trigger on one, or a view with a function in the place of one, and
+# that runs with the rights of whoever writes or reads. SET ROLE does not help, as such code can take it
+# back. So kd_q logs in as the owner itself, over the socket: that session cannot get more. The dump is
+# made like that too, and is the same. The superuser asks kd_su, in the database "postgres" alone,
+# where the daemon can make nothing.
+KD_OWNER=keyvault_app
+# kd_q [<timeout ...>] <statement on stdin>: asks the vault's database, at $kd_port. It waits for no standby.
+# The rows of dumps are taken in READ COMMITTED alone, whatever is the default here.
+kd_q() { su postgres -c "PGOPTIONS='-c default_transaction_isolation=read\\ committed -c synchronous_commit=local -c statement_timeout=0 -c idle_in_transaction_session_timeout=0' ${1:-} psql -XqAt -v ON_ERROR_STOP=1 -p $kd_port -U $KD_OWNER -d keyring"; }
+# kd_su <port> <statement on stdin>
+kd_su() { su postgres -c "PGOPTIONS='-c synchronous_commit=local -c search_path=pg_catalog' psql -XqAt -v ON_ERROR_STOP=1 -p $1 -d postgres"; }
+# kd_rules <cluster> [<address of the standby>]: who may log in for this: this host's postgres as the
+# tables' owner, and from the standby its part of the clean-up, by a certificate of the estate. Before
+# all others, as the first line that fits decides.
+kd_rules() {
+	pg_socket_login "$(pg_port_of "$1")" || return 1
+	kl_e="/etc/postgresql/$PG_VERSION/$1" kl_new="" kl_of=""
+	if [ -n "${2:-}" ]; then
+		kl_of=$(openssl x509 -noout -subject -nameopt multiline -in /etc/xogta/tls/host.crt | sed -n 's/^ *commonName *= [^.]*\.//p' | sed 's/[.]/\\./g')
+		[ -n "$kl_of" ] || return 1
+		kl_new="hostssl keyring keyring_clean $2/32 cert map=keyring_clean # xogta keyring-day"
+	fi
+	# Read as postgres, whose files they are, and once: what cannot be read is not written anew.
+	kl_h=$(as_owner_of "$kl_e" timeout 60 cat "$kl_e/pg_hba.conf") && kl_i=$(as_owner_of "$kl_e" timeout 60 cat "$kl_e/pg_ident.conf") && [ -n "$kl_h" ] || return 1
+	# The rule of pg_socket_login stays the first.
+	kl_hba() { printf '%s\n' "$kl_h" | sed -n 1p; [ -z "$kl_new" ] || echo "$kl_new"; printf '%s\n' "$kl_h" | sed -e 1d -e '/# xogta keyring-day$/d'; }
+	kl_map() { printf '%s\n' "$kl_i" | sed '/^keyring_clean /d'; [ -z "$kl_of" ] || echo "keyring_clean /^[^.]+\\.$kl_of\$ keyring_clean"; }
+	[ "$(printf '%s\n' "$kl_h" | sed -n '/# xogta keyring-day$/p')" != "$kl_new" ] || [ "$(kl_map)" != "$kl_i" ] || return 0
+	put_output "$kl_e/pg_hba.conf" 0640 postgres:postgres kl_hba && put_output "$kl_e/pg_ident.conf" 0640 postgres:postgres kl_map || return 1
+	pg_ctlcluster "$PG_VERSION" "$1" reload >/dev/null; sleep 1
+}
+# kd_says <step> <ok, warn or fail> <what>: for verify, and in the journal.
+kd_says() { ky_t=$(printf '%s' "$3" | tr '\n\t' '  ' | LC_ALL=C tr -cd ' -~'); printf '%s %s %s\n' "$1" "$2" "$ky_t" >>"$KDS/result.new"; echo "$1: $ky_t"; [ "$2" != fail ] || kd_bad=yes; }
+# kd_sign <file>: its signature, by the secret that the vault's hosts and the operator have.
+kd_sign() { KD_KEY=$(cat "$KD/secret") perl -MDigest::SHA=hmac_sha256_hex -e 'local $/; print hmac_sha256_hex(<STDIN>, $ENV{KD_KEY})' <"$1"; }
+# kd_ask <target> <command>: what the target's own program answers. Its host key is the one that the
+# inventory names, and the login can run that program alone.
+# It may take so long and say so much, and no more: $KD_ANSWER, and 4 KB of errors.
+kd_ask() { # kd_ask <target> <command> [<seconds>]
+	ka_at=${1#*@} ka_port=22; case $ka_at in *:* ) ka_port=${ka_at##*:} ka_at=${ka_at%:*} ;; esac
+	{ { timeout -k 10 "${3:-${KD_PATIENCE:-300}}" ssh -F /dev/null -i "$KD/login" -p "$ka_port" -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$KD/known_hosts" -o GlobalKnownHostsFile=/dev/null \
+		-o ConnectTimeout=20 -o ServerAliveInterval=15 -o ServerAliveCountMax=4 "${1%%@*}@$ka_at" "$2" 2>&1 >&3 ||
+		case $? in 124 | 137 ) echo "it did not answer in ${3:-${KD_PATIENCE:-300}} seconds" ;; esac; } | head -c 4000 >&2; } 3>&1 | head -c "$KD_ANSWER"
+}
+
+kd_run() {
+	[ -s "$KD/targets" ] && [ -s "$KD/for.pem" ] || { echo "the inventory names no target for the keyring's dumps any more"; return 0; }
+	umask 077; mkdir -p "$KDS"
+	# verify takes the lock for a moment, to see whether a run is at work.
+	exec 9>"$KDS/lock"; flock -w 5 9 || { echo "another run is at work here; this one ends"; return 0; }
+	: >"$KDS/result.new"; kd_bad=no kd_port="" kd_lead="" kd_has=""
+	sync "$KDS" # it is there until this run is through: see kd_result
+	# Two empty answers would be the same, and a dump of nobody's ours.
+	[ -n "$(kd_sign /dev/null)" ] || { kd_says run fail "no signature can be made or checked: it needs $KD/secret, and perl with Digest::SHA (apt-get install perl)"; kd_end; return 1; }
+	# An install restarts the database, and a key-custody command the vault.
+	kw_n=0; while pgrep -f '/xogta/release/install[.]sh --role' >/dev/null || [ -d /run/xogta/key-custody-keyring ]; do
+		kw_n=$((kw_n + 1)); [ "$kw_n" -lt "${KD_WAIT:-120}" ] || { kd_says run fail "an install or a key-custody command was at work on this host for two hours, so nothing was done"; kd_end; return 1; }
+		sleep 60
+	done
+	pg_lsclusters -h >/dev/null 2>&1 || { kd_says run fail "pg_lsclusters fails, so which databases are here is not known, and nothing was done. Run it on this host: it says what it cannot read"; kd_end; return 1; }
+	for kr_c in $(kd_here); do
+		kr_p=$(pg_port_of "$kr_c"); kr_is=$(su postgres -c "psql -d postgres -p $kr_p -Atqc 'SELECT pg_is_in_recovery()'" 2>/dev/null) || kr_is=""
+		case $kr_is in f ) [ -z "$kd_lead" ] || { kd_says run fail "there are two primaries on this host, $kd_lead and $kr_c: see estate.sh verify"; kd_end; return 1; }; kd_lead=$kr_c kd_port=$kr_p ;; t ) ;; * ) kd_says run fail "$kr_c does not answer" ;; esac
+	done
+	[ -n "$(kd_here)" ] || kd_says run fail "this host has no database of the keyring"
+	kd_odd=""
+	[ "$kd_bad" = yes ] || for kr_c in $(kd_here); do [ "$kr_c" = "$kd_lead" ] || (kd_rules "$kr_c") || kd_says run fail "the login rules of $kr_c could not be read or written"; done
+	[ -z "$kd_lead" ] || (kd_rules "$kd_lead" "$(kd_standby)") || kd_says run fail "the login rules of $kd_lead could not be read or written, or this host's certificate does not say which estate it is of"
+	# Before the dump, so that nothing copied after it has the keys. The dump does not depend on it: it
+	# reads rows.
+	kd_clean || true
+	if [ -n "$kd_lead" ]; then
+		kd_dump || true
+		kd_dates || true
+	else [ "$kd_bad" = yes ] || kd_says run ok "the primary is on the other host, which makes the dump"; fi
+	kd_end; [ "$kd_bad" = no ]
+}
+
+# KD_RUN: where the clean-up lets the log go while it runs, a file for each cluster. Under /run, so
+# that a restart of the host takes away what a killed run left. verify looks for it.
+KD_RUN=/run/artio-keyring-clean
+# kd_program: the keyring's program on this host; the standby's host has it for this alone.
+kd_program() { for kp_r in keyring standby; do [ ! -x "/opt/xogta/$kp_r/current/bin/artio-keyringd" ] || { readlink -f "/opt/xogta/$kp_r/current/bin/artio-keyringd"; return 0; }; done; return 1; }
+# kd_cleans <port>: whether this release of the keyring has a clean-up.
+kd_cleans() { kd_program >/dev/null && [ "$(echo "SELECT to_regclass('clean_run') IS NOT NULL" | kd_port=$1 kd_q 2>/dev/null)" = t ]; }
+
+# kd_clean: one program for each cluster of the keyring here, at the same time.
+kd_clean() {
+	[ "$kd_bad" = no ] || return 1
+	kc_p=$(pg_port_of "$(kd_here | head -n 1)")
+	kd_cleans "$kc_p" || { kd_says clean ok "what an erased key leaves in Postgres's own files is not cleaned up: not in this release"; return 0; }
+	install -d -o postgres -g postgres -m 0700 "$KD_RUN"
+	for kc_c in $(kd_here); do
+		kc_f="/etc/postgresql/$PG_VERSION/$kc_c/conf.d/45-xogta-clean.conf" kc_is="include_if_exists = '$KD_RUN/$kc_c.conf'"
+		[ "$(as_owner_of "$(dirname "$kc_f")" cat "$kc_f" 2>/dev/null)" = "$kc_is" ] || { echo "$kc_is" | put_file "$kc_f" 0644; pg_ctlcluster "$PG_VERSION" "$kc_c" reload >/dev/null; }
+	done
+	[ -z "$kd_lead" ] || kd_let_in || return 1
+	kc_on=""
+	for kc_c in $(kd_here); do
+		[ "$kc_c" != "$kd_lead" ] || continue
+		kd_clean_as "$kc_c" standby & kc_on="$kc_on $!"
+	done
+	if [ -n "$kd_lead" ]; then
+		kc_rc=0; kd_clean_as "$kd_lead" primary || kc_rc=$?
+		kc_left=$(kd_q <<-'SQL'
+			SELECT count(*) || ' ' || count(*) FILTER (WHERE erased_at < now() - interval '7 days') FROM erasure_event WHERE live_store_gone_at IS NULL
+		SQL
+		) || kc_left="? 0"
+		kc_why=$(sed -n -e 's/.*"outcome":"pending".*"why":"\(.*\)".*/\1/p' -e t -e 's/.*"msg":"\(.*\)","service".*/\1/p' "$KDS/clean.$kd_lead" | tail -n 1 | cut -c1-400)
+		case $kc_rc in
+			0 ) kd_says clean ok "nothing is left of an erased key in Postgres's files and log, on both hosts" ;;
+			3 ) kd_says clean "$([ "${kc_left#* }" = 0 ] && echo warn || echo fail)" "${kc_left% *} erasures are not proved to be gone from the live store${kc_left:+, ${kc_left#* } of them for more than 7 days}: ${kc_why:-pending}" ;;
+			* ) kd_says clean fail "the clean-up ended with $kc_rc: ${kc_why:-$(tail -n 1 "$KDS/clean.$kd_lead" | cut -c1-300)}" ;;
+		esac
+	fi
+	kc_not=""; for kc_w in $kc_on; do wait "$kc_w" || kc_not="ended with $?"; done
+	# The dump that comes now would bring this grant to a server that has no such login.
+	[ -z "$kd_lead" ] || echo "REVOKE ALL ON FUNCTION clean_answered(bigint, int, text, text, pg_lsn, jsonb) FROM keyring_clean" | kd_q >/dev/null 2>&1 || true
+	[ -n "$kd_lead" ] || if [ -z "$kc_not" ]; then kd_says clean ok "this host's part of it was done"
+	else kd_says clean warn "this host's part of it $kc_not: $(tail -q -n 1 "$KDS"/clean.keyring* 2>/dev/null | cut -c1-400)"; fi
+}
+# kd_clean_as <cluster> <primary or standby>
+kd_clean_as() {
+	ks_d=$(pg_data_of "$1") ks_p=$(pg_port_of "$1") ks_dsn=""
+	if [ "$2" = standby ]; then
+		# Over the same address as the replication, or the answer is refused; as this host, by the
+		# certificate that the estate gave it.
+		ks_i=$(su postgres -c "psql -d postgres -p $ks_p -XAtqc 'SHOW primary_conninfo'") || return 1
+		ks_h=$(printf '%s\n' "$ks_i" | sed -n 's/.*host=\([^ ]*\).*/\1/p') ks_r=$(printf '%s\n' "$ks_i" | sed -n 's/.*port=\([^ ]*\).*/\1/p') ks_t="/var/lib/postgresql/$PG_VERSION/$1"
+		echo "host=$ks_h port=$ks_r dbname=keyring user=keyring_clean sslmode=verify-full sslrootcert=$ks_t/root.crt sslcert=$ks_t/server.crt sslkey=$ks_t/server.key" | put_file "$KD_RUN/$1.dsn" 0400 postgres:postgres
+		ks_dsn="-primary-dsn-file $KD_RUN/$1.dsn"
+		# The first time the primary's part makes this login, and the two do not begin at the same
+		# second. The right to answer it gives before it asks for one.
+		ks_n=0; until [ "$(echo "SELECT 1" | su postgres -c "PGCONNECT_TIMEOUT=5 psql -XAtq -U keyring_clean -d \"\$(cat $KD_RUN/$1.dsn)\"" 2>/dev/null)" = 1 ]; do
+			ks_n=$((ks_n + 1)); [ "$ks_n" -lt "${KD_LET_IN:-60}" ] || break # the program says what is wrong
+			sleep 5
+		done
+	fi
+	su postgres -c "cd / && exec $(kd_program) clean -data-dir $ks_d -local 'host=/var/run/postgresql port=$ks_p dbname=keyring application_name=$KD_NAME' -owner-dsn-file $(kd_owner_dsn "$ks_p") -settings $KD_RUN/$1.conf $ks_dsn ${KD_CLEAN_ARGS:-}" >"$KDS/clean.$1" 2>&1 </dev/null
+}
+# kd_owner_dsn <port>: the file by which the clean-up logs in as the tables' owner, on this host.
+kd_owner_dsn() {
+	mkdir -p "$KD_RUN"
+	echo "host=/var/run/postgresql port=$1 dbname=keyring user=$KD_OWNER application_name=$KD_NAME" | put_file "$KD_RUN/owner-$1.dsn" 0400 postgres:postgres
+	echo "$KD_RUN/owner-$1.dsn"
+}
+# kd_standby: the address that the replication comes from; nothing when there is not one standby, which the
+# clean-up itself says. So it is right after a failover too.
+kd_standby() {
+	kb_a=$(echo "SELECT DISTINCT client_addr FROM pg_stat_replication WHERE state = 'streaming' AND client_addr IS NOT NULL" | kd_su "$(pg_port_of "$kd_lead")") || kb_a=""
+	[ "$(printf '%s\n' "$kb_a" | wc -l)" != 1 ] || echo "$kb_a"
+}
+# kd_let_in: the standby's program may call the one function that takes its answer, and nothing else.
+kd_let_in() {
+	echo "SELECT 'CREATE ROLE keyring_clean LOGIN' WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'keyring_clean') \\gexec" | kd_su "$kd_port" >/dev/null &&
+		echo "GRANT EXECUTE ON FUNCTION clean_answered(bigint, int, text, text, pg_lsn, jsonb) TO keyring_clean" | kd_q >/dev/null || { kd_says clean fail "the login of the standby's part could not be made"; return 1; }
+}
+
+# pg_server_name <data directory>: the name that the clean-up gave this server, for as long as the
+# file is the one that was made here. In a copy of the directory it says nothing.
+pg_server_name() {
+	sn_f="$1/pgsql_tmp.artio-keyring-name"
+	sn_n=$(as_owner_of "$1" timeout 60 head -c 100 "$sn_f" 2>/dev/null) || return 1
+	sn_i=${sn_n#* } sn_n=${sn_n%% *}
+	case $sn_n in *[!0-9a-f]* ) return 1 ;; esac
+	[ "${#sn_n}" = 16 ] && [ "$sn_i" = "$(stat -c %i "$sn_f")" ] && echo "$sn_n"
+}
+# kd_deleted: the names of servers whose directory was deleted on this host, and by what. Each run
+# of the clean-up asks for them until the primary was told. A name is written down before its
+# directory goes, and counts once that is gone.
+kd_deleted() {
+	[ -s "$KDS/deleted" ] || return 0
+	while read -r kx_n kx_d kx_by; do [ -e "$kx_d" ] || [ -e "$(echo "$kx_d" | sed 's/\.[a-z]*-\([0-9TZ]*\)$/.removing-\1/')" ] || echo "$kx_n $kx_by"; done <"$KDS/deleted"
+}
+# kd_place_ok <kind:name>: whether it has the form of one, of one line, and nothing for a shell.
+kd_place_ok() { [ "$(printf '%s\n' "$1" | wc -l)" = 1 ] && printf '%s\n' "$1" | grep -qxE 'server:[0-9a-f]{16}|index:[A-Za-z0-9._/-]{1,200}'; }
+# kd_forget <kind:name> <who says so>: on the primary's host.
+kd_forget() {
+	kf_c=$(for kf_c in $(kd_here); do [ "$(su postgres -c "psql -d postgres -p $(pg_port_of "$kf_c") -Atqc 'SELECT pg_is_in_recovery()'" 2>/dev/null)" != f ] || echo "$kf_c"; done)
+	[ -n "$kf_c" ] && kd_cleans "$(pg_port_of "$kf_c")" || return 0 # nothing asks for it
+	kf_by=$(printf '%s' "$2" | tr -cd 'A-Za-z0-9 ._@:,()/-')
+	# The name can come from a table that the vault's login owns, and this is a shell's line.
+	kd_place_ok "$1" || fail "that is no name of a server or an index file: $(printf '%s' "$1" | LC_ALL=C tr -cd ' -~' | cut -c1-80)"
+	su postgres -c "cd / && exec $(kd_program) clean -owner-dsn-file $(kd_owner_dsn "$(pg_port_of "$kf_c")") -forget '$1' -by '$kf_by'" 2>&1 </dev/null
+}
+kd_end() { rm -rf "$KDS"/out.*; { echo "at $(kd_now)"; cat "$KDS/result.new"; } >"$KDS/result.whole"; sync "$KDS/result.whole"; mv "$KDS/result.whole" "$KDS/result"; rm "$KDS/result.new"; sync "$KDS"; }
+# kd_result: how the last day went, for verify. One that began, and is not at work and did not end, went wrong, whatever
+# ended it: a fault, systemctl stop, or the power.
+kd_result() {
+	cat "$KDS/result" 2>/dev/null || true
+	[ -e "$KDS/result.new" ] && flock -n "$KDS/lock" true || return 0
+	kr_t=$(stat -c %Y "$KDS/result.new") || return 0 # it has just ended
+	printf 'at %s\nrun fail it began and did not come to its end; it last wrote at %s. journalctl -u xogta-keyring-day says more\n' "$kr_t" "$(kd_date "$kr_t")"
+}
+
+# kd_lists: asks every target what it keeps, into $KDS/at/<target>: its clock, whether it has taken a
+# dump today, and its id; and then a line for each dump: its place there, ours or not, our number, when
+# it was made, and its signature. Only what the target's own program says is read as such: each line
+# of a list comes with a sign in front, so nothing that somebody sent can look like an answer.
+kd_lists() {
+	rm -rf "$KDS/at"; mkdir "$KDS/at"
+	while read -r kl_t _ <&3; do
+		[ -n "${kl_t:-}" ] || continue
+		kl_why=""
+		kd_ask "$kl_t" list </dev/null >"$KDS/at/.said" 2>"$KDS/at/.why"
+		if [ "$(tail -n 1 "$KDS/at/.said")" != end ]; then
+			kl_why=$(grep -v '^$' "$KDS/at/.why" | tail -n 1 | cut -c1-300); [ "$(wc -c <"$KDS/at/.said")" -ne "$KD_ANSWER" ] || kl_why="its answer is longer than $((KD_ANSWER / 1000000)) MB"
+		fi
+		sed -n -e '/^==/q' -e 's/^\(now [0-9]*\|today yes\|today no\|id [0-9a-f]\{32\}\)$/\1/p' "$KDS/at/.said" >"$KDS/at/.head"
+		if [ -n "$kl_why" ] || [ "$(tail -n 1 "$KDS/at/.said")" != end ] || [ "$(cut -d' ' -f1 "$KDS/at/.head" | sort | paste -sd' ' -)" != "id now today" ]; then
+			echo "- $kl_t does not answer: ${kl_why:-what it says is no list}" >>"$KDS/at/.silent"; continue
+		fi
+		rm -rf "$KDS/at/.one"; mkdir -p "$KDS/at/.one" "$KDS/at/.lists"
+		awk -v d="$KDS/at/.one" '/^== [1-9][0-9]*$/ { f = d "/" $2; printf "" >f; next } /^==sig [0-9a-f]+$/ && length($2) == 64 { print $2 >(f ".sig"); close(f ".sig"); close(f); f = ""; next } /^\|/ && f { print substr($0, 2) >f }' "$KDS/at/.said"
+		for kl_l in $(find "$KDS/at/.one" -name '[0-9]*' ! -name '*.sig' | sed 's#.*/##' | sort -n); do
+			kl_o="$KDS/at/.one/$kl_l" kl_n=0 kl_ours=no kl_g=$(cat "$KDS/at/.one/$kl_l.sig" 2>/dev/null) || kl_g=none
+			if [ "$kl_g" = "$(kd_sign "$kl_o")" ] && [ "$(sed -n 's/^vault //p' "$kl_o")" = "$kd_vault" ]; then kl_ours=ours kl_n=$(sed -n 's/^number //p' "$kl_o"); mv "$kl_o" "$KDS/at/.lists/$kl_t.$kl_l"; kl_o="$KDS/at/.lists/$kl_t.$kl_l"; fi
+			echo "dump $kl_l $kl_ours ${kl_n:-0} $(sed -n 's/^made //p' "$kl_o" | head -n 1 | tr -cd '0-9' | grep . || echo 0) $kl_g" >>"$KDS/at/.head"
+		done
+		mv "$KDS/at/.head" "$KDS/at/$kl_t"
+	done 3<"$KD/targets"
+	rm -rf "$KDS/at/.one" "$KDS/at/.said" "$KDS/at/.head"
+}
+# kd_ask_vault: what the vault says of its dumps and targets, each answer in a file: in $KDS, or in $KDA for whoever
+# asks beside a run. A question that fails is no answer, and a pipe hides that it did: so each is asked by itself, and
+# nothing goes on without it.
+#   rows    the dumps that this database has recorded, "<number> <when>", to the microsecond
+#   kept    the targets that it waits for, and "gone" those that a person gave up: "<id> <target>"
+#   asks    "yes" when it waits for a person's word on targets that it cannot know of
+# The tables are the daemon's, and what they say goes into later statements. psql takes a line with a backslash for a
+# command to itself, and it runs as postgres. So a number, a time and a target have their own form, or are none.
+KD_ROW='^[0-9]{1,18} [0-9]{4,6}(-[0-9]{2}){2}T[0-9]{2}(:[0-9]{2}){2}[.][0-9]{6}Z$'
+# kd_fits <file, or ->: every line of it is a number and a time. One that cannot be read is not.
+kd_fits() { kf_rc=0; grep -qvE "$KD_ROW" "$1" || kf_rc=$?; [ "$kf_rc" = 1 ]; }
+KD_TARGET='[a-z_][a-z0-9_-]*@[A-Za-z0-9.-]+(:[0-9]+)?'
+kd_ask_vault() {
+	kd_has=$(echo "SELECT to_regclass('dump_target') IS NOT NULL" | kd_q) || return 1
+	case $kd_has in t ) ;; f ) return 0 ;; * ) return 1 ;; esac
+	echo "SELECT number || ' ' || to_char(begun_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') FROM vault_dump" | kd_q >"${KDA:-$KDS}/rows" || return 1
+	kd_fits "${KDA:-$KDS}/rows" || { echo "a row of vault_dump is no number and time as this release writes them, or could not be read" >&2; return 1; }
+	kv_word="EXISTS (SELECT 1 FROM dump_word WHERE target = t.id) ORDER BY about, known_at, id"
+	echo "SELECT id || ' ' || about FROM dump_target t WHERE NOT $kv_word" | kd_q >"${KDA:-$KDS}/kept" || return 1
+	echo "SELECT id || ' ' || about FROM dump_target t WHERE $kv_word" | kd_q >"${KDA:-$KDS}/gone" || return 1
+	echo "SELECT CASE WHEN count(*) > 1 AND NOT EXISTS (SELECT 1 FROM dump_word WHERE target = 'unknown' AND said_in = (SELECT max(id) FROM vault_database)) THEN 'yes' ELSE 'no' END FROM vault_database" | kd_q >"${KDA:-$KDS}/asks" || return 1
+	grep -qx 'yes\|no' "${KDA:-$KDS}/asks"
+}
+# kd_place: whether this release of the keyring has a place for all that.
+kd_place() { [ "$kd_has" = t ]; }
+kd_asks() { grep -qx yes "${KDA:-$KDS}/asks"; }
+# kd_away: the targets that keep dumps and are not here now.
+kd_away() { { kd_all | sed -n 's/^id /here /p'; cat "${KDA:-$KDS}/kept"; } | awk '$1 == "here" { h[$2] = 1; next } !($1 in h)'; }
+# kd_other: writes the dumps that are kept and that this database did not record into the file "other":
+# "<when recorded> <number> <day> <target>".
+kd_other() {
+	: >"$KDS/other"; [ -d "$KDS/at/.lists" ] || return 0
+	find "$KDS/at/.lists" -type f >"$KDS/lists" || return 1
+	while read -r ko_f <&5; do
+		ko_n=$(sed -n 's/^number //p' "$ko_f") && ko_b=$(sed -n 's/^begun //p' "$ko_f") && printf '%s\n' "$ko_n ${ko_b:-2000-01-01T00:00:00.000000Z}" | kd_fits - || { echo "a list that a target keeps has no number and time as this release writes them: $ko_f" >"$KDS/refused"; return 1; }
+		grep -qxF "$ko_n $ko_b" "${KDA:-$KDS}/rows" || echo "${ko_b:-none} $ko_n $(sed -n 's/^date \(.*\)T.*/\1/p' "$ko_f") $(basename "$ko_f" | sed 's/[.][0-9]*$//')" >>"$KDS/other"
+	done 5<"$KDS/lists"
+	sort -o "$KDS/other" "$KDS/other"
+}
+# kd_known: brings into the vault what it has to know before a dump goes anywhere, or a date is written:
+#   each target that can keep dumps, by the id that it has on its disk: those that answer, and those that a
+#   dump that is seen names, as a restored database can lack one. A disk that is not mounted has no id, and a
+#   new one another: what was there is waited for until a person says that nothing is left (dump_word).
+#   that this database is not the one, or not in the state, that the vault had: it was restored, or a dump is
+#   there that it did not record, as when both hosts came back from older images. Then it cannot know which
+#   targets came since, and asks once.
+kd_known() {
+	: >"$KDS/refused"
+	kd_ask_vault 2>"$KDS/refused" || return 1
+	kd_place || return 0
+	kd_other || return 1
+	{
+		echo "INSERT INTO vault_database (database) VALUES (vault_database_here()) ON CONFLICT DO NOTHING;"
+		grep '^[0-9]' "$KDS/other" | tail -n 1 | awk -v q="'" '{ printf "INSERT INTO vault_database (database) SELECT vault_database_here() || %s without dump %s of %s%s WHERE NOT EXISTS (SELECT 1 FROM vault_database WHERE began_at > timestamptz %s%s%s) ON CONFLICT DO NOTHING;\n", q, $2, $1, q, q, $1, q }'
+		{
+			while read -r kn_t _ <&3; do [ ! -e "$KDS/at/$kn_t" ] || sed -n "s#^id \(.*\)#keeps \1 $kn_t#p" "$KDS/at/$kn_t"; done 3<"$KD/targets"
+			[ ! -d "$KDS/at/.lists" ] || find "$KDS/at/.lists" -type f -exec cat {} +
+		} | grep -E "^keeps [0-9a-f]{32} $KD_TARGET\$" | awk -v q="'" '!seen[$2]++ { printf "INSERT INTO dump_target (id, about) VALUES (%s%s%s, %s%s%s) ON CONFLICT DO NOTHING;\n", q, $2, q, q, $3, q }'
+		echo "SELECT 'all of it';"
+	} >"$KDS/tell"
+	kd_q <"$KDS/tell" >"$KDS/told" 2>"$KDS/refused" && grep -qx 'all of it' "$KDS/told" && kd_ask_vault 2>"$KDS/refused"
+}
+# kd_error: what the vault said against it.
+kd_error() { sed -n 's/^\(psql: \)*[a-z: ]*\(ERROR\|FATAL\): *//p' "$KDS/refused" | head -n 1 | cut -c1-300 | grep . || tail -n 1 "$KDS/refused" | cut -c1-300; }
+# kd_question: what it asks, and then what it knew last and what is seen now.
+kd_question() {
+	kq_was=$(echo "SELECT 'its database was restored, or came back in an older state, and was seen so first on ' || to_char(began_at AT TIME ZONE 'UTC', 'YYYY-MM-DD') || '. The last dump that it knows from before is ' ||
+		coalesce((SELECT number || ' of ' || to_char(d.begun_at AT TIME ZONE 'UTC', 'YYYY-MM-DD') FROM vault_dump d WHERE d.begun_at < v.began_at ORDER BY number DESC LIMIT 1), 'none') FROM vault_database v ORDER BY id DESC LIMIT 1" | kd_q) || kq_was="its database was restored, or came back in an older state"
+	echo "is there a dump of this vault at any other place than at the targets named here? If there is none: estate.sh keyring-dumps gone unknown. If there is: put that target into the inventory, or delete its dumps. It is asked because $kq_was. The vault knows these targets: $(while read -r kq_i kq_t; do
+		kq_f=$(grep -lx "id $kq_i" "$KDS"/at/*@* 2>/dev/null | head -n 1)
+		echo "$kq_t with the id $kq_i, $([ -z "$kq_f" ] && echo "which does not answer" || awk '$1 == "dump" { if (!m || $5 > m) m = $5 } END { print m + 0 }' "$kq_f" | while read -r kq_m; do [ "$kq_m" = 0 ] && echo "without a dump" || echo "whose newest dump is of $(kd_date "$kq_m" | cut -c1-10)"; done)"
+	done <"${KDA:-$KDS}/kept" | paste -sd';' - | sed 's/;/; /g')"
+}
+kd_of() { cat "$KDS/at/$1" 2>/dev/null; }
+# kd_all: the lines of every target that answered.
+kd_all() { cat /dev/null "$KDS"/at/*@* 2>/dev/null || true; }
+
+kd_dump() {
+	kd_vault=$(echo 'SELECT vault_id FROM vault_state' | kd_q) && printf '%s\n' "$kd_vault" | grep -qxE '[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}' && [ "${#kd_vault}" = 36 ] || { kd_vault=""; kd_says dump fail "the vault's database does not say which vault it is; there is no dump of today"; return 1; }
+	kd_lists
+	kd_known || { kd_says dump fail "which targets there are could not be written down in the vault, so there is no dump of today: $(kd_error)"; return 1; }
+	# Of the newest by its number: one of a day when the clock was ahead has the latest date for 30 days.
+	kd_before=$(kd_all | awk '$1 == "dump" && $3 == "ours" && $4 > n { n = $4; m = $5 } END { print m + 0 }')
+	kd_clocks
+	kd_to=""; while read -r ku_t _ <&4; do
+		if [ ! -e "$KDS/at/$ku_t" ]; then kd_says dump fail "$(grep -hF " $ku_t does not answer" "$KDS/at/.silent" | cut -d' ' -f2-)"
+		elif kd_of "$ku_t" | grep -qx 'today yes'; then kd_says dump ok "$ku_t has today's dump already"
+		else kd_to="$kd_to $ku_t"; fi
+	done 4<"$KD/targets"
+	[ -n "$kd_to" ] || return 0
+	kd_n=0; ! kd_place || { kd_n=$(echo 'SELECT coalesce(max(number), 0) FROM vault_dump' | kd_q) && [ "${#kd_n}" -le 18 ] && case $kd_n in "" | *[!0-9]* ) false ;; esac; } || { kd_says dump fail "the vault's database does not say which number the last dump had; there is no dump of today"; return 1; }
+	kd_n=$( { kd_all | awk '$1 == "dump" { print $4 }'; echo "$kd_n"; } | sort -n | tail -n 1); kd_n=$((kd_n + 1))
+	# Which erasures this one is the first without. Written down before the snapshot: what is erased
+	# in between is the next dump's, though this one may lack it already.
+	# It is on the standby before the dump begins, so that a failover loses no number. Without a
+	# standby that takes a minute, and the dump is made all the same.
+	# Postgres has no limit of its own for that wait. A cancel ends it, and the row stays. When the
+	# standby has this row, it has all from before it, a new target's id too.
+	kd_begun="" kd_sure=yes
+	if kd_place; then
+		kd_q "timeout -s INT -k 30 ${KD_STANDBY_WAIT:-60}" <<-SQL || kd_sure=no
+		SET synchronous_commit = on;
+		INSERT INTO vault_dump (number, begun_at, erasures, purges) SELECT $kd_n, clock_timestamp(),
+			ARRAY(SELECT id FROM erasure_event EXCEPT SELECT unnest(erasures) FROM vault_dump ORDER BY 1),
+			ARRAY(SELECT id FROM purge_event EXCEPT SELECT unnest(purges) FROM vault_dump ORDER BY 1);
+		SQL
+		kd_ask_vault && kd_begun=$(sed -n "s/^$kd_n //p" "${KDA:-$KDS}/rows") && [ -n "$kd_begun" ] || { kd_says dump fail "which erasures the dump is the first without could not be written down; there is no dump of today"; return 1; }
+	fi
+	kd_out="$KDS/out.$kd_n"; rm -rf "$KDS"/out.*; mkdir "$kd_out" || return 1
+	kd_make || { rm -rf "$kd_out"; kd_says dump fail "there is no dump of today: $kd_why"; return 1; }
+	for ks_t in $kd_to; do
+		# Its first dump is there only when no failover can lose that the vault knows it.
+		[ "$kd_sure" = yes ] || kd_of "$ks_t" | grep -q '^dump [0-9]* ours ' || { kd_says dump fail "$ks_t is new, and the standby has not confirmed that the vault knows it. It gets its first dump when it has"; continue; }
+		if (cd "$kd_out" && tar -cf - list sig word piece.*) | kd_ask "$ks_t" take 14400 >"$KDS/said" 2>"$KDS/why" && grep -qx "taken $(cat "$kd_out/sig")" "$KDS/said"; then
+			kd_says dump ok "dump $kd_n is at $ks_t, whole: $(sed -n 's/^count //p' "$kd_out/list" | sed 's/|/: /' | paste -sd, - | sed 's/,/, /g')"
+		else kd_says dump fail "$ks_t did not take dump $kd_n, and keeps the ones it had: $(cat "$KDS/why" "$KDS/said" | grep -v '^$' | tail -n 1 | tr -cd '[:print:]' | cut -c1-200)"; fi
+	done
+	rm -rf "$kd_out" "$KDS/said" "$KDS/why"
+	kd_lists
+}
+
+# kd_make: the dump in $kd_out, and why not in kd_why. Nothing of it is on a disk in the clear.
+kd_make() {
+	kd_why="the database could not be asked for it"
+	{
+		printf '%s\n' '\set ON_ERROR_STOP on' 'begin isolation level repeatable read read only;' 'select pg_export_snapshot() as snap \gset' '\setenv SNAP :snap' '\o | cat >&2' \
+			"select 'count people under KEK ' || dek_version, count(*) from subject where dek_ct is not null group by 1" \
+			"union all select 'count erased', count(*) from subject where shredded_at is not null" \
+			"union all select 'count retained copies under KEK ' || dek_version, count(*) from retained_copy group by 1 order by 1;" \
+			"select 'lsn ' || pg_current_wal_lsn() || E'\\ntimeline ' || timeline_id from pg_control_checkpoint();" \
+			'\o' '\! pg_dump -Fc -p "$PORT" -U "$OWNER" $(pg_dump --help | grep -o -m 1 -e --no-statistics) --exclude-table-data=erased_note --snapshot="$SNAP" keyring' \
+			'\if :SHELL_ERROR' 'select 1/0;' '\endif' '\o | cat >&2' "select 'whole';" '\o'
+	} >"$KDS/script"
+	km_made=$(kd_now)
+	{ (export PORT="$kd_port" OWNER="$KD_OWNER" PGAPPNAME=$KD_NAME PGOPTIONS='-c statement_timeout=0 -c idle_in_transaction_session_timeout=0'; RUN_AS_ENV="PORT OWNER PGAPPNAME PGOPTIONS"; run_as postgres psql -XqAt -p "$kd_port" -U "$KD_OWNER" -d keyring) <"$KDS/script" 2>"$KDS/told" || true; } | # its last word is "whole"
+		(cd "$kd_out" && FOR="$KD/for.pem" split -b "$KD_PIECE" -d -a 4 --filter='openssl cms -encrypt -binary -aes-256-gcm -outform DER -out "$FILE" "$FOR"' - piece.) ||
+		{ kd_why="it could not be encrypted, or this host's disk is full"; return 1; }
+	grep -qx whole "$KDS/told" && [ -s "$kd_out/piece.0000" ] || { kd_why=$(grep -v '^count \|^lsn \|^timeline \|^whole$' "$KDS/told" | tail -n 1 | tr -cd '[:print:]' | cut -c1-200); kd_why=${kd_why:-pg_dump did not come to its end}; return 1; }
+	km_word=$(rand_hex 16); printf '%s' "$km_word" | openssl cms -encrypt -binary -aes-256-gcm -outform DER -out "$kd_out/word" "$KD/for.pem" || return 1
+	{
+		echo "number $kd_n"; echo "vault $kd_vault"; echo "made $km_made"; echo "date $(kd_date "$km_made")"; echo "host $(uname -n)"
+		grep '^count .*|[0-9]*$\|^lsn \|^timeline ' "$KDS/told"
+		echo "for $(openssl x509 -noout -fingerprint -sha256 -in "$KD/for.pem" | sed 's/^.*=//; s/://g' | tr A-F a-f)"
+		echo "proof $(printf '%s' "$km_word" | sha256sum | cut -c1-64)"
+		[ -z "$kd_begun" ] || echo "begun $kd_begun"
+		! kd_place || sed 's/^/keeps /' "${KDA:-$KDS}/kept"
+		(cd "$kd_out" && sha256sum word piece.*)
+	} >"$kd_out/list"
+	kd_sign "$kd_out/list" >"$kd_out/sig"; echo >>"$kd_out/sig"; rm -f "$KDS/script" "$KDS/told"
+}
+
+# kd_clocks: kd_odd is why this host's clock is not to be believed today, by the targets' clocks and
+# by the time since the newest dump.
+kd_clocks() {
+	kc_now=$(kd_now) kd_odd=""
+	for kc_t in $(kd_all | sed -n 's/^now //p'); do
+		kc_d=$((kc_now - kc_t)); [ "${kc_d#-}" -lt 43200 ] || kd_odd="this host's clock says $(kd_date "$kc_now"), and that of a target $(kd_date "$kc_t")"
+	done
+	if [ -z "$kd_odd" ] && [ "${kd_before:-0}" != 0 ]; then
+		kc_d=$((kc_now - kd_before)); [ "$kc_d" -lt 345600 ] && [ "$kc_d" -gt -43200 ] || kd_odd="this host's clock says $(kd_date "$kc_now"), and the newest dump before today was made at $(kd_date "$kd_before")"
+	fi
+}
+
+# kd_dates: writes down which dumps are the oldest that anybody keeps: whoever was erased before
+# them is in none any more. No target may be silent, nor keep a dump that is not ours.
+kd_dates() {
+	[ -n "${kd_vault:-}" ] || return 1
+	kt_not=$(kd_all | awk '$1 == "dump" && $3 != "ours" { n++ } END { print n + 0 }')
+	{ while read -r ku_t _ <&4; do [ ! -e "$KDS/at/$ku_t" ] || kd_of "$ku_t" | awk -v t="$ku_t" '$1 == "dump" { n++; if ($3 == "ours") { if (!old) old = $5; new = $5; low = low ? low : $4; last = "ours" } else last = "no" } END { print "target", t, n + 0, old + 0, new + 0, last ? last : "none" }'; done 4<"$KD/targets"; } >>"$KDS/result.new"
+	if [ "$kt_not" != 0 ]; then kd_says dates fail "$kt_not dumps at the targets are not ours: their signature is not of this vault's hosts. No date is stated"; return 1; fi
+	kd_known || { kd_says dates fail "which targets there are could not be written down in the vault: $(kd_error)"; return 1; }
+	if ! kd_place; then kd_says dates warn "on which day an erased person's key is in no dump any more is not written down: this release of the keyring has no place for it"; return 0; fi
+	if [ -s "$KDS/at/.silent" ]; then kd_says dates warn "a target does not answer, so nobody's date is stated today: $(cut -d' ' -f2 "$KDS/at/.silent" | paste -sd' ' -). Bring it back. If it is gone for good: take it out of the inventory, run estate.sh push, and then estate.sh keyring-dumps gone <id>, with the id that the next run names"; return 1; fi
+	[ -z "$kd_odd" ] || { kd_says dates warn "nobody's date is stated today: $kd_odd"; return 1; }
+	kt_same=$(kd_all | sed -n 's/^id //p' | sort | uniq -d)
+	[ -z "$kt_same" ] || { kd_says dates fail "nobody's date is stated: two targets answer with the same id, $kt_same, as when one disk is a copy, a snapshot or a clone of the other. Remove the file id at the copy, and give that one its own there (keyring-dumps.sh <directory> setup)"; return 1; }
+	kt_away=$(kd_away | sed 's/\([^ ]*\) \(.*\)/\2, which had the id \1/' | paste -sd';' -)
+	[ -z "$kt_away" ] || { kd_says dates warn "nobody's date is stated: dumps are kept where nobody answers: $kt_away. Mount that disk, or put the target back. When all dumps there are deleted: estate.sh keyring-dumps gone <id>"; return 1; }
+	! kd_asks || { kd_says dates warn "nobody's date is stated until you answer this: $(kd_question)"; return 1; }
+	kt_back=$(kd_all | sed -n 's/^id //p' | while read -r kt_i; do ! grep -q "^$kt_i " "${KDA:-$KDS}/gone" || echo "$kt_i"; done | paste -sd' ' -)
+	[ -z "$kt_back" ] || { kd_says dates fail "nobody's date is stated: a target answers whose dumps were said to be deleted, $kt_back. Delete them, and give it a new id (keyring-dumps.sh <directory> setup)"; return 1; }
+	# A higher number is a later state only within one history of the database. A restore begins another,
+	# and so does a failover that lost the last row: dumps from before can have a higher number and
+	# older keys. So each that is kept has to be one that this database recorded, by number and time.
+	kt_other=$(awk '{ print $2, "of", $3, "at", $4 }' "$KDS/other" | sort -n)
+	[ -z "$kt_other" ] || { kd_says dates warn "nobody's date is stated: $(printf '%s\n' "$kt_other" | wc -l | tr -d ' ') dumps are kept that this database did not record, as after a restore or a failover: $(printf '%s\n' "$kt_other" | head -n 5 | paste -sd';' - | sed 's/;/; /g'). They can have keys that were erased since. They go by themselves, each when 30 newer ones have come"; return 1; }
+	kt_low=$(kd_all | awk '$1 == "dump" { if (!m || $4 < m) m = $4 } END { print m + 0 }')
+	[ "$kt_low" != 0 ] || { kd_says dates warn "the targets keep no dump, so no date is stated"; return 1; }
+	# The vault takes a date only when each target that it knows has answered, or was given up.
+	kt_here=$(kd_all | sed -n 's/^id //p' | paste -sd, -)
+	# Row by row, as the vault can refuse one: that of a dump which was recorded by a clock that was
+	# ahead gets its date when that time has come, and nobody else waits for it. Why is said in the
+	# vault's own words.
+	kd_q <<-SQL 2>"$KDS/refused" || { kd_says dates fail "the dates could not be written down: $(kd_error)"; return 1; }
+		DO \$\$ DECLARE d bigint; BEGIN
+			FOR d IN SELECT number FROM vault_dump WHERE older_gone_at IS NULL AND number <= $kt_low ORDER BY number LOOP
+				BEGIN UPDATE vault_dump SET older_gone_at = clock_timestamp(), answered = '{$kt_here}' WHERE number = d; EXCEPTION WHEN restrict_violation THEN RAISE WARNING 'refused: %', SQLERRM; END;
+			END LOOP;
+		END \$\$;
+	SQL
+	kt_said() { sed -n 's/^WARNING:  refused: //p' "$KDS/refused" | grep $1 'cannot have the date' | sort -u; }
+	[ -z "$(kt_said -v)" ] || { kd_says dates fail "the vault refused dates: $(kt_said -v | head -n 3 | paste -sd';' -)"; return 1; }
+	[ -z "$(kt_said -e)" ] || kd_says dates warn "$(kt_said -e | wc -l | tr -d ' ') dumps were recorded by a clock that was ahead, and get their date only after that day: $(kt_said -e | head -n 3 | paste -sd';' -)"
+	kd_says dates ok "$(kd_q <<-'SQL'
+		SELECT format('%s erasures are in no dump that is kept any more; %s are not there yet', count(*) FILTER (WHERE d.older_gone_at IS NOT NULL), count(*) FILTER (WHERE d.older_gone_at IS NULL))
+		  FROM erasure_event e LEFT JOIN vault_dump d ON e.id = ANY (d.erasures);
+	SQL
+	)"
+}
+
+# kd_files <lib.sh>: the program, its unit and its timer; without a certificate and a target none.
+kd_files() {
+	systemctl disable --now xogta-keyring-day.timer >/dev/null 2>&1 || true
+	if [ ! -s "$KD/targets" ] || [ ! -s "$KD/for.pem" ]; then
+		rm -f /etc/systemd/system/xogta-keyring-day.timer /etc/systemd/system/xogta-keyring-day.service; return 0
+	fi
+	pkg_install openssh-client util-linux
+	[ -s "$KD/login" ] || { ssh-keygen -q -t ed25519 -N '' -C "keyring-day@$(uname -n)" -f "$KD/login.new" && mv "$KD/login.new.pub" "$KD/login.pub" && sync "$KD/login.new" && mv "$KD/login.new" "$KD/login"; } || fail "no login for the dumps' target could be made"
+	awk '{ t = $1; sub(/^[^@]*@/, "", t); if (t ~ /:/) { p = t; sub(/^.*:/, "", p); sub(/:[^:]*$/, "", t); t = "[" t "]:" p } print t, $2, $3 }' "$KD/targets" | put_file "$KD/known_hosts" 0600
+	mkdir -p "$(dirname "$KD_BIN")"
+	{
+		echo '#!/bin/sh'; echo '# Written by the Artio estate installer: lib.sh, and the keyring'"'"'s day.'; echo 'set -eu'
+		cat "$1"
+		echo '. /etc/xogta/estate.conf'; echo ': "${PG_VERSION:=17}"'; echo 'kd_run'
+	} | put_file "$KD_BIN" 0755
+	put_file /etc/systemd/system/xogta-keyring-day.service 0644 <<-EOF
+		[Unit]
+		Description=the keyring's day: its dump, and the 30 days
+		After=network-online.target postgresql.service
+		Wants=network-online.target
+		StartLimitIntervalSec=12h
+		StartLimitBurst=4
+
+		[Service]
+		Type=oneshot
+		ExecStart=/bin/sh $KD_BIN
+		# A target that is away for a while is asked again.
+		Restart=on-failure
+		RestartSec=30min
+		Nice=10
+	EOF
+	# UTC, so that no day is skipped or done twice when the clocks change. A host that was off at
+	# that time does it when it comes up.
+	put_file /etc/systemd/system/xogta-keyring-day.timer 0644 <<-EOF
+		[Unit]
+		Description=the keyring's day
+
+		[Timer]
+		OnCalendar=*-*-* $(cat "$KD/time"):00 UTC
+		Persistent=true
+		AccuracySec=1min
+
+		[Install]
+		WantedBy=timers.target
+	EOF
+	systemctl daemon-reload; systemctl enable --now xogta-keyring-day.timer >/dev/null 2>&1 || fail "the timer of the keyring's day could not be switched on"
+	say "the keyring's day begins at $(cat "$KD/time") UTC. Its login for the targets: $KD/login.pub"
+}
+# kd_migrated <DSN file> <command>...: the command changes the vault's tables, which the keyring's day may not hold meanwhile,
+# with its dump or the primary's part of its clean-up. Whichever host is at it, after a failover the other, its sessions have a name
+# in the database. So it is waited for there, and again when it began just then. Somebody else is not waited for: the command says
+# what holds the tables.
+# Nor is the standby's part of the clean-up. It is connected for hours before a run, holds nothing while it waits, and waits itself for
+# the day on the primary's host, which waits for an install there: each would wait for the next. If it was in the way with an
+# answer at just that moment, the command is tried again.
+KD_NAME=artio-keyring-day KD_STOP="It can be stopped for an install that cannot wait: systemctl stop xogta-keyring-day on that host. There is no dump of that day then, and the targets keep the ones they have"
+kd_dumping() { # since when, in kg_since
+	kg_since=$(vault_db "$1" "SELECT to_char(min(backend_start) AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI') FROM pg_stat_activity WHERE datname = current_database() AND application_name = '$KD_NAME'" 2>/dev/null) || return 1
+	case $kg_since in "" | *[!0-9:\ -]* ) return 1 ;; esac
+}
+kd_migrated() {
+	kg_dsn=$1 kg_n=0 kg_more=0; shift
+	kg_goes_on() { [ "$kg_n" -lt "${KD_DUMP_WAIT:-720}" ] || fail "the keyring's day is at work in the vault's database since $kg_since UTC. The tables were not changed by this install, or not all, and the vault goes on. Run this again when it has ended. $KD_STOP"; }
+	while :; do
+		while kd_dumping "$kg_dsn"; do
+			[ $((kg_n % 6)) != 0 ] || say "  waiting for the keyring's day, which is at work in the database since $kg_since UTC. The tables are changed when it is through; this waits $((${KD_DUMP_WAIT:-720} * ${KD_DUMP_PAUSE:-10} / 60)) minutes at most"
+			kg_n=$((kg_n + 1)); kg_goes_on
+			sleep "${KD_DUMP_PAUSE:-10}"
+		done
+		"$@" && return 0
+		if ! kd_dumping "$kg_dsn"; then
+			kg_more=$((kg_more + 1)); [ "$kg_more" -lt 3 ] && [ "$(vault_db "$kg_dsn" "SELECT count(*) > 0 FROM pg_stat_activity WHERE datname = current_database() AND application_name LIKE 'artio-keyringd clean%'" 2>/dev/null)" = t ] || return 1
+			say "  the standby's part of the keyring's day is connected, and may have been in the way. Once more in ${KD_DUMP_PAUSE:-10} seconds"
+			sleep "${KD_DUMP_PAUSE:-10}"; continue
+		fi
+		kg_n=$((kg_n + 9)); kg_goes_on # -migrate waits a minute and a half for the tables before it gives up
+	done
+}
+# kd_busy: an install does not begin while a run is at work.
+kd_busy() {
+	! systemctl is-active --quiet xogta-keyring-day.service 2>/dev/null && [ "$(systemctl show xogta-keyring-day.service -p ActiveState --value 2>/dev/null)/$(systemctl show xogta-keyring-day.service -p SubState --value 2>/dev/null)" != activating/start ] ||
+		fail "the keyring's day is at work on this host (systemctl status xogta-keyring-day). Nothing was changed. Run this again when it has ended. $KD_STOP"
 }

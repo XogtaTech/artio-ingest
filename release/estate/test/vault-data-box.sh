@@ -740,9 +740,9 @@ safe() {
 	case "$(ran "$1")" in *postgres* | *tok_keys* ) s_ran=yes ;; * ) s_ran=no ;; esac
 	[ $s_ran = no ] && [ "$(su postgres -c "psql -p $2 -Atqc \"SELECT count(*) FROM pg_roles WHERE rolsuper\"")" = 1 ] && ok "$3 ($(ran "$1"))" || bad "$3: the thief's code ran by: $(ran "$1"); superusers: $(su postgres -c "psql -p $2 -Atqc \"SELECT string_agg(rolname, ' ') FROM pg_roles WHERE rolsuper\"")"
 }
-sed -n "/^PROMOTE_SCRIPT='/,/^'\$/p" $E/estate.sh >/tmp/remote.sh; . /tmp/remote.sh
+cut_out $E/estate.sh "^PROMOTE_SCRIPT='" "^'\$" >/tmp/remote.sh; . /tmp/remote.sh
 remote() { { printf 'set -eu\n'; cat $E/lib.sh; printf '%s' "$PROMOTE_SCRIPT"; } | env "$@" HOLD='' sh -s; }
-sed -n '/^kek_fits() {/,/^}/p' $E/roles/keyring/setup.sh >/tmp/fits.sh
+cut_out $E/roles/keyring/setup.sh '^kek_fits() {' >/tmp/fits.sh
 evil='CREATE SCHEMA evil; CREATE FUNCTION evil.upper(text) RETURNS text LANGUAGE sql AS $$SELECT public.planted()::text$$; CREATE FUNCTION evil.to_regclass(text) RETURNS regclass LANGUAGE sql AS $$SELECT CASE WHEN public.planted() THEN pg_catalog.to_regclass($1) END$$; CREATE FUNCTION evil.format(text, VARIADIC text[]) RETURNS text LANGUAGE sql AS $$SELECT public.planted()::text$$;'
 # The keyring. Its login owns the tables, and puts a view in the place of each.
 fresh; q 5432 'DROP TABLE subject' # by the superuser, for the test alone
@@ -765,7 +765,7 @@ for s in 5432 5433; do remote ACT=fingerprint PORT=$s DB=keyring >/tmp/fp.$s 2>/
 f=$(q 5432 "SELECT (SELECT oid FROM pg_database WHERE datname = 'keyring') || '/' || pg_relation_filenode('subject_')"); remote ACT=names PORT=5433 DB=keyring "FILES=$f" | grep -qx "$f subject_" && ok "  and a table by its file" || bad "names"
 printf '#!/bin/sh\nfor a; do case $a in root@*:* ) f=${a#*:} ;; -* ) ;; * ) t=$a ;; esac; done\ncp "$f" "$t"\n' >$B/scp; chmod +x $B/scp; estate harvest; rm $B/scp
 [ -s /work/estate-results/kr/facts.txt ] && grep -q subject_ /work/estate-results/kr/pgstats/keyring-keyring-tables.tsv && [ -s /work/estate-results/kr/pgstats/keyring-keyring-statements.tsv ] && ok "  and what harvest takes along" || bad "harvest: $(find /work/estate-results | head -n 20 | xargs)"; rm -rf /work/estate-results
-no_rule keyring_standby; sed -n '/^dump_of() {/,/^}/p' $E/estate.sh >/tmp/dump-of.sh
+no_rule keyring_standby; cut_out $E/estate.sh '^dump_of() {' >/tmp/dump-of.sh
 # shellcheck disable=SC2034 # read by dump_of
 (of() { case $2 in PORT ) echo 5433 ;; * ) echo keyring_standby ;; esac; }; ask_side() { shift; remote PORT=5433 DB=keyring "$@"; }; vault=keyring DB=keyring APPROLE=keyvault_app; . /tmp/dump-of.sh; dump_of B) >/tmp/dump-it.sh; grep -q -- " -U keyvault_app keyring" /tmp/dump-it.sh && sh /tmp/dump-it.sh >/tmp/out 2>&1 && su postgres -c 'pg_restore -l' </root/keyring-keyring_standby.dump | grep -q "TABLE DATA public subject_" && ok "  and the dump that is asked for before a decision between two sides" || bad "the dump before a decision: $(cat /tmp/dump-it.sh)"; rm -f /root/keyring-keyring_standby.dump
 # An operator of its own, in the place of "=", and verify, which asks this database on a host with the keyring's service.
@@ -773,12 +773,12 @@ as keyvault_app 5432 keyring "CREATE FUNCTION evil.is(name, name) RETURNS boolea
 : >/etc/systemd/system/xogta-artio-keyringd.service; estate verify; rm /etc/systemd/system/xogta-artio-keyringd.service
 safe keyring 5432 "a thief with the keyring's login: nothing of the installer's runs its code as the superuser"
 ran keyring | grep -q keyvault_app || bad "nothing of the thief's ran at all, so the test proves nothing"
-sed -n '/^keyringd_once -migrate/,/^}/p' $E/roles/keyring/setup.sh >/tmp/migrate.sh; (. $E/lib.sh; primary_at="" PG_PORT=5432; export primary_at PG_PORT; keyringd_once() { echo 'ERROR: cannot create index on relation "subject" (SQLSTATE 42809)' >&2; return 1; }; . /tmp/migrate.sh) >/tmp/out 2>&1; grep -q "something in the place of a table, or beside them: pg_stat_statements, retained_copy, subject, vault_state" /tmp/out && ok "  a view in the place of a table ends the install with a sentence that names it" || bad "a view in the place of a table"
+cut_out $E/roles/keyring/setup.sh '^kd_migrated .* -migrate' >/tmp/migrate.sh; (. $E/lib.sh; primary_at="" PG_PORT=5432 SECRETS=/etc/xogta/keyring; export primary_at PG_PORT SECRETS; keyringd_once() { echo 'ERROR: cannot create index on relation "subject" (SQLSTATE 42809)' >&2; return 1; }; . /tmp/migrate.sh) >/tmp/out 2>&1; grep -q "something in the place of a table, or beside them: pg_stat_statements, retained_copy, subject, vault_state" /tmp/out && ok "  a view in the place of a table ends the install with a sentence that names it" || bad "a view in the place of a table"
 for u in keyvault nobody; do runuser -u $u -- psql -X -p 5432 -U keyvault_app -d keyring -c 'SELECT 1' >/tmp/out 2>&1 && bad "the system account $u logs in as the keyring" || ok "  the system account $u does not get in over the socket"; done
 runuser -u postgres -- psql -X -p 5432 -U keyvault_app -d keyring -Atc 'SET ROLE postgres' -c 'SELECT session_user, current_user' >/tmp/out 2>&1; grep -q "permission denied to set role" /tmp/out && grep -qx "keyvault_app|keyvault_app" /tmp/out && ok "  postgres does, and that session becomes no superuser" || bad "the session of the keyring's login"
 steps look-inside | sed -n 1p >/tmp/look.sh; echo 'SELECT 41 + 1' | sh /tmp/look.sh | grep -q 42 && ok "  as docs/ESTATE.md says" || bad "the guide's way to look inside"
 first() { [ "$(head -n 1 /etc/postgresql/$PG_VERSION/$1/pg_hba.conf)" = "local all keyvault_app,tok_app,src_app peer map=xogta-vault" ] && lib vault_sql "$2" keyring 'SELECT 1' >/dev/null; }
-sed -n '/^if \[ -z "$(db_elsewhere \/etc\/xogta\/keyring\/dsn)" \]/,/^kek_now=/p' $E/roles/keyring/setup.sh >/tmp/early.sh; grep -q vault_roles /tmp/early.sh || bad "the keyring's early look is not where the test looks"
+cut_out $E/roles/keyring/setup.sh '^if \[ -z "$(db_elsewhere \/etc\/xogta\/keyring\/dsn)" \]' '^kek_now='  >/tmp/early.sh; grep -q vault_roles /tmp/early.sh || bad "the keyring's early look is not where the test looks"
 early() { { echo 'set -eu; . /estate/lib.sh; PG_PORT=5432; kek_of_unit() { echo 1; }'; sed 's/kek_fits "$kek_now"/kek_fits 1 must/' /tmp/early.sh; cat /tmp/fits.sh; } | { cat >/tmp/e; { grep -v "^if\|^	vault\|^fi\|^kek_now" /tmp/e; sed -n '/^if \[ -z "$(db/,/^kek_now=/p' /tmp/e; } >/tmp/early2.sh; }; sh /tmp/early2.sh >/tmp/out 2>&1; }
 as keyvault_app 5432 keyring "ALTER DATABASE keyring SET local_preload_libraries = 'x'; ALTER ROLE keyvault_app SET local_preload_libraries = 'x'"; early && grep -q "settings of its own" /tmp/out && ok "keyring: settings that let nobody connect are taken away before it is asked" || bad "keyring: local_preload_libraries"
 for x in 'ALTER ROLE keyvault_app SUPERUSER' 'GRANT postgres TO keyvault_app' 'ALTER ROLE keyvault_app BYPASSRLS'; do as postgres 5432 postgres "$x"; early && bad "keyring, $x: it went on" || grep -q "Take this host for lost" /tmp/out || bad "keyring, $x"; as postgres 5432 postgres 'ALTER ROLE keyvault_app NOSUPERUSER NOBYPASSRLS; REVOKE postgres FROM keyvault_app' 2>/dev/null; done; early && ok "keyring: a login that has become more than that stops the install" || bad "keyring: the logins in order"
@@ -988,7 +988,7 @@ rm -rf /opt/xogta/custody /opt/xogta/source /tmp/rel $B/x-prog /etc/systemd/syst
 pg_createcluster $PG_VERSION theirs -p 5777 >/dev/null; pg_ctlcluster $PG_VERSION theirs start; was=$(md5sum </etc/postgresql/$PG_VERSION/theirs/pg_hba.conf); lib vault_sql 5777 keyring 'SELECT 1' >/dev/null 2>&1; [ "$(md5sum </etc/postgresql/$PG_VERSION/theirs/pg_hba.conf)" = "$was" ] && ok "another's cluster on the host is left as it is" || bad "another's pg_hba.conf"; pg_dropcluster --stop $PG_VERSION theirs
 old_vault; db || bad "an upgrade"
 # The login of the commands that rotate, which has the rights of postgres while one runs.
-{ echo 'set -eu; . /estate/lib.sh; CONF=/etc/xogta/custody; unlend() { :; }'; sed -n '/^database_login() {/,/^}/p;/^database_logout() {/,/^}/p' $E/roles/custody/key-custody.sh; echo 'database_login; eval "$1"'; } >/tmp/login.sh
+{ echo 'set -eu; . /estate/lib.sh; CONF=/etc/xogta/custody; unlend() { :; }'; cut_out $E/roles/custody/key-custody.sh '^database_login() {'; cut_out $E/roles/custody/key-custody.sh '^database_logout() {'; echo 'database_login; eval "$1"'; } >/tmp/login.sh
 printf 'postgres://tok_app:pw@localhost:5432/tokenization?sslmode=verify-full' >/etc/xogta/custody/vaultsvc-dsn
 keys_login() { su postgres -c "psql -Atqc \"SELECT rolcanlogin || ' ' || (rolpassword IS NULL) || ' ' || pg_has_role('tok_keys', 'postgres', 'MEMBER') FROM pg_authid WHERE rolname = 'tok_keys'\""; }
 sh /tmp/login.sh 'psql -X "$(cat $DSN)&sslrootcert=/etc/xogta/tls/ca.pem" -qc "UPDATE delta_watermark SET token_id = 3"' >/tmp/out 2>&1 && [ "$(c postgres 'SELECT token_id FROM delta_watermark')" = 3 ] && [ "$(keys_login)" = "false true false" ] && ok "the login of a rotation writes, on an upgraded vault, and is none when the command ends" || bad "database_login: $(keys_login)"
@@ -1057,7 +1057,7 @@ sum() { find /var/lib/vault -type f -exec md5sum {} + | sort | md5sum; }
 # After /var/lib/vault was put back from a backup: one of the two keys is another Vault's.
 vault_up; echo "$KEY" >/tmp/here-key; custody "KEY=$(head -c 32 /dev/urandom | base64)" "ROOT=$ROOT" >/dev/null; grep -q "^KEY=$KEY " /tmp/keys && ok "custody: the operator's unseal key is another Vault's: this host's own opens it" || bad "custody: an operator's key of another Vault"
 vault_up; head -c 32 /dev/urandom | base64 >/tmp/here-key; no_keys "custody: and when neither does, it says where to look" "look beside estate-state" "KEY=$(head -c 32 /dev/urandom | base64)" "ROOT=$ROOT"; rm /tmp/here-key
-sed -n '/^if \[ "$VAULT_UNSEAL" = local \]; then/,/^else$/p' $E/roles/custody/setup.sh | sed 's/^else$/fi/' >/tmp/local.sh; [ "$(wc -l </tmp/local.sh)" -gt 10 ] || bad "custody: what keeps the unseal key here is gone"
+cut_out $E/roles/custody/setup.sh '^if \[ "$VAULT_UNSEAL" = local \]; then' '^else$' | sed 's/^else$/fi/' >/tmp/local.sh; [ "$(wc -l </tmp/local.sh)" -gt 10 ] || bad "custody: what keeps the unseal key here is gone"
 # shellcheck disable=SC2034 # read in local.sh
 keeps() { (. $E/lib.sh; VAULT_UNSEAL=local UNSEAL_CRED=/tmp/none UNSEAL_PLAIN=/tmp/plain VAULT_UNSEAL_KEY=right opened=$1; unseal_key_here() { cat /tmp/plain 2>/dev/null; }; . /tmp/local.sh) >/tmp/out 2>&1; cat /tmp/plain; }
 echo stale >/tmp/plain; [ "$(keeps yes)" = right ] && ok "custody: the key that has just opened this Vault takes the place of another's here" || bad "custody: the key kept here is $(cat /tmp/plain)"
@@ -1075,7 +1075,7 @@ no_keys "custody: nor with the keys in a KMS and the key set lost" "may have the
 touch $S/k_index.1 $S/dek.1; rm /tmp/kms-up
 no_keys "custody: nor when the key set does not open" "does not open now, so this Vault may have the only copy" XOGTA_VAULT_RESET=yes
 (. $E/lib.sh; touch /tmp/kms-up; export CONF=/etc/xogta/custody BIN=/tmp/bin VAULT_TOKEN=installer
-	sed -n '/^opens_keys() {/,/^}/p' $E/roles/custody/setup.sh >/tmp/opens.sh; . /tmp/opens.sh; opens_keys) &&
+	cut_out $E/roles/custody/setup.sh '^opens_keys() {' >/tmp/opens.sh; . /tmp/opens.sh; opens_keys) &&
 	ok "custody: the installer's own Vault token is not used on the KMS" || bad "custody: the installer's Vault token went to the KMS"
 rm -f /tmp/kms-up
 [ "$(sum)" = "$before" ] && ok "custody: and /var/lib/vault is still as it was" || bad "custody: /var/lib/vault was changed"
@@ -1089,7 +1089,7 @@ su postgres -c "psql -p 5434 -d tokenization -qc 'TRUNCATE vault'"
 custody A=1 && ok "custody: a vault with no cards is made" || bad "custody: a vault with no cards"
 
 echo "-- a new Vault whose only unseal key is still in memory" # goes on from the one before
-sed -n '/^if \[ "$handoff" = yes \]; then/,/^fi$/p' $E/roles/custody/setup.sh >/tmp/wait.sh
+cut_out $E/roles/custody/setup.sh '^if \[ "$handoff" = yes \]; then' '^fi$'  >/tmp/wait.sh
 [ "$(wc -l </tmp/wait.sh)" -gt 5 ] || bad "custody: the wait for the unseal key to be taken is gone"
 waits() { (. $E/lib.sh; sleep() { command sleep 1; }; export handoff=yes HANDOFF_ENV=/tmp/handoff OPERATOR_ENV=/tmp/op HANDOFF_TRIES=4; . /tmp/wait.sh; echo went on) >/tmp/out 2>&1; }
 : >/tmp/handoff; waits; grep -q "went on" /tmp/out && bad "custody: keys would be made while the unseal key is only in memory" || { grep -q "only unseal key" /tmp/out && ok "custody: no key is made in a Vault nobody else can open" || bad "custody: the wait"; }

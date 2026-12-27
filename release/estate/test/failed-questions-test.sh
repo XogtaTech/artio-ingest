@@ -16,7 +16,9 @@ python3 -I - "$@" <<'PY'
 import re
 import sys
 
-ASKS = "vault|vault_says|kc|helm|kd_q|kd_rows|kd_targets|kd_other|kd_su|kd_ask|kd_ask_vault|vault_sql|local_db|cus_db|vault_db|ask_side|side|answer|q|psql|said|promote_on|pg_facts|facts"
+# pg_lsclusters is not among them: without its list no cluster is found, and what makes, replaces or removes one asks for
+# the list by itself (list_fails).
+ASKS = "su postgres -c|ssh|pg_own|k3s|curl|vault|vault_says|kc|helm|kd_q|kd_rows|kd_targets|kd_other|kd_su|kd_ask|kd_ask_vault|vault_sql|local_db|cus_db|vault_db|ask_side|side|answer|q|psql|said|promote_on|pg_facts|facts"
 # What stands before a pipe all the same, and why that is no harm.
 MAY = {
     "vault status -format=json": "it ends with 2 when the Vault is sealed, so what it says is what counts, and jq -e fails on nothing",
@@ -28,13 +30,25 @@ MAY = {
     "--dry-run=client -o yaml | kc apply": "nothing is asked of the cluster, and apply fails on nothing",
     'q "SHOW listen_addresses" | tr': "without an answer the setting is written that is wanted",
     "ACT=facts | grep -qx kind=standby": "without an answer nothing is turned back, and it says how to go on",
+    "| grep -q 1 ||": "without an answer it is made, which fails when it is there or when the database is not",
+    "bin/pg_controldata '$": "an empty answer is looked at after it",
+    "own_upgrades": "for a message alone",
+    'cat "${XOGTA_CATALOG_URI#file:}"\'': "without a catalog the job that reads it fails",
+    '*"authentication failed"* | *"': "that is the | of a case",
+    '--since @$since -o cat --no-pager"': "a line that is missing shows, as the job counts its own requests",
+    "/manifest.json": "what is empty is no manifest, and the load says so",
+    '"$url/seal-status"': "without an answer it is taken for sealed, which is tried and asked again",
+    '"$url/unseal"': "without an answer it is not unsealed, and says so",
+    "get pods -o jsonpath='{range .items[*]}{.metadata.name}": "for status: no answer shows as no pod",
+    "get nodes --no-headers": "without an answer no node is ready",
+    "dir/assign?collection": "without an answer it is asked again",
     "echo xogta-answer; cut -d' ' -f1 $(lent)/owner": "the lock is known by its checksum, which is asked for before and checked",
 }
-asked = re.compile(r"(?:^|[;&|({!]|\$\(|\bif|\bwhile|\buntil|\bthen|\bdo|\belse)\s*(?:" + ASKS + r")(?=\s)")
+asked = re.compile(r"(?:^|[;&|({!]|\$\(|\bif|\bwhile|\buntil|\bthen|\bdo|\belse)\s*(?:[A-Za-z_]+=\S*\s+)*(?:" + ASKS + r")(?=\s)")
 
 
 def pipes(line):
-    """The commands of a line that are followed by a pipe, from where each begins."""
+    """The commands of a line that are followed by a pipe, each from where it begins, or its whole group."""
     start, quote, i, stack = 0, "", 0, []
     while i < len(line):
         c = line[i]
@@ -42,17 +56,20 @@ def pipes(line):
             i += 2
             continue
         if line.startswith("$(", i) and quote != "'":
-            stack.append((start, quote))
+            stack.append((start, quote, ")"))
             start, quote = i + 2, ""
             i += 2
             continue
-        if not quote and c == ")" and stack:
-            start, quote = stack.pop()
-        elif quote:
+        if quote:
             if c == quote:
                 quote = ""
         elif c in "\"'":
             quote = c
+        elif c in "({":
+            stack.append((start, quote, ")" if c == "(" else "}"))
+            start = i + 1
+        elif stack and c == stack[-1][2] and (c == ")" or line[i - 1] in " \t;"):
+            start, quote, _ = stack.pop()
         elif line.startswith("||", i) or line.startswith("&&", i):
             start = i + 2
             i += 2
@@ -60,18 +77,30 @@ def pipes(line):
         elif c == "|":
             yield line[start:i]
             start = i + 1
-        elif c in ";{(":
+        elif c == ";":
             start = i + 1
         i += 1
+
+
+for form in ("q x | sort", "{ echo a; q x; } | sort", "X=1 q x | sort", 'su postgres -c "psql" | sort', "a=$(ssh h c | tail -n 1)", "(q x) | sort", "if curl u | grep -q b; then c; fi"):
+    if not any(asked.search(command) for command in pipes(form)):
+        sys.exit("FAIL the test: this is to be reported: " + form)
 
 
 bad = 0
 for name in sys.argv[1:]:
     with open(name, encoding="utf-8") as text:
+        # A command can go on in the next line. The number is then that of its last.
+        whole = ""
         for number, line in enumerate(text, 1):
-            if line.lstrip().startswith("#"):
+            if line.lstrip().startswith("#") and not whole:
                 continue
-            for command in pipes(line.rstrip("\n")):
+            whole += line.rstrip("\n")
+            if whole.endswith("\\"):
+                whole = whole[:-1]
+                continue
+            line, whole = whole, ""
+            for command in pipes(line):
                 if asked.search(command) and not any(m in line for m in MAY):
                     print(f"FAIL {'/'.join(name.rsplit('/', 2)[1:])}:{number}: a question before a pipe: {command.strip()[:140]}")
                     bad += 1
@@ -79,38 +108,86 @@ if bad:
     sys.exit(1)
 print("ok   no question to a database or a host stands before a pipe")
 PY
-# The login of a vault owns its database, and what is in it, its search_path too. So the superuser says there what its own
-# is, or the vault's login asks. In every line, also of what goes to another host, and in the guide.
-python3 -I - "$@" "$HERE/../../../docs/ESTATE.md" <<'PY'
+# The login of a vault owns its database, and what is in it, its search_path too. So whoever works as postgres names the
+# database postgres, where that login makes nothing, or is that login, or says what the search_path is: pg_catalog alone.
+# In every line, also of what goes to another host, and in the guide.
+python3 -I - "$@" "$HERE/../../../docs/ESTATE.md" "$HERE/../RUNBOOK.md" <<'PY'
 import re
 import sys
 
-SUPER = re.compile(r"(?:\bsu postgres -c|\brunuser -u postgres --).*?\b(?:psql|pg_dump|pg_restore|vacuumdb|reindexdb)\b(.*)")
+# Who runs it, and what. "p" is a function of the guide's.
+AS_POSTGRES = re.compile(r"\bsu (?:-l? )?postgres -c|\b(?:runuser|sudo) -u postgres(?: --)?|\brun_as postgres|(?<=[\s;(!|])p(?= (?:psql|pg_))|^p(?= )")
+TOOL = re.compile(r"(?<![\w/.-])(?:psql|pg_dump|pg_restore|vacuumdb|reindexdb)(?![\w.-])")
 # What does it all the same, and why that is no harm.
-MAY = {
-    "schema_in() {": "custody's schema, in public, where nobody but postgres makes anything (custody_rights, before it)",
-    "pg_restore -l": "reads a file",
-}
-bad = 0
+MAY = {"schema_in() {": "custody's schema, in public, where nobody but postgres makes anything (custody_rights, before it)"}
+
+
+def told(command, letter, word):
+    """What this option says in the command."""
+    said = re.findall(r"(?:\s-" + letter + r"\s*|\s--" + word + r"[= ])[\"'\\]*([\w$({./-]+)", command)
+    return said[-1] if said else None
+
+
+def fits(before, command):
+    if command.startswith("pg_restore") and re.search(r"\s-l\b", command) and not told(command, "d", "dbname"):
+        return True  # it reads a file
+    if "replication=true" in command:
+        return True  # such a connection runs no SQL
+    if told(command, "U", "username") not in (None, "postgres"):
+        return True
+    paths = set(re.findall(r"search_path=([^\s'\"\\]*)", before))
+    return paths == {"pg_catalog"} or told(command, "d", "dbname") == "postgres"
+
+
+def reported(line, p_fits=False):
+    """What of a line works as postgres in a database by a search_path that somebody else can set."""
+    marks = list(AS_POSTGRES.finditer(line))
+    for mark, after in zip(marks, marks[1:] + [None]):
+        part = line[mark.start():after.start() if after else len(line)]
+        tools = list(TOOL.finditer(part))
+        for tool, then in zip(tools, tools[1:] + [None]):
+            command = part[tool.start():then.start() if then else len(part)]
+            if not (mark.group() == "p" and p_fits) and not fits(part[:tool.start()], command):
+                yield part.strip()
+
+
+FORMS = r"""
+su postgres -c "psql -p 5432 -d keyring -c 'select 1'"
+su postgres -c "psql -p 5432 keyring -c 'select 1'"
+su postgres -c "pg_dump -Fc -p 5432 keyring"
+su postgres -c "psql --dbname keyring -c 'select 1'"
+su postgres -c "psql -U postgres -d keyring -c 'select 1'"
+su postgres -c "PGOPTIONS='-c search_path=pg_catalog,public' psql -d keyring -c 'select 1'"
+su - postgres -c "psql -d keyring -c 'select 1'"
+runuser -u postgres psql -d keyring
+sudo -u postgres psql -d keyring
+su postgres -c "PGDATABASE=keyring psql -c 'select 1'"
+su postgres -c "vacuumdb -a"
+p psql -Xq -p 5432 -d keyring -c "select 1"
+run_as postgres psql -d keyring
+su postgres -c "psql -d postgres -c 'select 1'; psql -d keyring -c 'select 1'"
+""".strip().splitlines()
+WELL = r"""
+su postgres -c "psql -d postgres -p 5432 -c 'select 1'"
+su postgres -c "PGOPTIONS='-c search_path=pg_catalog' psql -d keyring -c 'select 1'"
+su postgres -c "psql -U keyvault_app -d keyring -c 'select 1'"
+su postgres -c 'pg_restore -l' <dump
+""".strip().splitlines()
+bad = [f"FAIL the test: this is to be reported: {form}" for form in FORMS if not list(reported(form))]
+bad += [f"FAIL the test: this is in order: {form}" for form in WELL if list(reported(form))]
 for name in sys.argv[1:]:
     with open(name, encoding="utf-8") as text:
-        for number, line in enumerate(text, 1):
-            if name.endswith(".sh") and line.lstrip().startswith("#"):
-                continue
-            for part in re.split(r"(?=\bsu postgres -c|\brunuser -u postgres --)", line):
-                run = SUPER.search(part)
-                if not run:
-                    continue
-                to = re.search(r"(?:\s-d\s*|\bdbname=)[\"\\]*([\w$({]+)", run.group(1))
-                if not to or to.group(1) == "postgres" or "replication=true" in part:
-                    continue
-                if re.search(r"\s-U\s", run.group(1)) or "search_path=pg_catalog" in part or any(m in line for m in MAY):
-                    continue
-                print(f"FAIL {'/'.join(name.rsplit('/', 2)[1:])}:{number}: the superuser in a vault's database, by a search_path that its login can set: {part.strip()[:140]}")
-                bad += 1
+        lines = text.read().split("\n")
+    p_is = [set(re.findall(r"search_path=([^\s'\"\\]*)", line)) for line in lines if re.match(r"\s*p\(\) \{", line)]
+    p_fits = bool(p_is) and all(paths == {"pg_catalog"} for paths in p_is)
+    for number, line in enumerate(lines, 1):
+        if name.endswith(".sh") and line.lstrip().startswith("#") or any(m in line for m in MAY):
+            continue
+        for part in reported(line, p_fits):
+            bad.append(f"FAIL {'/'.join(name.rsplit('/', 2)[1:])}:{number}: works as postgres, and does not name the database postgres, a vault's login or search_path=pg_catalog: {part[:140]}")
 if bad:
-    sys.exit(1)
-print("ok   the superuser goes into a vault's database by a search_path of its own")
+    sys.exit("\n".join(bad))
+print("ok   whoever works as postgres names the database postgres, is a vault's login, or has a search_path of its own")
 PY
 [ "$only" = no ] || exit 0
 fails=0; ok() { echo "ok   $1"; }; bad() { echo "FAIL $1: $(tail -n 3 "$T/out")"; fails=$((fails + 1)); }
@@ -119,10 +196,11 @@ fail() { echo "error: $*" >&2; exit 1; }; warn() { echo "warning: $*" >&2; }; sa
 # as_a_role <command>...: how it ends in e_rc, when a command that fails ends it as in a role. Never as a condition: there the
 # shell goes on after a failure.
 as_a_role() { set +e; (set -e; "$@") >"$T/out" 2>&1; e_rc=$?; set -e; }
-piece() { sed -n "/^$2() {/,/^}/p" "$HERE/../roles/$1/setup.sh"; }
+. "$HERE/cut.sh"
+piece() { cut_out "$HERE/../roles/$1/setup.sh" "^$2() {"; }
 
 # Custody. Vault's answers; a word in "down" is what it does not answer.
-eval "$(piece custody vault_says; sed -n '/^is_word() {/p' "$HERE/../lib.sh")"
+eval "$(piece custody vault_says; grep '^is_word() {' "$HERE/../lib.sh" || echo "echo 'FAIL is_word is gone' >&2; exit 97")"
 vault() {
 	echo "$*" >>"$T/asked"
 	case "$*" in *"$(cat "$T/down")"* ) echo "Error: connection refused" >&2; return 2 ;; esac
@@ -147,7 +225,7 @@ tokens nothing; [ $e_rc = 0 ] && [ "$(grep '^token revoke' "$T/asked")" = "token
 tokens "list "; if [ $e_rc = 0 ]; then bad "custody goes on without the list of tokens"; else [ -z "$(grep '^token revoke' "$T/asked")" ] && ok "  and without the list the install ends" || bad "the list of tokens"; fi
 
 # Orchestra. The cluster's answers.
-eval "$(piece orchestra db_password)"; eval "$(piece orchestra db_password_in)"; eval "$(sed -n '/^pg_scram() {/,/^}/p' "$HERE/../lib.sh")"
+eval "$(piece orchestra db_password)"; eval "$(piece orchestra db_password_in)"; eval "$(cut_out "$HERE/../lib.sh" '^pg_scram() {')"
 rand_hex() { echo made-anew; }; kc_secret() { echo "secret $*" >>"$T/asked"; }
 kc() {
 	case $1 in get ) [ "$cluster" != down ] || { echo "The connection to the server was refused" >&2; return 1; }; printf '%s' "$secret" ;; rollout ) echo "again $*" >>"$T/asked" ;;
@@ -161,12 +239,17 @@ password up "$(printf the-one | base64)" another; [ $e_rc = 0 ] && grep -q "PASS
 password up ""; [ $e_rc = 0 ] && grep -qx "=made-anew" "$T/out" && grep -q "^secret artio-orchestra-postgres-auth password made-anew" "$T/asked" && ok "  a new one is made when there is none" || bad "no password yet"
 password down ""; if [ $e_rc = 0 ]; then bad "orchestra makes a new password though the cluster did not answer"; else [ ! -s "$T/asked" ] && grep -q "Nothing was changed" "$T/out" && ok "  and not when the cluster does not answer" || bad "a cluster that does not answer"; fi
 
+eval "$(piece orchestra restarts)"
+kc() { [ "$cluster" = up ] || { echo "The connection to the server was refused" >&2; return 1; }; printf '%s' "$counts"; }
+cluster=up counts="1 0 2 "; [ "$(restarts m)" = 3 ] && ok "orchestra: how often the containers restarted" || bad "restarts"
+cluster=down; as_a_role restarts m; [ $e_rc != 0 ] && [ -z "$(grep -x '[0-9]*' "$T/out")" ] && ok "  and no number when the cluster does not answer" || bad "restarts, without an answer"
+
 # What is not root's, or comes from another host, is taken in the form that Artio writes, a line of it, and else not at all.
 E=$HERE/../estate.sh L=$HERE/../lib.sh
 # By a file: Linux takes no more than 128 KB in one argument, and lib.sh alone is more.
 { echo 'fail() { echo "error: $*" >&2; exit 1; }'; cat "$L"; } >"$T/with-lib"
 in_lib() { printf '. "%s"\n%s\n' "$T/with-lib" "$1" >"$T/piece"; sh "$T/piece"; }
-of_estate() { sed -n "/^$1() {/,/^}/p" "$E"; }
+of_estate() { cut_out "$E" "^$1() {"; }
 good='postgres://keyvault_app:pw@db.example:5432/keyring'
 # verify's question about a login.
 { printf '#!/bin/sh\nprintf "%%s\\n" "$*" >>%s/asked\n' "$T"; } >"$T/psql"; chmod +x "$T/psql"
@@ -189,7 +272,7 @@ as_a_role in_lib "pg_history $T/data"; [ "$(cat "$T/out")" = "1 0/5000000" ] && 
 # Vault: ids, and the versions of a key.
 vault() { printf 'an-id\nanother line\n'; }
 as_a_role an_id; if [ $e_rc = 0 ]; then bad "custody takes an id of two lines"; else grep -q "is no id" "$T/out" && ok "custody: an id is one line" || bad "an id of two lines"; fi
-eval "$(sed -n '/^kv_versions() {/,/^}/p' "$HERE/../roles/custody/key-custody.sh")"
+eval "$(cut_out "$HERE/../roles/custody/key-custody.sh" '^kv_versions() {')"
 kv() { printf '{"data":{"versions":{"1":{"destroyed":false,"deletion_time":""},"%s":{"destroyed":false,"deletion_time":""}}}}' "$version"; }
 version=2; [ "$(kv_versions dek live | paste -sd, -)" = 1,2 ] && ok "  and the versions of a key" || bad "kv_versions"
 version="2/w x"; as_a_role kv_versions dek live; [ $e_rc != 0 ] && ok "  are numbers" || bad "a version that is no number"

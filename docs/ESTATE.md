@@ -328,10 +328,14 @@ another host's accounts, give the files to the service first (`chown -R keyvault
 `chown -R tok:tok /etc/xogta/custody`).
 
 **With the keys in a KMS** it also compares where the vault logs in, and by which CA, with the directory of your KMSs (`estate-kms`,
-which `push` brings the digests of). When that is not the same it stops before it changes anything, and names the file. Give
+which `push` brings the digests of). Google's credential file is one of these when it is for a workload identity federation: it holds no key,
+and names the file with the token. A service account's file holds its key, and is a login. When that is not the same it stops before it changes anything, and names the file. Give
 the login once more, and install again:
 
     sh estate.sh key-custody keyring identity <KMS>
+
+While a second KMS is not retired the file can be of either; the message shows the path, and one below `previous` is the second one's. When both are
+not the same, begin with the second one's, then give the one's in use, and the second one's again. The command says so, and refuses another order.
 
 **A DSN that is not as Artio wrote it** is named by `estate.sh verify`, and an install stops at it, as it says where the vault's
 database is. `estate.sh rejoin keyring`, or `custody`, writes it anew.
@@ -529,8 +533,9 @@ is gone:
 - After a restore within that time, the erasures since the backup are done again before anything else
   reaches the vault (step 6).
 
-**You run this, and you delete.** Artio takes no backup of the databases by itself, and removes none: put
-both into your own scheduler, and check that both happen.
+**The keyring's can be taken for you,** encrypted, every night, and only the newest 30 kept: "The keyring's
+day", below. It is off until you name who can open them and where they go. **Without it, and for custody, you run
+this and you delete:** put both into your own scheduler, and check that both happen.
 
 **With the keys in a KMS:** a backup from before the move, and any old copy of the hex files, opens the vault
 without that KMS. It opens later backups of the database too, until the KEKs have been rotated: the move
@@ -538,6 +543,153 @@ wraps the same KEKs.
 
 **Where:** in two places, encrypted, and not where the data is that the keys open. The limit of 30 is for
 each of them.
+
+### The keyring's day
+
+Once a day, at 02:30 UTC unless you say otherwise, the hosts of the keyring do three things:
+
+| | |
+|---|---|
+| clean | what an erased key left in Postgres's own files and log is overwritten, on both hosts, and searched for again |
+| dump | the database is dumped, encrypted for a certificate before any of it touches a disk, and sent to one or two targets. Each keeps the newest 30 |
+| dates | once no target keeps a dump from before an erasure, that day is written down for it |
+
+One that fails does not stop the others, and the run is tried again after half an hour, three times. After a
+failover the other host does it, without anybody.
+
+**Who opens them.** Somebody makes a key pair as for the copy of the KEKs (above), and reads you the
+certificate's fingerprint. **It must be somebody else than whoever keeps the KEKs.** A dump has every person's key,
+wrapped, and the KEKs open them: whoever has both private keys can open everybody's data alone, that of
+people erased in the last 30 days too. The installer can only warn when both are the same certificate.
+
+**Where they go.** One or two hosts of yours that are no hosts of a vault; take two. Each needs `sshd`, an account of its own
+for this and room for 31 dumps. On such a host, as root:
+
+    useradd -m dumps && install -d -o dumps -m 0700 /srv/keyring-dumps
+
+On the operator's machine, print its program and put it there as `/usr/local/lib/keyring-dumps.sh`:
+
+    sh estate.sh keyring-dumps target >keyring-dumps.sh
+
+Then once, on the target, with the disk mounted that the dumps are to be on:
+
+    su dumps -s /bin/sh -c 'sh /usr/local/lib/keyring-dumps.sh /srv/keyring-dumps setup'
+
+That gives the directory an id. Without it the target refuses, so a disk that is not mounted one day does not count as one that
+keeps nothing. The id fits this one directory: in a copy made by `cp`, `rsync` or `tar` it does not, and the target refuses as well.
+
+**To move a target to a new disk:** mount it, copy the dumps there, and run `setup` there again. It is a new target then.  The old
+disk still has its dumps, so no date is written down until you have deleted them and said so (`keyring-dumps gone`, below). Two
+targets from one image get an id each, by `setup` on each. **A copy of a whole disk, block by block,** a snapshot or clone by ZFS, btrfs or LVM, or a copy of a virtual machine, has the same id and it
+fits: `setup` refuses there until you have removed the file `id`. While both answer, no date is written down. A copy that nobody asks is one that nobody but you knows of.
+
+In the inventory, with the target's own `/etc/ssh/ssh_host_ed25519_key.pub`, which you read there and not over the network:
+
+    KEYRING_DUMPS_FOR=dumps-holder.pem
+    KEYRING_DUMPS_FINGERPRINT="<SHA-256, as its holder reads it to you>"
+    KEYRING_DUMPS_TO="
+    dumps@backup-1.example ssh-ed25519 AAAA...
+    dumps@backup-2.example ssh-ed25519 AAAA...
+    "
+    KEYRING_DAY=02:30
+
+`KEYRING_DAY` is in UTC, and after your last job of the day. Then `init`, `push` and `install`, and print the logins of both hosts for each target's
+`/home/dumps/.ssh/authorized_keys`:
+
+    sh estate.sh keyring-dumps logins /srv/keyring-dumps
+
+Today's run, now, and then what is kept and how the last day went:
+
+    sh estate.sh keyring-dumps run
+    sh estate.sh keyring-dumps
+
+**What a login can do there** is run that program: list what is kept, and bring a dump. It cannot read one back, nor delete.
+The target takes one dump a day and counts them itself, by its own clock, and it deletes the oldest only when a new one has
+arrived whole. So a day without a dump, a full disk or a clock that jumps takes no good dump away. Whoever steals
+the login can bring one false dump a day, and after 30 days the good ones are gone. Each of ours is signed by the vault's hosts,
+and `verify` fails on the first day on which the newest is not. Then delete the false one at the target, and renew the login:
+remove `/etc/xogta/keyring-day/login` on both hosts and install.
+
+**The dates are the database's own,** by the clock of the primary's host. Who was erased while that clock was ahead gets the date
+only once that day has come; the run says so, and nobody else waits for it.
+
+**An install does not begin while the day is at work** on one of the vault's hosts, and says so; run it again when the day has ended. When a dump
+or a clean-up begins later, on whichever host, the install waits for it before it changes the vault's tables, two hours at most. A target
+may take hours for a dump. For an install that cannot wait, as with a security update, stop the day on that host:
+`systemctl stop xogta-keyring-day`. There is no dump of that day then, and the targets keep the ones they have. It does not wait
+for a `pg_dump` that somebody else runs: then it can stop with the keyring's message that the tables are held. The vault goes on as it
+was, and the same install goes through after that dump.
+
+Who waits for whom, and for how long at most:
+
+| waits | for | at most, and then |
+|---|---|---|
+| an install, at its start | the day on either host | not at all: it says so and changes nothing |
+| an install, before it changes the tables | the dump, and the primary's part of the clean-up, on whichever host | 2 hours; it stops, and is run again |
+| the same, at the change itself | whoever holds a table: somebody else's `pg_dump` too | 1½ minutes; it stops, and is run again. After an answer of the standby's part of the clean-up it tries three times |
+| the same | a clean-up that began just before it | until that has ended |
+| the day | an install, or a `key-custody` command, on its own host | 2 hours; no dump that day, and `verify` fails |
+| the primary's part of the clean-up | the standby's part to be there; and a transaction from before it | 5 minutes, and 10; it says what is left, and the dump is made |
+| the standby's part of the clean-up | the day on the primary's host | 2 hours; it ends |
+| the dump | the standby, to have its number; and a target | 1 minute, and 4 hours. It holds nothing in the database while it is sent |
+
+After a failover the vault's host has the standby. When both days begin during an install there, that waits for the clean-up on the other host,
+which waits five minutes for the part of the vault's host, and goes on without it.
+
+**A day without a dump** moves the dates, as the older ones stay longer. `verify` says how old the newest and the
+oldest are. **No date is written down while there may be dumps where nobody answers:** a target that is away, a disk that is not mounted or was
+replaced, a target that you took out of the inventory. The run names it, with its id. When you have deleted all dumps
+there, say so, and the dates go on:
+
+    sh estate.sh keyring-dumps gone <id> [--by <your name>]
+
+Who said it and when is kept in the vault, and the answer to an erasure names it when a date relies on it. **The vault itself
+knows its targets,** so a failover loses none: an id is in its database, on the standby too, before the first dump goes there.
+
+**After a restore no date is written down for up to 30 dumps.** The dumps from between the restored one and the restore are not
+of the vault as it is now: they can have the key of somebody who was erased again since. The run names them, and they go by
+themselves when 30 newer ones have come. A failover that lost the last seconds can do the same for one dump.
+
+**And the run asks you once.** A database from before does not know a target that came later. The run asks whether there is a dump at any
+other place, and says what the vault knew last and what each target that it knows shows now. When there is one, put that target
+into the inventory or delete its dumps. When there is none:
+
+    sh estate.sh keyring-dumps gone unknown [--by <your name>]
+
+**When the vault came back from an image of its hosts,** or its database was set back in place, it looks to itself as if nothing had
+been. So say it, before the next night:
+
+    sh estate.sh keyring-dumps restored [--by <your name>]
+
+Then the run asks the same. It also asks by itself when it sees a dump that is newer than the database, but only a target that it still
+asks can show one. If one host of the two came back and the other did not, that is not a restore: `rejoin` copies it anew.
+
+**A dump that nobody has opened is none to count on.** Now and then copy one from a target, and see that it is ours:
+
+    sh estate.sh keyring-dumps check <directory of the dump>
+
+(On Debian and Ubuntu that needs the package `perl`.)
+
+Give it to whoever has the private key, with `estate.sh`. It opens it, writes nothing, and shows a word that is only inside:
+
+    sh estate.sh keyring-dumps open <directory of the dump> --key holder.key
+
+When they have read it to you: `sh estate.sh keyring-dumps opened <word>`. After 90 days without, `verify` warns.
+**For a restore** they add `--to <new directory>`, which then has `keyring.dump` and `keyring.counts` as step 2 below takes them.
+That dump is not encrypted any more: destroy it when it is loaded.
+
+**A vault whose keys were moved into a KMS.** The move wraps the same KEKs, and `forget` destroys their files on the
+host. An old copy of the KEKs, from `backup-keys` or an older backup, still opens every dump, those of today
+too. That ends 30 dumps after the last row under these KEKs is gone: add new ones in the KMS
+(`key-custody keyring add`), move everybody to them (`artio-keyring rotate`), and have the copies destroyed.
+
+**The clean-up asks every database server that ever had the vault.** One that was copied anew is forgotten when its old directory
+is deleted, which `rejoin` and `discard-copies` do. Of a host that is lost for good nobody but you can say so. Until then no erasure
+is said to be gone, and the message has the server's name:
+
+    sh estate.sh discard-copies keyring --lost-server <name>
+
+Images of the hosts' disks, and logs that you ship elsewhere, are not looked at by any of this.
 
 ### Taking it
 
@@ -563,7 +715,7 @@ primary database runs now: the standby's after a failover. Nothing stops for it.
       \o | cat >&2'
       cat "$B/keyring.sql"
       printf '%s\n' '\o
-      \! pg_dump -Fc -p 5432 -U keyvault_app $(pg_dump --help | grep -o -m 1 -e --no-statistics) --snapshot="$SNAP" keyring
+      \! pg_dump -Fc -p 5432 -U keyvault_app $(pg_dump --help | grep -o -m 1 -e --no-statistics) --exclude-table-data=erased_note --snapshot="$SNAP" keyring
       \if :SHELL_ERROR
       select 1/0;
       \endif'; } >"$B/keyring-dump.sql"
@@ -711,12 +863,12 @@ whatever reason, the files stay in `/root` there. They hold keys in the clear, s
     may keyring && look_keyring && scp "$B/keyring.dump" "$B/keyring-keys.tar" "$B/keyring.sql" "$B/keyring.counts" root@$KR:/root/ &&
     ssh -n root@$KR 'set -e
       stop() { echo "STOP: $1"; exit 1; }
-      p() { (cd /tmp; PGOPTIONS="-c synchronous_commit=local" runuser -u postgres -- "$@"); }
-      there() { [ "$(p psql -XAt -p 5432 -c "select count(*) from pg_database where datname = \$\$$1\$\$")" = 1 ]; }
-      own() { p psql -XAt -p 5432 -U keyvault_app -d "$@"; }
+      p() { (cd /tmp; PGOPTIONS="-c synchronous_commit=local -c search_path=pg_catalog" runuser -u postgres -- "$@"); }
+      there() { [ "$(p psql -XAt -p 5432 -d postgres -c "select count(*) from pg_database where datname = \$\$$1\$\$")" = 1 ]; }
+      own() { (cd /tmp; runuser -u postgres -- psql -XAt -p 5432 -U keyvault_app -d "$@"); }
       triggers() { own $1 -c "select concat_ws(chr(32), tgrelid::regclass, tgname, tgenabled) from pg_trigger where not tgisinternal order by 1"; }
       if there keyring; then
-        p psql -Xq -v ON_ERROR_STOP=1 -p 5432 -c "alter database keyring allow_connections true"
+        p psql -Xq -v ON_ERROR_STOP=1 -p 5432 -d postgres -c "alter database keyring allow_connections true"
         n=$(own keyring -c "select count(*) from subject") || n=unknown
         if [ "$n" != 0 ]; then
           own keyring </root/keyring.sql 2>/dev/null | cmp -s - /root/keyring.counts ||
@@ -724,7 +876,7 @@ whatever reason, the files stay in `/root` there. They hold keys in the clear, s
           echo "the backup is loaded already"; exit 0
         fi
         systemctl stop xogta-artio-keyringd
-        p psql -Xq -v ON_ERROR_STOP=1 -p 5432 -c "drop database if exists keyring_restored" -c "create database keyring_restored owner keyvault_app template template0"
+        p psql -Xq -v ON_ERROR_STOP=1 -p 5432 -d postgres -c "drop database if exists keyring_restored" -c "create database keyring_restored owner keyvault_app template template0"
         for e in pg_prewarm pg_stat_statements; do
           p pg_restore -l </root/keyring.dump | grep -q "EXTENSION - $e" || continue
           p psql -Xq -v ON_ERROR_STOP=1 -p 5432 -d keyring_restored -c "create extension $e schema public"
@@ -734,9 +886,9 @@ whatever reason, the files stay in `/root` there. They hold keys in the clear, s
         [ -n "$(triggers keyring)" ] && [ "$(triggers keyring)" = "$(triggers keyring_restored)" ] || stop "the triggers that guard erasures are not those of this release. The vault here is still the empty one"
         tar -C / -xpf /root/keyring-keys.tar --exclude=etc/xogta/keyring/dsn etc/xogta/keyring etc/xogta/keyring.env
         sh /opt/xogta/keyring/current/role/key-custody.sh rights; rm -f /var/lib/keyring/resolve.idx; sync
-        p psql -Xq -v ON_ERROR_STOP=1 -p 5432 -c "alter database keyring allow_connections false" -c "select pg_terminate_backend(pid, 5000) from pg_stat_activity where datname = \$\$keyring\$\$" -c "alter database keyring rename to keyring_empty_$(date -u +%Y%m%d%H%M%S%N)"
+        p psql -Xq -v ON_ERROR_STOP=1 -p 5432 -d postgres -c "alter database keyring allow_connections false" -c "select pg_terminate_backend(pid, 5000) from pg_stat_activity where datname = \$\$keyring\$\$" -c "alter database keyring rename to keyring_empty_$(date -u +%Y%m%d%H%M%S%N)"
       fi
-      there keyring || p psql -Xq -v ON_ERROR_STOP=1 -p 5432 -c "alter database keyring_restored rename to keyring"
+      there keyring || p psql -Xq -v ON_ERROR_STOP=1 -p 5432 -d postgres -c "alter database keyring_restored rename to keyring"
       cat /root/keyring.counts' && did keyring
 
 You see the counts of the backup, and `done: keyring`. The dump is loaded into a database of another name, all of it
@@ -823,7 +975,7 @@ another one than its primary's. It is set aside first, and only if it is a copy 
           id=$(/usr/lib/postgresql/17/bin/pg_controldata "$d" | sed -n "s/^Database system identifier: *//p")
           [ -n "$empty" ] && [ "$id" = "$empty" ] || stop "is no copy of the empty vault"
           port=$(pg_lsclusters -h | awk -v c=$c "\$2 == c { print \$3 }")
-          is=$(cd /tmp; runuser -u postgres -- psql -At -p "$port" -c "select pg_is_in_recovery()") || is=unknown
+          is=$(cd /tmp; runuser -u postgres -- psql -At -p "$port" -d postgres -c "select pg_is_in_recovery()") || is=unknown
           [ "$is" = t ] || stop "is not a running standby (in recovery: $is)"
           [ ! -e "$d.empty" ] || stop "has $d.empty beside it already"
           pg_ctlcluster 17 $c stop
@@ -848,9 +1000,9 @@ first block of step 1 is wrong, or the vault failed over since. Then:
     ONLY="$HOSTS" sh estate.sh install && did install
     cmp "$B/estate-state/$CU_NAME/vault-operator.env" "estate-state/$CU_NAME/vault-operator.env" && echo "the old unseal key is kept"
     ssh -n root@$KR 'curl -s -o /dev/null -w "keyring ready: %{http_code}\n" http://$(. /etc/xogta/estate.conf; echo $THIS_BIND_IP):18091/ready
-      cd /tmp; runuser -u postgres -- psql -Atc "select application_name, sync_state from pg_stat_replication"'
+      cd /tmp; runuser -u postgres -- psql -d postgres -Atc "select application_name, sync_state from pg_stat_replication"'
     ssh -n root@$CU 'curl -s -o /dev/null -w "custody ready: %{http_code}\n" http://$(. /etc/xogta/estate.conf; echo $THIS_BIND_IP):9464/ready
-      cd /tmp; runuser -u postgres -- psql -Atc "select application_name, sync_state from pg_stat_replication"
+      cd /tmp; runuser -u postgres -- psql -d postgres -Atc "select application_name, sync_state from pg_stat_replication"
       systemctl restart vault; sleep 3; systemctl restart xogta-vault-unseal
       VAULT_ADDR=https://127.0.0.1:8200 VAULT_CACERT=/etc/xogta/tls/ca.pem vault status | grep Sealed'; }
 
@@ -905,12 +1057,20 @@ one away. The files in `/root` hold keys in the clear:
 <!-- steps: restore-clean -->
 
     may clean && ssh -n root@$KR 'shred -u /root/keyring.dump /root/keyring-keys.tar; cd /tmp
-        for d in $(runuser -u postgres -- psql -XAt -p 5432 -c "select datname from pg_database" | grep "^keyring_empty_[0-9]*$"); do runuser -u postgres -- dropdb -p 5432 $d; done' &&
+        for d in $(runuser -u postgres -- psql -XAt -p 5432 -d postgres -c "select datname from pg_database" | grep "^keyring_empty_[0-9]*$"); do runuser -u postgres -- dropdb -p 5432 $d; done' &&
       ssh -n root@$CU 'shred -u /root/custody-base.tar /root/custody-keys.tar' && did clean && mv .restoring restored
 
 `custody.empty`, `/var/lib/vault.empty` and the like, on the standbys too, are of the
 empty vault of step 1. What ends in `.cut-<time>` is of a step that was cut short, and holds keys.
 They can go once step 5 is done. Take a new backup.
+
+The dump brings the names of the database servers that it was taken on. The keyring's day looks each night for
+what erased keys left on every server that it knows, and those are no more. When the old hosts' disks are destroyed,
+and not before, say so. It writes down who said it:
+
+<!-- steps: restore-old-servers -->
+
+    sh estate.sh discard-copies keyring --before-restore
 
 ### Logs of the databases
 
@@ -1814,6 +1974,8 @@ Install this release first. Then, for each vault:
 - `check` is clean when both services have opened stored rows with every key they hold rows
   for, every key opens now, and the standby has the same vault id and the same rows. Until
   it is, keep the files.
+- **`forget` does not make old copies of the KEKs harmless.** The KMS wrapped the same KEKs. Whoever has a copy from before opens
+  the vault's rows and every dump of them, until the KEKs are rotated and 30 more dumps have come ("The keyring's day").
 - `forget` destroys the hex files, or every version of both keys in custody's Vault, where
   their empty entries stay. One that was cut short is run again as it is. A clean `check` is not enough for it: at that moment the vault host opens every key
   and compares it with the one it is about to destroy. One that is missing, extra or different

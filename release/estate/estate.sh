@@ -21,6 +21,11 @@
 #   sh estate.sh backup-keys keyring --for <certificate> --fingerprint <SHA-256>
 #                          a copy of the keyring's keys, encrypted on its host for
 #                          the holder of that certificate (see "backup-keys" below)
+#   sh estate.sh keyring-dumps [target | logins <directory> | run | check <directory> |
+#                          open <directory> --key <private key> [--to <new directory>] |
+#                          opened <word> | gone <id> [--by <who>] | restored [--by <who>]]
+#                          the keyring's daily dumps: what is kept, and what their
+#                          target and whoever can open them need (see "keyring-dumps")
 #   sh estate.sh replication custody|keyring
 #                          pg_stat_replication as the vault's primary sees it
 #   sh estate.sh key-custody custody|keyring <command>
@@ -573,6 +578,7 @@ cmd_init() {
 
 	step "host certificates and keys"
 	hosts_each issue_host
+	check_dumps # which looks that its certificate is none of these
 
 	step "shared secrets"
 	# The credentials two hosts must agree on. A replication password is here
@@ -597,6 +603,8 @@ cmd_init() {
 		chmod 600 "$STATE/secrets.env"
 		say "issued the vault credentials and replication passwords"
 	fi
+	# So can the daily dumps of the keyring. Whoever restores one needs this to know it for ours.
+	[ -z "${KEYRING_DUMPS_TO:-}" ] || grep -q '^KEYRING_DUMPS_SECRET=' "$STATE/secrets.env" || printf 'KEYRING_DUMPS_SECRET=%s\n' "$(openssl rand -hex 32)" >>"$STATE/secrets.env"
 	# An Agent can join an estate that has its credentials already.
 	for a in $(agent_names); do
 		k=$(agent_pass_name "$a")
@@ -702,6 +710,7 @@ push_host() {
 		kms_digests | ssh "$SSH_USER@$public" 'umask 022; cat >/etc/xogta/kms-known.new && mv -fT /etc/xogta/kms-known.new /etc/xogta/kms-known' || fail "$name: could not say how the logins to the KMSs are"
 	fi
 	push_alerts "$name" "$roles" "$public"
+	push_dumps "$name" "$roles" "$public" "$extras"
 	# lib.sh's address_before_interface, for a host installed by a release
 	# without it: this restarts nothing, and an install restarts the database.
 	ssh "$SSH_USER@$public" "printf '# Written by the Artio estate installer: listen on the estate address before its interface is up.\nnet.ipv4.ip_nonlocal_bind = 1\n' \
@@ -716,7 +725,8 @@ push_host() {
 kms_digests() {
 	for kk_e in "$KMS_DIR"/*/*/kms.env; do
 		[ -f "$kk_e" ] || continue
-		for kk_f in kms.env $(sed -nE 's/^(VAULT_CACERT|RANGER_KMS_CACERT|AWS_CA_BUNDLE|AZURE_KMS_CACERT|GOOGLE_KMS_CACERT|KRB5_CONFIG)=@([^/]+)$/\2/p' "$kk_e"); do
+		for kk_f in kms.env $(sed -nE 's/^(VAULT_CACERT|RANGER_KMS_CACERT|AWS_CA_BUNDLE|AZURE_KMS_CACERT|GOOGLE_KMS_CACERT|KRB5_CONFIG)=@([^/]+)$/\2/p' "$kk_e") \
+			$(kk_g=$(sed -n 's/^GOOGLE_APPLICATION_CREDENTIALS=@\([^/]*\)$/\1/p' "$kk_e"); [ -z "$kk_g" ] || ! tr -d '\n' <"$(dirname "$kk_e")/$kk_g" 2>/dev/null | grep -qE '"type"[[:space:]]*:[[:space:]]*"external_account"' || printf '%s\n' "$kk_g"); do
 			[ ! -f "$(dirname "$kk_e")/$kk_f" ] || openssl dgst -sha256 -r <"$(dirname "$kk_e")/$kk_f" | cut -d' ' -f1
 		done
 	done | sort -u
@@ -728,6 +738,51 @@ send_dir() {
 	COPYFILE_DISABLE=1 tar -C "$1" --exclude='._*' -cf - . | ssh "$SSH_USER@$2" "
 		${SEND_ONLY_IF:-true} && umask 077 && mkdir -p '$3' && tar -C '$3' --no-same-owner -xf - && chmod 0700 '$3' && find '$3' -type f -exec chmod 0400 {} +" ||
 		fail "could not send $1"
+}
+
+# check_dumps: who gets the keyring's daily dumps, and who can open them. Neither is a guess: a
+# target is known by its host key, and the certificate by its fingerprint.
+check_dumps() {
+	[ -n "${KEYRING_DUMPS_FOR:-}${KEYRING_DUMPS_TO:-}${KEYRING_DUMPS_FINGERPRINT:-}" ] || return 0
+	[ -n "${KEYRING_DUMPS_FOR:-}" ] && [ -n "${KEYRING_DUMPS_FINGERPRINT:-}" ] && [ -n "${KEYRING_DUMPS_TO:-}" ] || fail "the keyring's daily dumps need KEYRING_DUMPS_FOR (a certificate), KEYRING_DUMPS_FINGERPRINT (its SHA-256 fingerprint, as its holder reads it to you) and KEYRING_DUMPS_TO. See docs/ESTATE.md, \"The keyring's day\""
+	[ -n "$(role_addr keyring)" ] || fail "KEYRING_DUMPS_TO is set, and no host has the keyring role"
+	case ${KEYRING_DAY:-02:30} in [01][0-9]:[0-5][0-9] | 2[0-3]:[0-5][0-9] ) ;; * ) fail "KEYRING_DAY is a time of the day in UTC, such as 02:30" ;; esac
+	(cert_for "$KEYRING_DUMPS_FOR" "$KEYRING_DUMPS_FINGERPRINT" >/dev/null) || exit 1
+	cd_n=0
+	while read -r cd_t cd_kind cd_key cd_more <&3; do
+		[ -n "$cd_t" ] || continue
+		printf '%s\n' "$cd_t" | grep -qE '^[a-z_][a-z0-9_-]*@[A-Za-z0-9.-]+(:[0-9]+)?$' && [ -n "$cd_key" ] && [ -z "$cd_more" ] && printf '%s %s\n' "$cd_kind" "$cd_key" | grep -qE '^(ssh-ed25519|ecdsa-sha2-nistp256|ssh-rsa) [A-Za-z0-9+/=]+$' ||
+			fail "KEYRING_DUMPS_TO takes a line for each target, user@host[:port] and its host key, as in /etc/ssh/ssh_host_ed25519_key.pub there: dumps@backup.example ssh-ed25519 AAAA..."
+		cd_h=${cd_t#*@} cd_n=$((cd_n + 1)); cd_h=${cd_h%:*}
+		! hosts_lines | awk '$2 ~ /(^|,)(keyring|standby|custody)(,|$)/ { print $3; print $4 }' | grep -qxF "$cd_h" || fail "$cd_t is a host of a vault. A dump there is lost with it"
+	done 3<<-X
+		$KEYRING_DUMPS_TO
+	X
+	[ "$cd_n" -le 2 ] || fail "KEYRING_DUMPS_TO takes one or two targets"
+	[ "$cd_n" = 2 ] || warn "the keyring's dumps go to one target alone. If it is lost, so are all of them: name a second one in KEYRING_DUMPS_TO"
+	same_holder "$KEYRING_DUMPS_FINGERPRINT" ""
+}
+# same_holder <fingerprint of the dumps' certificate> <that of a copy of the KEKs, or "">: a warning when both
+# are one: a dump has every person's key wrapped, and the KEKs open them.
+same_holder() {
+	sh_d=$(printf '%s' "$1" | tr -d ': ' | tr A-F a-f) sh_k=$(printf '%s' "$2" | tr -d ': ' | tr A-F a-f)
+	[ -n "$sh_d" ] || return 0
+	if [ "$sh_k" = "$sh_d" ] || { [ -z "$sh_k" ] && grep -qs "keyring: a copy of its keys, .*fingerprint $sh_d" "$STATE/fence-audit.log"; }; then
+		warn "the keyring's daily dumps and a copy of its KEKs are encrypted for the same certificate. Whoever has its private key can open everybody's data alone, erased people's too for 30 days. Give the dumps to somebody else than the KEKs"
+	fi
+}
+# push_dumps <host> <roles> <public> <extras>: to both hosts of the keyring, as either can have the
+# primary.
+push_dumps() {
+	if has_role "$2" keyring; then :; elif has_role "$2" standby; then case " $4 " in *" STANDBY_OF=keyring "* ) ;; * ) return 0 ;; esac; else return 0; fi
+	if [ -z "${KEYRING_DUMPS_TO:-}" ]; then
+		ssh "$SSH_USER@$3" "rm -f /etc/xogta/keyring-day/targets /etc/xogta/keyring-day/for.pem /etc/xogta/keyring-day/secret" </dev/null || fail "$1: could not take away what the keyring's day needs"
+		return 0
+	fi
+	pd=$(mktemp -d); printf '%s\n' "$KEYRING_DUMPS_TO" | awk 'NF { print $1, $2, $3 }' >"$pd/targets"
+	cert_for "$KEYRING_DUMPS_FOR" "$KEYRING_DUMPS_FINGERPRINT" >"$pd/for.pem" || { rm -r "$pd"; exit 1; }
+	sed -n 's/^KEYRING_DUMPS_SECRET=//p' "$STATE/secrets.env" | tr -d '\n' >"$pd/secret"; echo "${KEYRING_DAY:-02:30}" >"$pd/time"
+	send_dir "$pd" "$3" /etc/xogta/keyring-day; rm -r "$pd"
 }
 
 # push_alerts <host> <roles> <public>: the alert channels, on the orchestra host
@@ -893,6 +948,13 @@ vaults_in_place() {
 		promote_sides "$v"
 		[ -n "$(install_lines | awk -v a="$A_NAME" -v b="$B_NAME" '$1 == a || $1 == b')" ] || continue
 		pair_state "$v"
+		# Its dump and an install do not go together, on whichever host it is. Asked of both before anything is changed on one.
+		if [ "$v" = keyring ]; then
+			for vp_s in A B; do
+				vp_day=$(ask_side $vp_s ACT=day) || continue # what does not answer is said of its database
+				! printf '%s\n' "$vp_day" | grep -qx at-work || fail "$v: its day, the clean-up and the dump, is at work on $(of $vp_s NAME). Nothing has been installed. Run this again when it has ended; estate.sh verify says so. If this cannot wait, stop it there: systemctl stop xogta-keyring-day. There is no dump of that day then, and the targets keep the ones they have"
+			done
+		fi
 		case $CAN in
 			new )
 				kept=$(find "$STATE/$A_NAME" -maxdepth 1 -name "copy-$v*" 2>/dev/null | sort | tail -n 1)
@@ -2370,7 +2432,7 @@ one_vault() {
 			echo "  ->  ${WAY:-Run estate.sh install}" ;;
 	esac
 	list_copies
-	[ "$1" != keyring ] || [ "$CAN" = new ] || keys_backed_up
+	[ "$1" != keyring ] || [ "$CAN" = new ] || { keys_backed_up; dumps_said; }
 	[ "$1" != custody ] || [ "$CAN" = new ] || operator_holds
 }
 # operator_holds: what opens custody's Vault, and what an install works it with, are on
@@ -2596,7 +2658,7 @@ HOLD=${HOLD:-}
 [ -z "${ANSWER:-}" ] || echo "$ANSWER"
 [ ! -r /etc/xogta/estate.conf ] || . /etc/xogta/estate.conf
 : "${PG_VERSION:=17}"
-q() { su postgres -c "psql -p $PORT -qtAc \"$1\"" 2>/dev/null; }
+q() { su postgres -c "psql -d postgres -p $PORT -qtAc \"$1\"" 2>/dev/null; }
 # cut_off: from here on this standby takes nothing from its primary.
 cut_off() {
 	auto=$(pg_data_of "$CL")/postgresql.auto.conf
@@ -2724,7 +2786,54 @@ reach )
 	# That nothing listens there yet is an answer too: the host is reached.
 	perl -MIO::Socket::INET -e '"'"'my $s = new IO::Socket::INET("PeerAddr", $ARGV[0], "PeerPort", $ARGV[1], "Timeout", 4);
 		print(($s || $!{ECONNREFUSED}) ? "reached\n" : "$!\n")'"'"' "$PEER" "$PEERPORT" ;;
-remove ) pg_remove_copy "$DIR"; echo "removed: $DIR" ;;
+remove ) pg_remove_copy "$DIR" "${BY:-}"; echo "removed: $DIR" ;;
+deleted ) kd_deleted ;;
+forget-place ) kd_forget "$PLACE" "$BY" ;;
+forgotten ) forgotten() { grep -v "^$PLACE " "$KDS/deleted" || true; }; [ ! -e "$KDS/deleted" ] || put_output "$KDS/deleted" 0600 "" forgotten ;;
+before-restore )
+	# Places of another database server: a dump brings the names of the ones it was taken on.
+	kd_rules "$CL"
+	su postgres -c "psql -p $PORT -U $KD_OWNER -d keyring -XqAtc \"SELECT concat(kind, chr(58), name, chr(32), about) FROM clean_place WHERE system_id <> (SELECT system_identifier::text FROM pg_control_system())\"" ;;
+day-away )
+	# What is here now is what the last run saw. After a failover there was none on this host, or one of long ago.
+	kd_port=$PORT; KDA=$(mktemp -d); trap "rm -rf $KDA" EXIT
+	kd_ask_vault || fail "the vault does not say which targets it knows (above)"
+	if ! kd_place; then echo no-place
+	elif [ -e "$KDS/lock" ] && ! flock -n "$KDS/lock" true; then echo at-work
+	elif [ -e "$KDS/result.new" ] || [ -z "$(find "$KDS/at" -maxdepth 0 -mmin -1560 2>/dev/null)" ]; then echo no-run
+	else kd_away | sed "s/^/away /"; ! kd_asks || echo asks; fi ;;
+day-gone | day-back )
+	# By the vault, as its own login. It is there when the standby has it, or after a minute.
+	kd_port=$PORT; rc=0; KDA=$(mktemp -d); trap "rm -rf $KDA" EXIT
+	kd_ask_vault || fail "the vault does not say which targets it knows (above)"
+	kd_place || fail "this release of the keyring has no place for it"
+	# ABOUT was read from a table of the vault, and this is a statement for psql.
+	case $ID$ABOUT$BY in *[!A-Za-z0-9\ ._@:-]* ) fail "the vault says of a target what is none: $ABOUT. Nothing was recorded" ;; esac
+	word="INSERT INTO dump_word (target, about, said_by) VALUES (\$\$$ID\$\$, \$\$$ABOUT\$\$, \$\$$BY\$\$);"
+	[ "$ACT" = day-gone ] || word="INSERT INTO vault_database (database) VALUES (vault_database_here() || \$\$ brought back, said by $BY at \$\$ || clock_timestamp());"
+	kd_q "timeout -s INT -k 30 60" <<-SQL || rc=$?
+		SET synchronous_commit = on;
+		$word
+	SQL
+	[ $rc = 0 ] || [ $rc = 124 ] || fail "the vault did not take it (above)"
+	[ $rc = 0 ] || warn "the vault has it, and the standby did not confirm that in a minute. After a failover look whether it is still there: estate.sh keyring-dumps run" ;;
+day-login ) cat "$KD/login.pub" 2>/dev/null || true ;;
+day-run )
+	# The limit of the unit is for its own tries. Whoever asks for a run gets one.
+	systemctl reset-failed xogta-keyring-day.service 2>/dev/null || true
+	systemctl start xogta-keyring-day.service || true; kd_result | grep -v "^at \|^target " || true ;;
+dump-of ) for l in $(find "$KDS/at/.lists" -type f 2>/dev/null); do ! grep -qx "proof $PROOF" "$l" || { sed -n "s/^number //p" "$l"; break; }; done ;;
+dates )
+	[ "$(q "SELECT pg_is_in_recovery()")" = f ] || exit 0
+	su postgres -c "psql -p $PORT -U $KD_OWNER -d keyring -XqAt" <<-SQL 2>/dev/null || true
+		SELECT format($$  %s erased people: %s in no dump that is kept, %s not yet, the last of them erased on %s$$, count(*), count(d.older_gone_at), count(*) - count(d.older_gone_at), max(e.erased_at) FILTER (WHERE d.older_gone_at IS NULL)) FROM erasure_event e LEFT JOIN vault_dump d ON e.id = ANY (d.erasures);
+	SQL
+	;;
+day )
+	[ ! -s "$KD/targets" ] || echo "on $(systemctl is-active xogta-keyring-day.timer 2>/dev/null)"
+	! systemctl show xogta-keyring-day.service -p SubState --value 2>/dev/null | grep -qx start || echo "at-work"
+	if ! systemctl show xogta-keyring-day.service -p SubState --value 2>/dev/null | grep -qx start; then for f in "$KD_RUN"/*.conf; do [ ! -e "$f" ] || printf "settings %s\n" "$(printf %s "$f" | LC_ALL=C tr -c " -~" "?")"; done; fi
+	echo "now $(date -u +%s)"; kd_result ;;
 sums ) pg_wal_sums "$(side_dir)" "$TL" "$AT" "$COUNT" ;;
 list ) pg_wal_list "$(side_dir)" "$TL" "$SEGMENT" ;;
 pieces ) pg_wal_pieces "$(side_dir)" "$TL" "$SEGMENT" "$OFFSET" "$LENGTH" "$SIZE" ;;
@@ -2858,7 +2967,7 @@ serve )
 	doing="the slot for its standby" n=0 first=""
 	until [ "$(q "SELECT count(*) FROM pg_replication_slots WHERE slot_name = '"'"'standby1'"'"'")" = 1 ]; do
 		[ $n -lt 60 ] || fail "$CL has no replication slot for its standby: $why"
-		why=$(su postgres -c "psql -p $PORT -qtAc \"SELECT pg_create_physical_replication_slot('"'"'standby1'"'"')\"" 2>&1 >/dev/null) || first=${first:-"$(date -u +%H:%M:%S.%N) $why"}
+		why=$(su postgres -c "psql -d postgres -p $PORT -qtAc \"SELECT pg_create_physical_replication_slot('"'"'standby1'"'"', true)\"" 2>&1 >/dev/null) || first=${first:-"$(date -u +%H:%M:%S.%N) $why"}
 		n=$((n + 1)); [ $n -lt 2 ] || sleep 1
 	done
 	[ -z "$first" ] || echo "the replication slot took $n tries; the first answer was: $first; now: $(q "SELECT pg_is_in_recovery(), pg_current_wal_lsn(), now()")"
@@ -2939,8 +3048,8 @@ esac
 # an earlier release lacks what this script calls, and would be left half done.
 promote_on() {
 	h=$1; shift
-	# All of it becomes one line for a shell there, as root, and some of it was read there, as the name
-	# of a directory that postgres can make: plain characters, or anything in one pair of quotes.
+	# All of it becomes one line for a shell there, as root, and some of it was read from a table or a
+	# directory that others can write to: plain characters, or anything in one pair of quotes.
 	for po_a in "$@"; do
 		case ${po_a#*=} in "'"*"'" ) po_v=${po_a#*=\'}; case ${po_v%\'} in *"'"* ) ;; * ) continue ;; esac ;; *[!A-Za-z0-9._:/@%+,=-]* ) ;; * ) continue ;; esac
 		warn "nothing was run on $h: a value has characters in it that a shell would read: $(printf '%s' "$po_a" | LC_ALL=C tr -cd ' -~' | cut -c1-120)"; return 1
@@ -3362,7 +3471,9 @@ pair_decides() {
 				V=$d_p; pair_in_order $d_p $d_s; return
 			elif [ "$(more $d_p)" = 0 ]; then
 				V=$d_s CAN=switch SAY="$(older $d_p)$(at $d_s), the standby, has rows that the primary lacks, as when $(of $d_p NAME) was brought back from an older image. $(holds $d_s). $(holds $d_p)"
-				WAY="Run estate.sh promote $vault"; [ "$(of $d_s up)" = yes ] || WAY="Do not start $(of $d_s CL) by hand. $WAY"; only_if_able $d_s; return
+				WAY="Run estate.sh promote $vault"; [ "$(of $d_s up)" = yes ] || WAY="Do not start $(of $d_s CL) by hand. $WAY"
+				d_off=$(off_first $d_s); [ -z "$d_off" ] || WAY="$(on_psql $d_s "$d_off")  Do that $(off_why $d_s). Then run estate.sh promote $vault"
+				only_if_able $d_s; return
 			fi
 			SAY="$(older $d_p)$(at $d_p), the primary, and $(at $d_s), its standby, have gone separate ways" ;;
 	esac
@@ -3448,17 +3559,24 @@ why_not() {
 	elif [ "$(of "$1" follows)" = paused ]; then echo "its replay is paused"
 	else of "$1" startwhy; fi
 }
+# off_first <A|B>: the command that cuts a standby off from an older primary, for psql, or nothing. As soon as it runs, within seconds, that one writes
+# over the log of a standby which is connected to it, and a person needs longer than that for whatever else is to be done. One that is not
+# connected tries again every few seconds as long as it has the address.
+off_first() {
+	[ "$(of "$(other "$1")" kind)/$(of "$1" up)" = primary/yes ] && [ "$(more "$1")" != 0 ] && [ "$(of "$1" address)" != none ] || return 0
+	echo " -c \\\"ALTER SYSTEM SET primary_conninfo = ''\\\" -c 'SELECT pg_reload_conf()'"
+}
+off_why() { echo "at once: it cuts it off from $(at "$(other "$1")"), which can write over the log that it needs"; }
+on_psql() { echo "On $(of "$1" NAME), run: su postgres -c \"psql -v ON_ERROR_STOP=1 -d postgres -p $(of "$1" PORT)$2\""; }
 make_able() {
+	ma_off=$(off_first "$1")
 	if [ "$(of "$1" log)" != ok ]; then echo "Run estate.sh verify, which says what to do"
 	elif [ "$(of "$1" follows)" = paused ]; then
-		# An older primary that runs writes over the log of a standby that is connected to it, within seconds.
-		ma_off="" ma_why=""
-		if [ "$(of "$(other "$1")" kind)" = primary ] && [ "$(more "$1")" != 0 ]; then
-			ma_off="-c \\\"ALTER SYSTEM SET primary_conninfo = ''\\\" -c 'SELECT pg_reload_conf()' "
-			ma_why=". Do the first at once: it cuts it off from $(at "$(other "$1")"), which writes over the log that it needs"
-		fi
-		echo "On $(of "$1" NAME), run: su postgres -c \"psql -p $(of "$1" PORT) $ma_off-c 'SELECT pg_wal_replay_resume()'\"  and then estate.sh promote $vault$ma_why"
-	else echo "On $(of "$1" NAME), take the recovery_target settings out of $(of "$1" CL)'s postgresql.auto.conf (in its data directory) and of its files in /etc/postgresql, and then run estate.sh promote $vault. Do not restart it before"; fi
+		echo "$(on_psql "$1" "$ma_off -c 'SELECT pg_wal_replay_resume()'")  and then estate.sh promote $vault${ma_off:+. Do the first $(off_why "$1")}"
+	else
+		ma_at="On $(of "$1" NAME)"; [ -z "$ma_off" ] || ma_at="$(on_psql "$1" "$ma_off")  Do that $(off_why "$1"). Then, there"
+		echo "$ma_at, take the recovery_target settings out of $(of "$1" CL)'s postgresql.auto.conf (in its data directory) and of its files in /etc/postgresql, and then run estate.sh promote $vault. Do not restart it before"
+	fi
 }
 
 # host_replaced: the services and their keys are on the vault host alone. One without the
@@ -3727,7 +3845,7 @@ copies_after() {
 		esac
 		if [ "$ca_why" = nothing ]; then
 			audit "$vault: removing $ca_d on $(of "$ca_s" NAME): $(at "$N") has all that is in it"
-			promote_on "$(of "$ca_s" PUB)" ACT=remove DIR="$ca_d" ||
+			promote_on "$(of "$ca_s" PUB)" ACT=remove DIR="$ca_d" BY="'estate.sh ${CMD:-install}'" ||
 				warn "$ca_d on $(of "$ca_s" NAME) was not removed"
 		else
 			case $ca_why in *"$co_own"* ) warn "$vault: $ca_d on $(of "$ca_s" NAME) was kept: $ca_why. Keep it until somebody has looked at them (docs/ESTATE.md, \"Copies that are left\")"; continue ;; esac
@@ -3735,6 +3853,25 @@ copies_after() {
 		fi
 	done 3<"$STATE/.copies"
 	rm -f "$STATE/.copies"
+	forget_deleted
+}
+# forget_deleted: the keyring's clean-up asks in each run for every server that had a copy. One whose
+# directory was deleted on its own host is no more, and the vault is told so: by the name that was
+# read there before it went, never by one from a list. Told again until the vault has it.
+forget_deleted() {
+	[ "$vault" = keyring ] || return 0
+	for fd_s in A B; do
+		[ "$fd_s" = A ] || [ "$B_PUB" != "$A_PUB" ] || return 0
+		fd_l=$(ask_side $fd_s ACT=deleted) || { warn "keyring: $(of $fd_s NAME) did not say which directories were deleted there. The clean-up of erased keys waits until it was asked: estate.sh discard-copies keyring"; continue; }
+		printf '%s\n' "$fd_l" >"$STATE/.deleted"
+		while read -r fd_n fd_by <&5; do
+			[ -n "${fd_n:-}" ] || continue
+			fd_by=$(printf '%s' "$fd_by" | tr -cd 'A-Za-z0-9 ._-')
+			if fd_out=$(side "$N" ACT=forget-place PLACE="server:$fd_n" BY="'$fd_by'"); then side $fd_s ACT=forgotten PLACE="$fd_n"; audit "keyring: the clean-up no longer asks for the server $fd_n, deleted by $fd_by"
+			else warn "keyring: the vault was not told that the server $fd_n is no more, so its clean-up waits for it: $(printf '%s\n' "$fd_out" | tail -n 1). Run estate.sh discard-copies keyring"; fi
+		done 5<"$STATE/.deleted"
+		rm -f "$STATE/.deleted"
+	done
 }
 # list_copies: each copy that is there, with what it means.
 list_copies() {
@@ -3751,6 +3888,28 @@ cmd_discard_copies() {
 	pair_state "${1:-}"; shift
 	case $CAN in ok* ) ;; * ) fail "$vault: $SAY. ${WAY:+$WAY. }No copy is removed before the pair is in order" ;; esac
 	N=$V left=0 silent=""
+	case ${1:-} in
+		--lost-server )
+			# There is no directory to read it from. Only a person knows that a host is gone for good.
+			[ "$vault" = keyring ] && [ $# = 2 ] || fail "usage: estate.sh discard-copies keyring --lost-server <name>, which the clean-up's message has"
+			case $2 in *[!0-9a-f]* ) fail "a server's name has 16 letters and digits, 0 to 9 and a to f" ;; esac
+			[ "${#2}" = 16 ] || fail "a server's name has 16 letters and digits"
+			audit "keyring: $(printf %s "${USER:-unknown}") says that the server $2 is lost for good"
+			side "$N" ACT=forget-place PLACE="server:$2" BY="'$(printf %s "${USER:-unknown}" | tr -cd 'A-Za-z0-9._-'), estate.sh discard-copies --lost-server'" || fail "keyring: the vault was not told (above)"
+			say "keyring: the clean-up no longer asks for it. If that host is found again, destroy its disk"; return 0 ;;
+		--before-restore )
+			[ "$vault" = keyring ] && [ $# = 1 ] || fail "usage: estate.sh discard-copies keyring --before-restore"
+			br_l=$(ask_side "$N" ACT=before-restore) || fail "keyring: $(at "$N") did not say which servers it knows. Nothing was changed"
+			[ -n "$br_l" ] || { say "keyring: it knows no server from before a restore"; return 0; }
+			printf '%s\n' "$br_l" | LC_ALL=C tr -cd ' -~\n' >"$STATE/.places"
+			while read -r br_p br_about <&5; do
+				br_about=$(printf '%s' "$br_about" | LC_ALL=C tr -cd ' -~' | cut -c1-200)
+				audit "keyring: ${USER:-unknown} says that $br_p ($br_about), from before the restore, is no more"
+				side "$N" ACT=forget-place PLACE="$br_p" BY="'$(printf %s "${USER:-unknown}" | tr -cd 'A-Za-z0-9._-'), estate.sh discard-copies --before-restore'" || fail "keyring: the vault was not told of $br_p (above). Run this again"
+				say "keyring: no more: $br_p $br_about"
+			done 5<"$STATE/.places"
+			rm -f "$STATE/.places"; return 0 ;;
+	esac
 	copies_of >"$STATE/.copies"
 	while read -r dc_s dc_d dc_size dc_date <&3; do
 		[ -n "${dc_d:-}" ] || continue
@@ -3761,7 +3920,7 @@ cmd_discard_copies() {
 		case $dc_d in *.kept-* ) [ "$dc_named" = yes ] || case $dc_why in nothing ) dc_why="it was set aside by hand" ;; *"$co_own"* ) ;; * ) dc_why="it was set aside by hand, and IT MAY HAVE $co_own: $dc_why" ;; esac ;; esac
 		if [ "$dc_why" = nothing ] || [ "$dc_named" = yes ]; then
 			audit "$vault: removing $dc_d on $(of "$dc_s" NAME) ($dc_size, $dc_date): $([ "$dc_why" = nothing ] && echo "the vault has all that is in it" || echo "named by the operator; $dc_why")"
-			promote_on "$(of "$dc_s" PUB)" ACT=remove DIR="$dc_d" || left=1
+			promote_on "$(of "$dc_s" PUB)" ACT=remove DIR="$dc_d" BY="'estate.sh discard-copies'" || left=1
 		else
 			left=1
 			case $dc_why in *"$co_own"* ) say "$(of "$dc_s" NAME):$dc_d ($dc_size, $dc_date) stays: $dc_why. Keep it until somebody has looked at them (docs/ESTATE.md, \"Copies that are left\")"; continue ;; esac
@@ -3769,6 +3928,7 @@ cmd_discard_copies() {
 		fi
 	done 3<"$STATE/.copies"
 	rm -f "$STATE/.copies"
+	forget_deleted
 	[ -z "$silent" ] || fail "$vault: ${silent%. }"
 	[ "$left" = 0 ] && say "$vault: there is no copy outside the pair" || true
 }
@@ -3932,30 +4092,32 @@ if [ -e /etc/xogta/keyring-kms.env ]; then
 fi
 [ ! -e "$K/kms/active" ] ||
 	unsure "there is a key set in $K/kms, and nothing that says whether the vault uses it (/etc/xogta/keyring-kms.env is not there): a move that was cut short, or a file that was lost"
-marks() {
+marks() { # marks <directory>
 	for f in kek kek-restricted kek-prior kek-restricted-prior; do
-		[ -e "$K/$f" ] || continue
-		m=$(sha256sum "$K/$f") || return 1
+		[ -e "$1/$f" ] || continue
+		m=$(sha256sum "$1/$f") || return 1
 		echo "$f=$(printf %s "${m%% *}" | sha256sum | cut -c1-16)"
 	done
 }
 [ -s "$K/kek" ] && [ -s "$K/kek-restricted" ] || unsure "$K does not have both KEKs"
-if [ "$DO" = which ]; then marks; exit 0; fi
+if [ "$DO" = which ]; then marks "$K"; exit 0; fi
 
 version=$(sed -n "s/.*-kek-version \([0-9][0-9]*\).*/\1/p" /etc/systemd/system/xogta-artio-keyringd.service | tail -n 1)
 [ -n "$version" ] || fail "the unit of the keyring does not say which version its KEK is (-kek-version); no copy was made"
-rows=checked rc=0; opens_rows "$version" "$K" || rc=$?
-case $rc in 0 ) ;; 2 ) rows="not checked: this release of the keyring cannot" ;; * ) fail "the keys in $K do not open this vault (above). No copy was made" ;; esac
-id=$(vault_of "$K/dsn") && [ -n "$id" ] || fail "the database did not say which vault this is; no copy was made"
-
+# What is looked at from here on is the copy.
 in_memory; mkdir "$d/c"
 for f in $FILES; do [ ! -f "/$f" ] || { mkdir -p "$d/c/$(dirname "$f")"; cp "/$f" "$d/c/$f"; }; done
+C=$d/c$K
+rows=checked rc=0; opens_rows "$version" "$C" || rc=$?
+case $rc in 0 ) ;; 2 ) rows="not checked: this release of the keyring cannot" ;; * ) fail "the keys in $K do not open this vault (above). No copy was made" ;; esac
+id=$(vault_of "$C/dsn") && [ -n "$id" ] || fail "the database did not say which vault this is; no copy was made"
+
 for f in "$K"/*; do case " $(echo $FILES) " in *" ${f#/} "* ) ;; * ) echo "note: $f is not in the copy, which has the files that the keyring reads" >&2 ;; esac; done
 word=$(openssl rand -hex 16)
 (
 	cd "$d/c"
 	printf "vault %s\nhost %s\nmade %s\nkek-version %s\nrows %s\nword %s\n" "$id" "$HOST_NAME" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$version" "$rows" "$word"
-	marks | sed "s/^/key /"
+	marks "$C" | sed "s/^/key /"
 	find etc -type f | LC_ALL=C sort | xargs sha256sum
 ) >"$d/LIST" && mv "$d/LIST" "$d/c/LIST"
 tar -C "$d/c" -cf "$d/tar" LIST etc
@@ -3984,6 +4146,7 @@ keys_backed_up() {
 			[ -s "$k_d/keys-keyring.copies" ] || return 0
 			echo "  keyring: its keys are in a KMS now, and these copies, made before, open the vault without it: $(cut -d' ' -f2 "$k_d/keys-keyring.copies" | paste -sd' ' -)"
 			echo "  ->  Once you have run forget, have whoever keeps them destroy them. Then remove $k_d/keys-keyring.copies and the files it names"
+			echo "  ->  The KMS wrapped the KEKs that these copies have, so they open the vault's dumps too, those of today as well. Until every person's key is under a new KEK (estate.sh key-custody keyring add, and then artio-keyring rotate) and 30 dumps have come after that, no dump is safe from them"
 			return 0 ;;
 	esac
 	while read -r _ k_f k_m <&3; do
@@ -4009,6 +4172,212 @@ in_use() {
 	for iu_k in $2; do case " $1 " in *" ${iu_k#*=} "* ) iu_any=some ;; * ) iu_all=some ;; esac; done
 	if [ "$iu_any" = none ]; then echo none; else echo "$iu_all"; fi
 }
+
+# ----------------------------------------------------------------- keyring-dumps --
+#
+# Once a day a host of the keyring dumps its database, encrypts that for the holder of a
+# certificate, and sends it to one or two targets, which keep the newest 30 (lib.sh, "the
+# keyring's day"). Here is what people need for it: the target's program, the logins that may
+# run it, a look at what is kept, and for whoever has the private key a way to open one.
+
+# dumps_said: for verify and status.
+dumps_said() {
+	if [ -z "${KEYRING_DUMPS_TO:-}" ]; then echo "  keyring: nobody takes its daily backup from here. An erased person's key is in your own ones until you delete them: docs/ESTATE.md, \"The keyring's day\""; return 0; fi
+	ds_bad=no
+	for ds_s in A B; do
+		[ "$ds_s" = A ] || [ "$B_PUB" != "$A_PUB" ] || continue
+		ds_l=$(ask_side $ds_s ACT=day) || { echo "  keyring: $(of $ds_s NAME) did not say how its day went"; ds_bad=yes; continue; }
+		printf '%s\n' "$ds_l" | grep -qx 'on active' || { echo "  keyring: the timer of its day is NOT ON at $(of $ds_s NAME)"; echo "  ->  Run estate.sh push, and then install"; ds_bad=yes; }
+		printf '%s\n' "$ds_l" | sed -n 's/^settings //p' | while read -r ds_f; do echo "  keyring: a clean-up that was killed on $(of $ds_s NAME) left its settings, and the database keeps less of its log: $ds_f"; echo "  ->  Run estate.sh keyring-dumps run, or remove that file and reload the database"; done
+		! printf '%s\n' "$ds_l" | grep -q '^settings ' || ds_bad=yes
+		printf '%s\n' "$ds_l" | tool awk -v h="$(of $ds_s NAME)" '
+			$1 == "now" { now = $2 } $1 == "at" { at = $2 }
+			$1 == "target" { t[$2] = 1; n[$2] = $3; old[$2] = $4; new[$2] = $5; last[$2] = $6 }
+			$2 == "warn" || $2 == "fail" { step = $1; how = $2; sub(/^[a-z]+ [a-z]+ /, ""); says[++m] = step ": " $0; if (how == "fail") bad = 1 }
+			$1 == "dump" || $1 == "target" { lead = 1 }
+			END {
+				if (!at) { print "  keyring: its day has not run yet on " h; exit }
+				if (now - at > 93600) { printf "  keyring: its day last ran %d hours ago on %s\n", (now - at) / 3600, h; bad = now - at > 180000 ? 1 : bad }
+				for (x in t) {
+					printf "  keyring: %s keeps %d dumps, the newest %d hours old, the oldest %d days\n", x, n[x], (now - new[x]) / 3600, (now - old[x]) / 86400
+					if (last[x] == "no") { print "  keyring: THE NEWEST DUMP AT " x " IS NOT OURS: whoever sent it has the login, and 30 of them drive out the good ones"; bad = 1 }
+					if (now - new[x] > 172800) { print "  keyring: there is no whole dump of the last two days at " x; bad = 1 }
+				}
+				for (i = 1; i <= m; i++) print "  keyring: " h ": " says[i]
+				if (bad) print "=bad"
+			}' >"$STATE/.day"
+		grep -v '^=bad$' "$STATE/.day" || true
+		! grep -qx '=bad' "$STATE/.day" || ds_bad=yes
+		rm -f "$STATE/.day"
+	done
+	ds_w=$(tail -n 1 "$STATE/keyring-dumps.opened" 2>/dev/null | cut -d' ' -f1)
+	case $(printf '%s %s\n' "${ds_w:-0}" "$(date -u +%s)" | awk '{ print ($2 - $1 > 7776000) ? "long" : "" }') in
+		long ) echo "  keyring: warning: nobody has opened one of its dumps$([ -z "$ds_w" ] || echo " for 90 days"). One that nobody has opened is none to count on"
+			echo "  ->  Give one to whoever has the private key: estate.sh keyring-dumps open <directory> --key <private key>" ;;
+	esac
+	[ "$ds_bad" = no ] || echo keyring >>"$STATE/.verify-failed"
+}
+
+DUMPS_USAGE="usage: estate.sh keyring-dumps [target | logins <directory there> | run | check <directory of a dump> | open <directory of a dump> --key <private key> [--to <new directory>] | opened <word> | gone <id> [--by <who>] | restored [--by <who>]]"
+# cmd_keyring_dumps: open and target need no inventory: whoever runs them has only this file.
+cmd_keyring_dumps() {
+	case ${1:-} in
+		target ) [ $# = 1 ] || fail "$DUMPS_USAGE"; printf '%s' "$DUMPS_TARGET"; return ;;
+		open )
+			[ $# = 4 ] || { [ $# = 6 ] && [ "$5" = --to ]; } && [ "$3" = --key ] || fail "$DUMPS_USAGE"
+			dump_open "$2" "$4" "${6:-}"; return ;;
+	esac
+	load_inventory
+	case ${1:-} in
+		check )
+			[ $# = 2 ] || fail "$DUMPS_USAGE"
+			[ -s "$2/list" ] && [ -s "$2/sig" ] || fail "$2 has no dump: a list, its signature and the pieces"
+			kc_s=$(sed -n 's/^KEYRING_DUMPS_SECRET=//p' "$STATE/secrets.env") && [ -n "$kc_s" ] || fail "$STATE/secrets.env has no KEYRING_DUMPS_SECRET, by which a dump of this estate is known"
+			kc_is=$(KD_KEY=$kc_s perl -MDigest::SHA=hmac_sha256_hex -e 'local $/; print hmac_sha256_hex(<STDIN>, $ENV{KD_KEY})' <"$2/list") && [ -n "$kc_is" ] || fail "whether $2 is a dump of this estate could not be checked (above). It needs perl with Digest::SHA: on Debian and Ubuntu, apt-get install perl"
+			[ "$kc_is" = "$(head -c 64 "$2/sig")" ] || fail "$2 is NOT a dump of this estate: its list is not signed by a host of the vault, or was changed. Do not restore it"
+			dump_whole "$2"
+			say "$2 is dump $(sed -n 's/^number //p' "$2/list") of this estate, of $(sed -n 's/^date //p' "$2/list"), and is whole"
+			sed -n 's/^count /  /p' "$2/list" | tr '|' ' '; return ;;
+		opened )
+			[ $# = 2 ] || fail "$DUMPS_USAGE"
+			case $2 in *[!0-9a-f]* | "" ) fail "the word has 32 letters and digits, 0 to 9 and a to f" ;; esac
+			promote_sides keyring
+			ko_p=$(printf '%s' "$2" | openssl dgst -sha256 -r | cut -d' ' -f1) ko_n=""
+			for ko_s in A B; do [ -n "$ko_n" ] || ko_n=$(ask_side $ko_s ACT=dump-of PROOF="$ko_p") || ko_n=""; done
+			[ -n "$ko_n" ] || fail "that is the word of no dump that a target keeps"
+			audit "keyring: dump $ko_n was opened: the word in it was given"
+			printf '%s %s\n' "$(date -u +%s)" "$ko_n" >>"$STATE/keyring-dumps.opened"; on_disk "$STATE/keyring-dumps.opened"
+			say "recorded: dump $ko_n opens"; return ;;
+		restored )
+			# A database that went back in place looks to itself as if nothing had been. So whoever brought it back says so.
+			[ $# = 1 ] || { [ $# = 3 ] && [ "$2" = --by ] && [ -n "$3" ]; } || fail "$DUMPS_USAGE"
+			pair_state keyring; [ -n "${V:-}" ] || fail "keyring: which host has the vault is not known just now: estate.sh verify"
+			ko_by=$(printf %s "${3:-${USER:-unknown}}" | tr -cd 'A-Za-z0-9 ._@-' | cut -c1-100); ko_by=${ko_by:-unknown}
+			audit "keyring: said by $ko_by: the vault was brought back from an image or a backup"
+			side "$V" ACT=day-back ID=- ABOUT=- BY="'$ko_by'" || fail "keyring: that was not recorded (above)"
+			say "recorded in the vault. The next run asks whether there are dumps at a target that it does not know, and no date is stated before that is answered"; return ;;
+		gone )
+			[ $# = 2 ] || { [ $# = 4 ] && [ "$3" = --by ] && [ -n "$4" ]; } || fail "$DUMPS_USAGE"
+			case $2 in unknown ) ;; *[!0-9a-f]* ) fail "the id of a target has 32 letters and digits, 0 to 9 and a to f. The run says it" ;; * ) [ "${#2}" = 32 ] || fail "the id of a target has 32 letters and digits" ;; esac
+			pair_state keyring; [ -n "${V:-}" ] || fail "keyring: which host has the vault is not known just now: estate.sh verify"
+			ko_l=$(ask_side "$V" ACT=day-away) || fail "keyring: $(at "$V") did not say which targets it waits for. Nothing was recorded"
+			case $ko_l in
+				*no-place* ) fail "this release of the keyring has no place for it. Nothing was recorded" ;;
+				*at-work* ) fail "the keyring's day is at work on $(at "$V") just now. Say it again when it has ended. Nothing was recorded" ;;
+				*no-run* ) fail "$(at "$V") has not run the keyring's day since it has the vault, or not for a day, or its last run did not come to its end, so it is not known who answers. Run it first: estate.sh keyring-dumps run. Nothing was recorded" ;;
+			esac
+			ko_by=$(printf %s "${4:-${USER:-unknown}}" | tr -cd 'A-Za-z0-9 ._@-' | cut -c1-100); ko_by=${ko_by:-unknown}
+			if [ "$2" = unknown ]; then ko_a="no dumps are at any target that the vault does not know"; printf '%s\n' "$ko_l" | grep -qx asks || fail "the vault does not ask for that: it knows its targets. Nothing was recorded"
+			else ko_a=$(printf '%s\n' "$ko_l" | sed -n "s/^away $2 //p"); [ -n "$ko_a" ] || fail "nobody waits for a target with the id $2, by the last run on $(at "$V"): estate.sh keyring-dumps run names the ones that are waited for. Nothing was recorded"; fi
+			audit "keyring: said by $ko_by: $([ "$2" = unknown ] && echo "$ko_a" || echo "all dumps at the target with the id $2, $ko_a, are deleted")"
+			side "$V" ACT=day-gone ID="$2" ABOUT="'$ko_a'" BY="'$ko_by'" || fail "keyring: that was not recorded (above)"
+			say "recorded in the vault. The next run goes on without it"; return ;;
+	esac
+	[ -n "${KEYRING_DUMPS_TO:-}" ] || fail "the inventory names no KEYRING_DUMPS_TO. See docs/ESTATE.md, \"The keyring's day\""
+	promote_sides keyring
+	case ${1:-} in
+		"" ) dumps_said; rm -f "$STATE/.verify-failed"
+			for ko_s in A B; do ask_side $ko_s ACT=dates || true; done ;;
+		run )
+			for ko_s in B A; do [ "$ko_s" = A ] || [ "$B_PUB" != "$A_PUB" ] || continue; side $ko_s ACT=day-run & done; wait
+			dumps_said; rm -f "$STATE/.verify-failed" ;;
+		logins )
+			[ $# = 2 ] || fail "$DUMPS_USAGE"; case $2 in /*[!A-Za-z0-9._/-]* | [!/]* ) fail "the directory at the target, as a whole path" ;; esac
+			for ko_s in A B; do
+				[ "$ko_s" = A ] || [ "$B_PUB" != "$A_PUB" ] || continue
+				ko_k=$(ask_side $ko_s ACT=day-login) && [ -n "$ko_k" ] || fail "$(of $ko_s NAME) has no login for the dumps yet: run estate.sh push and install"
+				echo "restrict,command=\"/bin/sh /usr/local/lib/keyring-dumps.sh $2\" $ko_k"
+			done ;;
+		* ) fail "$DUMPS_USAGE" ;;
+	esac
+}
+# dump_whole <directory>: every piece that the list names is there, as it was made.
+dump_whole() {
+	dw_n=0
+	while read -r dw_s dw_f <&3; do
+		case $dw_s in *[!0-9a-f]* ) continue ;; esac; [ "${#dw_s}" = 64 ] || continue
+		case $dw_f in word | piece.[0-9][0-9][0-9][0-9] ) ;; * ) fail "$1 has a list that names $dw_f" ;; esac
+		[ "$(openssl dgst -sha256 -r <"$1/$dw_f" | cut -d' ' -f1)" = "$dw_s" ] || fail "$dw_f in $1 is not as it was made. This dump does not count"
+		dw_n=$((dw_n + 1))
+	done 3<"$1/list"
+	[ "$dw_n" -ge 2 ] || fail "$1 has no list of pieces"
+}
+# dump_open <directory> <private key> <new directory or "">: for whoever has the key. It writes
+# nothing but the dump into the new directory, if one is named.
+dump_open() {
+	do_o=${OPENSSL:-openssl}
+	case $("$do_o" version) in "OpenSSL "[3-9]* ) ;; * ) fail "this needs OpenSSL 3 or later, and $do_o is $("$do_o" version). macOS's own cannot open such a file. Name another: OPENSSL=/opt/homebrew/bin/openssl sh estate.sh keyring-dumps open ..." ;; esac
+	dump_whole "$1"
+	umask 077; do_to=/dev/null
+	[ -z "$3" ] || { mkdir "$3" || fail "$3 is there already"; do_to="$3/keyring.dump"; : >"$do_to"; }
+	do_w=$("$do_o" cms -decrypt -binary -inform DER -in "$1/word" -inkey "$2") || fail "it does not open with that key"
+	[ "$(printf '%s' "$do_w" | openssl dgst -sha256 -r | cut -d' ' -f1)" = "$(sed -n 's/^proof //p' "$1/list")" ] || fail "the word in it is another than its list says"
+	for do_p in "$1"/piece.*; do
+		"$do_o" cms -decrypt -binary -inform DER -in "$do_p" -inkey "$2" >>"$do_to" || fail "$(basename "$do_p") does not open: it was changed, or is of another key"
+	done
+	say "dump $(sed -n 's/^number //p' "$1/list"), of $(sed -n 's/^date //p' "$1/list"), vault $(sed -n 's/^vault //p' "$1/list")"
+	sed -n 's/^count /  /p' "$1/list" | tr '|' ' '
+	[ -z "$3" ] || { sed -n 's/^count //p' "$1/list" >"$3/keyring.counts"; say "  in $3: keyring.dump and keyring.counts, for the restore in docs/ESTATE.md. It has every person's key, wrapped: destroy it when it is loaded"; }
+	say "  word $do_w"
+	say "It opens. Read that word to whoever runs the estate: estate.sh keyring-dumps opened <word>"
+}
+# DUMPS_TARGET: the program of a target, which whoever runs that host puts there by hand.
+DUMPS_TARGET='#!/bin/sh
+# keyring-dumps.sh <directory>: what a target of the keyring'"'"'s dumps does, and all that the login of
+# the vault'"'"'s hosts can do there. It takes one dump a day and keeps the newest 30, by the order in
+# which they came. It deletes only when a new one is whole, so nobody can ask it to. The day is
+# this host'"'"'s own, and so is the order: nothing that is sent can make a dump look older or newer.
+#
+#   list   what is kept: each dump'"'"'s list and its signature. No dump goes back over this login.
+#   take   a dump, on stdin
+set -eu; umask 077
+KEEP=30
+now() { date -u +%s; }
+day() { date -u -d "@$1" +%Y-%m-%d; }
+no() { echo "refused: $*" >&2; exit 1; }
+cd "${1:?usage: keyring-dumps.sh <directory>}"
+# The id is on the disk with the dumps, made there once, by "setup". Without it this is an empty
+# mount point, or no target at all, and that it keeps nothing must not be an answer. It has the
+# number of its own file and when that was made, which no copy of the file has: what was copied
+# here is another place, and the dumps in the first one are not gone. A copy of a whole disk has both.
+own() { stat -c "%i %W" "$1" | sed "s/ [^0-9].*/ 0/"; }
+fits() { read -r id id_n id_w <id && [ "$(printf "%s\n" "$id" | grep -xc "[0-9a-f]\{32\}")" = 1 ] && set -- $(own id) && [ "$id_n" = "$1" ] && { [ "$id_w" = "$2" ] || [ "$id_w" = 0 ] || [ "$2" = 0 ]; }; } 2>/dev/null
+if [ "${2:-}" = setup ]; then
+	[ -O . ] || no "run this as the user who owns $PWD"
+	! fits || no "$PWD has its id already: $id"
+	umask 077; : >id.new; echo "$(od -An -N16 -tx1 /dev/urandom | tr -d " \n") $(own id.new)" >id.new; sync id.new; mv id.new id; sync .
+	fits || no "the id that was made in $PWD does not fit it"; echo "$PWD is a target now, with the id $id"; exit
+fi
+[ -e id ] || no "there is no id in $PWD: the disk with the dumps is not mounted, or this target was not set up"
+fits || no "the id in $PWD is not of this directory: it came here with a copy, and the dumps in the first place count on. If this is to be the target now, give it an id of its own, here: sh $0 $PWD setup"
+exec 9>.lock; flock -w 900 9 || no "another command has been at work here for 15 minutes"
+numbers() { ls | grep -x '"'"'[1-9][0-9]*'"'"' | sort -n; }
+begun=$(now) last=$(numbers | tail -n 1)
+# By the newest alone: one from a day when the clock was ahead does not stand in the way later.
+today=no; [ -z "$last" ] || [ "$(day "$begun")" != "$(day "$(cat "$last/arrived")")" ] || today=yes
+case ${SSH_ORIGINAL_COMMAND:-} in
+list )
+	# Each line that somebody sent has a sign in front, so that none looks like one of these.
+	echo "now $begun"; echo "today $today"; echo "id $id"
+	for n in $(numbers); do echo "== $n"; sed "s/^/|/" "$n/list"; echo "==sig $(head -c 64 "$n/sig" | grep -x "[0-9a-f]\{64\}" || echo none)"; done
+	echo end ;;
+take )
+	[ "$today" = no ] || no "there is a dump of $(day "$begun") already, by this host'"'"'s clock ($(date -u -d "@$begun" +%H:%M) UTC)"
+	rm -rf .new; mkdir .new; trap '"'"'rm -rf .new'"'"' EXIT; trap '"'"'exit 1'"'"' HUP INT TERM PIPE
+	tar -C .new --no-same-owner --no-same-permissions -xf - || no "it did not arrive whole, or there is no room for it ($(df -Pk . | awk '"'"'NR == 2 { print int($4 / 1024) }'"'"') MB free). What was kept is still there"
+	cd .new
+	[ -z "$(find . -mindepth 1 ! -type f)" ] && [ -z "$(ls | grep -vx '"'"'list\|sig\|word\|piece\.[0-9][0-9][0-9][0-9]'"'"')" ] || no "it has other files than a dump has"
+	[ "$(wc -c <list)" -le 262144 ] && [ "$(wc -c <sig)" -le 100 ] || no "its list or its signature is too long"
+	[ -s list ] && [ -s sig ] && [ -s piece.0000 ] && [ "$(grep -c '"'"'^[0-9a-f]\{64\}  '"'"' list)" = "$(ls word piece.* | wc -l)" ] &&
+		grep '"'"'^[0-9a-f]\{64\}  '"'"' list | sha256sum -c --quiet --strict - >/dev/null 2>&1 || no "it is not whole. What was kept is still there"
+	echo "$begun" >arrived; sig=$(head -c 64 sig); sync ./* .; cd ..
+	mv .new "$((${last:-0} + 1))"; trap - EXIT; sync .
+	# Now there is a new one that is whole.
+	for n in $(numbers | head -n "-$KEEP"); do rm -rf "./$n"; done; sync .
+	echo "taken $sig" ;;
+* ) no "this login can list and take" ;;
+esac
+'
 
 # key_of <certificate file>: a digest of its public key.
 key_of() { ko=$(openssl x509 -noout -pubkey -in "$1") && printf '%s\n' "$ko" | openssl dgst -sha256 -r | cut -d' ' -f1; }
@@ -4085,6 +4454,7 @@ cmd_backup_keys() {
 		--for )
 			[ $# = 5 ] && [ "$4" = --fingerprint ] || fail "say for whom, by the fingerprint that they read to you: estate.sh backup-keys keyring --for $3 --fingerprint <SHA-256>. On their machine: openssl x509 -noout -fingerprint -sha256 -in $(basename "$3")"
 			for_pem=$(cert_for "$3" "$5") || exit 1
+			same_holder "${KEYRING_DUMPS_FINGERPRINT:-}" "$5"
 			mkdir -p "$bk_d"
 			bk_f="$bk_d/keys-keyring-$(date -u +%Y%m%dT%H%M%SZ).cms"
 			bk_b=$(answer keys_ask pack) || { cat "$STATE/.asked" >&2; fail "keyring: $A_NAME made no copy"; }
@@ -4183,10 +4553,10 @@ if [ ! -s "$dsn_at" ]; then
 	[ -n "$at" ] || fail "neither this host nor the copy says where the database of the vault is. Nothing was changed"
 	[ "$DATABASE" = "$at" ] || fail "this host has no settings of the database, and those in the copy name $at. If that is where the database of this vault is, run this again with --database $at. Nothing was changed"
 fi
-id=$(vault_of "$dsn_at") && [ -n "$id" ] || fail "the database did not say which vault it is of, so whether these are its keys is not known. Bring it up first. Nothing was changed"
+mkdir "$d/k"; cp "$dsn_at" "$d/k/dsn" # which the vault is asked by from here on
+id=$(vault_of "$d/k/dsn") && [ -n "$id" ] || fail "the database did not say which vault it is of, so whether these are its keys is not known. Bring it up first. Nothing was changed"
 [ "$id" = "$(says vault)" ] || fail "this database is of the vault $id, and the copy of $(says vault). Nothing was changed"
-mkdir "$d/k"; for f in kek kek-restricted kek-prior kek-restricted-prior; do [ ! -e "$(part "etc/xogta/keyring/$f")" ] || cp "$(part "etc/xogta/keyring/$f")" "$d/k/$f"; done
-cp "$dsn_at" "$d/k/dsn"
+for f in kek kek-restricted kek-prior kek-restricted-prior; do [ ! -e "$(part "etc/xogta/keyring/$f")" ] || cp "$(part "etc/xogta/keyring/$f")" "$d/k/$f"; done
 rc=0; opens_rows "$(says kek-version)" "$d/k" || rc=$?
 case $rc in 0 ) say "these keys open the rows of the vault" ;; 2 ) warn "this release of the keyring cannot check whether these keys open the rows of the vault" ;; * ) fail "these keys do not open the rows of this vault (above): it had others since the copy was made. Nothing was changed" ;; esac
 put_file "$mark" 0600 root:root </dev/null
@@ -4680,7 +5050,8 @@ cmd_key_custody() {
 			backups=$(awk 'NF >= 2 { print "  " $2 }' "$STATE/$A_NAME/keys-$vault.copies") || backups="  (their list, $STATE/$A_NAME/keys-$vault.copies, could not be read)"
 			warn "$vault: these copies of its keys, made by backup-keys, still open it without any KMS or approver:
 $backups
-Have whoever holds one destroy it, or add new keys (key-custody $vault add) and write no row under the old ones. This command does not reach them"
+Have whoever holds one destroy it, or add new keys (key-custody $vault add) and write no row under the old ones. This command does not reach them.
+They open every dump of its database as well, older and newer ones: the move wrapped the same keys. That ends 30 dumps after no row is under them any more"
 		fi
 		work "forget: the files on $A_NAME are destroyed, $now keeps the keys" "forget $copied" || {
 			audit "key-custody $vault forget: did not go through to its end"; fail "$vault: the old copies were not all destroyed. Run this again"; }
@@ -4770,6 +5141,7 @@ Remove them when no backup of the database needs a key that is in them alone" ;;
 	esac
 }
 
+CMD=${1:-}
 case ${1:-} in
 	init )    shift; cmd_init "$@" ;;
 	push )    shift; cmd_push "$@" ;;
@@ -4783,6 +5155,7 @@ case ${1:-} in
 	promote ) shift; cmd_promote "$@" ;;
 	rejoin )  shift; cmd_rejoin "$@" ;;
 	backup-keys ) shift; cmd_backup_keys "$@" ;;
+	keyring-dumps ) shift; cmd_keyring_dumps "$@" ;;
 	discard-copies ) shift; cmd_discard_copies "$@" ;;
 	replication ) shift; cmd_replication "$@" ;;
 	key-custody ) shift; cmd_key_custody "$@" ;;
@@ -4795,5 +5168,5 @@ case ${1:-} in
 	api )     shift; cmd_api "$@" ;;
 	signed-bundle ) shift; cmd_signed_bundle "$@" ;;
 	renew-store-credentials ) shift; cmd_renew_store ;;
-	* ) sed -n '2,60p' "$0"; exit 2 ;;
+	* ) sed -n '2,65p' "$0"; exit 2 ;;
 esac

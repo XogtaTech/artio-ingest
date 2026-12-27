@@ -69,6 +69,7 @@ OF_VAULT=keyring
 # through, and the unit needs the program that it was written for.
 BIN=$(readlink -f "$here/..")/bin
 vault_opening keyring /etc/xogta/keyring/kek
+kd_busy
 
 # kek_of_unit: the version of the KEK that the keyring's unit names, or a drop-in of it.
 kek_of_unit() { cat /etc/systemd/system/xogta-artio-keyringd.service /etc/systemd/system/xogta-artio-keyringd.service.d/*.conf 2>/dev/null | sed -n 's/^[^#]*-kek-version[ =]\([0-9][0-9]*\).*/\1/p' | tail -n 1; }
@@ -356,10 +357,10 @@ keyringd_once() {
 	)
 }
 until_in_sync keyring "$PG_PORT" "$SECRETS/dsn" "a change of the tables"
-keyringd_once -migrate || {
+kd_migrated "$SECRETS/dsn" keyringd_once -migrate || {
 	views=""; [ -n "$primary_at" ] || views=$(vault_sql "$PG_PORT" keyring "SELECT string_agg(relname, ', ' ORDER BY relname) FROM pg_class WHERE relnamespace = 'public'::regnamespace AND relkind IN ('v', 'm', 'f') AND NOT EXISTS (SELECT 1 FROM pg_depend WHERE objid = pg_class.oid AND deptype = 'e')" | LC_ALL=C tr -cd ' -~') || views=""
 	[ -z "$views" ] || fail "the keyring's tables could not be brought up to this release, and its database has something in the place of a table, or beside them: $views. The keyring has tables only. Whoever made it had the login of the vault: see docs/ESTATE.md, \"What a stolen login of a vault's database can do\", before you take it away. The vault that was here goes on as it was"
-	fail "the keyring's tables could not be brought up to this release (above). The vault that was here goes on as it was"
+	fail "the keyring's tables could not be brought up to this release (above). The vault that was here goes on as it was. When somebody's transaction holds them, as a pg_dump does, run this again after it"
 }
 # What an install that was killed left of it can be root's, and is in the way.
 as_owner_of "$STATE" rm -rf "$STATE/resolve.idx.building"
@@ -482,4 +483,6 @@ else
 fi
 [ -n "$primary_at" ] || pg_prewarm_all "$PG_PORT" keyring
 if [ ! -e "$KMS_STATE" ]; then warn "the two KEKs are in $SECRETS on this host and nowhere else. If they are lost, nothing in this vault can be read again. Make a copy for whoever keeps such keys: estate.sh backup-keys keyring --for <certificate> (docs/ESTATE.md, \"A copy of the keyring's keys\")"; fi
+step "the day"
+kd_files "$here/lib.sh"
 say "done: keyring"

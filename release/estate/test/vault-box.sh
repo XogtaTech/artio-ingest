@@ -93,7 +93,8 @@ W=/usr/lib/postgresql/$PG_VERSION/bin/pg_waldump
 R=/usr/local/lib/pg_waldump; mkdir -p /usr/local/lib; [ -e $R ] || mv $W $R
 printf '#!/bin/sh\n[ ! -e /tmp/no-waldump ] || { %s "$@" 2>/dev/null | head -n 1; echo "pg_waldump: error: could not read file: Input/output error" >&2; exit 1; }\nexec %s "$@"\n' $R $R >$W; chmod 755 $W
 # The primary's role gives a standby ten minutes to attach; here, one that was refused.
-part() { sed -n "/$2/,/$3/p" "$E/roles/$1/setup.sh" | sed -e '$d' -e 's/"$PG_PORT" 300/"$PG_PORT" 20/'; }
+. /test/cut.sh
+part() { cut_out "$E/roles/$1/setup.sh" "$2" "$3" | sed -e '$d' -e 's/"$PG_PORT" 300/"$PG_PORT" 20/'; }
 {
 	echo 'set -eu; here=/estate; . /estate/lib.sh; . /etc/xogta/estate.conf; . /etc/xogta/secrets.env'
 	echo 'TLS=/etc/xogta/tls PG_PORT=5432 PG_STANDBY_PORT=5433 PG_REPL_PASS=pw STATE=/var/lib/keyring ENVFILE=/etc/xogta/keyring.env KEYRING_POOL_MAX_CONNS=8'
@@ -106,7 +107,7 @@ part() { sed -n "/$2/,/$3/p" "$E/roles/$1/setup.sh" | sed -e '$d' -e 's/"$PG_POR
 } >/tmp/keyring.sh
 {
 	echo 'set -eu; here=/estate; . /estate/lib.sh; . /etc/xogta/estate.conf; REPL_PASS=pw PRIMARY_PORT=5432 PORT=5433; pg_numa_interleave() { :; }; . /test/pg-tune-stub.sh'
-	part standby '^step "base backup"' '^step "metrics"'
+	part standby '^step "base backup"' '^say "done: standby of'
 } >/tmp/standby.sh
 cat >/opt/xogta/release/install.sh <<'X'
 echo "$2" >>/tmp/installed

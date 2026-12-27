@@ -27,7 +27,7 @@ case "$*" in
 	*ExecMainStart* ) echo x ;;
 esac
 X
-printf '#!/bin/sh\ncat /f/ready\n' >$S/curl
+printf '#!/bin/sh\ncase $* in */metrics* ) [ ! -e /f/no-metrics ] || exit 7 ;; esac\ncat /f/ready\n' >$S/curl
 # What a start comes to: ready on files, or on a KMS that lets the vault up and answers.
 cat >/f/starts <<'X'
 #!/bin/sh
@@ -117,6 +117,9 @@ plain() {
 		[ -z "$p" ] || { cat "$p"; echo; } | tr ',' '\n' | sed -n "s/^\([0-9]*\):/${k#*:}.\1:/p"
 	done
 }
+# As the real one: root works in no key set that the service can change, but for what logs in.
+theirs=$([ ! -d "$base" ] || find "$base" ! -user root ! -type l \( ! -path '*/identity/*' -o -name kms.env -o -type d \) | head -n 1)
+[ -z "$theirs" ] || die "root does not work in a key directory that another account can change: $theirs"
 d=$base/set-$$ now=$base/active/current was=$base/active/previous
 new() { mkdir -p "$d/current"; echo x >"$d/current/set.json"; cp -R "$1" "$d/current/identity"; } # new <identity>
 from() { mkdir "$d"; cp -R "$1" "$d/current"; } # from <set>

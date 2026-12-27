@@ -16,12 +16,14 @@ cat >"$T/one.sh" <<'ONE'
 . "$T/estate-part.sh"
 STATE=$T UNITS=xogta-artio-keyringd vault=keyring DB=keyring dsn=localhost:5432 USED=A
 A_NAME=kr A_CL=keyring A_PORT=5432 A_PUB=a B_NAME=kr-sb B_CL=keyring_standby B_PORT=5433 B_PUB=b B_IP=b
-facts_of() { printf 'kind=%s\nup=yes\nsys=1\nseg=16777216\ntl=1\nend=%s\ndid=%s\nhist=%s\nlast=2026-12-25 10:00:00 UTC\nlog=ok\nstartable=yes\nfollows=no\n' "$1" "$2" "$2" "${3:-}"; }
+facts_of() { printf 'kind=%s\nup=yes\nsys=1\nseg=16777216\ntl=1\nend=%s\ndid=%s\nhist=%s\nlast=2026-12-25 10:00:00 UTC\nlog=ok\nstartable=yes\nfollows=no\naddress=none\n' "$1" "$2" "$2" "${3:-}"; }
 A_FACTS=$(facts_of primary 0/A123456) B_FACTS=$(facts_of standby 0/A200000) A_IS=primary B_IS=standby
 a_sums='8 aa\n9 bb\n10 cc\nmark\n' b_sums=$a_sums a_page=same b_page=same a_tail='commits=0\n' b_tail='commits=1\nfirst=2026-12-25 09:00:00\nlast=2026-12-25 09:00:01\nwrote=16385/16400:1335\n'
 CASE_IS=$1
 case $1 in
 	behind ) ;; # the older image, and nothing written since
+	address ) B_FACTS=$(facts_of standby 0/A200000 | sed 's/address=none/address=set/') ;; # and the standby is not connected now, and tries again
+	address-unread ) B_FACTS=$(facts_of standby 0/A200000 | sed 's/address=none/address=/') ;;
 	far ) A_FACTS=$(facts_of primary 0/A123456) B_FACTS=$(facts_of standby 0/9A000000) ;; # by many segments
 	differs ) b_sums='8 aa\n9 bb\n10 dd\nmark\n' b_page=other ;; # it wrote log since, and no commit
 	both ) b_sums='8 aa\n9 bb\n10 dd\nmark\n' b_page=other a_tail='commits=2\nfirst=2026-12-25 09:30:00\nlast=2026-12-25 09:30:02\nwrote=16385/16400:20\n' ;;
@@ -96,6 +98,8 @@ try() {
 }
 echo "with $(command -v awk), $(awk --version 2>/dev/null | sed -n 1p)"
 try "an older image, the standby ahead" behind "SAME=yes A_MORE=0 B_MORE=1 V=B CAN=switch AT=0/A123456" "Run estate.sh promote keyring"
+for c in address address-unread; do try "  a standby that is not connected and can be again ($c): cut off first" $c "SAME=yes A_MORE=0 B_MORE=1 V=B CAN=switch AT=0/A123456" "^On kr-sb, run: su postgres .*primary_conninfo = ''.*Do that at once: .* Then run estate.sh promote keyring"; done
+! ${TEST_SH:-sh} "$T/one.sh" behind 2>&1 | grep -q "Do that at once" || { echo "FAIL a standby that is cut off is to be cut off"; fails=$((fails + 1)); }
 try "  by many segments" far "SAME=yes A_MORE=0 B_MORE=1 V=B CAN=switch AT=0/A123456" "brought back from an older image"
 try "  that wrote log since and no commit: found to the record, and still promote" differs "SAME=no A_MORE=0 B_MORE=1 V=B CAN=switch AT=0/A004010" "Run estate.sh promote keyring"
 try "two histories, each with rows" both "SAME=no A_MORE=2 B_MORE=1 V= CAN= AT=0/A004010" "20 rows in subject"

@@ -8,6 +8,7 @@
 # Needs sh, openssl and jq.
 set -eu
 HERE=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
+. "$HERE/cut.sh"
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 cd "$T"
 cat >estate.inventory <<'INV'
@@ -226,14 +227,14 @@ bad='/srv/pg/postgresql/17/custody.stale-1$(touch\${IFS}ran)'
 (
 	# shellcheck disable=SC2034 # read by the piece of estate.sh
 	RELEASE_LIB=: PROMOTE_SCRIPT='echo "=$DIR"' SSH_USER=root; warn() { echo "$*"; }
-	eval "$(sed -n '/^promote_on() {/,/^}/p' "$HERE/../estate.sh")"; ssh() { shift 5; sh -c "$*"; }
+	eval "$(cut_out "$HERE/../estate.sh" '^promote_on() {')"; ssh() { shift 5; sh -c "$*"; }
 	said() { promote_on h ACT=x DIR="$1" 2>&1; }
 	[ "$(said /srv/a.b:1)/$(said "'two words'")/$(said "''")" = "=/srv/a.b:1/=two words/=" ] || exit 1
 	for v in "$bad" "'a'\$(touch ran)'b'" 'x;touch ran' 'x`touch ran`' 'x>ran' 'a b' "'"; do said "$v" | grep -q "^nothing was run on h" || exit 1; done
 	[ ! -e ran ]
 ) >out 2>&1 && check "a value with a command in it runs nothing on a vault's host" 1 1 || check "a value with a command in it runs nothing on a vault's host" 0 1
 # The id of a vault, for the list of a copy of its keys: from a table that the vault's login owns.
-eval "$(sed -n '/^vault_of() {/,/^}/p' "$HERE/../estate.sh"; sed -n '/^dsn_clean() {/,/^}/p' "$HERE/../lib.sh")"; echo 'postgres://u:p@h:1/d?x=y' >dsn
+eval "$(cut_out "$HERE/../estate.sh" '^vault_of() {'; cut_out "$HERE/../lib.sh" '^dsn_clean() {')"; echo 'postgres://u:p@h:1/d?x=y' >dsn
 printf '#!/bin/sh\ncat "%s/id"\n' "$T" >bin/psql
 echo 01234567-89ab-cdef-0123-456789abcdef >id; check "the id of a vault" "$(vault_of dsn)" 01234567-89ab-cdef-0123-456789abcdef
 printf '01234567-89ab-cdef-0123-456789abcdef\ncount 0\n' >id; check "  and more than an id is none" "$(vault_of dsn || echo none)" none

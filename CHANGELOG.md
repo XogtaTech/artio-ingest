@@ -2,7 +2,24 @@
 
 ## Unreleased
 
+### Added
+- Estate installer: **the keyring's day.** Once a night, when the inventory names a certificate and one or two
+  targets (`KEYRING_DUMPS_FOR`, `KEYRING_DUMPS_FINGERPRINT`, `KEYRING_DUMPS_TO`): what erased keys leave in Postgres's own files
+  and log is overwritten on both hosts; the database is dumped, encrypted before it touches a disk, and sent to
+  each target, which keeps the newest 30; for each erasure the day is written down on which no dump had that
+  person's key any more. A target deletes only when a new dump has arrived whole, and the login of the vault's
+  hosts can neither read a dump back nor delete one. It has an id on its disk, so that a disk that is not mounted
+  or was replaced does not count as one with no dumps. `estate.sh keyring-dumps` is for the target, the operator and
+  whoever can open the dumps, and `verify` says how the last day went. docs/ESTATE.md, "The keyring's day". Needs
+  the artio-keyring release with `artio-keyringd clean`.
+- `estate.sh discard-copies keyring --lost-server <name>` and `--before-restore`: what only a person can tell the clean-up.
+
 ### Changed
+- Estate installer: `key-custody keyring forget`, and `verify` afterwards, say that an old copy of the KEKs still opens
+  the vault's dumps, those made later too, until the KEKs are rotated: a move into a KMS wraps the same ones.
+- Estate installer: an install does not begin while the keyring's day is at work on either host, and waits for its dump before it changes the vault's tables.
+- Estate installer: the standby's slot keeps the log from the moment it is made. The standby's archive has
+  `artio-keyringd`, for the clean-up alone.
 - Estate installer: when a vault's primary is lost, `promote --old-primary-is-down` reads the end of the standby's log and not all of
   it since the last checkpoint, when each piece is there and the end proves that nothing is missing. After the promotion it makes a
   checkpoint before it restarts anything, and stops when it cannot. If that server restarts meanwhile, nothing is promoted by what was read
@@ -19,14 +36,25 @@
 ### Fixed
 - Estate installer: a primary that runs is asked for its timeline, and one that is stopped is read as PostgreSQL would start it. Before, files of
   a later timeline, which a power cut in the middle of a promotion can leave, could make a healthy pair look like one to decide about.
-- Estate installer: for a paused standby that has more than its primary, the printed command cuts it off from that primary before it lets it replay. Without a
-  gate an older primary writes over the standby's log within 15 seconds.
+- Estate installer: where an older primary runs beside a standby that is connected to it and has more, the printed steps begin with a command that cuts the
+  standby off. It is so for a healthy standby, for a paused one and for one with a recovery target. Without a gate an older primary writes over the standby's
+  log within 15 seconds.
 - Estate installer: `verify` no longer takes what a host prints at a login for the release of a role there.
 - Estate installer: `key-custody request` for a third KMS says how to retire the one before (`request-retire`, `retire`), and asks before anything is lent.
 - Estate installer: `key-custody forget` with nothing left to destroy says so, changes nothing, and writes no line that keys were destroyed.
 - Estate installer: the gate of a standby takes the primary's timeline only as a number, as the install does.
 - Estate installer, from a Mac: an install of a vault with its keys in a KMS no longer prints "Directory loop detected". The copies were
   compared correctly before too.
+- Estate installer: when the keyring's metrics do not answer, no KEK is made and no hex file destroyed. They say whether rows need a
+  KEK that the vault lacks, and an answer that did not come was taken for "none".
+- Estate installer: orchestra's install stops when the cluster does not say how often the Master's containers restarted.
+- Estate installer and docs/ESTATE.md: each command that runs as `postgres` names the database it goes to.
+- Estate installer: `key-custody <vault> identity` sets the rights in a key set of an earlier release before the vault's program is asked, which works for root
+  in no other from artio-keyring v1.8.0 on. An install that stops at a login to another KMS asks for that command.
+- Estate installer: the installer compares the copy that it installs. `key-custody`'s copy for the operator and `backup-keys` are of the files that were looked at.
+- Estate installer: Google's credential file for a workload identity federation, which holds no key and names the file with the token, belongs to
+  root now, for the vault to read, like the KMS's address and its CA. A service account's file, which holds its key, stays the vault's.
+  docs/ESTATE.md, "Files that a service's account cannot change".
 
 ## v1.11.4 — 2026-12-27
 

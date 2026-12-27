@@ -9,6 +9,7 @@
 # records what each was asked to do; nothing else is contacted.
 set -eu
 HERE=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
+. "$HERE/cut.sh"
 T=$(mktemp -d); trap 'rm -r "${T:?}"' EXIT
 mkdir -p "$T/bin" "$T/state"
 for k in one two; do
@@ -47,6 +48,7 @@ case $act in
 	sums ) printf '2 aa\n3 bb\nmark\n'; exit ;;
 	tail ) echo commits=0; exit ;;
 	fingerprint ) cat "$FAKE/rows-$host"; exit "$(rc fingerprint)" ;;
+	day ) cat "$FAKE/day-$host" 2>/dev/null; exit 0 ;;
 esac
 case $last in
 	*"rm -f /run/xogta/failed-keyring" ) [ ! -e "$FAKE/begins-late" ] || { rm "$FAKE/begins-late"; mkdir "$FAKE/lock"; echo "0a1b late@elsewhere now" >"$FAKE/lock/owner"; } ;;
@@ -324,10 +326,24 @@ if grep -q takeback "$T/log"; then good "an interrupted move gives the logins ba
 six="VAULT_CACERT RANGER_KMS_CACERT AWS_CA_BUNDLE AZURE_KMS_CACERT GOOGLE_KMS_CACERT KRB5_CONFIG"
 mkdir -p "$T/six/k/keyring"; { for n in $six; do echo "$n=@$n.file"; done; echo 'VAULT_SECRET_ID_FILE=@secret-id'; echo 'GOOGLE_APPLICATION_CREDENTIALS=@account.json'; echo 'VAULT_ADDR=https://x'; } >"$T/six/k/keyring/kms.env"
 for n in $six; do echo "ca of $n" >"$T/six/k/keyring/$n.file"; done; echo s >"$T/six/k/keyring/secret-id"; echo j >"$T/six/k/keyring/account.json"
-said=$( (as_owner_of() { shift 3; "$@"; }; eval "$(sed -n '/^kms_plain() {/,/^}/p' "$HERE/../lib.sh")"; kms_plain "$T/six/k/keyring") | sort | xargs)
+said=$( (as_owner_of() { shift 3; "$@"; }; eval "$(cut_out "$HERE/../lib.sh" '^kms_plain() {')"; kms_plain "$T/six/k/keyring") | sort | xargs)
 if [ "$said" = "$( (echo kms.env; echo name; for n in $six; do echo "$n.file"; done) | sort | xargs)" ]; then good "a host compares the CA and the Kerberos configuration of each provider, and no login"; else bad "what a host compares of a login: $said"; fi
 # shellcheck disable=SC2034 # read by kms_digests
-said=$(KMS_DIR=$T/six; eval "$(sed -n '/^kms_digests() {/,/^}/p' "$HERE/../estate.sh")"; kms_digests)
+said=$(KMS_DIR=$T/six; eval "$(cut_out "$HERE/../estate.sh" '^kms_digests() {')"; kms_digests)
 want=$(cd "$T/six/k/keyring" && for f in kms.env $six; do [ "$f" = kms.env ] || f=$f.file; openssl dgst -sha256 -r <"$f" | cut -d' ' -f1; done | sort -u)
 if [ "$said" = "$want" ]; then good "and push brings the digests of the same"; else bad "push brings other digests than those: $(echo "$said" | wc -l)"; fi
+# Google's file is one of them when it is for a federation: it names where the token is, and has no key in it.
+plain() { (as_owner_of() { shift 3; "$@"; }; eval "$(cut_out "$HERE/../lib.sh" '^kms_plain() {')"; kms_plain "$T/six/k/keyring") | grep -c '^account.json$' || true; }
+# shellcheck disable=SC2034 # the same
+brings() { (KMS_DIR=$T/six; eval "$(cut_out "$HERE/../estate.sh" '^kms_digests() {')"; kms_digests) | grep -c "$(openssl dgst -sha256 -r <"$T/six/k/keyring/account.json" | cut -d' ' -f1)" || true; }
+printf '{\n  "type": "service_account",\n  "private_key": "x"\n}\n' >"$T/six/k/keyring/account.json"; a_key="$(plain)/$(brings)"
+printf '{\n  "type":\n    "external_account",\n  "credential_source": {"file": "/run/token", "format": {"type": "text"}}\n}\n' >"$T/six/k/keyring/account.json"
+[ "$a_key/$(plain)/$(brings)" = 0/0/1/1 ] && good "and Google's file, when it is for a federation and holds no key, on however many lines its type is" || bad "Google's file: $a_key/$(plain)/$(brings)"
+# The keyring's day at work, on either host: an install changes nothing on any.
+rm -rf "$T/lock" "$T/running"
+for h in vaulthost sbhost; do
+	echo at-work >"$T/day-$h"; : >"$T/log"
+	if an_install; then bad "an install while the keyring's day is at work on $h"; else grep -q "its day, the clean-up and the dump, is at work on kr.*Nothing has been installed" "$T/out" && ! grep -q "install.sh --role" "$T/log" && good "the keyring's day is at work on $h: an install says so, and begins nothing" || bad "the day at work on $h: $(tail -n 3 "$T/out")"; fi
+	rm "$T/day-$h"
+done
 [ "$fails" = 0 ] || exit 1

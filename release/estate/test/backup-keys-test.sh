@@ -29,10 +29,11 @@ cat >/opt/xogta/keyring/current/bin/artio-keyringd <<'X'
 #!/bin/sh
 case $* in
 	-h ) echo "  -migrate" >&2; [ -e /tmp/older-release ] || echo "  -check-keks" >&2 ;;
-	*"-kek-version 3 -check-keks"* ) [ -s "$ARTIO_KEYRING_KEK_FILE" ] && [ -s "$ARTIO_KEYRING_KEK_RESTRICTED_FILE" ] && [ -s "$ARTIO_KEYRING_DSN_FILE" ] || exit 3; [ ! -e /tmp/other-keys ] || { echo "KEK 1 opens none of the rows" >&2; exit 1; }; echo opened; echo checked >>/tmp/checked ;;
+	*"-kek-version 3 -check-keks"* ) cat "$ARTIO_KEYRING_DSN_FILE" >/tmp/dsn-used; [ ! -e /tmp/at-check ] || sh /tmp/at-check
+		[ -s "$ARTIO_KEYRING_KEK_FILE" ] && [ -s "$ARTIO_KEYRING_KEK_RESTRICTED_FILE" ] && [ -s "$ARTIO_KEYRING_DSN_FILE" ] || exit 3; [ ! -e /tmp/other-keys ] || { echo "KEK 1 opens none of the rows" >&2; exit 1; }; echo opened; echo checked >>/tmp/checked ;;
 esac
 X
-printf '#!/bin/sh\n[ "$PGUSER/$PGPASSWORD/$PGHOST/$PGPORT/$PGDATABASE" = keyvault_app/SECRET-OF-THE-DATABASE/localhost/5432/keyring ] || exit 2\n[ ! -e /tmp/no-database ] || exit 2\ncat /tmp/vault-id\n' >/usr/local/bin/psql
+printf '#!/bin/sh\n[ "$PGUSER/$PGPASSWORD/$PGHOST/$PGPORT/$PGDATABASE" = keyvault_app/SECRET-OF-THE-DATABASE/localhost/5432/keyring ] || exit 2\n[ ! -e /tmp/no-database ] || exit 2\n[ ! -e /tmp/at-asked ] || sh /tmp/at-asked\ncat /tmp/vault-id\n' >/usr/local/bin/psql
 # Whatever crosses between the two machines is kept, to look for secrets in it.
 cat >/usr/local/bin/ssh <<'X'
 #!/bin/sh
@@ -121,6 +122,10 @@ cp -p /etc/xogta/keyring/kek-restricted /tmp/r; hex >/tmp/r2; cat /tmp/r2 >/etc/
 estate backup-keys keyring --opened "$word" && says "it has no key that the vault uses now" && warned && says "has no key that the vault uses now. It would not bring this vault back" && ok "one with none of the vault's keys says so, also in verify" || bad "a copy with no key in use"
 cat /tmp/r >/etc/xogta/keyring/kek-restricted
 copy /holder/rsa.pem; new=$(sh /estate/estate.sh backup-keys --verify "$(ls -t estate-state/kr/keys-keyring-*.cms | head -n 1)" --key /holder/rsa.key | sed -n 's/^  word //p'); estate backup-keys keyring --opened "$new" && says "it has every key that the vault uses now" && ok "and one with all of them says that" || bad "a copy with every key"
+# The keys that were looked at are the ones in the copy.
+cp -p /etc/xogta/keyring/kek /tmp/k; echo "openssl rand -hex 32 >/tmp/k2; cat /tmp/k2 >/etc/xogta/keyring/kek" >/tmp/at-check
+copy /holder/rsa.pem; rm /tmp/at-check; openssl cms -decrypt -binary -inform DER -in "$(ls -t estate-state/kr/keys-keyring-*.cms | head -n 1)" -inkey /holder/rsa.key 2>/dev/null | tar -xOf - etc/xogta/keyring/kek >/tmp/copied
+! cmp -s /tmp/k /etc/xogta/keyring/kek && cmp -s /tmp/k /tmp/copied && ok "the copy is of the keys that were looked at" || bad "a copy of other keys"; cat /tmp/k >/etc/xogta/keyring/kek
 # Killed while it packs: nothing in the clear stays, and what a kill -9 leaves is named.
 mv /usr/local/bin/psql /tmp/psql; printf '#!/bin/sh\nsleep 3; cat /tmp/vault-id\n' >/usr/local/bin/psql; chmod +x /usr/local/bin/psql
 printf '#!/bin/sh\ncase "$*" in "base64 -in"* ) ls -d /run/xogta-keys.* >/tmp/clear; echo $PPID >/tmp/packs; sleep 5 ;; esac\nexec /usr/bin/openssl "$@"\n' >/usr/local/bin/openssl; chmod +x /usr/local/bin/openssl
@@ -184,6 +189,8 @@ done
 rm /usr/local/bin/sync; mv /tmp/sync /usr/bin/sync
 echo 1 >/etc/xogta/restoring-keys; hex >/tmp/k2; cat /tmp/k2 >/etc/xogta/keyring/kek; refused "after a cut, over a KEK that is not the copy's" "kek is there"; rm /etc/xogta/restoring-keys
 rm -f /etc/xogta/keyring/kek* /etc/xogta/keyring.env; MORE=""; word=$(printf %s "$w" | sha256sum | cut -d' ' -f1); restore && cmp -s /tmp/was/keyring/kek /etc/xogta/keyring/kek && ok "with the digest, when the word is lost" || bad "with the digest"; word=$w; rm -f /etc/xogta/keyring/kek*
-rm -f /etc/xogta/keyring/api-token; echo mine >/etc/xogta/keyring.env
+cp /etc/xogta/keyring/dsn /tmp/d; echo "echo postgres://keyvault_app:x@elsewhere:5432/keyring >/etc/xogta/keyring/dsn" >/tmp/at-asked; restore; rm /tmp/at-asked
+grep -q elsewhere /etc/xogta/keyring/dsn && grep -q @localhost:5432/ /tmp/dsn-used && ok "both questions go to one database" || bad "two databases were asked: $(cat /tmp/dsn-used)"
+cat /tmp/d >/etc/xogta/keyring/dsn; rm -f /etc/xogta/keyring/kek* /etc/xogta/keyring/api-token; echo mine >/etc/xogta/keyring.env
 restore && [ "$(stat -c '%U %a' /etc/xogta/keyring/kek)" = "keyvault 400" ] && cmp /tmp/was/keyring/kek /etc/xogta/keyring/kek && cmp /tmp/was/keyring/kek-restricted /etc/xogta/keyring/kek-restricted && cmp /tmp/was/keyring/api-token /etc/xogta/keyring/api-token && [ "$(cat /etc/xogta/keyring.env)" = mine ] && says "keyring.env is there, and stays" && says "was version 3" && [ -z "$(ls -d /run/xogta-keys.* 2>/dev/null)" ] && ok "with every key lost: the keys are put back, and what is there stays" || { ls -la /etc/xogta/keyring >>/tmp/out; bad "putting the keys back"; }
 [ "$fails" = 0 ]
