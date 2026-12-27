@@ -1,0 +1,26 @@
+column key_version.check_value: tok_app INSERT
+column key_version.kind: tok_app INSERT
+column key_version.used: tok_app INSERT UPDATE
+column key_version.version: tok_app INSERT
+database tokenization: PUBLIC CONNECT
+database tokenization: tok_app CONNECT
+default for new S of postgres: tok_app SELECT USAGE
+default for new r of postgres: tok_app DELETE INSERT SELECT UPDATE
+schema public: PUBLIC USAGE
+schema public: tok_app USAGE
+sequence pan_index_token_id_seq: tok_app SELECT USAGE
+table custody_vault: tok_app SELECT
+table delta_watermark: tok_app DELETE INSERT SELECT UPDATE
+table export_approval: tok_app DELETE INSERT SELECT UPDATE
+table index_key_check: tok_app SELECT
+table key_version: tok_app SELECT
+table pan_index: tok_app DELETE INSERT SELECT UPDATE
+table pan_index_pNNN: tok_app DELETE INSERT SELECT UPDATE
+table reveal_grant_rate: tok_app DELETE INSERT SELECT UPDATE
+table reveal_grant_slot: tok_app DELETE INSERT SELECT UPDATE
+table reveal_grant_span: tok_app DELETE INSERT SELECT UPDATE
+table reveal_run_count: tok_app DELETE INSERT SELECT UPDATE
+table vault: tok_app DELETE INSERT SELECT UPDATE
+table vault_pNNN: tok_app DELETE INSERT SELECT UPDATE
+owned by postgres
+the schema by pg_database_owner

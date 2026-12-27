@@ -54,11 +54,23 @@ pkg_install() {
 		done
 		# What a power cut left half installed is finished first: apt does nothing else
 		# until it is. A configuration file that is there stays as it is.
-		dpkg --force-confold --configure -a </dev/null >/tmp/dpkg.log 2>&1 ||
-			{ tail -5 /tmp/dpkg.log >&2; fail "a package that was being installed could not be finished: dpkg --configure -a"; }
+		# dpkg does not wait for its lock, as apt-get is told to above.
+		pi_n=0 pi_log=$(mktemp)
+		until LC_ALL=C dpkg --force-confold --configure -a </dev/null >"$pi_log" 2>&1; do
+			pi_by=$(grep -m 1 "lock was locked by another process" "$pi_log") ||
+				{ tail -5 "$pi_log" >&2; fail "a package that was being installed could not be finished: dpkg --configure -a"; }
+			[ "$pi_n" -lt "${PKG_LOCK_TRIES:-120}" ] || fail "another process has held the lock of dpkg for $((pi_n * 5)) seconds, so no package was installed: $pi_by. See what it does (ps -p <pid>), and run this again when it is through"
+			[ $((pi_n % 12)) != 0 ] || say "  waiting for whoever installs packages here now: $pi_by"
+			pi_n=$((pi_n + 1)); sleep 5
+		done
+		rm -f "$pi_log"
 		apt_quiet update; APT_UPDATED=1
 	fi
-	apt_quiet install -y --no-install-recommends "$@" >/dev/null
+	apt_quiet install -y --no-install-recommends "$@" >/dev/null || {
+		# A host that reaches no package archive, and has all of them: it can go on with these.
+		for pi_p in "$@"; do dpkg-query -W -f='${Status}\n' "$pi_p" 2>/dev/null | grep -qx "install ok installed" || return 1; done
+		warn "these packages are here and could not be brought up to date (above), as when no package archive answers: $*. This goes on with the versions that are here"
+	}
 	# dpkg syncs the files of a package, and not what its scripts make.
 	sync
 }
@@ -139,18 +151,87 @@ fetch_pinned() {
 	fi
 }
 
+# su, and run_as <user> <command>...: as that account, with the variables that the command needs, by name in
+# RUN_AS_ENV. The vaults' programs lock their memory, as their units let them.
+# Both begin in /, as that account may not see where root is: paths are whole ones.
+su() ( cd / && exec env -i PATH="$PATH" LANG="${LANG:-C}" su "$@" )
+# shellcheck disable=SC3045 # the shells of the hosts have it
+run_as() (
+	ra_u=$1; shift
+	set -- setpriv --reuid="$ra_u" --regid="$(id -g "$ra_u")" --init-groups --no-new-privs -- "$@"
+	for ra_n in ${RUN_AS_ENV:-}; do eval "set -- \"$ra_n=\${$ra_n-}\" \"\$@\""; done
+	ulimit -l unlimited 2>/dev/null || true
+	cd /
+	exec env -i PATH="$PATH" LANG="${LANG:-C}" "$@"
+)
+
+# owner_on <path>: whose it is, by the number of the account; and when it is root's, or not there, the first
+# account on the way to it that is not root, as that one can change what the path leads to. 0 when there is none.
+owner_on() {
+	oo_is=$(stat -c %u "$1" 2>/dev/null) || oo_is=0
+	oo_at="" oo_rest=${1#/}
+	while [ -n "$oo_rest" ] && [ "$oo_is" = 0 ]; do
+		oo_at=$oo_at/${oo_rest%%/*}
+		case $oo_rest in */* ) oo_rest=${oo_rest#*/} ;; * ) oo_rest="" ;; esac
+		oo_is=$(stat -c %u "$oo_at" 2>/dev/null) || oo_is=0 # not there yet
+	done
+	echo "$oo_is"
+}
+
+# as_owner_of <directory> <command>...: root works in a service's directory as that service.
+as_owner_of() {
+	ao_u=0; [ "$(id -u)" != 0 ] || ao_u=$(owner_on "$1"); shift
+	if [ "$ao_u" = 0 ]; then "$@"; else run_as "$ao_u" "$@"; fi
+}
+
+# roots_own <directory> <account>: a directory that a service reads and root alone writes. Its parent
+# is root's, and each level is taken when the one above it is, so nothing in it changes meanwhile.
+# The files right in it are the service's: its programs take no secret that a group may read.
+roots_own() {
+	ro_n=1 ro_not=""
+	[ ! -L "$1" ] || fail "$1 is a link, and Artio makes none there. Nothing was changed"
+	install -d -o root -g "$2" -m 0750 "$1"
+	while :; do
+		set -- "$1" "$2" -mindepth "$ro_n" -maxdepth "$ro_n"; ro_d=$1 ro_u=$2; shift 2
+		ro_not=$ro_not$(LC_ALL=C find "$ro_d" "$@" \( -name '*[![:print:]]*' -o ! -user root ! -user "$ro_u" -o -type f -links +1 -user root -o \
+			! -type d ! -type f ! \( -type l \( -path "$ro_d/kms/active" -o -path "$ro_d/kms/.active" \) -lname 'set-*' ! -lname '*/*' \) \) \
+			-printf '  %p (%y, %u, names %n) %l\n' | LC_ALL=C tr -c '[:print:]\n' '?')
+		find "$ro_d" "$@" -type d -exec chown "root:$ro_u" {} + -exec chmod 0750 {} +
+		ro_n=$((ro_n + 1)); ro_more=$(find "$ro_d" "$@" -type d | head -n 1)
+		set -- "$ro_d" "$ro_u"
+		[ -n "$ro_more" ] || break
+		[ "$ro_n" -le 10 ] || { ro_not="$ro_not
+  $ro_more (a directory below ten others)"; break; }
+	done
+	[ -z "$ro_not" ] || fail "$1 has things in it that Artio did not put there: a link, a file with a second name or of another account, or no file at all.
+$ro_not
+Nothing of them was used, and what runs here goes on. Look where each leads, remove it, and run this again. If nobody here made them, somebody works as $2: take this host for lost (docs/ESTATE.md, \"Files that a service's account cannot change\")"
+	# One of the service's own with a second name, or open to others: a new one takes its place.
+	find "$1" -type f -user "$2" -links +1 -exec sh -c 'for f; do echo "   warning: $f had a second name; it has a new file now"; cp "$f" "$f.new" && chown --reference="$f" "$f.new" && mv -fT "$f.new" "$f" || exit 1; done' sh {} +
+	find "$1" -maxdepth 1 -type f -exec chown "$2:$2" {} + -exec chmod go-rwx {} +
+}
+
 # put_file <path> <mode> [<user:group>] writes a file from stdin so that a power cut
 # leaves the old one or the new one, whole. A file written in place and not synced can
 # come back empty: a certificate did, and Postgres would not start with it. Every file a
 # host cannot start without, or cannot get back, is written with this
-# (test/safe-writes-test.sh). A service may own the directory, and could have put a link
-# there: root writes to a new file of a name nobody knows, and follows none.
+# (test/safe-writes-test.sh). In a directory that a service owns it is written as that service, and is
+# the service's, whatever <user:group> says.
 put_file() { put_output "$1" "$2" "${3:-}" cat; }
 
 # put_output <path> <mode> <user:group or ""> <command>...: the same with what a command
 # prints. When it fails the file stays as it was, which a pipe into put_file cannot do.
 put_output() {
 	po_to=$1 po_mode=$2 po_as=$3; shift 3
+	po_dir=$(dirname "$po_to")
+	if [ "$(id -u)" = 0 ] && [ "$(owner_on "$po_dir")" != 0 ]; then
+		po_new=$(mktemp -p /run) || return 1 # memory
+		"$@" >"$po_new" || { rm -f "$po_new"; fail "$po_to was not written: $1 failed"; }
+		po_rc=0; as_owner_of "$po_dir" sh -c 'umask 077; n=$(mktemp "$1/.$2.XXXXXX") && cat >"$n" && chmod "$3" "$n" && sync "$n" && mv -fT "$n" "$1/$2" && sync "$1" || { rm -f "$n"; exit 1; }' \
+			sh "$po_dir" "$(basename "$po_to")" "$po_mode" <"$po_new" || po_rc=1
+		rm -f "$po_new"
+		return $po_rc
+	fi
 	po_new=$(mktemp "$(dirname "$po_to")/.$(basename "$po_to").XXXXXX") || return 1
 	"$@" >"$po_new" || { rm -f "$po_new"; fail "$po_to was not written: $1 failed"; }
 	[ -z "$po_as" ] || chown -h "$po_as" "$po_new"
@@ -166,11 +247,15 @@ add_to_file() {
 	[ ! -e "$1" ] || af_as=$(stat -c '%a %U:%G' "$1")
 	put_output "$1" "${af_as% *}" "${af_as#* }" af_both "$1"
 }
-af_both() { { [ ! -e "$1" ] || cat "$1"; } && cat; }
+af_both() { { [ ! -e "$1" ] || as_owner_of "$(dirname "$1")" cat "$1"; } && cat; }
+
+# edit_file <path> <sed expression>: a file changed in the same way.
+edit_file() { put_output "$1" "$(stat -c %a "$1")" "$(stat -c %U:%G "$1")" as_owner_of "$(dirname "$1")" sed "$2" "$1"; }
 
 # copy_file <from> <to> <mode> <user:group>, unless the copy is the same already.
 copy_file() {
-	if [ -L "$2" ] || ! cmp -s "$1" "$2" || [ "$(stat -c '%04a %U:%G' "$2" 2>/dev/null)" != "$3 $4" ]; then
+	# As the owner, and not for ever: a pipe in its place says nothing.
+	if [ -L "$2" ] || [ ! -f "$2" ] || ! as_owner_of "$(dirname "$2")" timeout 60 cmp -s - "$2" <"$1" || [ "$(stat -c '%04a %U:%G' "$2" 2>/dev/null)" != "$3 $4" ]; then
 		put_file "$2" "$3" "$4" <"$1"
 	fi
 }
@@ -203,6 +288,388 @@ env_lines() {
 		esac
 		printf "%s='%s'\n" "$k" "$v"
 	done
+}
+
+# ------------------------------------------------- keys kept in a KMS --
+#
+# A vault whose keys a KMS keeps has a key set: ciphertext, and the login that opens it,
+# made and changed by the vault's own program (artio-keyring, module kms/set). What says
+# that a vault is on one is its KMS_STATE file, which its unit reads. Nothing here knows
+# which KMS it is. The functions are for a role's key-custody.sh, which says:
+#
+#   VAULT             keyring or custody
+#   KEYS              the directory of its key sets; $KEYS/active is the one in use
+#   KMS_STATE         the file that puts its services on that one
+#   KINDS             the kinds of key it has
+#   CHECK_APART=yes   when no process may hold both kinds for a check
+#   key_set <command> <flag>...   the vault's program
+#   plain_has <kind> <version>    whether the copy outside the KMS has that key
+#   services_up       restarts its services, and waits until they are ready
+#   ACCOUNT           what its services run as
+#
+# Here a KMS has the name the operator gives it, that of its directory in KMS_DIR. It is
+# in the file "name" beside the login, so it goes where the set goes.
+
+# lent: what estate.sh lends for one command, in memory. The directory of a vault is there
+# while a command of it runs, so that there is never a second one, and estate.sh makes and
+# removes it. What is in it goes as soon as the command here ends.
+lent() { echo "/run/xogta/key-custody-$VAULT"; }
+# has_lock: that estate.sh keeps every other command of this vault away, for this one. Without
+# that nothing here changes anything.
+has_lock() {
+	hl=$(cut -d' ' -f1 "$(lent)/owner" 2>/dev/null) || hl=""
+	[ -n "$hl" ] && [ "$hl" = "${KEY_CUSTODY_LOCK:-}" ] || fail "the lock that estate.sh key-custody takes is not this command's, or was cleared. Nothing was changed"
+}
+unlend() { rm -rf "/run/xogta/key-custody-${VAULT:?}/to" "/run/xogta/key-custody-${VAULT:?}/previous"; }
+
+kms_name_of() { cat "$KEYS/active/$1/identity/name" 2>/dev/null || true; } # kms_name_of <current|previous>
+kms_conf() { sed -n "s/^$1=//p" "$(lent)/to/kms.conf" | tail -n 1; }
+
+# with_target <command>...: runs it with the flags that name the KMS that was lent. Its
+# keys are KEY_<KIND> in kms.conf.
+with_target() {
+	for wt_k in $KINDS; do
+		wt_key=$(kms_conf "KEY_$(printf %s "$wt_k" | tr a-z A-Z)")
+		[ -n "$wt_key" ] || fail "kms.conf of $(kms_conf NAME) does not name its key for $wt_k (KEY_$(printf %s "$wt_k" | tr a-z A-Z))"
+		set -- "$@" -kms-key "$wt_k=$wt_key"
+	done
+	kms_conf NAME | put_file "$(lent)/to/identity/name" 0400
+	"$@" -kms "$(kms_conf KMS)" -identity "$(lent)/to/identity" -approver "$(cat "$(lent)/to/approver.pub")"
+}
+
+# set_rights: what root goes by in the key sets is root's, for the service to read: all but what logs in to
+# a KMS, which stays the service's own, as its program takes no login that a group may read. The program
+# leaves neither so. A file that was the service's gets a new one in its place; and one that says where
+# and by which CA the KMS is reached, only when it is as estate.sh gave it (KMS_KNOWN, from push).
+KMS_KNOWN=/etc/xogta/kms-known
+# kms_plain <directory of a login>: its files that are no login. These are the names by which the providers of
+# artio-keyring (kms/) take a CA or a Kerberos configuration, and kms_digests in estate.sh has the same ones.
+kms_plain() {
+	echo kms.env; echo name
+	as_owner_of "$1" timeout 60 sed -nE 's/^(VAULT_CACERT|RANGER_KMS_CACERT|AWS_CA_BUNDLE|AZURE_KMS_CACERT|GOOGLE_KMS_CACERT|KRB5_CONFIG)=@([^/]+)$/\2/p' "$1/kms.env"
+}
+# kms_strange: those of them that the service could change, and that are not as estate.sh gave them.
+kms_strange() {
+	find "$KEYS" -name kms.env -path '*/identity/*' 2>/dev/null | while IFS= read -r ks_e; do
+		ks_d=$(dirname "$ks_e")
+		kms_plain "$ks_d" | while IFS= read -r ks_f; do
+			[ "$ks_f" != name ] && [ -e "$ks_d/$ks_f" ] && [ "$(stat -c %u "$ks_d/$ks_f")" != 0 ] || continue
+			grep -qxsF "$(as_owner_of "$ks_d" timeout 60 cat "$ks_d/$ks_f" 2>/dev/null | sha256sum | cut -d' ' -f1)" $KMS_KNOWN || printf '%s\n' "$ks_d/$ks_f"
+		done
+	done
+}
+kms_known() {
+	kk_not=$(kms_strange)
+	[ -z "$kk_not" ] || fail "where $VAULT logs in to its KMS was the service's to change until now, and this is not as it is in the directory of your KMSs (KMS_DIR, estate-kms):
+$kk_not
+Nothing was changed, and what runs here goes on. Is that KMS missing there, put it back and run estate.sh push. Else give the login once more, estate.sh key-custody $VAULT identity <KMS>. For a file below \"previous\", which is of a second KMS that is not retired: identity <KMS> previous, or retire that one. Then run this again. If nobody here changed it, somebody works as $ACCOUNT: docs/ESTATE.md, \"Files that a service's account cannot change\""
+}
+# kms_take <current|previous>: for a login that is given once more, before the program reads the one there is.
+kms_take() {
+	kms_strange | while IFS= read -r kt_f; do
+		kt_from=$(lent)/to/identity
+		case $(readlink -f "$kt_f") in "$(readlink -f "$KEYS/active/$1")"/* ) kt_n=${kt_f##*/identity/} ;; * ) continue ;; esac
+		[ ! -f "$kt_from/$kt_n" ] || put_file "$kt_f" 0440 "root:$ACCOUNT" <"$kt_from/$kt_n"
+	done
+}
+set_rights() {
+	[ -d "$KEYS" ] && [ "$(owner_on "$KEYS")" = 0 ] || return 0
+	kms_known
+	find "$KEYS" -type d -exec chown "root:$ACCOUNT" {} + -exec chmod 0750 {} + || return 1
+	sr_plain=$(find "$KEYS" -type f -name kms.env -path '*/identity/*' | while IFS= read -r sr_e; do
+		sr_d=$(dirname "$sr_e"); kms_plain "$sr_d" | while IFS= read -r sr_f; do printf '%s\n' "$sr_d/$sr_f"; done
+	done; find "$KEYS" -type f -path '*/identity/name')
+	find "$KEYS" -type f | while IFS= read -r sr_f; do
+		case $sr_f in */identity/* ) printf '%s\n' "$sr_plain" | grep -qxF "$sr_f" || { chown "$ACCOUNT:$ACCOUNT" "$sr_f" && chmod 0400 "$sr_f" || exit 1; continue; } ;; esac
+		[ "$(stat -c %U "$sr_f")" != "$ACCOUNT" ] || { cp "$sr_f" "$sr_f.new" && mv -fT "$sr_f.new" "$sr_f" || exit 1; }
+		chown "root:$ACCOUNT" "$sr_f" && chmod 0440 "$sr_f" || exit 1
+	done || return 1
+	sync
+}
+
+# set_versions <kind>: the versions in the set in use, oldest first.
+set_versions() { (cd "$KEYS/active/current" 2>/dev/null && ls "$1".[0-9]* 2>/dev/null) | sed 's/.*\.//' | sort -n; }
+
+# why <file>: what a program's log says went wrong, without the line for each use of a KMS.
+why() {
+	grep -v '"msg":"key custody"' "$1" | sed -n -e 's/,"service":"[a-z-]*"}$/}/' -e 's/.*"level":"ERROR","msg":"[^"]*","error":"\(.*\)"}$/  \1/p' -e t -e 's/.*"level":"ERROR","msg":"\(.*\)"}$/  \1/p' -e t -e '/^{/d' -e 's/^/  /p' >&2
+}
+
+# change_set <command> <flag>...: prepares a set and puts it in use, for the next start. One
+# that cannot be prepared or put in use leaves the one there was. tidy_sets comes after the
+# services run on it.
+change_set() {
+	cs_log=$(mktemp)
+	cs_new=$(key_set "$@" 2>"$cs_log") && key_set activate -prepared "$cs_new" >/dev/null 2>>"$cs_log" && set_rights || { why "$cs_log"; rm -f "$cs_log"; return 1; }
+	rm -f "$cs_log"
+	# What a check said is of the set there was. When each KMS last opened the keys stays.
+	[ ! -e "/etc/xogta/key-custody-$VAULT.proved" ] || edit_file "/etc/xogta/key-custody-$VAULT.proved" '/^asked=/d; /^rc=/d; /^said=/d'
+}
+tidy_sets() {
+	ts_log=$(mktemp)
+	key_set tidy >/dev/null 2>"$ts_log" || { warn "what the change left in $KEYS was not all removed:"; why "$ts_log"; }
+	rm -f "$ts_log"
+}
+
+# set_switch: the KMS that was lent becomes the one in use, on its approval, and the one in
+# use the previous. Services that do not come up on it go back.
+set_switch() {
+	sw_from=$(kms_name_of current)
+	step "wrap every key in $(kms_conf NAME), and open them again"
+	with_target change_set switch -approval "$(lent)/to/approval" -custodian "$(lent)/to/custodian" ||
+		fail "nothing was moved (above); the vault was not touched and stays on $sw_from"
+	step "restart on it"
+	services_up || { step "it did not come up: go back to $sw_from"; set_back; exit 1; }
+	tidy_sets
+	check_set || fail "the vault runs on $(kms_name_of current), and a check of its keys failed (above)"
+	say "the keys are opened by $(kms_name_of current). $(kms_name_of previous) opens them as well, until its approver retires it"
+}
+
+# set_back: to the previous KMS, which is asked for the keys and has to open them all.
+set_back() {
+	change_set back || fail "the vault did not go back (above)"
+	services_up || fail "the vault did not come up on $(kms_name_of current) either"
+	tidy_sets
+	say "the vault is back on $(kms_name_of current)"
+}
+
+# the_request <switch|retire>: the request for the approver, on stdout; its words on stderr.
+the_request() {
+	tr_log=$(mktemp)
+	if [ "$1" = switch ]; then set -- with_target key_set request-switch; else set -- key_set request-retire; fi
+	"$@" 2>"$tr_log" || { why "$tr_log"; rm -f "$tr_log"; fail "no request was made (above)"; }
+	grep -v '^{' "$tr_log" >&2 || true
+	rm -f "$tr_log"
+}
+
+# clear_sets: the key sets off this host. Only while the copy outside the KMS has every key
+# that is in any of them: else one could be its only form.
+clear_sets() {
+	[ -d "$KEYS" ] || return 0
+	cl_all=$(cd "$KEYS" && find . -type f -path '*/current/*.[0-9]*' ! -path '*/identity/*') || fail "what is in $KEYS could not be read, so nothing there was removed"
+	for cl_f in $(printf '%s\n' "$cl_all" | sed 's#.*/##' | sort -u); do
+		plain_has "${cl_f%.*}" "${cl_f##*.}" ||
+			fail "$cl_f is in $KEYS and nowhere else on this host: that may be its only form. Nothing has been changed"
+	done
+	rm -rf "${KEYS:?}"
+	rm -f "/etc/xogta/key-custody-$VAULT.proved"
+}
+
+# all_in_set <kind>.<version>...: whether the set in use has at least one key of each kind and
+# all of these, which the running services said they hold. The vault's program opens the
+# keys there are, and does not miss one.
+all_in_set() {
+	[ -e "$KMS_STATE" ] || return 0
+	for ai_k in $KINDS; do [ -n "$(set_versions "$ai_k")" ] || { warn "the key set has no $ai_k key"; return 1; }; done
+	for ai_k in "$@"; do [ -s "$KEYS/active/current/$ai_k" ] || { warn "$ai_k is not in the key set, and the running vault holds it"; return 1; }; done
+}
+
+# check_set [recently]: opens every key now, through the KMS in use and the previous one,
+# and writes down when. recently is for whoever asks often: each question logs in to the KMS
+# and is a line in its audit, and a login that is refused can lock an account. So one that
+# was asked in the last hour, however it ended, is answered with what came out then.
+check_set() {
+	ck_file=/etc/xogta/key-custody-$VAULT.proved ck_now=$(date +%s)
+	ck_was=$(sed -n 's/^asked=//p' "$ck_file" 2>/dev/null) || ck_was="" # nobody asked yet
+	ck_age=$((ck_now - ${ck_was:-0})) # a clock that was set back makes it less than nothing
+	if [ "${1:-}" = recently ] && [ "$ck_age" -ge 0 ] && [ "$ck_age" -lt 3600 ]; then
+		sed -n 's/^said=//p' "$ck_file"
+		say "  (asked $(((ck_now - ck_was) / 60)) minutes ago; estate.sh key-custody $VAULT check asks again)"
+		ck_rc=$(sed -n 's/^rc=//p' "$ck_file")
+		return "${ck_rc:-1}"
+	fi
+	ck_rc=0 ck_prev=yes ck_said="" ck_log=$(mktemp)
+	ck_kinds=all; [ "${CHECK_APART:-}" != yes ] || ck_kinds=$KINDS
+	for ck_kind in $ck_kinds; do
+		if [ "$ck_kind" = all ]; then set --; else set -- -kind "$ck_kind"; fi
+		if ! ck_out=$(key_set check "$@" 2>"$ck_log"); then ck_rc=1 ck_out="the KMS in use, $(kms_name_of current), does not open $ck_kind:$(why "$ck_log" 2>&1)"; fi
+		case $ck_out in *"current: "* | *"does not open"* ) ;; * ) ck_rc=1 ck_out="the check of $ck_kind gave no answer. $ck_out" ;; esac
+		case $ck_out in *"previous: opens the same keys"* ) ;; * ) ck_prev=no ;; esac
+		ck_said="$ck_said$ck_out
+"
+	done
+	rm -f "$ck_log"
+	ck_said=$(printf '%s' "$ck_said" | sed -e "s/^current: /$(kms_name_of current): /" -e "s/^previous: \(opens\|WARNING\)/$(kms_name_of previous), the previous one: \1/" -e 's/^ */  /' | awk '!seen[$0]++')
+	printf '%s\n' "$ck_said"
+	ck_day=$(date -u +%Y-%m-%dT%H:%MZ)
+	{
+		printf 'asked=%s\nrc=%s\n' "$ck_now" "$ck_rc"
+		if [ "$ck_rc" = 0 ]; then echo "current=$ck_day"; else grep '^current=' "$ck_file" 2>/dev/null || true; fi
+		if [ "$ck_prev" = yes ]; then echo "previous=$ck_day"; else grep '^previous=' "$ck_file" 2>/dev/null || true; fi
+		printf '%s\n' "$ck_said" | sed 's/^/said=/'
+	} | put_file "$ck_file" 0600
+	return "$ck_rc"
+}
+
+# set_state [<name in the inventory>]: what "estate.sh status" says of the keys, without asking a KMS.
+set_state() {
+	proved() { sed -n "s/^$1=//p" "/etc/xogta/key-custody-$VAULT.proved" 2>/dev/null; }
+	st_as=$(kms_name_of current)
+	say "keys: in the KMS $st_as, last proved $(proved current | grep . || echo never)"
+	[ -z "$(kms_name_of previous)" ] || say "keys: in the previous KMS $(kms_name_of previous) as well, last proved $(proved previous | grep . || echo never)"
+	[ -z "${1:-}" ] || [ "$1" = "$st_as" ] || say "keys: <- the inventory has KMS=$1. The vault is not there: estate.sh key-custody $VAULT request $1, or correct the inventory"
+	if st_all=$(key_set status 2>/dev/null) && [ -n "$st_all" ]; then printf '%s\n' "$st_all" | grep WARNING | sed 's/^/keys: /' || true
+	else say "keys: WARNING, the key set in $KEYS cannot be read"; fi
+}
+
+# set_files: the files a copy of the key sets must have, below /, and without what logs in
+# to the KMS: whoever had both could open the keys.
+set_files() (
+	cd /
+	sf_set=$(readlink "/${KEYS#/}/active") && [ -n "$sf_set" ] || fail "$KEYS has no key set in use"
+	sf_all=$(find "${KEYS#/}/$sf_set" -type f \( ! -path '*/identity/*' -o -path '*/identity/name' \)) || fail "the key set in use could not be read"
+	{
+		for sf in "${KEYS#/}/forgotten" "${KMS_STATE#/}"; do [ ! -e "$sf" ] || echo "$sf"; done
+		printf '%s\n' "${KEYS#/}/active" "$sf_all"
+	} | LC_ALL=C sort
+)
+# set_digest: of those files, or nothing when they cannot be read.
+set_digest() { sg=$(set_files) && files_digest / "$sg"; }
+
+# files_digest <root> <names>: one digest of files, which two copies share only if they
+# hold the same ones with the same contents. A link counts by where it leads.
+files_digest() (
+	cd "$1" || exit 1
+	for f in $2; do
+		if [ -L "$f" ]; then printf '%s -> %s\n' "$f" "$(readlink "$f")"
+		else printf '%s %s\n' "$f" "$(openssl dgst -sha256 -r <"$f" | cut -d' ' -f1)"; fi
+	done | openssl dgst -sha256 -r | cut -d' ' -f1
+)
+
+# took <command>...: runs it and remembers how long it took, for whoever has to say before a
+# restart how long new people or cards will wait.
+took() {
+	tk_t=$(date +%s)
+	"$@" || return 1
+	echo $(($(date +%s) - tk_t)) | put_file "/etc/xogta/key-custody-$VAULT.took" 0644
+}
+
+# comes_up <url> <seconds> <unit>...: waits for the url to answer 200, and stops
+# waiting once systemd has had to start one of the units again three times: what
+# ends it at once, each time, is nothing that waiting mends.
+comes_up() {
+	cu_url=$1 cu_left=$2; shift 2
+	while [ "$cu_left" -gt 0 ]; do
+		wait_http "$cu_url" 1 && return 0
+		for u in "$@"; do
+			n=$(systemctl show "$u" -p NRestarts --value 2>/dev/null || echo 0)
+			[ "${n:-0}" -lt 3 ] || { warn "$u was started ${n} times and ends each time"; return 1; }
+		done
+		cu_left=$((cu_left - 1))
+	done
+	return 1
+}
+
+# In a vault's database the superuser runs nothing that the vault's own login can have put
+# there: a function, a view or a trigger of somebody who has that login would run as the
+# superuser. SET ROLE is no help, as such a function takes it back. So there are two ways in:
+#
+# vault_sql   reads and writes the tables, as the login itself.
+# local_db    is the superuser, for roles, rights and the catalogs. Every name comes from
+#             pg_catalog, or has its schema: the owner of a database can set another search_path
+#             for all who connect to it, and one that the client asks for goes before that.
+local_db() { # local_db <port> <database> <query>, as postgres on this host
+	printf '%s' "$3" | su postgres -c "PGOPTIONS='-c search_path=pg_catalog -c lock_timeout=30s' psql -X -p $1 -d $2 -qtA -v ON_ERROR_STOP=1"
+}
+vault_sql() { # vault_sql <port> <database> <query>
+	pg_socket_login "$1" || return 1
+	printf '%s' "$3" | su postgres -c "psql -X -p $1 -U $(login_of "$2") -d $2 -qtA -v ON_ERROR_STOP=1"
+}
+login_of() { case $1 in keyring ) echo keyvault_app ;; tokenization ) echo tok_app ;; cards ) echo src_app ;; esac; }
+
+# pg_socket_login <port>: the system account postgres may log in over the socket as the login
+# of a vault, without its password, which a standby's host does not have. No other account may:
+# not one of a service either. pg_tls writes the rule for a new cluster and one copied anew.
+# Whoever needs it puts it there too, so a host of an earlier release has it in time.
+pg_socket_login() {
+	so_c=$(pg_lsclusters -h | awk -v v="$PG_VERSION" -v p="$1" '$1 == v && $3 == p { print $2 }')
+	# Another's cluster on this host is left as it is.
+	case $so_c in keyring | custody | keyring_standby | custody_standby | source ) ;; * ) return 1 ;; esac
+	pg_socket_rule "$so_c" || return 1
+	# Written is not in force: a run can end between the two.
+	so_n=0
+	while case $(su postgres -c "PGCONNECT_TIMEOUT=5 psql -X -p $1 -U keyvault_app -d postgres -Atqc 'SELECT 1'" 2>&1) in *"authentication failed"* | *"no pg_hba.conf entry"* ) ;; * ) false ;; esac; do
+		so_n=$((so_n + 1)); [ "$so_n" -le 10 ] || return 1
+		pg_ctlcluster "$PG_VERSION" "$so_c" reload >/dev/null 2>&1 || true
+		sleep 1
+	done
+}
+pg_socket_rule() {
+	so_d=/etc/postgresql/$PG_VERSION/$1 so_rule="local all keyvault_app,tok_app,src_app peer map=xogta-vault"
+	so_map() { as_owner_of "$so_d" sed '/^xogta-vault /d' "$so_d/pg_ident.conf" && printf 'xogta-vault postgres %s\n' keyvault_app tok_app src_app; }
+	# First: the rule that Debian comes with would refuse it, and the first that fits counts.
+	so_hba() { printf '%s\n' "$so_rule"; [ ! -s "$so_d/pg_hba.conf" ] || as_owner_of "$so_d" grep -vxF "$so_rule" "$so_d/pg_hba.conf"; }
+	[ "$(grep -c '^xogta-vault postgres ' "$so_d/pg_ident.conf" 2>/dev/null)" = 3 ] ||
+		put_output "$so_d/pg_ident.conf" 0640 postgres:postgres so_map
+	[ "$(head -n 1 "$so_d/pg_hba.conf")" = "$so_rule" ] ||
+		put_output "$so_d/pg_hba.conf" 0640 postgres:postgres so_hba
+}
+
+# db_elsewhere <dsn file>: host:port of the vault's database when it is on another
+# host, which a failover leaves it on. Nothing when it is here or not yet anywhere.
+db_elsewhere() {
+	[ -s "$1" ] || return 0
+	# dsn_readable looked at it before. One that changed since is no answer, and not "here".
+	de_at=$(dsn_clean "$1") || { echo a-DSN-that-was-changed; return 1; }
+	de_at=${de_at#*@}; de_at=${de_at%%/*}
+	case $de_at in localhost:* | 127.0.0.1:* | "" ) ;; * ) echo "$de_at" ;; esac
+}
+
+# pg_follow <cluster> <port> <host:port> <password>: this host's side of a pair
+# whose primary is elsewhere. A cluster that is here is left as it is: rejoin is
+# what rebuilds a stale one.
+pg_follow() {
+	# shellcheck disable=SC2034 # what pg_conninfo and the gate need, also when nothing is copied here
+	primary_host=${3%:*} primary_port=${3##*:} replpass=$4
+	if pg_lsclusters -h | awk '{print $1, $2}' | grep -q "^$PG_VERSION $1$" && [ ! -d "$(pg_place "$1").cloning" ]; then
+		say "the vault's database is on $3; $1 here stays as it is (estate.sh rejoin rebuilds it)"
+		return 0
+	fi
+	say "the vault's database is on $3; $1 here becomes its standby"
+	pg_create_standby "$1" "$2" "${3%:*}" "${3##*:}" "$4"
+	pg_tls "$1"
+	pg_ctlcluster "$PG_VERSION" "$1" restart >/dev/null 2>&1 || pg_comes_up "$1"
+	pg_in_force "$1"
+}
+
+# unit_log <unit>: its journal since it last started.
+unit_log() {
+	journalctl -u "$1" --since "$(systemctl show "$1" -p ExecMainStartTimestamp --value)" -o cat --no-pager
+}
+
+# vault_db <dsn file> <query>: asks the database a vault's DSN names, wherever
+# its primary is now. The password goes in the environment, not on a command
+# line.
+vault_db() (
+	dsn=$(dsn_clean "$1") || exit 1
+	rest=${dsn#*://}
+	PGUSER=${rest%%:*} rest=${rest#*:}
+	PGPASSWORD=${rest%%@*} rest=${rest#*@}
+	at=${rest%%/*} rest=${rest#*/}
+	PGHOST=${at%:*} PGPORT=${at##*:} PGDATABASE=${rest%%\?*}
+	PGSSLMODE=verify-full PGSSLROOTCERT=/etc/xogta/tls/ca.pem
+	export PGUSER PGPASSWORD PGHOST PGPORT PGDATABASE PGSSLMODE PGSSLROOTCERT
+	psql -XqtAc "$2"
+)
+
+# dsn_clean <file>: that DSN, made anew of its login, password, host, port, database and pool. The service can
+# write the file, so root takes nothing else from it, and nothing at all from one with other characters or a second line.
+dsn_clean() {
+	dc=$(sed -nE '1{$s#^postgres(ql)?://([a-z_]+):([A-Za-z0-9_.~-]+)@([A-Za-z0-9][A-Za-z0-9.-]*):([0-9]+)/([a-z_]+)([?].*)?$#\2:\3@\4:\5/\6 \7#p;}' "$1" 2>/dev/null)
+	[ -n "$dc" ] || { warn "$1 is not a DSN that Artio wrote"; return 1; }
+	dc_pool=$(printf '%s\n' "${dc#* }" | sed -nE 's/.*[?&]pool_max_conns=([0-9]{1,5})(&.*)?$/\1/p')
+	echo "postgres://${dc%% *}?sslmode=verify-full&sslrootcert=/etc/xogta/tls/ca.pem${dc_pool:+&pool_max_conns=$dc_pool}"
+}
+# is_word <text>: whether it is one line of what an id, a token or a key of Vault is made of.
+is_word() { case $1 in "" | *[!A-Za-z0-9._+/=-]* ) return 1 ;; esac; }
+# dsn_for_root <file>: a copy of it like that, for a program that root runs, in memory. Prints where it is.
+dsn_for_root() {
+	df_to=/run/xogta/dsn-$(basename "$(dirname "$1")")-$(basename "$1")
+	(umask 077; mkdir -p /run/xogta) && put_output "$df_to" 0600 root:root dsn_clean "$1" && echo "$df_to"
+}
+# dsn_readable <file> <vault>: ends this when there is one, and it is not the installer's.
+dsn_readable() {
+	[ ! -s "$1" ] || dsn_clean "$1" >/dev/null || fail "$1, which the service can write, was changed, so where the database of $2 is cannot be told. Nothing was changed. estate.sh rejoin $2 writes it anew; then run this again"
 }
 
 ensure_user() {
@@ -247,6 +714,26 @@ install_unit() {
 	# and systemd would refuse the restart that follows.
 	systemctl reset-failed "$name" >/dev/null 2>&1 || true
 	systemctl enable "$name" >/dev/null 2>&1 || true
+}
+
+# unit_new <name>, and units_in <name>...: a vault's units, written beside the ones that are there
+# and put in their place together, with the release that "current" names. A power cut while they
+# are written leaves the old services with each other. Custody's of two releases do not talk.
+unit_new() { put_file "/etc/systemd/system/$1.new" 0644; }
+units_in() {
+	for ui_u in "$@"; do mv -fT "/etc/systemd/system/$ui_u.new" "/etc/systemd/system/$ui_u"; done
+	if [ -n "${XOGTA_INSTALL_DIR:-}" ]; then
+		# shellcheck disable=SC2154 # the role's own directory, in the version that it is of
+		ln -sfn "$(readlink -f "$here/..")" "$XOGTA_INSTALL_DIR/current.new"
+		mv -fT "$XOGTA_INSTALL_DIR/current.new" "$XOGTA_INSTALL_DIR/current"
+		sync "$XOGTA_INSTALL_DIR"
+	fi
+	sync /etc/systemd/system
+	systemctl daemon-reload
+	for ui_u in "$@"; do
+		systemctl reset-failed "$ui_u" >/dev/null 2>&1 || true # as in install_unit
+		systemctl enable "$ui_u" >/dev/null 2>&1 || true
+	done
 }
 
 # wait_http polls a URL until it answers 200, or gives up. A service that is
@@ -625,20 +1112,19 @@ pg_move_datadir() {
 	# failed install is sometimes the only record of what it did.
 	if [ -e "$new" ]; then
 		stale="$new.stale-$(date -u +%Y%m%dT%H%M%SZ)"
-		mv "$new" "$stale"
+		as_owner_of "$(dirname "$new")" mv "$new" "$stale"
 		warn "moved a data directory left by an earlier run to $stale ($(du -sh "$stale" 2>/dev/null | cut -f1))"
 	fi
 	# Another disk, usually, so this is a copy. It is whole there before the first goes.
-	rm -rf "$new.moving"
-	cp -a "$old" "$new.moving"
+	as_owner_of "$(dirname "$new")" rm -rf "$new.moving"
+	as_owner_of "$(dirname "$new")" cp -a "$old" "$new.moving"
 	sync
-	mv -T "$new.moving" "$new"
+	as_owner_of "$(dirname "$new")" mv -T "$new.moving" "$new"
 	sync "$(dirname "$new")"
-	mv -T "$old" "$old.moved"
-	ln -sfn "$new" "$old"
-	chown -h postgres:postgres "$old"
+	as_owner_of "$(dirname "$old")" mv -T "$old" "$old.moved"
+	as_owner_of "$(dirname "$old")" ln -sfn "$new" "$old"
 	sync "$(dirname "$old")"
-	rm -rf "$old.moved"
+	as_owner_of "$(dirname "$old")" rm -rf "$old.moved"
 }
 
 # tls_prepare makes the estate CA readable by the accounts that must verify
@@ -768,7 +1254,8 @@ pg_install() {
 	pkg_install curl ca-certificates gnupg
 	apt_source pgdg https://www.postgresql.org/media/keys/ACCC4CF8.asc \
 		"deb [SIGNED] https://apt.postgresql.org/pub/repos/apt $OS_CODENAME-pgdg main" || fail "could not fetch PostgreSQL's signing key"
-	pkg_install "postgresql-$PG_VERSION" "postgresql-client-$PG_VERSION" "postgresql-contrib-$PG_VERSION"
+	# perl, the whole of it, is for pg_scram. Ubuntu's own images have perl-base alone.
+	pkg_install "postgresql-$PG_VERSION" "postgresql-client-$PG_VERSION" "postgresql-contrib-$PG_VERSION" perl
 	# Debian creates a "main" cluster on install. The roles create their own
 	# with their own tuning, so the default is removed rather than left running
 	# on 5432 holding memory nothing uses.
@@ -826,8 +1313,7 @@ pg_tune() {
 	fi
 	cpus=$(nproc 2>/dev/null || echo 8)
 	conf="${PG_ETC:-/etc/postgresql}/$PG_VERSION/$cluster/conf.d/10-xogta.conf"
-	mkdir -p "$(dirname "$conf")"
-	chmod 0755 "$(dirname "$conf")"
+	pg_conf_d "$(dirname "$conf")"
 	{
 		printf 'shared_buffers = %sMB\n' "$buffers"
 		printf 'effective_cache_size = %sMB\n' "$((total / 2))"
@@ -892,6 +1378,14 @@ pg_tune() {
 		printf 'log_temp_files = 0\n'
 		printf 'log_autovacuum_min_duration = 0\n'
 		printf 'log_min_duration_statement = 5000\n'
+		# The statement and its time, and never its parameters: those of a slow batch are people's
+		# identifiers with their wrapped keys, or sealed card numbers. Nor the row that an error is
+		# about, which is in the DETAIL that terse leaves out.
+		# What it says is read here, a refused password for one.
+		printf "lc_messages = 'C'\n"
+		printf 'log_parameter_max_length = 0\n'
+		printf 'log_parameter_max_length_on_error = 0\n'
+		printf 'log_error_verbosity = terse\n'
 		printf 'log_rotation_size = 0\n'
 		printf 'track_io_timing = on\n'
 		printf 'compute_query_id = on\n'
@@ -913,6 +1407,18 @@ pg_tune() {
 			printf 'hot_standby = on\n'
 		fi
 	} | put_file "$conf" 0644 # read by the postgres user; no secret
+}
+
+# pg_rm <directory>...: as the one it belongs to.
+pg_rm() { for pr_d in "$@"; do as_owner_of "$(dirname "${pr_d:?}")" rm -rf "$pr_d"; done; }
+
+# pg_conf_d <directory>: a cluster's conf.d, which is postgres's like all of its settings.
+pg_conf_d() {
+	pcd_u=$(dirname "$1")
+	as_owner_of "$pcd_u" mkdir -p "$1"
+	# An earlier install made it when pg_createcluster had not, as root. By what is really in that place.
+	[ "$(stat -c %u "$1" 2>/dev/null)" != 0 ] || (cd -P "$1" && [ "$(pwd -P)" = "$1" ] && chown --reference=.. .)
+	as_owner_of "$pcd_u" chmod 0755 "$1"
 }
 
 # pg_create_primary <cluster> <port> <replication password> [standby cidr]
@@ -959,7 +1465,8 @@ pg_create_primary() {
 	# argument, because a psql command line is visible in ps.
 	pg_own "$port" "-qtAc \"SELECT 1 FROM pg_roles WHERE rolname='replicator'\"" | grep -q 1 ||
 		printf "CREATE ROLE replicator WITH REPLICATION LOGIN;\n" | pg_own "$port" "-q -v ON_ERROR_STOP=1" >/dev/null
-	printf "ALTER ROLE replicator WITH REPLICATION LOGIN PASSWORD '%s';\n" "$replpass" |
+	scram=$(pg_scram "$replpass") || exit 1
+	printf "ALTER ROLE replicator WITH REPLICATION LOGIN PASSWORD '%s';\n" "$scram" |
 		pg_own "$port" "-q -v ON_ERROR_STOP=1" >/dev/null
 	pg_own "$port" "-qtAc \"SELECT 1 FROM pg_replication_slots WHERE slot_name='standby1'\"" | grep -q 1 ||
 		pg_own "$port" "-qtAc \"SELECT pg_create_physical_replication_slot('standby1')\"" >/dev/null
@@ -968,7 +1475,20 @@ pg_create_primary() {
 # pg_own <port> <psql arguments>: a statement of the installer's own. It does not wait for
 # the standby, which may not be there. The setting that makes a vault's commits wait stays
 # as it is: taken away, it would let a commit that waits at this moment report success.
-pg_own() { su postgres -c "PGOPTIONS='-c synchronous_commit=local' psql -p $1 $2"; }
+# pg_scram <password>: what Postgres itself keeps of it, which logs nobody in. The text of a statement
+# can get into the server's log and into pg_stat_statements, so no password is ever in one. These
+# passwords are the installer's own, in hex, so there is nothing to normalise in them. To be made
+# before the statement: inside of it, a failure would only end the subshell, and send none.
+pg_scram() {
+	ps_v=$(printf '%s' "$1" | perl -MDigest::SHA=hmac_sha256,sha256 -MMIME::Base64 -e 'local $/; my $p = <STDIN>;
+		open(my $r, "<:raw", "/dev/urandom") or die "$!\n"; read($r, my $s, 16) == 16 or die "no random bytes\n";
+		my $u = hmac_sha256($s . pack("N", 1), $p); my $k = $u; for (2 .. 4096) { $u = hmac_sha256($u, $p); $k ^= $u }
+		my $b = sub { encode_base64($_[0], "") };
+		print "SCRAM-SHA-256\$4096:", $b->($s), "\$", $b->(sha256(hmac_sha256("Client Key", $k))), ":", $b->(hmac_sha256("Server Key", $k))') &&
+		[ -n "$1" ] && [ -n "$ps_v" ] || fail "the verifier of a database password could not be made (above). Nothing was changed. It needs Digest::SHA and MIME::Base64, which are in the package perl: apt-get install perl"
+	printf '%s\n' "$ps_v"
+}
+pg_own() { su postgres -c "PGOPTIONS='-c synchronous_commit=local -c search_path=pg_catalog' psql -X -p $1 $2"; }
 
 # A vault opens once: its service starts for the first time, and takes people or cards.
 # Everything that service needs is there before, and is on the disk: a power cut before
@@ -978,6 +1498,7 @@ pg_own() { su postgres -c "PGOPTIONS='-c synchronous_commit=local' psql -p $1 $2
 # vault_opening <vault> <file>: at the start of a role. The mark is made on a host that never
 # had this vault: no database of it, nor that file, which holds its keys.
 vault_opening() {
+	[ ! -e "/etc/xogta/restoring-$1" ] || fail "a restore of $1 to this host was cut short; run estate.sh restore $1 again, and then this"
 	[ ! -e "/etc/xogta/opening-$1" ] || return 0
 	vo_l=""; [ -z "$(command -v pg_lsclusters)" ] || vo_l=$(pg_lsclusters -h) || fail "$(list_fails). So whether this host has the database of $1 is not known; nothing was changed"
 	if ! printf '%s\n' "$vo_l" | awk '{ print $2 }' | grep -qx "$1"; then
@@ -1022,7 +1543,7 @@ pg_begin_again() {
 	# ever answered from it; its files stay beside the new one all the same.
 	[ -z "$ba_said" ] || pg_set_aside "$1"
 	pg_dropcluster "$PG_VERSION" "$1" >/dev/null 2>&1 || true
-	rm -rf "/var/lib/postgresql/${PG_VERSION:?}/$1" "/etc/postgresql/${PG_VERSION:?}/$1" "$(pg_place "$1")" "$(pg_place "$1").moving"
+	pg_rm "/var/lib/postgresql/${PG_VERSION:?}/$1" "/etc/postgresql/${PG_VERSION:?}/$1" "$(pg_place "$1")" "$(pg_place "$1").moving"
 }
 
 # given_up <how long>: sleeps, and ends this role when estate.sh says that the role it
@@ -1057,7 +1578,7 @@ pg_seg_size() { pg_control "$1" | awk '/^Bytes per WAL segment:/ { print $NF; ok
 # pg_history <data directory>: "<timeline> <position>" for each timeline it left, and where.
 pg_history() {
 	hi_f=$(find "$1/pg_wal" -maxdepth 1 -name '*.history' 2>/dev/null | sort | tail -n 1)
-	[ -z "$hi_f" ] || awk '$1 ~ /^[0-9]+$/ { print $1, $2 }' "$hi_f"
+	[ -z "$hi_f" ] || awk '$1 ~ /^[0-9]+$/ && $2 ~ /^[0-9A-F]+\/[0-9A-F]+$/ { print $1, $2 }' "$hi_f"
 }
 
 # pg_facts <cluster>: what this host has of a vault, one NAME=value to a line.
@@ -1079,7 +1600,7 @@ pg_history() {
 pg_facts() {
 	pf_1=$(pg_facts_now "$1")
 	case "$(printf '%s\n' "$pf_1" | xargs) " in
-		*" log=lost "* | *" log=unknown "* | *"kind=damaged "* | *"kind=unread "* ) case $pf_1 in *up=yes* ) sleep 1; pf_1=$(pg_facts_now "$1") ;; esac ;;
+		*" log=lost "* | *" log=unknown "* | *" follows=unknown "* | *"kind=damaged "* | *"kind=unread "* ) case $pf_1 in *up=yes* ) sleep 1; pf_1=$(pg_facts_now "$1") ;; esac ;;
 	esac
 	printf '%s\n' "$pf_1"
 }
@@ -1137,12 +1658,13 @@ pg_dir_facts() {
 		case $df_rc in 0 ) echo log=ok ;; 1 ) echo log=lost ;; * ) echo log=unknown ;; esac
 		if pg_startable "$1" "${3:-}"; then echo startable=yes; else printf 'startable=no\nstartwhy=%s\n' "$fo_why"; fi
 		if [ -n "${2:-}" ]; then
-			if [ "$(df_ask 'SELECT pg_is_wal_replay_paused()' "$2")" = t ]; then echo follows=paused
-			elif [ "$(df_ask 'SELECT status FROM pg_stat_wal_receiver' "$2")" = streaming ]; then echo follows=streaming
-			else echo follows=no; fi
+			# One that cannot be asked has not said "no".
+			df_f=$(su postgres -c "psql -p $2 -Atqc \"SELECT CASE WHEN pg_is_wal_replay_paused() THEN 'paused' WHEN (SELECT status FROM pg_stat_wal_receiver) = 'streaming' THEN 'streaming' ELSE 'no' END\"" 2>&1) && df_f=$(printf '%s\n' "$df_f" | tail -n 1) || df_f="failed: $(printf '%s\n' "$df_f" | grep -v '^$' | tail -n 1 | cut -c1-200)"
+			case $df_f in paused | streaming | no ) echo "follows=$df_f" ;; * ) printf 'follows=unknown\nfollowswhy=%s\n' "$df_f" ;; esac
 		fi
 	else
 		echo kind=primary
+		[ -z "${2:-}" ] || echo "attached=$(df_ask "SELECT sync_state FROM pg_stat_replication WHERE application_name = 'standby1' AND state = 'streaming'" "$2" | head -n 1)"
 		[ -z "${2:-}" ] || echo "slot=$(df_ask "SELECT restart_lsn FROM pg_replication_slots WHERE slot_name = 'standby1'" "$2")"
 	fi
 }
@@ -1157,7 +1679,7 @@ pg_timeline() {
 	for pt_h in $(find "$1/pg_wal" -maxdepth 1 -name '*.history' 2>/dev/null | sort -r); do
 		pt_t=$(printf '%d' "0x$(basename "$pt_h" .history)")
 		[ "$pt_t" -gt "$pt_tl" ] || break
-		pt_from=$(awk '$1 ~ /^[0-9]+$/ { at = $2 } END { print at }' "$pt_h")
+		pt_from=$(awk '$1 ~ /^[0-9]+$/ && $2 ~ /^[0-9A-F]+\/[0-9A-F]+$/ { at = $2 } END { print at }' "$pt_h")
 		pt_rc=0; pg_wal_dump "$1" "$pt_t" "$pt_from" -n 1 >/dev/null || pt_rc=$?
 		case $pt_rc in 0 ) echo "$pt_t $pt_from"; return 0 ;; 1 ) printf '%s\n' "$wd_why" | tail -n 1; return 2 ;; esac
 	done
@@ -1183,6 +1705,8 @@ pg_timeline() {
 # that proves enough. A promotion needs no more: it has replayed the rest. The records have to
 # lead from the segment before to where it is, and to all that it received, with its last
 # transaction among them. Else, and for whatever is restarted, it is all of it.
+# With LOG_END=yes, for verify, the same of a standby that runs, by the same proof; and of a primary that runs from the
+# segment before where it is, as it says itself how far that is.
 # 1 when its control file does not say, and 2, with lg_why, when its log could not be read.
 pg_log() {
 	lg_ctl=$(pg_control "$1") || return 1
@@ -1209,11 +1733,15 @@ pg_log() {
 	lg_rc=0; lg_tl=$(pg_timeline "$1" "$lg_ctl") || lg_rc=$?
 	[ "$lg_rc" = 0 ] || { lg_why=$lg_tl; return "$lg_rc"; }
 	lg_from=${lg_tl#* } lg_tl=${lg_tl%% *}
-	if [ "${LOST_PRIMARY:-}" = yes ] && [ -n "$lg_time" ] && sf_size=$(pg_seg_size "$1") &&
-		lg_got=$(su postgres -c "psql -p $2 -Atqc 'SELECT pg_last_wal_receive_lsn() WHERE pg_is_in_recovery()'" 2>/dev/null) && [ -n "$lg_got" ]; then
-		lg_n=$((0x$(lsn "$lg_did") / sf_size - 1)); [ "$lg_n" -ge 1 ] || lg_n=1; lg_n=$((lg_n * sf_size))
-		if pg_wal_read "$1" "$lg_tl" "$(later "$lg_from" "$(printf '%X/%X' $((lg_n / 4294967296)) $((lg_n % 4294967296)))")" &&
-			[ "$lg_leads/$lg_has" = yes/yes ] && [ "$(lsn "$(later "$lg_end" "$lg_got")")" = "$(lsn "$lg_end")" ]; then lg_read=end; return 0; fi
+	if [ -n "${LOST_PRIMARY:-}${LOG_END:-}" ] && [ -n "${2:-}" ] && sf_size=$(pg_seg_size "$1"); then
+		lg_n=$((0x$(lsn "${lg_now:-$lg_did}") / sf_size - 1)); [ "$lg_n" -ge 1 ] || lg_n=1; lg_n=$((lg_n * sf_size))
+		lg_near=$(later "$lg_from" "$(printf '%X/%X' $((lg_n / 4294967296)) $((lg_n % 4294967296)))")
+		if [ -n "$lg_now" ]; then
+			if pg_wal_read "$1" "$lg_tl" "$lg_near"; then lg_read=end; lg_end=$(later "$(later "$lg_cp" "$lg_end")" "$lg_now"); return 0; fi
+		elif [ -n "$lg_time" ] && lg_got=$(su postgres -c "psql -p $2 -Atqc 'SELECT pg_last_wal_receive_lsn() WHERE pg_is_in_recovery()'" 2>/dev/null) && [ -n "$lg_got" ]; then
+			if pg_wal_read "$1" "$lg_tl" "$lg_near" &&
+				[ "$lg_leads/$lg_has" = yes/yes ] && [ "$(lsn "$(later "$lg_end" "$lg_got")")" = "$(lsn "$lg_end")" ]; then lg_read=end; return 0; fi
+		fi
 	fi
 	pg_wal_read "$1" "$lg_tl" "$lg_from" || return 2
 	lg_end=$(later "$(later "$lg_cp" "$lg_end")" "${lg_now:-0/0}")
@@ -1322,9 +1850,9 @@ FORK_KEPT=xogta-fork
 pg_keep_fork() {
 	kf_h=$(pg_history "$1" | tail -n 1); [ -n "$kf_h" ] || return 0
 	sf_size=$(pg_seg_size "$1"); kf_n=$(((0x$(lsn "${kf_h#* }") - 1) / sf_size))
-	rm -rf "${1:?}/$FORK_KEPT"; install -d -o postgres -g postgres -m 0700 "$1/$FORK_KEPT"
+	as_owner_of "$1" rm -rf "${1:?}/$FORK_KEPT"; as_owner_of "$1" install -d -m 0700 "$1/$FORK_KEPT"
 	for kf_s in $((kf_n - 1)) "$kf_n"; do
-		if kf_f=$(pg_seg_file "$1" "${kf_h% *}" "$kf_s"); then install -o postgres -g postgres -m 0600 "$kf_f" "$1/$FORK_KEPT/$(basename "$kf_f" .partial)"; fi
+		if kf_f=$(pg_seg_file "$1" "${kf_h% *}" "$kf_s"); then as_owner_of "$1" install -m 0600 "$kf_f" "$1/$FORK_KEPT/$(basename "$kf_f" .partial)"; fi
 	done
 	sync
 }
@@ -1502,30 +2030,31 @@ pg_same_wal() {
 	# pg_receivewal goes on after the last segment it finds, and ends when it has more
 	# than it was asked for.
 	truncate -s "$sw_size" "$sw_dir/$(sw_name "$2" $((sw_n - sw_back)))"
-	chown -R postgres "$sw_dir"
+	sw_err=$(mktemp) || { sw_why="its WAL could not be compared: no file could be made in ${TMPDIR:-/tmp}"; rm -rf "$sw_dir"; return 1; }
+	[ -n "${SW_RUN:-}" ] || chown -R postgres "$sw_dir"
 	sw_tries=${PG_BASEBACKUP_TRIES:-60} sw_all=yes
 	until
 		${SW_RUN:-su postgres -c} "PGPASSFILE=$6 PGCONNECT_TIMEOUT=5 timeout 60 /usr/lib/postgresql/$PG_VERSION/bin/pg_receivewal -D $sw_dir -n --no-sync \
 			-E $(printf '%X/%X' $((sw_last / 4294967296)) $((sw_last % 4294967296))) \
-			-d 'host=$4 port=$5 user=replicator sslmode=verify-full sslrootcert=/etc/xogta/tls/ca.pem'" >"$sw_dir/err" 2>&1
+			-d 'host=$4 port=$5 user=replicator sslmode=verify-full sslrootcert=/etc/xogta/tls/ca.pem'" >"$sw_err" 2>&1
 	do
 		# An install restarts the primary at this moment. WAL that is gone stays gone.
-		if [ "$sw_back" = 2 ] && grep -q 'already been removed' "$sw_dir/err"; then
-			sw_back=1; rm -f "$sw_dir"/0*; truncate -s "$sw_size" "$sw_dir/$(sw_name "$2" $((sw_n - 1)))"; chown -R postgres "$sw_dir"; continue
+		if [ "$sw_back" = 2 ] && grep -q 'already been removed' "$sw_err"; then
+			sw_back=1; ${SW_RUN:-su postgres -c} "rm -f $sw_dir/0*; truncate -s $sw_size $sw_dir/$(sw_name "$2" $((sw_n - 1)))"; continue
 		fi
 		sw_tries=$((sw_tries - 1))
-		if [ "$sw_tries" -le 0 ] || grep -q 'already been removed' "$sw_dir/err"; then sw_all=no; break; fi
-		say "  waiting for $4:$5 to send WAL to compare ($(tail -n 1 "$sw_dir/err" | cut -c1-90))"
+		if [ "$sw_tries" -le 0 ] || grep -q 'already been removed' "$sw_err"; then sw_all=no; break; fi
+		say "  waiting for $4:$5 to send WAL to compare ($(tail -n 1 "$sw_err" | cut -c1-90))"
 		sleep 5
 	done
 	sw_got=$sw_dir/$sw_file
 	[ -e "$sw_got" ] || sw_got=$sw_got.partial
 	sw_ok=0 sw_rc=0
-	if grep -q 'already been removed' "$sw_dir/err"; then
+	if grep -q 'already been removed' "$sw_err"; then
 		sw_ok=1 sw_why="that primary no longer has the WAL that would show that this one follows it"
 	elif [ "$sw_all" = no ] || [ ! -e "$sw_got" ]; then
 		# On a full disk there is no room for what it said either.
-		sw_ok=1 sw_why=$(tail -n 1 "$sw_dir/err" | cut -c1-200)
+		sw_ok=1 sw_why=$(tail -n 1 "$sw_err" | cut -c1-200)
 		[ "$(df -Pk "$sw_dir" | awk 'NR == 2 { print $4 }')" -ge $((sw_size / 1024)) ] || sw_why="No space left in ${TMPDIR:-/tmp}"
 		sw_why="its WAL could not be fetched to compare: ${sw_why:-it said nothing}"
 	else
@@ -1535,7 +2064,7 @@ pg_same_wal() {
 		if [ "$sw_rc" = 0 ] && [ "$sw_back" = 2 ] && [ -e "$1/pg_wal/$sw_file" ]; then sw_said=$(cmp "$sw_dir/$sw_file" "$1/pg_wal/$sw_file" 2>&1) || sw_rc=$?; fi
 		case $sw_rc in 0 ) ;; 1 ) sw_ok=1 sw_why="the two have gone separate ways" ;; * ) sw_ok=1 sw_why="the two logs could not be compared: $sw_said" ;; esac
 	fi
-	rm -rf "$sw_dir"
+	rm -rf "$sw_dir" "$sw_err"
 	return "$sw_ok"
 }
 
@@ -1573,6 +2102,7 @@ pg_look() {
 	lk_there=$(printf '%s' "$lk_is" | cut -d'|' -f1) lk_ptl=$(printf '%s' "$lk_is" | cut -d'|' -f2) lk_lsn=$(printf '%s' "$lk_is" | cut -d'|' -f3)
 	# Where the primary's history left the timeline this cluster is on.
 	lk_fork=""
+	case $lk_ptl in "" | *[!0-9]* ) rm -f "$lk_pass" "$lk_pass.err"; fail "the primary at $2:$3 did not say which timeline it is on; $1 was not touched. Run this again" ;; esac
 	if [ "$lk_ptl" != "$lk_tl" ]; then
 		lk_fork=$(lk_ask "TIMELINE_HISTORY $lk_ptl") || { rm -f "$lk_pass" "$lk_pass.err"; fail "the primary at $2:$3 did not say what its history is; $1 was not touched. Run this again"; }
 		lk_fork=$(printf '%s\n' "$lk_fork" | sed 's/^[^|]*|//' | awk -v t="$lk_tl" '$1 == t { print $2 }')
@@ -1649,11 +2179,11 @@ pg_set_aside() {
 	pg_ctlcluster "$PG_VERSION" "$1" stop >/dev/null 2>&1 || true
 	sa_has=""; [ ! -d "$sa_data" ] || sa_has=$(ls -A "$sa_data") || fail "$sa_data could not be read; nothing was removed"
 	if [ -n "$sa_has" ]; then
-		mv -T "$sa_data" "$sa_data.stale-$(date -u +%Y%m%dT%H%M%SZ)"
+		as_owner_of "$(dirname "$sa_data")" mv -T "$sa_data" "$sa_data.stale-$(date -u +%Y%m%dT%H%M%SZ)"
 		sync "$(dirname "$sa_data")"
 	fi
 	pg_dropcluster "$PG_VERSION" "$1" >/dev/null 2>&1 || true
-	rm -rf "/var/lib/postgresql/${PG_VERSION:?}/${1:?}" "/etc/postgresql/${PG_VERSION:?}/${1:?}"
+	pg_rm "/var/lib/postgresql/${PG_VERSION:?}/${1:?}" "/etc/postgresql/${PG_VERSION:?}/${1:?}"
 }
 
 # pg_copies: the data directories that were set aside on this host, one to a line. A name
@@ -1680,9 +2210,9 @@ pg_remove_copy() {
 	rc_to=$1
 	case $rc_n in *.removing-* ) ;; * )
 		rc_to="${1%.*}.removing-${1##*-}"
-		mv -T "$1" "$rc_to"; sync "$(dirname "$1")" ;;
+		as_owner_of "$(dirname "$1")" mv -T "$1" "$rc_to"; sync "$(dirname "$1")" ;;
 	esac
-	rm -rf "$rc_to"
+	pg_rm "$rc_to"
 	sync "$(dirname "$1")"
 }
 
@@ -1697,17 +2227,17 @@ holds_rows() {
 	printf '%s\n' "$hr_l" | awk '{print $1, $2}' | grep -q "^$PG_VERSION $1$" ||
 		fail "$1 on this host is a cluster of another Postgres version than $PG_VERSION, so no key was made. Upgrade it, or set PG_VERSION"
 	pg_ctlcluster "$PG_VERSION" "$1" start >/dev/null 2>&1 || true # it may be up
-	hr_ask() {
-		printf '%s' "$2" | su postgres -c "psql -p $hr_port -d $1 -qtA -v ON_ERROR_STOP=1" 2>/dev/null ||
+	hr_ask() { # hr_ask <local_db|vault_sql> <database> <query>
+		"$1" "$hr_port" "$2" "$3" 2>/dev/null ||
 			fail "the database $hr_db on port $hr_port could not be asked whether it holds data, so no key was made. Bring it up, and run this again"
 	}
-	hr_there=$(hr_ask postgres "SELECT count(*) FROM pg_database WHERE datname = '$hr_db'") || exit 1
+	hr_there=$(hr_ask local_db postgres "SELECT count(*) FROM pg_database WHERE datname = '$hr_db'") || exit 1
 	[ "$hr_there" != 0 ] || return 1
 	shift 3
 	for t in "$@"; do
-		hr_there=$(hr_ask "$hr_db" "SELECT to_regclass('public.$t') IS NOT NULL") || exit 1
+		hr_there=$(hr_ask vault_sql "$hr_db" "SELECT to_regclass('public.$t') IS NOT NULL") || exit 1
 		[ "$hr_there" != f ] || continue
-		hr_there=$(hr_ask "$hr_db" "SELECT EXISTS (SELECT 1 FROM $t)") || exit 1
+		hr_there=$(hr_ask vault_sql "$hr_db" "SELECT EXISTS (SELECT 1 FROM $t)") || exit 1
 		[ "$hr_there" = f ] || return 0
 	done
 	return 1
@@ -1729,7 +2259,7 @@ pg_create_standby() {
 	if [ -d "$clone" ]; then
 		say "an earlier copy into $cluster was cut short; it is made again"
 		pg_dropcluster --stop "$PG_VERSION" "$cluster" >/dev/null 2>&1 || true
-		rm -rf "$data" "/etc/postgresql/${PG_VERSION:?}/$cluster"
+		pg_rm "$data" "/etc/postgresql/${PG_VERSION:?}/$cluster"
 	elif printf '%s\n' "$cs_l" | awk '{print $1, $2}' | grep -q "^$PG_VERSION $cluster$"; then
 		pg_may_replace "$cluster" "$primary_host" "$primary_port" "$replpass"
 		if [ "$mr_keep" = yes ]; then
@@ -1740,18 +2270,17 @@ pg_create_standby() {
 	fi
 	# It is made on the fast disk, under a name of its own until it is whole.
 	install -d -o postgres -g postgres -m 0750 "$(dirname "$place")"
-	rm -rf "$clone"; install -d -o postgres -g postgres -m 0700 "$clone"
+	pg_rm "$clone"; as_owner_of "$(dirname "$clone")" mkdir -m 0700 "$clone"
 	sync "$(dirname "$clone")"
 	pg_createcluster "$PG_VERSION" "$cluster" -p "$port" >/dev/null
-	rm -rf "$data"
-	[ ! -e "$place" ] || mv -T "$place" "$place.stale-$(date -u +%Y%m%dT%H%M%SZ)"
-	ln -sfn "$place" "$data"
-	chown -h postgres:postgres "$data"
+	pg_rm "$data"
+	[ ! -e "$place" ] || as_owner_of "$(dirname "$place")" mv -T "$place" "$place.stale-$(date -u +%Y%m%dT%H%M%SZ)"
+	as_owner_of "$(dirname "$data")" ln -sfn "$place" "$data"
 
 	# The replication password goes to pg_basebackup in a passfile, written
 	# by the shell's own printf: in PGPASSWORD on the su command line it was
 	# readable by anyone listing processes for as long as the backup ran.
-	passfile=$(mktemp)
+	passfile=$(mktemp) cs_err=$(mktemp)
 	printf '%s:%s:replication:replicator:%s\n' "$primary_host" "$primary_port" "$replpass" >"$passfile"
 	chmod 0600 "$passfile"
 	chown postgres "$passfile"
@@ -1759,33 +2288,33 @@ pg_create_standby() {
 	tries=${PG_BASEBACKUP_TRIES:-60}
 	while :; do
 		if su postgres -c "PGPASSFILE=$passfile PGSSLMODE=verify-full PGSSLROOTCERT=/etc/xogta/tls/ca.pem \
-			pg_basebackup -h $primary_host -p $primary_port -U replicator -D $clone -R -S standby1 -X stream -c fast" \
-			>/tmp/basebackup.err 2>&1; then
+			pg_basebackup -h '$primary_host' -p '$primary_port' -U replicator -D '$clone' -R -S standby1 -X stream -c fast" \
+			>"$cs_err" 2>&1; then
 			break
 		fi
 		tries=$((tries - 1))
 		if [ "$tries" -le 0 ]; then
 			rm -f "$passfile"
-			tail -3 /tmp/basebackup.err >&2
+			tail -3 "$cs_err" >&2
 			fail "the base backup from $primary_host:$primary_port did not succeed"
 		fi
 		# Say what it is waiting on the first time and then every tenth try, so
 		# a genuine failure is visible without a wall of identical lines.
 		case $tries in
 			59 | 50 | 40 | 30 | 20 | 10 )
-				say "  waiting for $primary_host:$primary_port ($(tail -1 /tmp/basebackup.err | cut -c1-90))" ;;
+				say "  waiting for $primary_host:$primary_port ($(tail -1 "$cs_err" | cut -c1-90))" ;;
 		esac
-		rm -rf "${clone:?}/"*
+		as_owner_of "$clone" find "$clone" -mindepth 1 -delete
 		given_up 10
 	done
-	rm -f /tmp/basebackup.err "$passfile"
-	rm -rf "${clone:?}/$FORK_KEPT"
+	rm -f "$cs_err" "$passfile"
+	pg_rm "${clone:?}/$FORK_KEPT"
 
 	pg_tune "$cluster" standby
 	pg_conninfo "$cluster" "$clone"
 	# All of it is on the disk before it gets its name.
 	sync
-	mv -T "$clone" "$place"
+	as_owner_of "$(dirname "$place")" mv -T "$clone" "$place"
 	sync "$(dirname "$place")"
 	pg_heal "$cluster"
 	pg_tls "$cluster" # as in pg_create_primary
@@ -1807,8 +2336,10 @@ pg_past_fork() {
 # restarted once; if they are not in force then, this ends.
 pg_in_force() {
 	if_conf=/etc/postgresql/$PG_VERSION/$1/conf.d if_again=no if_s=0
+	# What it may write of a statement's parameters. A host of an earlier release does not say.
+	if_log=$(sed -n 's/^log_parameter_max_length = //p' "$if_conf/10-xogta.conf" 2>/dev/null) || true; if_log=${if_log:-*}
 	while :; do
-		if_n=0; until if_is=$(su postgres -c "psql -p $(pg_port_of "$1") -Atqc \"SELECT (SELECT count(*) FROM pg_settings WHERE sourcefile LIKE '$if_conf/%') || ' ' || current_setting('ssl')\"" 2>&1) && [ -n "$if_is" ]; do
+		if_n=0; until if_is=$(su postgres -c "psql -p $(pg_port_of "$1") -Atqc \"SELECT (SELECT count(*) FROM pg_settings WHERE sourcefile LIKE '$if_conf/%') || ' ' || current_setting('log_parameter_max_length') || ' ' || current_setting('ssl')\"" 2>&1) && [ -n "$if_is" ]; do
 			# After a crash it replays its log first, however long that takes.
 			case $if_is in *"starting up"* | *"not yet accepting connections"* | *"not accepting connections"* )
 				if_s=$((if_s + 1)); [ $((if_s % 30)) -ne 0 ] || say "  $1 is starting up: it replays its log"
@@ -1819,8 +2350,12 @@ pg_in_force() {
 			esac
 			if_n=$((if_n + 1)); [ "$if_n" -lt 60 ] || fail "$1 does not say with which settings it runs"; sleep 1
 		done
-		case $if_is in 0* ) ;; *" on" ) return 0 ;; * ) [ -e "$if_conf/20-xogta-tls.conf" ] || return 0 ;; esac
-		[ "$if_again" = no ] || fail "$1 runs without the settings in $if_conf (from there and TLS: $if_is), so without its address, its TLS or its standby's setting. See include_dir in /etc/postgresql/$PG_VERSION/$1/postgresql.conf"
+		case $if_is in
+			0\ * ) ;;
+			*\ $if_log\ on ) return 0 ;;
+			*\ $if_log\ off ) [ -e "$if_conf/20-xogta-tls.conf" ] || return 0 ;;
+		esac
+		[ "$if_again" = no ] || fail "$1 runs without the settings in $if_conf (how many from there, log_parameter_max_length, TLS: $if_is), so without its address, its TLS or its standby's setting, or with people's keys in its log. Something set after them can be why (postgresql.auto.conf). See include_dir in /etc/postgresql/$PG_VERSION/$1/postgresql.conf"
 		say "$1 runs without its settings in $if_conf; it is restarted"
 		if_again=yes; pg_ctlcluster "$PG_VERSION" "$1" restart >/dev/null 2>&1 || true
 	done
@@ -1862,7 +2397,7 @@ pg_conninfo() {
 	put_output "$2/postgresql.auto.conf" 0600 postgres:postgres pg_conninfo_lines "$2/postgresql.auto.conf"
 }
 pg_conninfo_lines() {
-	grep -v '^primary_conninfo = ' "$1" || true
+	as_owner_of "$(dirname "$1")" grep -v '^primary_conninfo = ' "$1" || true
 	printf "primary_conninfo = 'host=%s port=%s user=replicator %s application_name=standby1 sslmode=verify-full sslrootcert=/etc/xogta/tls/ca.pem'\n" \
 		"$primary_host" "$primary_port" "$ci_how"
 }
@@ -1897,12 +2432,11 @@ gate_peer() {
 
 # gate_close <cluster>; gate_open <cluster>: the file, which postgres alone can read, in a
 # directory that is its own.
-gate_close() { rm -f "$(gate_file "$1")" "$(gate_file "$1").new"; }
+gate_close() { rm -f "$(gate_file "$1")" "$(gate_dir "$1")"/.pass.*; }
 gate_open() {
 	install -d -m 0755 /run/xogta-gate
 	install -d -o postgres -g postgres -m 0700 "$(gate_dir "$1")"
-	(umask 077; cat "$(gate_conf "$1").pass" >"$(gate_file "$1").new") &&
-		chown postgres:postgres "$(gate_file "$1").new" && mv -f "$(gate_file "$1").new" "$(gate_file "$1")"
+	put_file "$(gate_file "$1")" 0600 postgres:postgres <"$(gate_conf "$1").pass"
 }
 # gate_says <cluster> <what>: for verify and status, and in the journal when it changes.
 gate_says() {
@@ -1931,7 +2465,7 @@ gate_where() {
 	ga_end=$(later "${ga_at% *}" "${ga_at#* }")
 	ga_tl=""
 	for ga_h in $(find "$ga_data/pg_wal" -maxdepth 1 -name '*.history' | sort -r); do
-		ga_from=$(awk '$1 ~ /^[0-9]+$/ { at = $2 } END { print at }' "$ga_h")
+		ga_from=$(awk '$1 ~ /^[0-9]+$/ && $2 ~ /^[0-9A-F]+\/[0-9A-F]+$/ { at = $2 } END { print at }' "$ga_h")
 		[ -z "$ga_from" ] || [ "$(later "$ga_from" "$ga_end")" = "$ga_from" ] || { ga_tl=$(printf '%d' "0x$(basename "$ga_h" .history)"); break; }
 	done
 	[ -n "$ga_tl" ] || ga_tl=$(pg_control "$ga_data" | sed -n "s/^Latest checkpoint's TimeLineID: *//p")
@@ -1988,7 +2522,7 @@ gate_run() {
 	install -d -m 0755 /run/xogta-gate
 	gate_close "$1"
 	# su writes to the log of logins each time, and this unit asks often.
-	su() { setpriv --reuid="$1" --regid="$1" --init-groups sh -c "$3"; }
+	su() { env -i PATH="$PATH" LANG="${LANG:-C}" setpriv --reuid="$1" --regid="$1" --init-groups sh -c "$3"; }
 	gate_own() { su postgres -c "psql -p $gr_port -Atq -F ' ' -c \"SELECT pg_is_in_recovery(), CASE current_setting('primary_conninfo') WHEN '' THEN 'cut-off' ELSE 'set' END, (SELECT status || ' ' || pid FROM pg_stat_wal_receiver)\"" 2>/dev/null; }
 	gr_quiet=0 gr_shut=0
 	while :; do
@@ -2052,7 +2586,7 @@ StartLimitIntervalSec=0
 [Service]
 ExecStart=/bin/sh /usr/local/lib/xogta/standby-gate.sh %i
 # Whatever ends it, a kill too: no password stays in /run.
-ExecStopPost=/bin/rm -f /run/xogta-gate/%i/pass /run/xogta-gate/%i/pass.new
+ExecStopPost=/bin/sh -c 'rm -f /run/xogta-gate/%i/pass /run/xogta-gate/%i/.pass.*'
 Restart=always
 RestartSec=1
 
@@ -2082,6 +2616,7 @@ gate_on() {
 		gate_peer "$1"
 		gate_check "$1" || { warn "the gate of $1 is not on: $GATE_WHY"; return 0; }
 	fi
+	pg_gated "$1" || (umask 077; mkdir -p /run/xogta; : >"/run/xogta/gate-put-in-$1") # for in-sync in estate.sh
 	gate_files "$1" "$2"
 	pg_conninfo "$1" "$(pg_data_of "$1")"
 	pg_ctlcluster "$PG_VERSION" "$1" reload >/dev/null
@@ -2147,8 +2682,7 @@ pg_tls() {
 	dir="/var/lib/postgresql/$PG_VERSION/$cluster"
 	pg_tls_files "$cluster"
 	conf="/etc/postgresql/$PG_VERSION/$cluster/conf.d/20-xogta-tls.conf"
-	mkdir -p "$(dirname "$conf")"
-	chmod 0755 "$(dirname "$conf")"
+	pg_conf_d "$(dirname "$conf")"
 	{
 		printf 'ssl = on\n'
 		printf "ssl_cert_file = '%s/server.crt'\n" "$dir"
@@ -2165,12 +2699,47 @@ pg_tls() {
 			printf 'hostssl all all 127.0.0.1/32 scram-sha-256\n'
 		} | add_to_file "$hba"
 	fi
+	pg_socket_rule "$cluster"
 }
 
-# pg_app_role <port> <db> <role> <password>: the account a service connects as.
-# Not postgres: a service that owns the cluster can drop it.
+# pg_password_fits <port> <db> <role> <password>: false when the login has another password in the
+# database than the one that is kept on this host. A copy of the vault's files can bring an old
+# one back, which somebody may have stolen: that one is not to be given to the login again.
+pg_password_fits() {
+	! pg_password_refused "$@" || {
+		warn "the password of $3 that is kept here is not the one it has in the database, as after a restore from an older copy. It gets a new one"
+		return 1
+	}
+}
+pg_password_refused() {
+	# A login that is not there yet is refused with the same words.
+	[ "$(local_db "$1" postgres "SELECT count(*) FROM pg_authid WHERE rolname = '$3' AND rolpassword IS NOT NULL")" = 1 ] || return 1
+	case $(PGPASSWORD=$4 PGCONNECT_TIMEOUT=5 psql -X "host=localhost port=$1 dbname=$2 user=$3 sslmode=require" -Atqc 'SELECT 1' 2>&1 </dev/null) in *"password authentication failed"* ) ;; * ) return 1 ;; esac
+}
+# dsn_with <dsn> <login> <password>: that DSN with this login. By the shell itself: what is given to
+# sed, or to any other program, is seen by everybody on the host who runs ps.
+dsn_with() { printf '%s\n' "${1%%://*}://$2:$3@${1#*@}"; }
+
+# pg_password_new <port> <role> <password> <file>...: after pg_app_role. When that gave the login
+# another password, the services' files get it at once, as an install can end before it comes to
+# them, and whoever is in with the old one is put out.
+pg_password_new() {
+	[ "$PASS_IS_NEW" = yes ] || return 0
+	pn_port=$1 pn_role=$2 pn_pass=$3; shift 3
+	for pn_f in "$@"; do
+		[ -s "$pn_f" ] || continue
+		pn_dsn=$(dsn_clean "$pn_f") || return 1
+		dsn_with "$pn_dsn" "$pn_role" "$pn_pass" | put_file "$pn_f" 0400 "$(stat -c %U:%G "$pn_f")"
+	done
+	unset pn_pass pn_dsn
+	local_db "$pn_port" postgres "SELECT count(pg_terminate_backend(pid, 5000)) FROM pg_stat_activity WHERE usename = '$pn_role'" >/dev/null
+}
+
+# pg_app_role <port> <db> <role> <password> [postgres]: the account a service connects as.
+# Not postgres: a service that owns the cluster can drop it. It owns its database, unless the
+# last word says that postgres does.
 pg_app_role() {
-	port=$1 db=$2 role=$3 pass=$4
+	port=$1 db=$2 role=$3 pass=$4 owner=${5:-$3}
 	# The password goes in on stdin, never as an argument: a psql command line
 	# is visible in ps to every account on the box.
 	su postgres -c "psql -p $port -qtAc \"SELECT 1 FROM pg_roles WHERE rolname='$role'\"" | grep -q 1 ||
@@ -2181,11 +2750,13 @@ pg_app_role() {
 	# configured with the new one: the database then refuses its own
 	# application with "password authentication failed", which looks like a
 	# configuration error and is really a stale role.
-	printf "ALTER ROLE %s LOGIN PASSWORD '%s';\n" "$role" "$pass" |
+	PASS_IS_NEW=no; ! pg_password_refused "$port" "$db" "$role" "$pass" || PASS_IS_NEW=yes
+	scram=$(pg_scram "$pass") || exit 1
+	printf "ALTER ROLE %s LOGIN PASSWORD '%s';\n" "$role" "$scram" |
 		pg_own "$port" "-q -v ON_ERROR_STOP=1" >/dev/null
 	su postgres -c "psql -p $port -qtAc \"SELECT 1 FROM pg_database WHERE datname='$db'\"" | grep -q 1 ||
-		su postgres -c "PGOPTIONS='-c synchronous_commit=local' createdb -p $port -O $role $db"
-	pg_own "$port" "-d $db -qc \"GRANT ALL ON SCHEMA public TO $role\"" >/dev/null
+		su postgres -c "PGOPTIONS='-c synchronous_commit=local' createdb -p $port -O $owner $db"
+	[ "$owner" = postgres ] || pg_own "$port" "-d $db -qc \"GRANT ALL ON SCHEMA public TO $role\"" >/dev/null
 	# pg_stat_replication shows its columns as NULL to an unprivileged caller,
 	# and both vaults read it to decide whether they may mint at all: without
 	# this they see a standby with no sync_state and refuse to start. This is
@@ -2195,27 +2766,196 @@ pg_app_role() {
 
 # pg_wait_attached <port> [tries]: wait for the standby to be streaming at all,
 # synchronously or not. This is the state the primary can reach on its own.
-# Table privileges for an application role whose tables it does not own.
-#
-# GRANT ALL ON SCHEMA public lets a role create objects; it says nothing about
-# objects that already exist. Artio Custody's schema is generated and applied as
-# postgres, so every table belongs to postgres, and the service — connecting as
-# tok_app — was refused by the first table it touched:
-#
-#   pgstore: reading watermark: ERROR: permission denied for table delta_watermark
-#
-# The default privileges line matters as much as the grants: partitions and
-# tables created by postgres after this point would otherwise arrive
-# unreadable, and the failure would come back at some later run.
-pg_grant_app() {
-	port=$1 db=$2 role=$3
-	pg_own "$port" "-d $db -q -v ON_ERROR_STOP=1" >/dev/null <<SQL
-GRANT USAGE ON SCHEMA public TO $role;
-GRANT ALL ON ALL TABLES IN SCHEMA public TO $role;
-GRANT ALL ON ALL SEQUENCES IN SCHEMA public TO $role;
-ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public GRANT ALL ON TABLES TO $role;
-ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public GRANT ALL ON SEQUENCES TO $role;
+# vault_roles <port>: ends this when a login of the vaults has more than it was given. Until
+# v1.11.0 a stolen one could become the superuser, and what that one did here nobody can tell.
+vault_roles() {
+	ro_not=$(local_db "$1" postgres "SELECT rolname || concat_ws(', ', CASE WHEN rolsuper THEN ' is a superuser' END, CASE WHEN rolcreaterole THEN ' may make roles' END, CASE WHEN rolcreatedb THEN ' may make databases' END,
+	CASE WHEN rolbypassrls THEN ' sees every row' END, CASE WHEN rolreplication AND rolname <> 'replicator' THEN ' may copy the whole database' END) FROM pg_roles
+	WHERE rolname IN ('keyvault_app', 'tok_app', 'tok_keys', 'replicator') AND (rolsuper OR rolcreaterole OR rolcreatedb OR rolbypassrls OR rolreplication AND rolname <> 'replicator')
+UNION ALL SELECT m.rolname || ' is a member of ' || r.rolname FROM pg_auth_members a JOIN pg_roles m ON m.oid = a.member JOIN pg_roles r ON r.oid = a.roleid
+	WHERE m.rolname IN ('keyvault_app', 'tok_app', 'tok_keys', 'replicator') AND NOT (r.rolname = 'pg_read_all_stats' AND m.rolname <> 'replicator') AND NOT (r.rolname = 'postgres' AND m.rolname = 'tok_keys')") ||
+		fail "the database on port $1 did not say what its logins may do. Nothing was changed. Run this again"
+	[ -z "$ro_not" ] || fail "a login of the vault has rights that Artio never gave it:
+$ro_not
+Take this host for lost: somebody was the superuser of its Postgres, or can be. Nothing was changed, and nothing here mends it. What to do is in docs/ESTATE.md, \"When a login has become more than that\""
+	ro_su=$(local_db "$1" postgres "SELECT string_agg(rolname, ' ') FROM pg_roles WHERE rolsuper AND oid <> 10") || ro_su=""
+	[ -z "$ro_su" ] || warn "the Postgres on port $1 has superusers that Artio did not make: $ro_su. They were left as they are. If nobody here made them, take this host for lost (docs/ESTATE.md, \"When a login has become more than that\")"
+}
+
+# vault_settings <port> <database>: takes away what was set for a vault's database or for its
+# login. The login can set both, and with them keep everybody from connecting, or have their
+# sessions begin with another search_path. Asked in the database postgres, where it can set nothing.
+vault_settings() {
+	[ "$(local_db "$1" postgres "SELECT pg_is_in_recovery()")" = f ] || return 0
+	se_is=$(local_db "$1" postgres "SELECT string_agg(c, ', ') FROM pg_db_role_setting s, unnest(setconfig) c WHERE setdatabase = (SELECT oid FROM pg_database WHERE datname = '$2') OR setrole = (SELECT oid FROM pg_roles WHERE rolname = '$(login_of "$2")')") || return 1
+	[ -n "$se_is" ] || return 0
+	warn "$2 or its login $(login_of "$2") had settings of its own, which Artio does not set. They are taken away: $se_is"
+	pg_own "$1" "-q -v ON_ERROR_STOP=1" >/dev/null <<SQL
+ALTER DATABASE $2 RESET ALL;
+ALTER ROLE $(login_of "$2") RESET ALL;
+ALTER ROLE $(login_of "$2") IN DATABASE $2 RESET ALL;
 SQL
+}
+
+# custody_ours <port>: ends this when custody's database has something in it that a login can have
+# put there. What belongs to a superuser, and extensions with all of theirs, is taken for what it
+# is. Artio's own tables may belong to the login, as a rotation could leave them until v1.11.0:
+# custody_takeover takes those over. But they have no trigger, rule or policy, and no function in
+# a check, a default or an index but three of Postgres's own, and its casts. It reads the
+# catalogs alone, and waits for no lock on a table, which somebody can hold for hours. Postgres
+# takes one to print an expression, so what is read is the expression as it is stored, where
+# functions are numbers: those of others begin at 16384.
+custody_ours() {
+	co_not=$(local_db "$1" tokenization "SELECT line FROM ($(custody_look)) l ORDER BY o, line") || fail "custody's database did not say what is in it, so nothing was done with it. Run this again"
+	[ -z "$co_not" ] || fail "in custody's database is something that Artio did not put there, and that the services' login could have: code that would run with other rights than its own. ${2:-Nothing was changed.} Find out whose it is before anything else, and keep a copy of it: somebody may have the password of tok_app (docs/ESTATE.md, \"What a stolen login of a vault's database can do\"). To remove it, as root on this host, run
+  su postgres -c \"PGOPTIONS='-c search_path=pg_catalog' psql -X -p $1 -d tokenization\"
+and there what of this is to go. Never with CASCADE, which would take cards along. A line that begins with -- is for you to decide:
+$co_not
+Then run this again. It can name something more that this was in front of"
+}
+# Custody's own tables: the names that tok-schemagen and a rotation give them, and the partitions
+# of these, whatever they are called.
+CUSTODY_TABLES="WITH RECURSIVE named AS (SELECT oid FROM pg_class WHERE relnamespace = 'public'::regnamespace AND relkind IN ('r', 'p') AND relname ~ '^((pan_index|vault)(_v[0-9]+)?(_p[0-9]+)?|delta_watermark(_v[0-9]+)?|reveal_(grant_(window|span|slot|rate)|run_count)|export_approval|custody_vault|index_key_check|key_version)\$'
+	UNION SELECT inhrelid FROM pg_inherits JOIN named ON inhparent = named.oid) SELECT oid FROM named"
+custody_look() {
+	cat <<SQL
+WITH tables AS (
+	SELECT c.oid, c.oid::regclass::text AS name, c.oid IN ($CUSTODY_TABLES) AS ours, NOT rolsuper AS theirs,
+		CASE relkind WHEN 'p' THEN true ELSE coalesce((pg_stat_file(pg_relation_filepath(c.oid), true)).size, 0) > 0 END AS rows, relispartition
+	FROM pg_class c JOIN pg_namespace n ON n.oid = relnamespace JOIN pg_roles r ON r.oid = relowner WHERE relkind IN ('r', 'p') AND (c.oid IN ($CUSTODY_TABLES) OR NOT rolsuper)
+), expressions AS (
+	SELECT conrelid AS t, format('ALTER TABLE %s DROP CONSTRAINT %I;', conrelid::regclass, conname) AS line, contype IN ('p', 'u', 'n') AS fine, conbin::text AS tree FROM pg_constraint WHERE coninhcount = 0
+	UNION ALL SELECT adrelid, format('ALTER TABLE %s ALTER COLUMN %I DROP DEFAULT;', adrelid::regclass, attname), false, adbin::text FROM pg_attrdef JOIN pg_attribute ON attrelid = adrelid AND attnum = adnum
+), lines AS (
+	SELECT 1 AS o, format('DROP TRIGGER %s;', (pg_identify_object('pg_trigger'::regclass, oid, 0)).identity) AS line FROM pg_trigger WHERE NOT tgisinternal AND tgparentid = 0
+	UNION ALL SELECT 1, format('DROP %s %s;', upper(i.type), i.identity) FROM pg_policy p JOIN tables ON polrelid = tables.oid, pg_identify_object('pg_policy'::regclass, p.oid, 0) i
+	UNION ALL SELECT 1, format('DROP RULE %I ON %s;', rulename, name) FROM pg_rewrite JOIN tables ON ev_class = tables.oid
+	UNION ALL SELECT 1, line FROM expressions JOIN tables ON t = tables.oid WHERE NOT fine AND (tree IS NULL OR regexp_replace(tree, ':location [0-9]+', '', 'g') ~ ':[a-z_]+ [0-9]{5,}' OR EXISTS
+		(SELECT 1 FROM regexp_matches(tree, ':funcid ([0-9]+)', 'g') f WHERE f[1]::oid NOT IN (SELECT unnest(ARRAY['octet_length(bytea)', 'now()', 'gen_random_uuid()']::regprocedure[])::oid UNION SELECT castfunc FROM pg_cast WHERE oid < 16384)))
+	UNION ALL SELECT 1, format('DROP INDEX %s;', indexrelid::regclass) FROM pg_index JOIN tables ON indrelid = tables.oid JOIN pg_class c ON c.oid = indexrelid
+		WHERE NOT c.relispartition AND (indexprs IS NOT NULL OR indpred IS NOT NULL OR EXISTS (SELECT 1 FROM unnest(indclass::oid[]) x WHERE x >= 16384))
+	UNION ALL SELECT DISTINCT 2, format('-- %s has a column of a type that is not one of Postgres. See what it is; Artio has no such column', name) FROM pg_attribute JOIN tables ON attrelid = tables.oid WHERE atttypid >= 16384 AND NOT attisdropped
+	UNION ALL SELECT 2, format('-- %s has rows, belongs to the login, and is not one of Artio''s tables. See whose they are. If somebody needs them, take them to a database of their own, and then this away', name) FROM tables WHERE theirs AND NOT ours AND rows AND NOT relispartition
+	UNION ALL SELECT 4, format('DROP TABLE %s;', name) FROM tables WHERE theirs AND NOT ours AND NOT rows AND NOT relispartition
+	UNION ALL SELECT CASE i.type WHEN 'view' THEN 3 WHEN 'type' THEN 5 WHEN 'schema' THEN 7 ELSE 6 END, format('DROP %s %s;', upper(i.type), i.identity)
+	FROM pg_shdepend d JOIN pg_roles r ON r.oid = refobjid AND NOT rolsuper, pg_identify_object(d.classid, d.objid, d.objsubid) i
+	WHERE dbid = (SELECT oid FROM pg_database WHERE datname = current_database()) AND refclassid = 'pg_authid'::regclass AND deptype = 'o' AND classid NOT IN ('pg_default_acl'::regclass, 'pg_largeobject'::regclass)
+		AND NOT (classid = 'pg_class'::regclass AND (objid IN (SELECT oid FROM tables) OR EXISTS (SELECT 1 FROM pg_depend p WHERE p.classid = d.classid AND p.objid = d.objid AND p.refclassid = d.classid AND p.deptype IN ('a', 'i'))))
+		AND NOT (classid = 'pg_namespace'::regclass AND i.identity = 'public')
+	UNION ALL SELECT 8, CASE WHEN EXISTS (SELECT 1 FROM pg_class c WHERE c.relnamespace <> n.oid AND relname = 'pan_index' AND relkind = 'p') THEN 'ALTER SCHEMA public RENAME TO public_set_aside;' ELSE 'ALTER SCHEMA public OWNER TO pg_database_owner;' END
+	FROM pg_namespace n JOIN pg_roles r ON r.oid = nspowner WHERE nspname = 'public' AND rolname <> 'pg_database_owner' AND NOT rolsuper
+	UNION ALL SELECT DISTINCT 9, format('ALTER SCHEMA %I RENAME TO public;', nspname) FROM pg_class c JOIN pg_namespace n ON n.oid = relnamespace WHERE relname = 'pan_index' AND relkind = 'p' AND nspname NOT IN ('public', 'public_set_aside')
+	UNION ALL SELECT 1, format('ROLLBACK PREPARED %L;', gid) FROM pg_prepared_xacts WHERE database = current_database()
+) SELECT o, regexp_replace(line, '[[:cntrl:]]', '?', 'g') AS line FROM lines
+SQL
+}
+
+# custody_rights <port> [keys]: the database and its tables belong to postgres, and the services
+# log in as tok_app, which reads and writes rows and makes nothing. Up to v1.11.0 it owned the
+# database and could make triggers. What tables come later get the same by the default
+# privileges. With "keys", when the services have written which vault this is and what k_index
+# was, they only read that from here on. They write down which versions of the keys they use, and
+# none may say that one was retired: rotate and tok-keys do both of those, with a login that
+# exists while they run (key-custody.sh, database_login).
+custody_rights() {
+	# What a session of it began while it still could, and has not committed, would come after
+	# the look. So once the rights are gone every session of it ends, if they were not in
+	# order: the services connect again. If they were, only one that has a lock which no read
+	# or write of rows takes, as one can be left when an install ended just here. So does a
+	# session of anybody else but a superuser that makes something: the login can have let it.
+	cr_all=$(local_db "$1" tokenization "SELECT pg_get_userbyid(datdba) <> 'postgres' OR has_database_privilege('tok_app', oid, 'CREATE, TEMPORARY') OR has_schema_privilege('tok_app', 'public', 'CREATE')
+	OR EXISTS (SELECT 1 FROM pg_class WHERE relkind IN ('r', 'p') AND oid >= 16384 AND (relowner = 'tok_app'::regrole OR has_table_privilege('tok_app', oid, 'TRIGGER, TRUNCATE, REFERENCES'))) FROM pg_database WHERE datname = current_database()") || return 1
+	cr_ends() {
+		local_db "$1" postgres "SELECT count(pg_terminate_backend(pid, 5000)) FROM pg_stat_activity a JOIN pg_roles r ON r.oid = usesysid AND NOT rolsuper WHERE datname = 'tokenization' AND ('$cr_all' = 't' AND usename = 'tok_app' OR EXISTS
+(SELECT 1 FROM pg_locks l WHERE l.pid = a.pid AND (locktype = 'object' OR usename = 'tok_app' AND locktype = 'relation' AND mode IN ('ShareUpdateExclusiveLock', 'ShareRowExclusiveLock', 'ExclusiveLock', 'AccessExclusiveLock'))))" >/dev/null
+	}
+	cr_who=$(local_db "$1" tokenization "$(custody_acl) SELECT pg_get_userbyid(grantee) || CASE WHEN bool_or(more) THEN ' had more than the right to read in custody''s database, ' || coalesce(string_agg(DISTINCT rights, ', '), 'and could give it to others') || '. That is taken away' ELSE ' may read in custody''s database. That is left as it is' END FROM has WHERE other GROUP BY grantee") || return 1
+	[ -z "$cr_who" ] || printf '%s\n' "$cr_who" | while read -r cr_l; do warn "the role $cr_l"; done
+	cr_n=0 cr_done=no
+	until [ "$cr_done" = yes ] || [ "$cr_n" -ge 5 ]; do
+		cr_n=$((cr_n + 1))
+		cr_ends "$1" && custody_grants "$@" && cr_ends "$1" && custody_takeover "$@" && cr_done=yes || sleep 1
+	done
+	[ "$cr_done" = yes ] || warn "custody's tables may be held by: $(local_db "$1" tokenization "SELECT string_agg(DISTINCT format('%s (pid %s, %s, since %s)', usename, a.pid, state, xact_start), ', ') FROM pg_locks l JOIN pg_stat_activity a ON a.pid = l.pid WHERE locktype = 'relation' AND relation IN ($CUSTODY_TABLES) AND a.pid <> pg_backend_pid()")"
+	# Also where that failed: what is there can be the reason, and is what somebody has to see.
+	custody_ours "$1" "Only the rights of tok_app were taken away."
+	[ "$cr_done" = yes ]
+}
+# custody_acl: who has a right on what in custody's schema, but for its owner, as the start of a
+# query. "other" is a role that is none of Artio's nor of Postgres's: somebody here made it.
+custody_acl() {
+	cat <<SQL
+WITH objects AS (
+	SELECT c.oid, relkind, relowner, relacl AS acl FROM pg_class c WHERE relkind IN ('r', 'p', 'v', 'm', 'f', 'S') AND (relnamespace = 'public'::regnamespace OR c.oid IN ($CUSTODY_TABLES))
+		AND NOT EXISTS (SELECT 1 FROM pg_depend WHERE classid = 'pg_class'::regclass AND objid = c.oid AND deptype = 'e')
+), acls AS (
+	SELECT oid, relkind, relowner, acl, NULL AS col FROM objects WHERE acl IS NOT NULL UNION ALL SELECT oid, relkind, relowner, attacl, quote_ident(attname) FROM objects JOIN pg_attribute ON attrelid = oid WHERE attacl IS NOT NULL
+), has AS (
+	SELECT CASE relkind WHEN 'S' THEN 'SEQUENCE ' ELSE 'TABLE ' END || oid::regclass AS name, col, grantee, bool_or(privilege_type = 'SELECT') AS reads, grantee >= 16384 AND pg_get_userbyid(grantee) NOT IN ('tok_app', 'tok_keys', 'keyvault_app', 'replicator') AS other,
+		bool_or(privilege_type <> 'SELECT' OR is_grantable) AS more, bool_or(is_grantable) AS options, string_agg(DISTINCT privilege_type, ', ') FILTER (WHERE privilege_type <> 'SELECT') AS rights
+	FROM acls, aclexplode(acl) WHERE grantee <> relowner GROUP BY 1, 2, 3
+)
+SQL
+}
+# custody_set [keys]: the rights in custody's database, as statements: everything goes from everybody
+# but the owner, and then each of Artio's logins gets what it needs. They are set and not
+# subtracted, as the login could give rights to others while it owned something. A role that
+# somebody here made keeps SELECT where it has it. Nobody has TEMP: a function can be made there.
+custody_set() {
+	# Everybody, and a role that somebody here made, may still connect and name what is there.
+	cs_stays="(grantee = 0 OR grantee >= 16384 AND pg_get_userbyid(grantee) NOT IN ('tok_app', 'tok_keys', 'keyvault_app', 'replicator'))"
+	cat <<SQL
+SELECT format('REVOKE %s ON DATABASE tokenization FROM %s CASCADE', CASE WHEN stays THEN 'CREATE, TEMPORARY' ELSE 'ALL' END, who), CASE WHEN stays THEN format('REVOKE GRANT OPTION FOR CONNECT ON DATABASE tokenization FROM %s CASCADE', who) END
+FROM (SELECT 'PUBLIC' AS who, true AS stays UNION SELECT CASE grantee WHEN 0 THEN 'PUBLIC' ELSE quote_ident(pg_get_userbyid(grantee)) END, $cs_stays FROM pg_database, aclexplode(datacl) WHERE datname = 'tokenization' AND grantee <> datdba) w \\gexec
+GRANT CONNECT ON DATABASE tokenization TO tok_app;
+SELECT format('REVOKE %s ON SCHEMA public FROM %s CASCADE', CASE WHEN stays THEN 'CREATE' ELSE 'ALL' END, who), CASE WHEN stays THEN format('REVOKE GRANT OPTION FOR USAGE ON SCHEMA public FROM %s CASCADE', who) END
+FROM (SELECT DISTINCT CASE grantee WHEN 0 THEN 'PUBLIC' ELSE quote_ident(pg_get_userbyid(grantee)) END AS who, $cs_stays AS stays FROM pg_namespace, aclexplode(nspacl) WHERE nspname = 'public' AND grantee <> nspowner) w \\gexec
+GRANT USAGE ON SCHEMA public TO tok_app;
+-- All of it is worked out before the first is run. A role can have its right to read from another
+-- one, and loses it with that one's option to give it: so whoever may read is given it again, last.
+$(custody_acl), who AS (SELECT *, CASE grantee WHEN 0 THEN 'PUBLIC' ELSE quote_ident(pg_get_userbyid(grantee)) END AS who FROM has)
+SELECT line FROM (
+	SELECT 1 AS o, CASE WHEN other THEN format('REVOKE %s ON %s FROM %s CASCADE', rights, name, who) ELSE format('REVOKE ALL ON %s FROM %s CASCADE', name, who) END AS line FROM who WHERE NOT other OR rights IS NOT NULL
+	UNION ALL SELECT 1, format('REVOKE GRANT OPTION FOR SELECT ON %s FROM %s CASCADE', name, who) FROM who WHERE other AND options
+	UNION ALL SELECT 2, format('GRANT SELECT%s ON %s TO %s', ' (' || col || ')', name, who) FROM who WHERE other AND reads
+) l ORDER BY o \\gexec
+SELECT format('GRANT SELECT, INSERT, UPDATE, DELETE ON %s TO tok_app', oid::regclass) FROM ($CUSTODY_TABLES) t \\gexec
+SELECT format('GRANT SELECT, USAGE ON SEQUENCE %s TO tok_app', objid::regclass) FROM pg_depend JOIN pg_class c ON c.oid = objid AND relkind = 'S' WHERE classid = 'pg_class'::regclass AND refclassid = classid AND deptype IN ('a', 'i') AND refobjid IN ($CUSTODY_TABLES) \\gexec
+${1:+REVOKE INSERT, UPDATE, DELETE ON public.custody_vault, public.index_key_check, public.key_version FROM tok_app;
+GRANT INSERT (kind, version, check_value, used), UPDATE (used) ON public.key_version TO tok_app;}
+SELECT format('ALTER DEFAULT PRIVILEGES FOR ROLE %I%s REVOKE ALL ON %s FROM %s', pg_get_userbyid(defaclrole), CASE WHEN defaclnamespace <> 0 THEN ' IN SCHEMA ' || defaclnamespace::regnamespace ELSE '' END,
+	CASE defaclobjtype WHEN 'r' THEN 'TABLES' WHEN 'S' THEN 'SEQUENCES' WHEN 'f' THEN 'FUNCTIONS' WHEN 'T' THEN 'TYPES' ELSE 'SCHEMAS' END, CASE grantee WHEN 0 THEN 'PUBLIC' ELSE quote_ident(pg_get_userbyid(grantee)) END)
+FROM (SELECT DISTINCT defaclrole, defaclnamespace, defaclobjtype, grantee FROM pg_default_acl, aclexplode(defaclacl) WHERE defaclrole IN ('postgres'::regrole, 'tok_app'::regrole) AND grantee <> defaclrole) d \\gexec
+ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO tok_app;
+ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public GRANT SELECT, USAGE ON SEQUENCES TO tok_app;
+SQL
+}
+custody_grants() {
+	{
+		printf "SET lock_timeout = '10s';\nBEGIN;\nSELECT 'ALTER DATABASE tokenization OWNER TO postgres' FROM pg_database WHERE datname = 'tokenization' AND pg_get_userbyid(datdba) <> 'postgres' \\\\gexec\n"
+		custody_set "${2:-}"
+		echo 'COMMIT;'
+	} | pg_own "$1" "-d tokenization -q -v ON_ERROR_STOP=1" >/dev/null
+}
+# custody_takeover <port> [keys]: Artio's own tables that belong to the login go to postgres, all of
+# them or none: a partition can have been put in while that waited. They are looked at under the
+# lock that the change of the owner takes, and
+# before anybody sees it: once they are the superuser's, his autovacuum runs what an index has.
+custody_takeover() {
+	[ "$(local_db "$1" tokenization "SELECT count(*) FROM pg_class WHERE relowner = 'tok_app'::regrole AND oid IN ($CUSTODY_TABLES)")" != 0 ] || return 0
+	{
+		cat <<SQL
+SET lock_timeout = '10s';
+BEGIN;
+SELECT format('ALTER TABLE %s OWNER TO postgres', oid::regclass) FROM pg_class WHERE relowner = 'tok_app'::regrole AND oid IN ($CUSTODY_TABLES) \\gexec
+SELECT EXISTS (SELECT 1 FROM ($(custody_look)) l) OR EXISTS (SELECT 1 FROM pg_class JOIN pg_roles r ON r.oid = relowner WHERE pg_class.oid IN ($CUSTODY_TABLES) AND NOT rolsuper) AS found \\gset
+\\if :found
+DO \$\$ BEGIN RAISE EXCEPTION 'what belongs to tok_app was not taken over, as something is there that Artio did not make'; END \$\$;
+\\endif
+SQL
+		custody_set "${2:-}"
+		echo 'COMMIT;'
+	} | pg_own "$1" "-d tokenization -q -v ON_ERROR_STOP=1" >/dev/null
 }
 
 pg_wait_attached() {
@@ -2256,15 +2996,31 @@ pg_wait_sync() {
 	return 1
 }
 
+# until_in_sync <cluster> <port> <DSN file> <what for>: for what writes to the vault. Its programs ask once
+# whether a commit is confirmed by a standby, and end when not; the install of the standby's host cuts that
+# connection for some seconds. With a primary elsewhere (primary_at) that one is asked.
+until_in_sync() {
+	us_n=0 us_ask="SELECT coalesce(string_agg(application_name || ': ' || state || ', ' || sync_state, '; '), 'none is connected') || CASE WHEN bool_or(state = 'streaming' AND sync_state IN ('sync', 'quorum')) THEN ' IN SYNC' ELSE '' END FROM pg_stat_replication"
+	while :; do
+		if [ -n "${primary_at:-}" ]; then us_is=$(vault_db "$3" "$us_ask" 2>/dev/null) || us_is=""; else us_is=$(local_db "$2" postgres "$us_ask" 2>/dev/null) || us_is=""; fi
+		case $us_is in *" IN SYNC" ) return 0 ;; esac
+		us_is=${us_is:-the database does not answer}
+		case ${primary_at:+here}$1 in here* ) us_c=$1 us_h="this host" ;; keyring ) us_c=keyring_standby us_h=${KEYRING_STANDBY_IP:-this host} ;; * ) us_c=custody_standby us_h=${CUSTODY_STANDBY_IP:-this host} ;; esac
+		[ "$us_n" -lt "${SYNC_WAIT:-120}" ] || fail "$4 needs the standby of $1 (standby1, $us_c on $us_h), so that a failover loses nothing of it, and that one is not in sync with its primary after $us_n seconds ($us_is). Nothing of it was begun, and what runs here was left as it is. On $us_h look at: systemctl status postgresql@$PG_VERSION-$us_c xogta-standby-gate@$us_c. estate.sh verify says how the pair is. Then run this again"
+		[ $((us_n % 15)) != 0 ] || say "  waiting for the standby of $1, on $us_h, to be in sync ($us_is)"
+		us_n=$((us_n + 1)); sleep 1
+	done
+}
+
 # pg_prewarm_all loads a database's tables and indexes into shared buffers,
 # heaps first so the indexes are the ones that survive if they do not all fit.
 # A cold vault reads every random page from disk instead, which is the
 # difference between minting tens of thousands a second and hundreds.
 pg_prewarm_all() {
 	port=$1 db=$2
-	su postgres -c "psql -p $port -d $db -qc 'CREATE EXTENSION IF NOT EXISTS pg_prewarm'" >/dev/null 2>&1 || return 0
-	su postgres -c "psql -p $port -d $db -qtAc \"SELECT sum(pg_prewarm(relid)) FROM pg_stat_user_tables\"" >/dev/null 2>&1 || true
-	su postgres -c "psql -p $port -d $db -qtAc \"SELECT sum(pg_prewarm(indexrelid)) FROM pg_stat_user_indexes\"" >/dev/null 2>&1 || true
+	local_db "$port" "$db" 'CREATE EXTENSION IF NOT EXISTS pg_prewarm SCHEMA public' >/dev/null 2>&1 || return 0
+	vault_sql "$port" "$db" 'SELECT sum(public.pg_prewarm(relid::regclass)) FROM pg_stat_user_tables' >/dev/null 2>&1 || true
+	vault_sql "$port" "$db" 'SELECT sum(public.pg_prewarm(indexrelid::regclass)) FROM pg_stat_user_indexes' >/dev/null 2>&1 || true
 }
 
 # ----------------------------------------------------------------- metrics --
@@ -2364,18 +3120,19 @@ metrics_server() {
 				arm64 ) want=efe454571f621e755f6d8560e7666bd25e1b6a0c256eec8e01fec29cb0364c4c ;;
 			esac
 		fi
-		fetch_pinned "https://github.com/prometheus/prometheus/releases/download/v$v/prometheus-$v.linux-$a.tar.gz" "$want" /tmp/prom.tgz ||
-			{ warn "could not fetch prometheus; skipping the metrics server"; return 0; }
-		tar xzf /tmp/prom.tgz -C /tmp
-		install -m 0755 "/tmp/prometheus-$v.linux-$a/prometheus" /usr/local/bin/prometheus
-		install -m 0755 "/tmp/prometheus-$v.linux-$a/promtool" /usr/local/bin/promtool
-		rm -rf /tmp/prom.tgz "/tmp/prometheus-$v.linux-$a"
+		prom_d=$(mktemp -d)
+		fetch_pinned "https://github.com/prometheus/prometheus/releases/download/v$v/prometheus-$v.linux-$a.tar.gz" "$want" "$prom_d/prom.tgz" ||
+			{ warn "could not fetch prometheus; skipping the metrics server"; rm -rf "$prom_d"; return 0; }
+		tar xzf "$prom_d/prom.tgz" -C "$prom_d"
+		install -m 0755 "$prom_d/prometheus-$v.linux-$a/prometheus" /usr/local/bin/prometheus
+		install -m 0755 "$prom_d/prometheus-$v.linux-$a/promtool" /usr/local/bin/promtool
+		rm -rf "$prom_d"
 		prom_bin=/usr/local/bin/prometheus
 		say "prometheus $v installed from upstream (not in this distribution's archive)"
 	fi
 	ensure_user prometheus
 	install -d -o prometheus -g prometheus -m 0750 /var/lib/prometheus /etc/prometheus
-	install -o prometheus -g prometheus -m 0644 /etc/xogta/prometheus.yml /etc/prometheus/prometheus.yml
+	copy_file /etc/xogta/prometheus.yml /etc/prometheus/prometheus.yml 0644 prometheus:prometheus
 	install_unit xogta-prometheus.service <<EOF
 [Unit]
 Description=xogtatech estate metrics
@@ -2569,10 +3326,10 @@ until_ready() {
 store_internal_tls() {
 	_si_dir=$1
 	if ! openssl verify -CAfile "$_si_dir/ca.crt" "$_si_dir/tls.crt" >/dev/null 2>&1; then
-		install -d -o "$2" -g "$2" -m 0700 "$_si_dir"
+		_si_new=$(mktemp -d) || fail "no directory could be made in ${TMPDIR:-/tmp}"
 		(
 			umask 077
-			cd "$_si_dir" || exit 1
+			cd "$_si_new" || exit 1
 			openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 3650 \
 				-subj "/CN=object store internal CA" -keyout ca.key -out ca.crt 2>/dev/null &&
 				openssl req -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes \
@@ -2580,11 +3337,12 @@ store_internal_tls() {
 				printf 'subjectAltName = IP:127.0.0.1, DNS:localhost\nextendedKeyUsage = serverAuth, clientAuth\n' >tls.ext &&
 				openssl x509 -req -in tls.csr -CA ca.crt -CAkey ca.key -CAcreateserial -days 3650 \
 					-extfile tls.ext -out tls.crt 2>/dev/null
-			rm -f ca.key ca.srl tls.csr tls.ext
 		)
+		as_owner_of "$(dirname "$_si_dir")" install -d -m 0700 "$_si_dir"
+		for _si_f in ca.crt tls.crt tls.key; do put_file "$_si_dir/$_si_f" 0600 "$2:$2" <"$_si_new/$_si_f"; done
+		rm -rf "$_si_new"
 		openssl verify -CAfile "$_si_dir/ca.crt" "$_si_dir/tls.crt" >/dev/null 2>&1 ||
 			fail "could not make the object store's internal certificate"
-		chown "$2:$2" "$_si_dir"/*
 	fi
 	mkdir -p "${SEAWEEDFS_CONF_DIR:-/etc/seaweedfs}"
 	{

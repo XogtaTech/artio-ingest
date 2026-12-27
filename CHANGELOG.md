@@ -1,23 +1,119 @@
 # Changelog
 
-## v1.10.8 — unreleased
+## Unreleased
 
-### Added
-- Estate installer: `ALERT_CHANNELS_FILE` in the inventory names a file of
-  alert channels (webhook, Slack, PagerDuty, email) for Orchestra, and
-  `ALERT_CA_FILE` the CA of receivers that no public one signs. Both go to the
-  orchestra host alone. Until now every install set up two placeholder channels,
-  `estate` and `sla`, that looked configured and delivered nothing; they are
-  gone. `estate.sh verify` fails when a job names a channel that does not exist
-  or is one of those.
-- `estate.sh pause` and `resume` turn off the jobs of the estate's Agents for an
-  upgrade, and turn the same ones on again.
+### Changed
+- Estate installer: when a vault's primary is lost, `promote --old-primary-is-down` reads the end of the standby's log and not all of
+  it since the last checkpoint, when the end proves that nothing is missing. After the promotion it makes a checkpoint before it
+  restarts anything, and stops when it cannot. docs/ESTATE.md, "Failing a vault over".
+- Estate installer: `verify` and `status` read the end of a vault's log on both sides, and say so. `verify --whole-log` reads all of it since the last checkpoint.
 
-- `estate.sh backup-keys keyring --for <certificate> --fingerprint <SHA-256>` makes a copy of
-  the keyring's keys, encrypted on its host for whoever keeps it. They open it offline with
-  `--verify`, which shows them a word that is only in the copy, and `--opened` takes it.
-  `verify` warns until a copy with every key of the vault has been opened. `--restore`, on
-  the keyring's host, puts a copy back where every key was lost. Until now the two KEKs were on one host and no command copied them.
+## v1.11.2 — 2026-12-26
+
+### Security
+- Estate installer: a value with characters for a shell in it is no longer put into the command that runs on a host. The
+  name of a directory next to a database was, and the system user `postgres` can choose one. The id
+  of the vault goes into a copy of its keys only when it is one.
+- Estate installer: the vaults' directories that their services only read belong to root now, `/etc/xogta/keyring`,
+  `/etc/xogta/custody` and `/etc/vault.d`, and where a service writes, the installer works as that service's account. An
+  upgrade takes them over while the services run, and stops at anything there that Artio did not make, with its name.
+  Of a DSN the installer takes only what it wrote itself, one line of it. docs/ESTATE.md, "Files that a service's account cannot change".
+- Estate installer: what a service, a database, Vault or another host answers is taken in its own form, a number, an id, a name or
+  a position, before it goes into a command, a unit or a file. `harvest` reads Postgres's settings and logs as `postgres`, and
+  unpacks plain files and directories only. From an Agent's host its public key is taken, and nothing beside it.
+
+### Fixed
+- Estate installer: `verify` warns when so many people came since the keyring's index file was built that its next start needs half
+  of the host's memory or more, and says whether an install that builds the file again helps or the host needs more memory. docs/ESTATE.md, "Verifying an installation".
+- Estate installer: an install waits for the vault's standby to be in sync before each step whose program asks for it once and
+  ends. The two hosts are installed at once, and the standby's connection is cut for some seconds then: an upgrade from
+  1.0.0.103 could end at the proof of k_index with custody down. After two minutes it says which standby is not in
+  sync and where to look. It names `K_INDEX_VERSION` only when the key was compared and is another one.
+- Estate installer: at its end an install asks whether each vault's standby is in sync, for up to two minutes, and says when not.
+- Estate installer: `verify` asks again for up to a minute before it calls a standby missing, or a database that does not answer,
+  and says so. It names the vault hosts whose own package upgrades can restart Postgres. docs/ESTATE.md, "When a host
+  upgrades its packages".
+- Estate installer: `verify` no longer says that a standby does not follow its primary, with the advice to rebuild it, because one
+  question to it failed. It asks again for some seconds, gives the reason when it cannot be asked, and says so when the
+  two sides differ.
+- Estate installer: a question that failed is no longer taken for an answer where a pipe stood behind it. Orchestra's install could
+  make a new password for a database that had one, when the cluster did not answer for a moment, and the Master could not log
+  in any more. Now it stops, and an install cures a host with that damage. Custody's could go on without the ids that its services log in with,
+  and without the list of root tokens that an install which was killed had left.
+- Estate installer: custody's first upgrade from a release before v1.11.0 proves its k_index before the new services are put
+  in, while the old ones serve. A power cut in between left custody without cards until the install was run again.
+- Estate installer: a role of yours that read custody's tables by a right from another role of yours keeps that right,
+  as the install says.
+- Estate installer: `verify` sends one look-up through custody's services, which each being ready does not show, and
+  says which release each host has.
+- Estate installer: a view in the place of one of the keyring's tables ends the install with its name, and no longer with
+  "SQLSTATE 42809".
+- Estate installer: a host with all packages installed needs no package mirror.
+- docs/ESTATE.md: the restore looks at the two hosts before a backup is copied there.
+- Estate installer: orchestra's install looks whether the cluster can have its image before it touches the Master that runs. When it
+  cannot, it names `/opt/xogta/images`; when the pod that looks for it does not start, it says what that waits for.
+
+## v1.11.1 — 2026-12-26
+
+### Security
+- Estate installer: **a stolen login of a vault's database could become the superuser of its
+  Postgres.** That login could put code of its own where the installer, or docs/ESTATE.md, then
+  worked as the superuser: another `pg_prewarm` for the warm-up at the end of each install, a view
+  in the place of a table that is counted, a trigger on custody's tables, a check in the dump that
+  a restore loads. Every release up to v1.11.0 has this. Upgrade each vault, and take the new
+  commands of docs/ESTATE.md for backups and restores.
+  - The vaults' tables are read and written by the vault's own login: by the installer, by
+    `promote`, `verify` and `harvest`, by the commands of the guide, and by the ones that
+    `promote` prints. It logs in over the socket, by a rule at the top of `pg_hba.conf` that lets
+    in the system account `postgres` and no other.
+  - What the superuser still does in a vault's database is about roles, rights and the catalogs,
+    and takes no name from anywhere but Postgres's own catalog.
+  - Custody's database belongs to `postgres`. Its login keeps SELECT, INSERT, UPDATE and DELETE,
+    and can make nothing there, nothing temporary either. An upgrade changes that too; no table
+    is rewritten. Each install sets the rights there: what the login gave to others goes, and a
+    role that you made keeps the right to read.
+  - If custody's database has a trigger, or something that belongs to no superuser, an install
+    stops before it changes anything, with the old release running, and prints what to remove.
+    `key-custody` looks as well, before it takes the login that may alter tables. Custody's own
+    tables that belong to its login, as after a rotation on 1.0.0.103, are taken over with
+    their rows.
+  - Both vaults: an install stops when a login of the vault is a superuser already, or has
+    another right that Artio never gave it, and says to take the host for lost. docs/ESTATE.md
+    says what to do then, and how to give a login a new password.
+  - When the password that is kept on the vault's host is not the one the login has, as after a
+    restore from an older copy, an install gives the login a new one and not the old one back.
+    Whoever is in with the old one is put out then.
+    `verify` says when the two differ.
+  - Settings that the login made for its database or for itself are taken away. With one of
+    them it could keep an install from connecting.
+  - The keyring's dump is restored by the owner of the database.
+
+### Fixed
+- Estate installer: an install of the keyring or custody that ended early, for whatever reason, left
+  the new release's programs behind `/opt/xogta/<vault>/current`. The units of 1.0.0.103 and before
+  start what is there, so after a restart they ran new programs on a database that was not
+  upgraded, and the vault stayed down. The link now changes once the role has written its units.
+  A host that was left like that is put right by the next install. The units of a vault are put
+  in their place together, so a power cut does not leave custody's services of two releases,
+  which do not understand each other.
+- Estate installer: `verify` said that all was well while a vault's service did not run or was not
+  ready. It now asks each of them, and fails with the name of the service and the last line of
+  its journal.
+- Estate installer: an install that began while Ubuntu updated itself, as in the first minutes after
+  a boot, could end with "a package that was being installed could not be finished". It waits
+  up to ten minutes for the lock, and says for whom.
+- Estate installer: `verify` said "THE PREVIOUS KMS DOES NOT OPEN THE KEYS" when that KMS opened
+  them and only its CA certificate was about to end.
+- Estate installer: `verify` warns when the disk of a vault's database is 90% full, and fails when
+  there is no room left to write.
+
+### Documentation
+- docs/ESTATE.md: what a stolen login of a vault's database can do; backups from before a move into
+  a KMS; the files of a backup on a wrong host; a restore of custody that was cut late; the
+  authorization for the restricted KEK; damaged keys left after a rotation; the ssh key of a
+  replaced host.
+
+## v1.11.0 — 2026-12-25
 
 ### Fixed
 - **Estate installer: an install could format a disk that was in use.** On a host whose data
@@ -84,6 +180,12 @@
 - Estate installer: `verify` and `status` say when the operator's machine has no unseal key
   or installer credential of custody's Vault. An install that was cut could leave them with
   nobody while the vault looked well.
+- **Estate installer, security: the vaults' databases wrote parameters into their logs.** With
+  a statement that took over five seconds went the identifiers of its people and their wrapped
+  keys, or sealed card numbers; an error could name a row, and an install could leave a database
+  password. Now only the statement and its time are written. **An upgrade does not delete the old
+  files**: `verify` names them, and "Logs of the databases" in docs/ESTATE.md says how to find
+  and delete them, the copies that `harvest` and `watch` took among them.
 - Estate installer: an install made new keys beside rows that only the lost ones open:
   the KEKs, or `k_index` and the DEK when HashiCorp Vault was empty or
   `XOGTA_VAULT_RESET=yes` was given. It asks the database first, and makes none when
@@ -175,9 +277,60 @@
   after a host's private address. It now reaches every host with the
   `orchestra` or `agent` role, and `docs/ESTATE.md` describes it.
 
+### Added
+- Estate installer: a vault can keep its keys in a KMS: HashiCorp Vault Transit or Ranger
+  KMS, and AWS KMS, Google Cloud KMS and Azure Key Vault, which are tested against simulated
+  servers and not yet against the real services. `estate.sh key-custody keyring|custody`
+  moves an installed vault into one, checks the keys on the primary and the standby, and
+  destroys the old copies. It then moves a vault from one KMS to another with the signature
+  of the approver of the one it leaves, keeps that one as the way back until it is given up,
+  and makes, seals again under and removes keys (docs/ESTATE.md, "Keys in a KMS"). The default
+  is unchanged. Needs the artio-keyring and artio-custody releases with key sets.
+- `xogta-approver-<version>-<os>-<arch>.tar.gz`: what an approver signs with, for macOS and
+  Linux.
+- Estate installer: `ALERT_CHANNELS_FILE` in the inventory names a file of
+  alert channels (webhook, Slack, PagerDuty, email) for Orchestra, and
+  `ALERT_CA_FILE` the CA of receivers that no public one signs. Both go to the
+  orchestra host alone. Until now every install set up two placeholder channels,
+  `estate` and `sla`, that looked configured and delivered nothing; they are
+  gone. `estate.sh verify` fails when a job names a channel that does not exist
+  or is one of those.
+- `estate.sh pause` and `resume` turn off the jobs of the estate's Agents for an
+  upgrade, and turn the same ones on again.
+
+- `estate.sh backup-keys keyring --for <certificate> --fingerprint <SHA-256>` makes a copy of
+  the keyring's keys, encrypted on its host for whoever keeps it. They open it offline with
+  `--verify`, which shows them a word that is only in the copy, and `--opened` takes it.
+  `verify` warns until a copy with every key of the vault has been opened. `--restore`, on
+  the keyring's host, puts a copy back where every key was lost. Until now the two KEKs were on one host and no command copied them.
+
+### Changed
+- Estate installer: `promote` and `rejoin` no longer restart the two services
+  that hold a key, `artio-keyringd` and custody's `vaultsvc`. They are frozen while
+  the database changes hands and then follow it, so a failover needs neither a KMS
+  nor custody's Vault to be up. A vault installed by an earlier release is stopped
+  and started as before.
+- Estate installer: a vault service that cannot get its key is started again for
+  as long as it takes; systemd no longer gives up on it.
+- Estate installer: `promote` writes down which side it is making the primary and
+  finishes that when run again. It no longer reads an unfinished failover out of the
+  DSN files; a pair that disagrees with them is refused until `--to` says which side.
+- Custody's services may only read the two tables that say which vault the database is
+  and what `k_index` it was indexed with.
+- Custody's services cannot say that a version of a key was retired. That takes a login that
+  exists in the database only while `estate.sh key-custody custody remove` or `rotate` runs.
+
+- Estate installer: `estate.sh restore` gives a lost and replaced vault host back what
+  it had, and `install` then puts it on the promoted database. `estate-state` keeps
+  what that takes: a copy for each vault, never of a key in the clear, that is never
+  replaced by one of another vault, with the older ones beside it.
+- Estate installer: `install` and `up` work on a vault that failed over. The database
+  stays where the failover put it.
+
 ### Documentation
-- `docs/ESTATE.md` said that a lost vault host is reinstalled against the promoted
-  database. No command does that yet; it says what to keep until one does.
+- `docs/ESTATE.md` says how to restore both vaults from a backup alone, step by step, each
+  with a mark that keeps it from being run twice or before its turn. The keyring's backup is a
+  `pg_dump` made after the day's erasures: a copy of its files keeps the keys of people erased before it.
 - `docs/ESTATE.md` says how to upgrade an estate, and to pause scheduled jobs
   while it is done.
 - `docs/ESTATE.md` says how a job that leaves no evidence ends since Orchestra

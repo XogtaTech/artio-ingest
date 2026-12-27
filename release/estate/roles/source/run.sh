@@ -131,10 +131,17 @@ seed_ebcdic() {
 seed_postgres() {
 	rows=$1 cards=$2 customers=$3
 	dsn=${XOGTA_SOURCE_DSN:?source.env has no XOGTA_SOURCE_DSN}
+	# The password in psql's environment, not among its arguments, which ps shows.
+	source_at=$dsn source_login=""
+	case $dsn in *://*:*@* )
+		source_login=${dsn#*://}; source_login=${source_login%%@*}
+		source_at="${dsn%%://*}://${source_login%%:*}@${dsn#*@}" ;;
+	esac
+	source_sql() { PGPASSWORD=${source_login#*:} psql "$source_at" "$@"; }
 	# generate_series fills the table without an import or a generator: the
 	# same shapes the file has, from the row number, so the two sources cover
 	# the same key space.
-	psql "$dsn" -v ON_ERROR_STOP=1 -q <<SQL
+	source_sql -v ON_ERROR_STOP=1 -q <<SQL
 DROP TABLE IF EXISTS cards;
 CREATE UNLOGGED TABLE cards (
   cust_id     bigint  NOT NULL,
@@ -159,7 +166,7 @@ FROM generate_series(0, $rows - 1) AS s;
 CREATE INDEX ON cards (seq);
 ANALYZE cards;
 SQL
-	say "seeded $(psql "$dsn" -qAtc 'SELECT count(*) FROM cards') rows in the source database"
+	say "seeded $(source_sql -qAtc 'SELECT count(*) FROM cards') rows in the source database"
 }
 
 seed_db2() {

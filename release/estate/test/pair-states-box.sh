@@ -40,6 +40,7 @@ m_primary_damaged() { pair; stop keyring immediate; tear keyring; }
 m_primary_control_damaged() { pair; stop keyring; perl -e 'open(F, "+<:raw", $ARGV[0]); seek(F, 100, 0); read(F, $b, 1); seek(F, 100, 0); print F chr(ord($b) ^ 1)' $P/keyring/global/pg_control; }
 m_primary_unreachable() { pair; stop keyring; echo 127.0.0.2 >/tmp/unreachable; }
 m_primary_host_replaced() { pair; drop keyring; rm -f /etc/xogta/keyring/* /etc/xogta/keyring*.env; }
+m_primary_host_replaced_promoted() { m_primary_host_replaced; pg_ctlcluster $PG_VERSION keyring_standby promote; sleep 1; }
 m_primary_not_mounted() { pair; stop keyring; mv $P/keyring /tmp/away; }
 m_failed_over() { over; }
 m_failed_over_unpointed() { over; points localhost:5432; }
@@ -94,13 +95,25 @@ ended() {
 }
 now() { echo "rows $(rows 5432)/$(rows 5433), in recovery $(q 5432 'SELECT pg_is_in_recovery()')/$(q 5433 'SELECT pg_is_in_recovery()'), dsn $(sed 's/.*@\([^/]*\).*/\1/' /etc/xogta/keyring/dsn 2>/dev/null)"; }
 advice() { grep -a '^error:' /tmp/out | tail -n 1 | grep -o 'estate.sh [a-z-]* keyring[^,.;(]*\|estate.sh install' | head -n 1 | sed -e 's/^estate.sh //' -e 's/ or --to=.*//' -e 's/ to fail back.*//' -e 's/ *$//'; }
-run() { # run <state> <what> <V> <rows> <command> <does>
+# In these the older primary runs beside the standby, and Postgres writes a record of its own every fifteen seconds. It
+# can go over the log that the standby needs. Then it is the state older_image_log_lost, and this one is made again.
+run() {
+	for r_try in 1 2 3; do
+		r_said=$(run_once "$@")
+		case $1/$r_said in older_image/*"has lost the log"* | older_image_standby_[pt]*/*"has lost the log"* ) ;; * ) break ;; esac
+		[ "$r_try" = 3 ] || echo "     $1: $5: the older primary wrote meanwhile; once more"
+	done
+	printf '%s\n' "$r_said"
+}
+run_once() { # run_once <state> <what> <V> <rows> <command> <does>
 	name="$1: $5"; "m_$1"; was=$(seen); cmd="$5 keyring"; [ "$5" != install ] || cmd=install
 	v=$3; if [ "$6" = switch ] && [ "${1%_damaged}" = "$1" ] && [ "${1#older}" = "$1" ]; then case $3 in A ) v=B ;; B ) v=A ;; esac; fi
 	rc=0; estate $cmd || rc=$?
 	case $6 in
 	settle | switch )
 		if [ $rc = 0 ] && ended "$v" "$4"; then case $6 in switch ) ok "$name: switches" ;; * ) ok "$name: settles" ;; esac; else bad "$name: want $6, with $4 rows and $v the primary; exit $rc, $(now)"; fi ;;
+	alone )
+		if [ $rc = 0 ] && [ "$(q 5433 'SELECT pg_is_in_recovery()')$(rows 5433)" = "f$4" ] && grep -q "estate.sh restore keyring" /tmp/out && [ ! -s /etc/xogta/keyring/kek ]; then ok "$name: B is the primary, and restore is next"; else bad "$name: exit $rc, $(now)"; fi ;;
 	refuse | hand )
 		if [ $rc = 0 ]; then bad "$name: it went through; $(now)"; return; fi
 		if [ "$(seen)" != "$was" ]; then bad "$name: refused, and what ran was '$was' and is '$(seen)'"; return; fi
@@ -133,7 +146,8 @@ h_primary_unreachable() {
 	[ "$(q 5433 'SELECT pg_is_in_recovery()')" = f ] && grep -q "powered-off" /work/estate-state/fence-audit.log || return 1
 	rm /tmp/unreachable; estate rejoin keyring && ended B 100
 }
-h_primary_host_replaced() { case $1 in *"Losing a vault host"* ) [ "$(rows 5433)" = 100 ] ;; * ) false ;; esac; }
+h_primary_host_replaced() { case $1 in *"estate.sh restore keyring"* ) [ "$(rows 5433)" = 100 ] ;; * ) false ;; esac; }
+h_primary_host_replaced_promoted() { h_primary_host_replaced "$1"; }
 h_two_databases() { case $1 in *"two different databases"* ) [ "$(rows 5432)" = 100 ] ;; * ) false ;; esac; }
 # by_hand <message> <words it has to say> <the other cluster> <its host> <V> <rows>
 by_hand() {

@@ -8,6 +8,7 @@
 #   refuse   nothing is changed: what ran still runs, with its rows. The command that is
 #            printed is then run, and what that one prints, until the pair is in order
 #            with all rows: three commands at most
+#   alone    B is the primary, by itself: the vault host is lost, and restore is next
 #   hand     nothing is changed, and what is printed is for a person: each side's rows, and
 #            what to keep. "verify" fails and says the same
 #
@@ -28,9 +29,10 @@ both_stopped | as after both hosts were cut | A | 100 | settle | refuse | settle
 primary_damaged | A's directory is torn, B has every row | B | 100 | refuse | switch | refuse
 primary_control_damaged | one byte of A's pg_control is another | B | 100 | refuse | switch | refuse
 primary_unreachable | A's host does not answer | - | 100 | hand | hand | hand
-primary_host_replaced | A's host is new, and has none of the vault's keys | B | 100 | hand | hand | hand
+primary_host_replaced | A's host is new, and has none of the vault's keys | B | 100 | hand | alone | hand
+primary_host_replaced_promoted | the same, and B was promoted | B | 100 | hand | hand | hand
 primary_not_mounted | A's directory is not there | - | 100 | hand | hand | hand
-failed_over | B was promoted, A follows it | B | 150 | refuse | switch | settle
+failed_over | B was promoted, A follows it | B | 150 | settle | switch | settle
 failed_over_unpointed | the same, cut before the services were pointed at B | B | 150 | refuse | settle | settle
 fenced | a promote cut after A was stopped | A | 100 | settle | switch | settle
 promoted | a promote cut after B was promoted | B | 150 | refuse | settle | settle

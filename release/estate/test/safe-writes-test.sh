@@ -36,10 +36,11 @@ printf '#!/bin/sh\necho "sync $* $([ -e "%s/etc/opening-keyring" ] && echo marke
 (PATH=$T/bin:$PATH; . "$T/lib.sh"; pkg_install() { echo package >>"$T/log"; }; vault_opens keyring) >/dev/null
 [ "$(paste -sd, "$T/log")" = "sync  marked,sync $T/etc " ] && [ ! -e "$T/etc/opening-keyring" ] && ok "vault_opens: the whole host is synced, then the mark goes, and no package is involved" || bad "vault_opens did: $(paste -sd, "$T/log")"
 for r in keyring:xogta-artio-keyringd custody:xogta-tok-; do
-	n=$(sed 's/^[[:space:]]*#.*//' "$HERE/../roles/${r%%:*}/setup.sh" | awk -v unit="${r#*:}" '
+	# But the hmacsvc that the k_index is proved with: it is asked by the install alone.
+	n=$(sed 's/^[[:space:]]*#.*//' "$HERE/../roles/${r%%:*}/setup.sh" | grep -v 'restart xogta-tok-prove[.]service' | awk -v unit="${r#*:}" '
 		/^vault_opens / { opened = NR; next }
 		!opened && /systemctl (re)?start/ && index($0, unit) { print "starts before it: " $0 }
-		opened && /pkg_install|metrics_|fw_apply|pg_move_datadir|pg_create|keyring_put|custody_put|install_unit|put_file "?\/etc\/(postgresql|systemd)/ { print "after it: " $0 }
+		opened && /pkg_install|metrics_|fw_apply|pg_move_datadir|pg_create|keyring_put|custody_put|install_unit|unit_new|units_in|put_file "?\/etc\/(postgresql|systemd)/ { print "after it: " $0 }
 		END { if (!opened) print "never opens" }')
 	[ -z "$n" ] && ok "${r%%:*}: nothing starts before the sync, and nothing the vault needs is written after it" || bad "${r%%:*}: $n"
 done
@@ -58,8 +59,9 @@ lib.sh: /usr/local/bin/prom
 lib.sh: /etc/grafana/
 lib.sh: ln -sfn "$new" "$old"
 lib.sh: ln -sfn "$place" "$data"
+lib.sh: "/etc/systemd/system/$ui_u.new"
+lib.sh: "$XOGTA_INSTALL_DIR/current.new"
 lib.sh: ln -s "$ws_f" "$ws_dir/
-lib.sh: >/tmp/dpkg.log
 lib.sh: >"$as_tmp"
 lib.sh: >"$(gate_file "$1").new"
 lib.sh: mv -f "$(gate_file "$1").new"
@@ -80,17 +82,29 @@ lib.sh: sort { $a <=> $b } keys
 lib.sh: >"$_ks_dir/$_ks_i"
 custody: /etc/apt/sources.list.d/hashicorp.list
 custody: estate-state/<host>/vault-operator.env
+keyring-kms: mv -f "$KMS_STATE" "$KMS_STATE.undone"
+custody-kms: mv -f "$KMS_STATE" "$KMS_STATE.undone"
+custody-kms: >"$DSN"
+custody-kms: >"$READER"
 custody: >"$OPEN_HCL"
 custody: >"$OPENED"
+custody: >"$prove_log" 2>&1
 custody: -exec mv -t "$aside"
 lib.sh: /etc/grafana/grafana.ini
 lib.sh: 10-xogta-quiet.conf
 lib.sh: /security.toml
 lib.sh: cat >"$2" <<EOF
+lib.sh: as_owner_of "$po_dir" sh -c
+lib.sh: >"$pi_log" 2>&1
+lib.sh: >"$cs_err" 2>&1
+lib.sh: cp "$f" "$f.new"
+lib.sh: cp "$sr_f" "$sr_f.new"
+lib.sh: >"$sw_err" 2>&1
 X
 # A daemon's own setting that is made again, a package list, a password file that lives
 # for one command, a kernel switch, a word in a message, a scrape configuration on the control host, the object store's settings on the target, and directories that are
-# moved whole, and synced before they get their name.
+# moved whole, and synced before they get their name or, for wrapped keys and a KMS
+# identity, before they are what the vault uses.
 scan() { # scan <name> <file>; /run is memory
 	sed -e 's/^[[:space:]]*#.*//' "$2" | grep -nE '(^|[^0-9&>])>>? *"?(\$|/)|(^|[;&|[:space:]])(cp|mv|tee|ln) |install -[om]|sed -i' |
 		grep -vE '> *"?/(dev/null|run/)|install -d' | while IFS= read -r l; do
@@ -103,6 +117,6 @@ scan() { # scan <name> <file>; /run is memory
 	done
 }
 sed -n "/^PROMOTE_SCRIPT='/,/^'/p" "$HERE/../estate.sh" >"$T/promote"
-found=$(scan lib.sh "$HERE/../lib.sh"; for r in keyring custody standby; do scan "$r" "$HERE/../roles/$r/setup.sh"; done; scan promote "$T/promote")
+found=$(scan lib.sh "$HERE/../lib.sh"; for r in keyring custody standby; do scan "$r" "$HERE/../roles/$r/setup.sh"; done; for r in keyring custody; do scan "$r-kms" "$HERE/../roles/$r/key-custody.sh"; done; scan promote "$T/promote")
 [ -z "$found" ] && ok "no other line writes a file on a vault's hosts" || { bad "written in another way than with put_file:"; echo "$found"; }
 [ "$fails" = 0 ]
