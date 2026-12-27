@@ -179,6 +179,9 @@ h_older_image_standby_paused() {
 }
 h_older_image_standby_target() {
 	case $1 in *"take the recovery_target settings out of keyring_standby"* ) ;; * ) return 1 ;; esac
+	# Whoever takes them out needs a while, and the older primary writes a record every fifteen seconds.
+	off=$(printf '%s\n' "$1" | sed -n 's/.*On kr-sb, run: \(su postgres.*"\)  Then, there, take the.*/\1/p'); [ -n "$off" ] && sh -c "$off" >>/tmp/out 2>&1 || return 1
+	n=0; until [ "$(q 5433 'SELECT count(*) FROM pg_stat_wal_receiver')" = 0 ] || [ $n -gt 20 ]; do n=$((n + 1)); sleep 0.25; done; sleep 20
 	sed -i '/^recovery_target/d' $P/keyring_standby/postgresql.auto.conf; estate promote keyring && ended B 200
 }
 h_both_used() { by_hand "$1" "20 rows in subject" keyring B 150; }

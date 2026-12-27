@@ -3558,16 +3558,18 @@ why_not() {
 	else of "$1" startwhy; fi
 }
 make_able() {
-	if [ "$(of "$1" log)" != ok ]; then echo "Run estate.sh verify, which says what to do"
-	elif [ "$(of "$1" follows)" = paused ]; then
-		# An older primary that runs writes over the log of a standby that is connected to it, within seconds.
-		ma_off="" ma_why=""
-		if [ "$(of "$(other "$1")" kind)" = primary ] && [ "$(more "$1")" != 0 ]; then
-			ma_off="-c \\\"ALTER SYSTEM SET primary_conninfo = ''\\\" -c 'SELECT pg_reload_conf()' "
-			ma_why=". Do the first at once: it cuts it off from $(at "$(other "$1")"), which writes over the log that it needs"
-		fi
-		echo "On $(of "$1" NAME), run: su postgres -c \"psql -v ON_ERROR_STOP=1 -d postgres -p $(of "$1" PORT) $ma_off-c 'SELECT pg_wal_replay_resume()'\"  and then estate.sh promote $vault$ma_why"
-	else echo "On $(of "$1" NAME), take the recovery_target settings out of $(of "$1" CL)'s postgresql.auto.conf (in its data directory) and of its files in /etc/postgresql, and then run estate.sh promote $vault. Do not restart it before"; fi
+	if [ "$(of "$1" log)" != ok ]; then echo "Run estate.sh verify, which says what to do"; return; fi
+	# An older primary that runs writes over the log of a standby that is connected to it, within seconds.
+	ma_off="" ma_why="" ma_on="On $(of "$1" NAME), run: su postgres -c \"psql -v ON_ERROR_STOP=1 -d postgres -p $(of "$1" PORT)"
+	if [ "$(of "$(other "$1")" kind)" = primary ] && [ "$(of "$1" up)" = yes ] && [ "$(more "$1")" != 0 ]; then
+		ma_off=" -c \\\"ALTER SYSTEM SET primary_conninfo = ''\\\" -c 'SELECT pg_reload_conf()'"
+		ma_why=". Do the first at once: it cuts it off from $(at "$(other "$1")"), which writes over the log that it needs"
+	fi
+	if [ "$(of "$1" follows)" = paused ]; then echo "$ma_on$ma_off -c 'SELECT pg_wal_replay_resume()'\"  and then estate.sh promote $vault$ma_why"
+	else
+		ma_at="On $(of "$1" NAME)"; [ -z "$ma_off" ] || ma_at="$ma_on$ma_off\"  Then, there"
+		echo "$ma_at, take the recovery_target settings out of $(of "$1" CL)'s postgresql.auto.conf (in its data directory) and of its files in /etc/postgresql, and then run estate.sh promote $vault. Do not restart it before$ma_why"
+	fi
 }
 
 # host_replaced: the services and their keys are on the vault host alone. One without the
