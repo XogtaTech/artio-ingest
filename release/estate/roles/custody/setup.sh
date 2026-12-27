@@ -66,6 +66,14 @@ BIN=$(readlink -f "$here/..")/bin
 # shellcheck disable=SC2034 # read by given_up in lib.sh
 OF_VAULT=custody
 vault_opening custody /var/lib/vault/core
+# What the services only read is root's, before anything here goes by it.
+ensure_user tok
+# shellcheck disable=SC2034 # read by set_rights in lib.sh
+KEYS=$CONF/kms VAULT=custody ACCOUNT=tok
+kms_known
+roots_own "$CONF" "$ACCOUNT"
+set_rights
+dsn_readable "$CONF/vaultsvc-dsn" custody
 # Before anything is touched, where the database answers. The step "schema and shards" looks
 # again, where it must, and once nothing can be added any more.
 if [ -z "$(db_elsewhere "$CONF/vaultsvc-dsn")" ] && [ "$(local_db "$PG_PORT" postgres "SELECT count(*) FROM pg_database WHERE datname = 'tokenization'" 2>/dev/null)" = 1 ]; then
@@ -89,14 +97,16 @@ step "storage"
 storage_prepare "${PG_DATA_ROOT:-/srv/pg}"
 
 step "users and directories"
-ensure_user tok
 # One account for the four services, sharing the socket directory. The
 # implementation guide's separation is stronger than this — its services cannot
 # read each other's memory or key material — and on a single host that
 # separation is Vault's policy split below rather than the unix user. A
 # deployment that wants both gives each service its own account and a group for
 # the socket.
-install -d -o tok -g tok -m 0750 "$STATE" "$STATE/shards" "$CONF"
+# The services write below $STATE/shards, and nothing beside it.
+install -d -o root -g tok -m 0750 "$STATE"
+[ ! -L "$STATE/shards" ] || fail "$STATE/shards is a link to $(readlink "$STATE/shards"), and Artio makes none there. Look where it leads, remove it, and run this again"
+install -d -o tok -g tok -m 0750 "$STATE/shards"
 sync /etc/xogta
 install -d -o tok -g tok -m 0750 "$RUN"
 printf 'd %s 0750 tok tok -\n' "$RUN" | put_file /etc/tmpfiles.d/xogta-tokenization.conf 0644
@@ -108,7 +118,8 @@ if ! command -v vault >/dev/null 2>&1; then
 		"deb [SIGNED] https://apt.releases.hashicorp.com $OS_CODENAME main" || fail "could not fetch HashiCorp's signing key"
 	pkg_install vault
 fi
-install -d -o vault -g vault -m 0750 /var/lib/vault /etc/vault.d
+install -d -o vault -g vault -m 0750 /var/lib/vault
+roots_own /etc/vault.d vault
 tls_for "/etc/vault.d" vault:vault
 put_file /etc/vault.d/vault.hcl 0640 vault:vault <<EOF
 # Loopback only: nothing off this host talks to Vault, and the services that do
@@ -126,6 +137,10 @@ api_addr = "https://127.0.0.1:$VAULT_PORT"
 EOF
 systemctl enable --now vault >/dev/null 2>&1 || systemctl restart vault
 
+# vault: with the token of this install.
+unset VAULT_TOKEN
+VAULT_PROGRAM=$(command -v vault)
+vault() ( [ -z "${VAULT_TOKEN:-}" ] || export VAULT_TOKEN; exec "$VAULT_PROGRAM" "$@" )
 export VAULT_ADDR="https://127.0.0.1:$VAULT_PORT" VAULT_CACERT="$TLS/ca.pem"
 # vault status exits 0 when unsealed, 2 when sealed (every fresh or restarted
 # vault) and 1 when it cannot be asked at all. Only 1 means "not up yet": the
@@ -251,7 +266,7 @@ vault_reset() {
 	aside=/var/lib/vault.set-aside-$(date -u +%Y%m%dT%H%M%SZ)
 	# What is in it, and not the directory, which can be a disk of its own.
 	install -d -o vault -g vault -m 0700 "$aside"
-	find /var/lib/vault -mindepth 1 -maxdepth 1 -exec mv -t "$aside" {} +
+	as_owner_of /var/lib/vault find /var/lib/vault -mindepth 1 -maxdepth 1 -exec mv -t "$aside" {} +
 	sync
 	warn "what was in /var/lib/vault is in $aside. If you need nothing of it, remove it"
 	systemctl start vault
@@ -299,7 +314,7 @@ root_again() {
 	systemd-run -q --on-active=120 --unit=xogta-generate-root-close sh -c "rm -f $OPENED $OPEN_HCL; systemctl daemon-reload; systemctl restart vault; systemctl restart xogta-vault-unseal; logger -t xogta-custody 'closed by its timer: HashiCorp Vault answers generate-root only with a token again'" ||
 		{ rm -f "$OPEN_HCL"; again_why="the timer that closes this again could not be set, so it was not opened"; return 1; }
 	mkdir -p "$(dirname "$OPENED")"
-	printf '[Service]\nExecStart=\nExecStart=%s server -config=%s\n' "$(command -v vault)" "$OPEN_HCL" >"$OPENED"
+	printf '[Service]\nExecStart=\nExecStart=%s server -config=%s\n' "$VAULT_PROGRAM" "$OPEN_HCL" >"$OPENED"
 	systemctl daemon-reload
 	said "HashiCorp Vault answers generate-root without a token, for at most two minutes: the installer's credential was lost"
 	systemctl restart vault && vault_wait && vault_unseal &&
@@ -311,10 +326,11 @@ root_again() {
 	if ! vault_wait || ! vault_unseal || [ -z "$VAULT_ROOT_TOKEN" ]; then
 		again_why="Vault did not make a root token with its unseal key"
 		# If it was made, it goes now, or with the next install, which revokes earlier ones.
-		[ -z "$VAULT_ROOT_TOKEN" ] || VAULT_TOKEN=$VAULT_ROOT_TOKEN vault token revoke -self >/dev/null 2>&1 || true
+		[ -z "$VAULT_ROOT_TOKEN" ] || (VAULT_TOKEN=$VAULT_ROOT_TOKEN; vault token revoke -self) >/dev/null 2>&1 || true
 		return 1
 	fi
-	said "a root token was made with the unseal key, to issue the installer's credential; its accessor is $(VAULT_TOKEN=$VAULT_ROOT_TOKEN vault token lookup -format=json | jq -r .data.accessor)"
+	made=$(VAULT_TOKEN=$VAULT_ROOT_TOKEN; vault token lookup -format=json) || made=""
+	said "a root token was made with the unseal key, to issue the installer's credential; its accessor is $(printf '%s\n' "$made" | jq -r .data.accessor)"
 }
 root_close # what an install that was killed left open
 
@@ -368,7 +384,7 @@ fi
 
 # ---- An administrative token for this install.
 if [ -n "$VAULT_ROOT_TOKEN" ]; then
-	export VAULT_TOKEN="$VAULT_ROOT_TOKEN"
+	VAULT_TOKEN=$VAULT_ROOT_TOKEN
 	# However this ends, the root token does not outlive it. One that an install which was
 	# killed left behind goes now: nobody has it, and it would never expire.
 	trap 'vault token revoke -self >/dev/null 2>&1 || true; rm -f "$OPERATOR_ENV"' EXIT
@@ -417,7 +433,7 @@ POLICY
 	# The root token's work is done. Revoked, and proved revoked: a root
 	# token that still works anywhere is the vault's every key.
 	vault token revoke -self >/dev/null
-	if VAULT_TOKEN="$VAULT_ROOT_TOKEN" vault token lookup >/dev/null 2>&1; then
+	if (VAULT_TOKEN=$VAULT_ROOT_TOKEN; vault token lookup) >/dev/null 2>&1; then
 		fail "the root token still works after revoke-self"
 	fi
 	logger -t xogta-custody "the root token with accessor $mine is revoked"
@@ -446,7 +462,6 @@ VAULT_TOKEN=$(vault write -field=token auth/approle/login \
 $VAULT_INSTALLER_SECRET_ID
 EOS
 ) || fail "the installer AppRole was refused by Vault"
-export VAULT_TOKEN
 # The hmacsvc that the k_index is proved with ("k_index", below) holds that key. It ends with the
 # install, and one that a killed install left ends here.
 prove_unit=/run/systemd/system/xogta-tok-prove.service prove_run=/run/tokenization-prove
@@ -548,7 +563,6 @@ if [ -e "$KMS_STATE" ]; then
 		ls "$CONF/kms/active/current/$f"* >/dev/null 2>&1 ||
 			fail "custody's keys are in a KMS, and $CONF/kms/active/current/$f* is missing. Restore it (estate.sh restore custody, or your backup)."
 	done
-	chown -R tok:tok "$CONF/kms" # restored ones are root's
 	# The services do not read this host's Vault, and do not wait for it.
 	unseal_requires=""
 	say "k_index and the DEK are kept in a KMS; the key set stays as it is"
@@ -694,6 +708,7 @@ DSN="postgres://tok_app:$PG_APP_PASS@${primary_at:-localhost:$PG_PORT}/tokenizat
 XOGTA_GOGC=${XOGTA_GOGC:-800}
 
 step "schema and shards"
+until_in_sync custody "$PG_PORT" "$CONF/vaultsvc-dsn" "a change of the tables"
 # The schema is generated rather than shipped: the partition count is a
 # deployment decision and the tables are written to match it.
 # Only when the schema is absent. The generated SQL is plain CREATE TABLE, so
@@ -723,14 +738,14 @@ cus_db() {
 	fi
 	vault_sql "$PG_PORT" tokenization "$1"
 }
+chown -R tok:tok "$STATE/shards" # an install that was killed can have left some that are root's
 if [ ! -f "$STATE/shards/.initialised" ]; then
-	"$BIN/tok-shardinit" -dir "$STATE/shards" -partitions "$PARTITIONS" >/dev/null
+	as_owner_of "$STATE/shards" "$BIN/tok-shardinit" -dir "$STATE/shards" -partitions "$PARTITIONS" >/dev/null
 	# New shards hold nothing, so the tokenize service has to read every row again
 	# and not only those after what the old shards held.
 	cus_db "UPDATE delta_watermark SET token_id = 0 WHERE token_id > 0" >/dev/null
-	touch "$STATE/shards/.initialised"
+	as_owner_of "$STATE/shards" touch "$STATE/shards/.initialised"
 fi
-chown -R tok:tok "$STATE/shards"
 say "schema for $PARTITIONS partitions, shard files laid out"
 
 step "reveal"
@@ -775,6 +790,7 @@ GATEWAY_VAULT_CRED=${GATEWAY_VAULT_CRED:-$(rand_hex 16)}
 # The tokenize service's credential is kept once issued, in its file.
 if [ -z "${TOKENIZE_STORE_CRED:-}" ] && [ -s "$CONF/tokenize-vault-credential" ]; then
 	TOKENIZE_STORE_CRED=$(cat "$CONF/tokenize-vault-credential")
+	case $TOKENIZE_STORE_CRED in *[!A-Za-z0-9]* ) TOKENIZE_STORE_CRED="" ;; esac # not one of the installer's
 fi
 TOKENIZE_STORE_CRED=${TOKENIZE_STORE_CRED:-$(rand_hex 16)}
 custody_vault_principals "$TOKENIZE_STORE_CRED" "$GATEWAY_VAULT_CRED" "$REVEAL_FETCH_MAX" | put_file "$CONF/vault-principals.json" 0600 tok:tok
@@ -794,8 +810,6 @@ EOF
 # Each credential lives in the one file the service that uses it reads: the
 # gateway's in gw-upstream.json and vault-principals.json, the tokenize
 # service's in its credential file.
-chown tok:tok "$CONF"/*.json
-chmod 0600 "$CONF"/*.json
 
 step "services"
 # Every credential a service reads is a file of its own in $CONF, mode 0400 and
@@ -876,6 +890,8 @@ User=tok
 Group=tok
 EnvironmentFile=/etc/xogta/custody-runtime.env
 EnvironmentFile=-$KMS_STATE
+# A power cut between a change of the key set and that set's rights.
+ExecStartPre=-+/bin/sh $BIN/../role/key-custody.sh rights
 RuntimeDirectory=tokenization
 RuntimeDirectoryMode=0750
 ExecStart=$BIN/tok-hmacsvc -socket $RUN/hmac.sock$hmac_args -require-secret-files \$HMAC_CUSTODY_ARGS
@@ -908,6 +924,8 @@ User=tok
 Group=tok
 EnvironmentFile=/etc/xogta/custody-runtime.env
 EnvironmentFile=-$KMS_STATE
+# A power cut between a change of the key set and that set's rights.
+ExecStartPre=-+/bin/sh $BIN/../role/key-custody.sh rights
 Environment=GOGC=$XOGTA_GOGC
 # Its fetch audit lines are the record of who decrypted what; journald's
 # default rate limit (10,000 lines in 30 s per service) would drop them
@@ -1034,15 +1052,31 @@ if [ "$unproved" = t ]; then
 	systemctl daemon-reload; systemctl restart xogta-tok-prove.service || true
 	n=0; until [ -S "$prove_run/hmac.sock" ]; do n=$((n + 1)); [ "$n" -lt 60 ] || { journalctl -u xogta-tok-prove -n 20 --no-pager || true; fail "the hmacsvc of this release did not start. What runs here was left as it is"; }; sleep 1; done
 	prove_as=/etc/xogta/custody-runtime.env; [ ! -e "$KMS_STATE" ] || prove_as=$KMS_STATE
-	say "comparing k_index with the cards that are here"
 	# shellcheck disable=SC2046,SC2086 # flags, one to a word
-	(unset VAULT_TOKEN; "$BIN/tok-rotate" prove -hmac-socket "$prove_run/hmac.sock" -dsn-file "$CONF/vaultsvc-dsn" -partitions "$PARTITIONS" \
-		$(printf '%s' "$vault_args $(sed -n "s/^VAULT_CUSTODY_ARGS='\(.*\)'\$/\1/p" "$prove_as")" | sed 's/ -current-dek [0-9]*//')) ||
-		fail "k_index is not proved to be the one these cards are indexed under (above). No card was given a token, and what runs here was left as it is. If hmacsvc serves another version, set K_INDEX_VERSION=<number> on this host's line in the inventory and install again"
+	k_index_proved() (unset VAULT_TOKEN; run_as tok "$BIN/tok-rotate" prove -hmac-socket "$prove_run/hmac.sock" -dsn-file "$CONF/vaultsvc-dsn" -partitions "$PARTITIONS" \
+		$(printf '%s' "$vault_args $(sed -n "s/^VAULT_CUSTODY_ARGS='\(.*\)'\$/\1/p" "$prove_as")" | sed 's/ -current-dek [0-9]*//'))
+	prove_log=$(mktemp) prove_n=0
+	while :; do
+		until_in_sync custody "$PG_PORT" "$CONF/vaultsvc-dsn" "the record that k_index was compared"
+		say "comparing k_index with the cards that are here"
+		prove_rc=0; k_index_proved >"$prove_log" 2>&1 || prove_rc=$?
+		cat "$prove_log"
+		# Cut again since it was asked.
+		[ "$prove_rc" != 0 ] && [ "$prove_n" -lt 5 ] && grep -q "synchronous replication is not being enforced" "$prove_log" || break
+		prove_n=$((prove_n + 1)); sleep 2
+	done
+	if [ "$prove_rc" != 0 ]; then
+		grep -q "is not the k_index the index was built with" "$prove_log" ||
+			fail "k_index could not be compared with the cards that are here (above). That says nothing about the key. No card was given a token, and what runs here was left as it is. Run this again"
+		fail "k_index is not the one these cards are indexed under (above). No card was given a token, and what runs here was left as it is. If hmacsvc serves another version, set K_INDEX_VERSION=<number> on this host's line in the inventory and install again"
+	fi
+	rm -f "$prove_log"
 	prove_ends
 fi
 
 step "open"
+# tokenize does not start without it.
+until_in_sync custody "$PG_PORT" "$CONF/vaultsvc-dsn" "custody's start"
 units_in xogta-tok-hmacsvc.service xogta-tok-vaultsvc.service xogta-tok-tokenize.service xogta-tok-gateway.service
 vault_opens custody
 systemctl restart xogta-vault-unseal.service

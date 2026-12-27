@@ -698,6 +698,9 @@ push_host() {
 	[ -r "$STATE/prometheus.yml" ] && has_role "$roles" orchestra &&
 		scp -q "$STATE/prometheus.yml" "$SSH_USER@$public:/etc/xogta/prometheus.yml"
 	push_reveal "$name" "$roles" "$public"
+	if has_role "$roles" keyring || has_role "$roles" custody; then
+		kms_digests | ssh "$SSH_USER@$public" 'umask 022; cat >/etc/xogta/kms-known.new && mv -fT /etc/xogta/kms-known.new /etc/xogta/kms-known' || fail "$name: could not say how the logins to the KMSs are"
+	fi
 	push_alerts "$name" "$roles" "$public"
 	# lib.sh's address_before_interface, for a host installed by a release
 	# without it: this restarts nothing, and an install restarts the database.
@@ -706,6 +709,17 @@ push_host() {
 		fail "$name: net.ipv4.ip_nonlocal_bind cannot be set; after a restart its services would miss the estate address"
 	ssh "$SSH_USER@$public" "chmod 600 /etc/xogta/secrets.env /etc/xogta/tls/host.key; \
 		[ -f /etc/xogta/wg.key ] && chmod 600 /etc/xogta/wg.key; sync"
+}
+
+# kms_digests: a digest of each file of the logins in KMS_DIR that says where a KMS is and by which CA. No login.
+# The names are those of kms_plain in lib.sh.
+kms_digests() {
+	for kk_e in "$KMS_DIR"/*/*/kms.env; do
+		[ -f "$kk_e" ] || continue
+		for kk_f in kms.env $(sed -nE 's/^(VAULT_CACERT|RANGER_KMS_CACERT|AWS_CA_BUNDLE|AZURE_KMS_CACERT|GOOGLE_KMS_CACERT|KRB5_CONFIG)=@([^/]+)$/\2/p' "$kk_e"); do
+			[ ! -f "$(dirname "$kk_e")/$kk_f" ] || openssl dgst -sha256 -r <"$(dirname "$kk_e")/$kk_f" | cut -d' ' -f1
+		done
+	done | sort -u
 }
 
 # send_dir <directory> <public> <remote directory>: its files, over ssh's stdin,
@@ -1077,6 +1091,7 @@ cmd_install() {
 			[ -n "$(role_addr "$v")" ] || continue
 			promote_sides "$v"
 			[ -n "$(install_lines | awk -v a="$A_NAME" -v b="$B_NAME" '$1 == a || $1 == b')" ] || continue
+			in_sync_at_the_end "$v"
 			# Everything is installed; what is said of a vault does not keep the rest from it.
 			(pair_state "$v"; case $CAN in ok* ) N=$V; copies_after "$began" ;; * ) warn "$v: $SAY. $WAY" ;; esac) ||
 				warn "$v: it is installed, and whether its two sides are in order could not be read (above). Run estate.sh verify"
@@ -1094,6 +1109,25 @@ cmd_install() {
 	fi
 	rm -f "$STATE"/.install-log.*
 	say "every role installed"
+}
+
+# in_sync_at_the_end <vault>: that its standby is in sync when an install ends. Where a gate was put in, twice: on some
+# hosts the standby's Postgres was restarted once more some seconds later.
+in_sync_at_the_end() {
+	is_new=""
+	for is_try in 1 2; do
+		for is_s in A B; do
+			is_said=$(ask_side $is_s ACT=in-sync VAULT="$1") ||
+				warn "$1: $(of $is_s NAME) was asked for two minutes after the install whether the vault's standby is in sync, and it is not seen to be$(why_asked). Until it is, the vault takes nobody new. estate.sh verify says how the pair is"
+			case $is_said in *gate-put-in* ) is_new=yes ;; esac
+		done
+		[ "$is_try$is_new" = 1yes ] || break
+		say "$1: its standby is behind a gate now; looking once more in 20 seconds whether it is in sync"
+		sleep 20
+	done
+	for is_s in A B; do
+		printf '%s\nown_upgrades\n' "$OWN_UPGRADES" | ssh -o ConnectTimeout=10 "$SSH_USER@$(of $is_s PUB)" "sh -s" 2>/dev/null | sed "s/^ */  $(of $is_s NAME)  /" || true
+	done
 }
 
 # -------------------------------------------------------------------- agents
@@ -1523,13 +1557,13 @@ harvest_host() {
 		# Whatever the runs wrote: manifests, timings, stage output.
 		[ -d /srv/xogta/results ] && cp -r /srv/xogta/results/. "$t/runs/" 2>/dev/null
 		[ -d /srv/target/results ] && cp -r /srv/target/results/. "$t/runs/" 2>/dev/null
-		tar czf /tmp/harvest.tgz -C "$t" . 2>/dev/null
+		tar czf /opt/xogta/harvest.tgz -C "$t" . 2>/dev/null
 		rm -rf "$t"
 	' 2>/dev/null || true
-	scp -q "$SSH_USER@$public:/tmp/harvest.tgz" "$dest/harvest-$stamp.tgz" 2>/dev/null &&
+	scp -q "$SSH_USER@$public:/opt/xogta/harvest.tgz" "$dest/harvest-$stamp.tgz" 2>/dev/null &&
 		tar xzf "$dest/harvest-$stamp.tgz" -C "$dest" 2>/dev/null &&
 		rm -f "$dest/harvest-$stamp.tgz"
-	ssh "$SSH_USER@$public" "rm -f /tmp/harvest.tgz" 2>/dev/null || true
+	ssh "$SSH_USER@$public" "rm -f /opt/xogta/harvest.tgz" 2>/dev/null || true
 
 	# The control host also carries the metric series themselves. A snapshot is
 	# consistent and small; scraping the API for every series would not be.
@@ -1537,9 +1571,9 @@ harvest_host() {
 		snap=$(ssh "$SSH_USER@$public" \
 			"curl -s -XPOST http://$private:9090/api/v1/admin/tsdb/snapshot 2>/dev/null | sed -n 's/.*\"name\":\"\([^\"]*\)\".*/\1/p'" 2>/dev/null || true)
 		if [ -n "$snap" ]; then
-			ssh "$SSH_USER@$public" "tar czf /tmp/prom-snap.tgz -C /var/lib/prometheus/snapshots $snap 2>/dev/null || tar czf /tmp/prom-snap.tgz -C /var/lib/prometheus/metrics2/snapshots $snap 2>/dev/null" || true
-			scp -q "$SSH_USER@$public:/tmp/prom-snap.tgz" "$dest/prometheus-$stamp.tgz" 2>/dev/null || true
-			ssh "$SSH_USER@$public" "rm -f /tmp/prom-snap.tgz" 2>/dev/null || true
+			ssh "$SSH_USER@$public" "tar czf /opt/xogta/prom-snap.tgz -C /var/lib/prometheus/snapshots $snap 2>/dev/null || tar czf /opt/xogta/prom-snap.tgz -C /var/lib/prometheus/metrics2/snapshots $snap 2>/dev/null" || true
+			scp -q "$SSH_USER@$public:/opt/xogta/prom-snap.tgz" "$dest/prometheus-$stamp.tgz" 2>/dev/null || true
+			ssh "$SSH_USER@$public" "rm -f /opt/xogta/prom-snap.tgz" 2>/dev/null || true
 			say "  $name: metrics snapshot $snap"
 		fi
 	fi
@@ -2007,8 +2041,9 @@ env=/etc/xogta/custody-reveal.env
 p=/etc/xogta/custody/vault-principals.json
 have=$(jq '[.[] | select(.Name == "gateway") | .MaxRows][0]' "$p")
 if [ "$B" -gt "$have" ]; then
-	jq --argjson m "$B" 'with_entries(if .value.Name == "gateway" then .value.MaxRows = $m else . end)' "$p" >"$p.new"
-	chown tok:tok "$p.new"; chmod 0600 "$p.new"; mv -f "$p.new" "$p"
+	new=$(mktemp -p /run)
+	jq --argjson m "$B" 'with_entries(if .value.Name == "gateway" then .value.MaxRows = $m else . end)' "$p" >"$new"
+	install -o tok -g tok -m 0600 "$new" "$p.new"; mv -fT "$p.new" "$p"; rm -f "$new"
 	systemctl restart xogta-tok-vaultsvc.service
 	echo "gateway's ceiling at vaultsvc raised from $have to $B"
 fi
@@ -2057,7 +2092,8 @@ for v in keyring custody; do
 done
 for d in /etc/xogta/keyring/kms /etc/xogta/custody/kms; do
 	[ -d "$d" ] || continue
-	[ -z "$(find "$d" \( -perm /077 -a -type f \) -print -quit)" ] || bad="$bad a file in $d is open to others;"
+	# What is root'"'"'s its service reads through its group. A login is the service'"'"'s, and nobody else reads it.
+	[ -z "$(find "$d" -type f \( -perm /037 -o -perm /040 ! -user root \) -print -quit)" ] || bad="$bad a file in $d is open to others;"
 done
 key=no; [ -e /etc/xogta/alerts ] && key=yes
 [ "$key" = "$ALERTS" ] || bad="$bad alert channels are here: $key, should be: $ALERTS (push);"
@@ -2170,17 +2206,34 @@ SQL
 			esac
 		fi ;;
 	esac
+	own=yes
 done
+[ -z "${own:-}" ] || own_upgrades
 exit $bad
 '
 
+# OWN_UPGRADES: a line when that host installs package upgrades by itself. Artio changes nothing of that.
+OWN_UPGRADES='
+own_upgrades() {
+	{ systemctl is-active --quiet apt-daily-upgrade.timer 2>/dev/null && apt-config dump APT::Periodic::Unattended-Upgrade 2>/dev/null | grep -q "\"[1-9]"; } || pgrep -f "[u]nattended-upgrade " >/dev/null || return 0
+	echo "  its own package upgrades can restart Postgres at any time: a pause of some seconds, and not from Artio. docs/ESTATE.md, \"When a host upgrades its packages\""
+}
+'
 # pair_host: one vault or standby host's databases. A host that does not answer
-# has failed, too.
+# has failed, too. For verify (PAIR_UNTIL) what a restart of Postgres would look like is asked again.
 pair_host() {
 	name=$1 roles=$2 public=$3
 	case ",$roles," in *,keyring,* | *,custody,* | *,standby,* ) ;; * ) return 0 ;; esac
-	rc=0
-	out=$(printf '%s' "$PAIR_SCRIPT" | ssh -o StrictHostKeyChecking=accept-new -o ConnectTimeout=10 "$SSH_USER@$public" "sh -s" 2>/dev/null) || rc=$?
+	while :; do
+		rc=0
+		out=$(printf '%s\n%s' "$OWN_UPGRADES" "$PAIR_SCRIPT" | ssh -o StrictHostKeyChecking=accept-new -o ConnectTimeout=10 "$SSH_USER@$public" "sh -s" 2>/dev/null) || rc=$?
+		[ "$rc" = 1 ] && [ "$(date +%s)" -lt "${PAIR_UNTIL:-0}" ] || break
+		ph_not=$(printf '%s\n' "$out" | sed -n -e '/NO SYNCHRONOUS STANDBY/b say' -e '/it is stopped, or does not start/b say' -e '/it does not follow its primary/b say' -e b -e ':say' -e 's/^ *database \([^<]*\)  <- .*/\1/p' | paste -sd';' -)
+		[ -n "$ph_not" ] || break
+		[ "${ph_said:-}" = "$name" ] || echo "  $name  asks again, for up to a minute: $ph_not"
+		ph_said=$name
+		sleep 3
+	done
 	[ "$rc" = 255 ] && out="  databases: unreachable"
 	printf '%s\n' "$out" | sed "s/^ */  $name  /"
 	[ "$rc" = 0 ] || echo "$name" >>"$STATE/.verify-failed"
@@ -2232,6 +2285,8 @@ fi
 # differ, and none can be opened.
 for f in $DSNS; do
 	[ -s "$f" ] || continue
+	# The service can write that file, so nothing goes into the question but what the installer writes there.
+	head -n 1 "$f" | grep -Eq "^postgres(ql)?://[a-z_]+:[A-Za-z0-9_.~-]+@[A-Za-z0-9.-]+:[0-9]+/[a-z_]+([?]|\$)" || { bad=1; echo "$f is not as Artio wrote it  <- estate.sh rejoin of this vault writes it anew. If nobody here changed it, somebody works as the account of the service: see docs/ESTATE.md, \"Files that a service'"'"'s account cannot change\""; continue; }
 	d=$(cat "$f"); d=${d#*://}; u=${d%%:*} d=${d#*:}; w=${d%%@*} d=${d#*@}; at=${d%%/*} d=${d#*/}
 	case $(PGPASSWORD=$w PGCONNECT_TIMEOUT=5 psql -X "host=${at%:*} port=${at##*:} dbname=${d%%\?*} user=$u sslmode=require" -Atqc "SELECT 1" 2>&1 </dev/null) in *"password authentication failed"* )
 		bad=1; echo "the password of $u in $f is not the one it has in the database  <- estate.sh install gives it a new one, when the database is on this host" ;;
@@ -2328,7 +2383,7 @@ cmd_verify() {
 		rm -f "$STATE/.verify-failed"
 	else say "every service answers that it is ready"; fi
 	step "each vault's database has its standby and listens on its address"
-	hosts_each pair_host
+	PAIR_UNTIL=$(($(date +%s) + ${VERIFY_WAIT:-60})); hosts_each pair_host
 	each_vault
 	if [ -s "$STATE/.verify-failed" ]; then
 		failed=$(paste -sd' ' - <"$STATE/.verify-failed")
@@ -2507,7 +2562,7 @@ q() { su postgres -c "psql -p $PORT -qtAc \"$1\"" 2>/dev/null; }
 # cut_off: from here on this standby takes nothing from its primary.
 cut_off() {
 	auto=$(pg_data_of "$CL")/postgresql.auto.conf
-	no_primary() { grep -v "^primary_conninfo = " "$auto"; echo "primary_conninfo = '"'"''"'"'"; }
+	no_primary() { as_owner_of "$(dirname "$auto")" grep -v "^primary_conninfo = " "$auto"; echo "primary_conninfo = '"'"''"'"'"; }
 	put_output "$auto" 0600 postgres:postgres no_primary
 	! pg_down || return 0 # one that is stopped reads it when it starts
 	pg_ctlcluster "$PG_VERSION" "$CL" reload >/dev/null
@@ -2610,7 +2665,8 @@ facts )
 	if [ "${LOST_PRIMARY:-}" = yes ] && [ "$(q "SELECT pg_is_in_recovery()")" = t ]; then cut_off; fi
 	pg_facts "$CL"
 	set -- ${DSN_FILES:-}
-	[ $# = 0 ] || [ ! -s "$1" ] || echo "dsn=$(sed -n "s#.*@\([^/@]*\)/.*#\1#p" "$1" | head -1)" ;;
+	# One that is not as the installer writes it is for rejoin to write anew.
+	[ $# = 0 ] || [ ! -s "$1" ] || if d=$(dsn_clean "$1"); then d=${d#*@}; echo "dsn=${d%%/*}"; else echo "dsn=a-DSN-that-was-changed"; fi ;;
 here ) echo here ;;
 copy-facts ) pg_dir_facts "$DIR" ;;
 copies )
@@ -2628,6 +2684,9 @@ list ) pg_wal_list "$(side_dir)" "$TL" "$SEGMENT" ;;
 pieces ) pg_wal_pieces "$(side_dir)" "$TL" "$SEGMENT" "$OFFSET" "$LENGTH" "$SIZE" ;;
 tail ) pg_tail "$(side_dir)" "$TL" "$AT" "$UPTO" "$([ -z "${CL:-}" ] || [ -z "$(q "SELECT 1")" ] || echo "$PORT")" ;;
 socket-login ) pg_socket_login "$PORT" ;;
+in-sync )
+	[ "$(q "SELECT pg_is_in_recovery()")" != f ] || (until_in_sync "$VAULT" "$PORT" "" "this vault") >&2
+	[ ! -e "/run/xogta/gate-put-in-$CL" ] || { rm -f "/run/xogta/gate-put-in-$CL"; echo gate-put-in; } ;;
 names )
 	# The tables that these files are, by a database that answers.
 	for r in $FILES; do
@@ -2670,7 +2729,7 @@ clear )
 	# It is set aside, not removed: one that could not be asked may not be empty.
 	[ -z "$said" ] || echo "$said"
 	pg_set_aside "$CL"
-	rm -rf "$(pg_place "$CL").cloning"
+	pg_rm "$(pg_place "$CL").cloning"
 	echo "cleared: $CL" ;;
 checkpoint )
 	# So that little of its log has to be read once it is stopped. Without one it only takes longer.
@@ -2720,7 +2779,7 @@ serve )
 	doing="who may connect"
 	hba=/etc/postgresql/$PG_VERSION/$CL/pg_hba.conf
 	promoted_hba() {
-		sed "/# xogta promoted/,\$d" "$hba" || return 1
+		as_owner_of "$(dirname "$hba")" sed "/# xogta promoted/,\$d" "$hba" || return 1
 		printf "# xogta promoted\n"
 		printf "host replication replicator 127.0.0.1/32 scram-sha-256\n"
 		[ "$PEER" = 127.0.0.1 ] || printf "hostssl replication replicator %s/32 scram-sha-256\n" "$PEER"
@@ -2771,7 +2830,15 @@ sync )
 repoint )
 	for f in $DSN_FILES; do
 		[ -s "$f" ] || fail "no DSN file $f"
-		put_output "$f" "$(stat -c %a "$f")" "$(stat -c %U:%G "$f")" sed "s#@[^/@]*/#@$DSN_HOST:$DSN_PORT/#" "$f"
+		if ! d=$(dsn_clean "$f"); then
+			# Whoever changed it did not change these, which are root'"'"'s.
+			case $f in */keyring/* ) l=keyvault_app n=keyring e=/etc/xogta/keyring-db.env ;; * ) l=tok_app n=tokenization e=/etc/xogta/custody-pg.env ;; esac
+			d=$(sed -n "s/^PG_APP_PASS=//p" "$e" | tr -cd "A-Za-z0-9")
+			[ -n "$d" ] || fail "$e has no password for the database, so $f cannot be made anew"
+			d="postgres://$l:$d@$DSN_HOST:$DSN_PORT/$n?sslmode=verify-full&sslrootcert=/etc/xogta/tls/ca.pem&pool_max_conns=256"
+		fi
+		p=${d#*@}
+		printf "%s\n" "${d%%@*}@$DSN_HOST:$DSN_PORT/${p#*/}" | put_file "$f" 0400 "$(stat -c %U:%G "$f")"
 	done
 	# Held, or already going after a try that stopped here: either way it has to
 	# say that it moved. One that is not running reads the file when it starts.
@@ -3680,12 +3747,14 @@ opens_rows() {
 		for k in KEK:kek KEK_RESTRICTED:kek-restricted KEK_PRIOR:kek-prior KEK_RESTRICTED_PRIOR:kek-restricted-prior DSN:dsn; do
 			[ ! -e "$2/${k#*:}" ] || export "ARTIO_KEYRING_${k%%:*}_FILE=$2/${k#*:}"
 		done
+		ARTIO_KEYRING_DSN_FILE=$(dsn_for_root "$2/dsn") || exit 1
 		exec "$BIN" -require-secret-files -kek-version "$1" -check-keks
 	) >&2 || return 1
 }
 # vault_of <dsn file>: the id of the vault in that database.
 vault_of() {
-	dsn=$(cat "$1") rest=${dsn#*://}
+	dsn=$(dsn_clean "$1") || return 1
+	rest=${dsn#*://}
 	(PGUSER=${rest%%:*} rest=${rest#*:}; PGPASSWORD=${rest%%@*} rest=${rest#*@}; at=${rest%%/*} rest=${rest#*/}
 		PGHOST=${at%:*} PGPORT=${at##*:} PGDATABASE=${rest%%\?*} PGSSLMODE=verify-full PGSSLROOTCERT=/etc/xogta/tls/ca.pem
 		export PGUSER PGPASSWORD PGHOST PGPORT PGDATABASE PGSSLMODE PGSSLROOTCERT
@@ -3971,7 +4040,7 @@ cp "$dsn_at" "$d/k/dsn"
 rc=0; opens_rows "$(says kek-version)" "$d/k" || rc=$?
 case $rc in 0 ) say "these keys open the rows of the vault" ;; 2 ) warn "this release of the keyring cannot check whether these keys open the rows of the vault" ;; * ) fail "these keys do not open the rows of this vault (above): it had others since the copy was made. Nothing was changed" ;; esac
 put_file "$mark" 0600 root:root </dev/null
-install -d -o keyvault -g keyvault -m 0700 "$K"
+roots_own "$K" keyvault
 for f in $FILES; do
 	p=$(part "$f"); [ -e "$p" ] || continue
 	if [ -e "/$f" ]; then say "/$f is there, and stays"; continue; fi

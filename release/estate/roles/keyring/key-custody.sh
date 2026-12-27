@@ -39,7 +39,7 @@ need_root
 # shellcheck disable=SC1091 # written on the host by estate.sh push
 . /etc/xogta/estate.conf
 # shellcheck disable=SC2034 # read by lib.sh
-VAULT=keyring KINDS="operational restricted"
+VAULT=keyring ACCOUNT=keyvault KINDS="operational restricted"
 SECRETS=/etc/xogta/keyring
 KEYS=$SECRETS/kms
 KMS_STATE=/etc/xogta/keyring-kms.env
@@ -48,10 +48,12 @@ BIN=/opt/xogta/keyring/current/bin
 READY="http://$THIS_BIND_IP:${KEYRING_ADMIN_PORT:-18091}/ready"
 KEKS="kek kek-restricted kek-prior kek-restricted-prior"
 
-keyringd() ( # keyringd <argument>...: the vault's program, with its files and not its KMS
+keyringd() ( # keyringd <argument>...: the vault's program with its files and not its KMS
 	set -a
 	# shellcheck disable=SC1091 # written by setup.sh
 	. /etc/xogta/keyring.env
+	# shellcheck disable=SC2034 # exported by set -a, for the program below
+	[ ! -s "$SECRETS/dsn" ] || ARTIO_KEYRING_DSN_FILE=$(dsn_for_root "$SECRETS/dsn") || exit 1
 	set +a
 	exec "$BIN/artio-keyringd" "$@"
 )
@@ -124,6 +126,7 @@ back() {
 }
 
 case ${1:-} in move | request | switch | retire | add | use | rewrap | remove | rotate | reseal | back | forget | identity ) has_lock ;; esac
+case ${1:-} in state | kms | took | digest | id | copy | rights ) ;; * ) [ "${1:-}" = identity ] || kms_known; roots_own "$SECRETS" "$ACCOUNT"; [ "${1:-}" = identity ] || set_rights; dsn_readable "$SECRETS/dsn" keyring ;; esac
 case ${1:-} in
 move )
 	# Whatever happens to the operator's side of this. Until the vault runs on the set,
@@ -137,7 +140,7 @@ move )
 	clear_sets # what an earlier try left when its host went down under it
 	name=$(kms_conf NAME)
 	step "make the vault's key set, in $name"
-	install -d -o keyvault -g keyvault -m 0700 "$KEYS"
+	install -d -o root -g keyvault -m 0750 "$KEYS"
 	with_target change_set init -kek-version "$(kek_version)" -custodian "$(lent)/to/custodian" ||
 		fail "no key set was made (above); the vault was not touched and stays on its files"
 	m=0; match || m=$?
@@ -254,11 +257,12 @@ identity )
 	on_kms
 	trap unlend EXIT
 	trap 'exit 130' INT TERM HUP
-	if [ "${2:-}" = previous ]; then set -- -previous; else set --; fi
+	if [ "${2:-}" = previous ]; then kms_take previous; set -- -previous; else kms_take current; set --; fi
 	kms_conf NAME | put_file "$(lent)/to/identity/name" 0400
 	change_set identity -identity "$(lent)/to/identity" "$@" || fail "the login does not open the KEKs now (above); the one there was stays"
 	tidy_sets
 	say "taken; the vault uses it at its next start" ;;
+rights ) roots_own "$SECRETS" "$ACCOUNT"; set_rights ;;
 kms ) kms_name_of "${2:-current}" ;;
 took ) cat "/etc/xogta/key-custody-$VAULT.took" 2>/dev/null || true ;;
 digest ) set_digest ;;

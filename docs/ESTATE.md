@@ -308,6 +308,34 @@ when what is kept on the host is not what the login has in the database, an inst
 `verify` says when the two differ. **But a database that is restored from a base backup, as custody's is, has its old password
 too**: give it a new one as above, before you open that vault.
 
+### Files that a service's account cannot change
+
+What the vaults' services only read belongs to root: `/etc/xogta/keyring`, `/etc/xogta/custody` and `/etc/vault.d`. Each
+service reads there through its group, and cannot make, exchange or rename anything. Two kinds of files in it are the
+service's own, `0400`, as its program takes no secret that others can read: the KEKs, tokens and DSNs, and what logs in to a KMS.
+It can change the text of these, and root takes only from a DSN what the installer writes there.
+Where a service writes, as in `/var/lib/keyring`, and in all that is Postgres's, the installer works as that service.
+
+**An upgrade takes these directories over while the services run.** What it finds there and Artio did not put there ends it, with
+the name and where it leads: a link, a file with a second name, or one of another account. Nothing of that is used, and what
+runs there goes on.
+
+    /etc/xogta/keyring has things in it that Artio did not put there: ...
+
+Look where each leads, remove it, and install again. If nobody here made it, somebody works as that service's account:
+take the host for lost, and [replace it](#losing-a-vault-host). If a backup that you put back by hand has the numbers of
+another host's accounts, give the files to the service first (`chown -R keyvault:keyvault /etc/xogta/keyring`, or
+`chown -R tok:tok /etc/xogta/custody`).
+
+**With the keys in a KMS** it also compares where the vault logs in, and by which CA, with the directory of your KMSs (`estate-kms`,
+which `push` brings the digests of). When that is not the same it stops before it changes anything, and names the file. Give
+the login once more, and install again:
+
+    sh estate.sh key-custody keyring identity <KMS>
+
+**A DSN that is not as Artio wrote it** is named by `estate.sh verify`, and an install stops at it, as it says where the vault's
+database is. `estate.sh rejoin keyring`, or `custody`, writes it anew.
+
 ### When a login has become more than that
 
 An install, and `key-custody` for custody, stop when `keyvault_app`, `tok_app`, `tok_keys` or `replicator` is a superuser, may make
@@ -705,7 +733,7 @@ whatever reason, the files stay in `/root` there. They hold keys in the clear, s
         own keyring_restored </root/keyring.sql | cmp - /root/keyring.counts || stop "what was loaded is not what was dumped. The vault here is still the empty one"
         [ -n "$(triggers keyring)" ] && [ "$(triggers keyring)" = "$(triggers keyring_restored)" ] || stop "the triggers that guard erasures are not those of this release. The vault here is still the empty one"
         tar -C / -xpf /root/keyring-keys.tar --exclude=etc/xogta/keyring/dsn etc/xogta/keyring etc/xogta/keyring.env
-        chown -R keyvault:keyvault /etc/xogta/keyring; rm -f /var/lib/keyring/resolve.idx; sync
+        sh /opt/xogta/keyring/current/role/key-custody.sh rights; rm -f /var/lib/keyring/resolve.idx; sync
         p psql -Xq -v ON_ERROR_STOP=1 -p 5432 -c "alter database keyring allow_connections false" -c "select pg_terminate_backend(pid, 5000) from pg_stat_activity where datname = \$\$keyring\$\$" -c "alter database keyring rename to keyring_empty_$(date -u +%Y%m%d%H%M%S%N)"
       fi
       there keyring || p psql -Xq -v ON_ERROR_STOP=1 -p 5432 -c "alter database keyring_restored rename to keyring"
@@ -743,7 +771,8 @@ vault does not know that. Put the number in before you go on, here for 2:
       tar -C custody -xf /root/custody-base.tar; chown -R postgres:postgres custody
       mv /var/lib/vault /var/lib/vault.empty; mv /etc/xogta/custody /etc/xogta/custody.empty
       mv /etc/xogta/vault-unseal.cred /etc/xogta/vault-unseal.cred.empty
-      tar -C / -xpf /root/custody-keys.tar; chown -R vault:vault /var/lib/vault; chown -R tok:tok /etc/xogta/custody
+      tar -C / -xpf /root/custody-keys.tar; chown -R vault:vault /var/lib/vault
+      sh /opt/xogta/custody/current/role/key-custody.sh rights
       sed -i "s#@[^/@]*/#@localhost:5432/#" /etc/xogta/custody/vaultsvc-dsn /etc/xogta/custody/tokenize-dsn
       systemctl start postgresql@17-custody vault; sleep 5; pg_lsclusters
       cd /tmp; runuser -u postgres -- psql -X -At -p 5432 -U tok_app -d tokenization </root/custody.sql
@@ -1335,6 +1364,21 @@ After a failover the primary is on the standby host, as
 `postgresql@17-keyring_standby` or `postgresql@17-custody_standby`. To make it
 last, run this release's `estate.sh init` and `push`. They restart nothing.
 
+## When a host upgrades its packages
+
+Ubuntu and Debian can install package upgrades by themselves (`apt-daily-upgrade.timer`, `unattended-upgrades`), and restart
+Postgres for it, whenever that is: seconds after an install of the estate too, as they wait until that one is done with the
+packages. A vault then takes nobody new for some seconds. `estate.sh install` and `verify` say on which vault hosts that is so,
+and `verify` asks again for up to a minute before it calls a standby missing. Artio does not change it.
+
+Set the hour yourself, and another one for each of the two hosts of a vault, so that they are never upgraded at the same
+time. On each, `systemctl edit apt-daily-upgrade.timer`, with an hour of its own:
+
+    [Timer]
+    OnCalendar=
+    OnCalendar=*-*-* 03:10
+    RandomizedDelaySec=0
+
 ## After a full disk
 
 Make room, and most of it comes back by itself. On the orchestra host k3s ends
@@ -1567,8 +1611,7 @@ KEK 2 in `/etc/xogta/keyring/kek`, as root on that host:
 
         U=/etc/systemd/system/xogta-artio-keyringd.service; K=/etc/xogta/keyring
         sed -i 's/-kek-version 1 /-kek-version 2 /' $U; systemctl daemon-reload
-        printf '1:%s\n' "$(cat $K/kek)" >$K/kek-prior
-        chown keyvault:keyvault $K/kek-prior; chmod 0400 $K/kek-prior
+        printf '1:%s\n' "$(cat $K/kek)" | install -o keyvault -g keyvault -m 0400 /dev/stdin $K/kek-prior
         printf "ARTIO_KEYRING_KEK_PRIOR_FILE='%s'\n" $K/kek-prior >>/etc/xogta/keyring.env
         systemctl restart xogta-artio-keyringd
 
@@ -1598,8 +1641,7 @@ KEK 2 in `/etc/xogta/keyring/kek`, as root on that host:
    and the ORIGINAL restricted KEK, from your backup, as the one of number 1. Put it on the host as a
    file, `/root/kek-restricted.original`, and not on a command line, which others can read:
 
-        printf '1:%s\n' "$(cat /root/kek-restricted.original)" >$K/kek-restricted-prior; rm /root/kek-restricted.original
-        chown keyvault:keyvault $K/kek-restricted-prior; chmod 0400 $K/kek-restricted-prior
+        printf '1:%s\n' "$(cat /root/kek-restricted.original)" | install -o keyvault -g keyvault -m 0400 /dev/stdin $K/kek-restricted-prior; rm /root/kek-restricted.original
         printf "ARTIO_KEYRING_KEK_RESTRICTED_PRIOR_FILE='%s'\n" $K/kek-restricted-prior >>/etc/xogta/keyring.env
         systemctl restart xogta-artio-keyringd
 
@@ -2058,9 +2100,7 @@ beside the API token, so that a source host, which holds the token, cannot
 destroy a key. The installer does not make one: whoever answers for erasures
 does, once, on the keyring host, and installs the role again:
 
-    umask 077; openssl rand -hex 32 >/etc/xogta/keyring/restricted-capability
-    chown keyvault:keyvault /etc/xogta/keyring/restricted-capability
-    chmod 0400 /etc/xogta/keyring/restricted-capability
+    openssl rand -hex 32 | install -o keyvault -g keyvault -m 0400 /dev/stdin /etc/xogta/keyring/restricted-capability
 
     ONLY=<keyring host> sh estate.sh install     # on the operator's machine
 

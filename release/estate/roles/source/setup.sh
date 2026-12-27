@@ -173,8 +173,8 @@ kafka_sha512_expected() {
 	else
 		for u in "https://downloads.apache.org/kafka/$KAFKA_VERSION/$1.sha512" \
 			"https://archive.apache.org/dist/kafka/$KAFKA_VERSION/$1.sha512"; do
-			if curl -fsSL --connect-timeout 20 --max-time 120 --retry 2 -o "/tmp/$1.sha512" "$u"; then
-				sumfile="/tmp/$1.sha512"; break
+			if curl -fsSL --connect-timeout 20 --max-time 120 --retry 2 -o "$kafka_d/$1.sha512" "$u"; then
+				sumfile="$kafka_d/$1.sha512"; break
 			fi
 		done
 	fi
@@ -318,15 +318,16 @@ case $SOURCE_KIND in
 			sed -n 's/.*kafka-clients-\(.*\)\.jar$/\1/p')
 		if [ ! -x "$KAFKA_HOME/bin/kafka-server-start.sh" ] || [ "$have" != "$KAFKA_VERSION" ]; then
 			tgz="kafka_$SCALA_VERSION-$KAFKA_VERSION.tgz"
-			kafka_obtain "$tgz" "/tmp/$tgz"
+			kafka_d=$(mktemp -d)
+			kafka_obtain "$tgz" "$kafka_d/$tgz"
 			if [ -n "$have" ]; then
 				say "  replacing kafka $have with $KAFKA_VERSION"
 				systemctl stop xogta-kafka.service >/dev/null 2>&1 || true
 				rm -rf "$KAFKA_HOME"
 			fi
 			mkdir -p "$KAFKA_HOME"
-			tar -xzf "/tmp/$tgz" -C "$KAFKA_HOME" --strip-components=1
-			rm -f "/tmp/$tgz" "/tmp/$tgz.sha512"
+			tar -xzf "$kafka_d/$tgz" -C "$KAFKA_HOME" --strip-components=1
+			rm -rf "$kafka_d"
 		fi
 		ensure_user kafka
 		install -d -o kafka -g kafka -m 0750 "$WORK/kafka-logs"
@@ -522,7 +523,8 @@ UNIT
 					want=${DB2_CLIDRIVER_SHA256:-77b754d19be2cd5c55f6feb8bd951c2b17aa6646289944855612c5a2ac555f55}
 				fi
 				say "  fetching IBM's CLI driver from ${url%/*}/"
-				src=/tmp/$cli_tgz
+				cli_d=$(mktemp -d)
+				src=$cli_d/$cli_tgz
 				n=0
 				until curl -fsSL -C - --connect-timeout 20 --retry 3 --max-time 3600 -o "$src" "$url"; do
 					n=$((n + 1))
@@ -539,7 +541,7 @@ UNIT
 			install -d -m 0755 /opt/xogta/db2
 			rm -rf "$CLI"
 			tar -xzf "$src" -C /opt/xogta/db2
-			[ "$src" = "/tmp/$cli_tgz" ] && rm -f "$src"
+			[ -z "${cli_d:-}" ] || rm -rf "$cli_d"
 			[ -e "$CLI/lib/libdb2.so.1" ] || fail "$src did not contain clidriver/lib/libdb2.so.1"
 		fi
 		# The driver's one library an Ubuntu server may lack.

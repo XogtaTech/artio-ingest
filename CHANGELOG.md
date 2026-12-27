@@ -14,10 +14,22 @@
 - Estate installer: a value with characters for a shell in it is no longer put into the command that runs on a host. The
   name of a directory next to a database was, and the system user `postgres` can choose one. The id
   of the vault goes into a copy of its keys only when it is one.
+- Estate installer: the vaults' directories that their services only read belong to root now, `/etc/xogta/keyring`,
+  `/etc/xogta/custody` and `/etc/vault.d`, and where a service writes, the installer works as that service's account. An
+  upgrade takes them over while the services run, and stops at anything there that Artio did not make, with its name.
+  Of a DSN the installer takes only what it wrote itself. docs/ESTATE.md, "Files that a service's account cannot change".
 
 ### Fixed
 - Estate installer: `verify` warns when so many people came since the keyring's index file was built that its next start needs half
   of the host's memory or more, and says whether an install that builds the file again helps or the host needs more memory. docs/ESTATE.md, "Verifying an installation".
+- Estate installer: an install waits for the vault's standby to be in sync before each step whose program asks for it once and
+  ends. The two hosts are installed at once, and the standby's connection is cut for some seconds then: an upgrade from
+  1.0.0.103 could end at the proof of k_index with custody down. After two minutes it says which standby is not in
+  sync and where to look. It names `K_INDEX_VERSION` only when the key was compared and is another one.
+- Estate installer: at its end an install asks whether each vault's standby is in sync, for up to two minutes, and says when not.
+- Estate installer: `verify` asks again for up to a minute before it calls a standby missing, or a database that does not answer,
+  and says so. It names the vault hosts whose own package upgrades can restart Postgres. docs/ESTATE.md, "When a host
+  upgrades its packages".
 - Estate installer: `verify` no longer says that a standby does not follow its primary, with the advice to rebuild it, because one
   question to it failed. It asks again for some seconds, gives the reason when it cannot be asked, and says so when the
   two sides differ.

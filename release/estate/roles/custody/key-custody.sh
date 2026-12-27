@@ -44,7 +44,7 @@ need_root
 # shellcheck disable=SC1091 # written on the host by estate.sh push
 . /etc/xogta/estate.conf
 # shellcheck disable=SC2034 # read by lib.sh
-VAULT=custody KINDS="k_index dek" CHECK_APART=yes
+VAULT=custody ACCOUNT=tok KINDS="k_index dek" CHECK_APART=yes
 CONF=/etc/xogta/custody
 KEYS=$CONF/kms
 KMS_STATE=/etc/xogta/custody-kms.env
@@ -54,7 +54,9 @@ READER=/run/xogta/kv-reader
 
 runtime() { sed -n "s/^$1='\(.*\)'\$/\1/p" /etc/xogta/custody-runtime.env; }
 DSN=$CONF/vaultsvc-dsn # what the services log in to the database with
-key_set() { ks_c=$1; shift; "$BIN/tok-keys" set "$ks_c" -base "$KEYS" -dsn-file "$DSN" "$@"; }
+key_set() { ks_c=$1; shift; "$BIN/tok-keys" set "$ks_c" -base "$KEYS" -dsn-file "$(root_dsn)" "$@"; }
+# root_dsn: of the login of database_login, or a copy of the services'.
+root_dsn() { if [ "$DSN" = "$CONF/vaultsvc-dsn" ]; then dsn_for_root "$DSN"; else echo "$DSN"; fi; }
 on_kms() { [ -e "$KMS_STATE" ] || fail "custody's keys are in its Vault's KV"; }
 
 # database_login: a login of its own for what may retire a key's version or change the
@@ -77,7 +79,7 @@ ALTER ROLE tok_keys SET search_path = public, pg_temp;
 SELECT format('ALTER ROLE tok_keys LOGIN PASSWORD %L VALID UNTIL %L', '$dl_scram', now() + interval '12 hours') \\gexec
 " >/dev/null || fail "could not make the login that this needs in custody's database"
 	DSN=/run/xogta/database-login
-	(umask 077; mkdir -p /run/xogta; dsn_with "$(cat "$CONF/vaultsvc-dsn")" tok_keys "$dl_pass" >"$DSN")
+	(umask 077; mkdir -p /run/xogta; dsn_with "$(dsn_clean "$CONF/vaultsvc-dsn")" tok_keys "$dl_pass" >"$DSN")
 	unset dl_pass
 }
 database_logout() {
@@ -188,7 +190,7 @@ started() {
 match() {
 	mlog=$(mktemp)
 	# shellcheck disable=SC2086 # one flag to a word
-	if proved=$("$BIN/tok-keys" match -key-set "$KEYS/active/current" -dsn-file "$CONF/vaultsvc-dsn" $FROM 2>"$mlog"); then
+	if proved=$("$BIN/tok-keys" match -key-set "$KEYS/active/current" -dsn-file "$(dsn_for_root "$CONF/vaultsvc-dsn")" $FROM 2>"$mlog"); then
 		printf '%s\n' "$proved" | sed 's/^/  /'; rm -f "$mlog"
 	else why "$mlog"; rm -f "$mlog"; return 1; fi
 }
@@ -219,6 +221,12 @@ back() {
 }
 
 case ${1:-} in move | request | switch | retire | add | use | rewrap | remove | rotate | reseal | back | forget | identity ) has_lock ;; esac
+case ${1:-} in state | kms | took | digest | id | copy | rights ) ;; * ) [ "${1:-}" = identity ] || kms_known; roots_own "$CONF" "$ACCOUNT"; [ "${1:-}" = identity ] || set_rights; dsn_readable "$CONF/vaultsvc-dsn" custody ;; esac
+# These write to the database which keys there are, and what is under them.
+case ${1:-} in move | add | remove | reseal | rotate )
+	# shellcheck disable=SC2034 # read by until_in_sync in lib.sh
+	primary_at=$(db_elsewhere "$CONF/vaultsvc-dsn"); until_in_sync custody "${CUSTODY_PG_PORT:-5432}" "$CONF/vaultsvc-dsn" "key-custody $1" ;;
+esac
 case ${1:-} in
 move )
 	# Whatever happens to the operator's side of this. Until the services run on the set,
@@ -237,7 +245,7 @@ move )
 	reader
 	name=$(kms_conf NAME)
 	step "make the key set of vault $id, in $name"
-	install -d -o tok -g tok -m 0700 "$KEYS"
+	install -d -o root -g tok -m 0750 "$KEYS"
 	# shellcheck disable=SC2086 # one flag to a word
 	with_target change_set init -vault-id "$id" $FROM -custodian "$(lent)/to/custodian" ||
 		fail "no key set was made (above); custody was not touched and stays on the KV"
@@ -313,7 +321,7 @@ reseal )
 	on_kms
 	[ -n "$(pinned_dek)" ] || fail "$KMS_STATE does not say which DEK new cards get"
 	step "seal every card under dek.$(pinned_dek)"
-	"$BIN/tok-vaultsvc" -key-set "$KEYS/active/current" -current-dek "$(pinned_dek)" -require-secret-files -dsn-file "$CONF/vaultsvc-dsn" \
+	run_as tok "$BIN/tok-vaultsvc" -key-set "$KEYS/active/current" -current-dek "$(pinned_dek)" -require-secret-files -dsn-file "$CONF/vaultsvc-dsn" \
 		-rotate-dek -rotate-operator "${2:?who}" || fail "cards remain under an older DEK (above). Run this again: it goes on from there" ;;
 rotate )
 	on_kms
@@ -390,11 +398,12 @@ identity )
 	on_kms
 	trap unlend EXIT
 	trap 'exit 130' INT TERM HUP
-	if [ "${2:-}" = previous ]; then set -- -previous; else set --; fi
+	if [ "${2:-}" = previous ]; then kms_take previous; set -- -previous; else kms_take current; set --; fi
 	kms_conf NAME | put_file "$(lent)/to/identity/name" 0400
 	change_set identity -identity "$(lent)/to/identity" "$@" || fail "the logins do not open both keys now (above); the ones there were stay"
 	tidy_sets
 	say "taken; the services use them at their next start" ;;
+rights ) roots_own "$CONF" "$ACCOUNT"; set_rights ;;
 kms ) kms_name_of "${2:-current}" ;;
 took ) cat "/etc/xogta/key-custody-$VAULT.took" 2>/dev/null || true ;;
 digest ) set_digest ;;

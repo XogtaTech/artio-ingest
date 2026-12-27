@@ -91,6 +91,7 @@ part() { sed -n "/$2/,/$3/p" "$E/roles/$1/setup.sh" | sed -e '$d' -e 's/"$PG_POR
 	echo 'TLS=/etc/xogta/tls PG_PORT=5432 PG_STANDBY_PORT=5433 PG_REPL_PASS=pw STATE=/var/lib/keyring ENVFILE=/etc/xogta/keyring.env KEYRING_POOL_MAX_CONNS=8'
 	echo 'pg_numa_interleave() { :; }; . /test/pg-tune-stub.sh'
 	grep '^vault_opening keyring' $E/roles/keyring/setup.sh
+	part keyring '^ensure_user keyvault' '^# Before anything is touched'
 	part keyring '^primary_at=' '^# 2. The env file'
 	echo 'echo >"$ENVFILE"'
 	grep '^vault_opens keyring' $E/roles/keyring/setup.sh
@@ -109,7 +110,7 @@ q() { su postgres -c "psql -p $1 -d keyring -qtAc \"$2\"" 2>/dev/null; }
 rows() { q "$1" 'SELECT count(*) FROM subject' || true; }
 # BWK_AWK=yes: the operator's side with the awk that macOS has. The hosts keep theirs.
 if [ -n "${BWK_AWK:-}" ]; then apt-get install -yq --no-install-recommends original-awk >/dev/null 2>&1; mkdir -p /operator; ln -sf "$(command -v original-awk)" /operator/awk; /operator/awk 'BEGIN { exit 0 }' || exit 1; fi
-estate() { : >/tmp/installed; (cd /work && PATH="${BWK_AWK:+/operator:}$PATH" sh $E/estate.sh "$@") >/tmp/out 2>&1; }
+estate() { : >/tmp/installed; (cd /work && VERIFY_WAIT=${VERIFY_WAIT:-0} PATH="${BWK_AWK:+/operator:}$PATH" sh $E/estate.sh "$@") >/tmp/out 2>&1; }
 ok() { echo "ok   $1"; }
 bad() { echo "FAIL $1"; tail -n 8 /tmp/out | sed 's/^/     /'; fails=$((fails + 1)); }
 must() { "$@" || { bad "$*"; exit 1; }; }

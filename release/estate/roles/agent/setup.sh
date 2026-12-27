@@ -120,7 +120,8 @@ step "jobs"
 # wrote: artio-run's state and evidence, and the Agent's log of each run.
 OUT=$WORK/results/orchestra
 install -d -m 0755 "$WORK/results"
-install -d -m 0750 -o "$uid" -g "$gid" "$OUT" "$OUT/state" "$OUT/logs"
+install -d -m 0750 -o "$uid" -g "$gid" "$OUT"
+as_owner_of "$OUT" install -d -m 0750 "$OUT/state" "$OUT/logs"
 install -d -m 0755 /etc/xogta/contracts
 if [ -n "${TARGET_BIND_IP:-}" ] && [ ! -e /etc/xogta/contracts/catalogs.json ]; then
 	# The estate's object store, with a catalog of this host's own: the target's
