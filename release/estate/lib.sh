@@ -609,7 +609,9 @@ pg_socket_rule() {
 # host, which a failover leaves it on. Nothing when it is here or not yet anywhere.
 db_elsewhere() {
 	[ -s "$1" ] || return 0
-	de_at=$(sed -n 's#.*@\([^/@]*\)/.*#\1#p' "$1" | head -1)
+	# dsn_readable looked at it before. One that changed since is no answer, and not "here".
+	de_at=$(dsn_clean "$1") || { echo a-DSN-that-was-changed; return 1; }
+	de_at=${de_at#*@}; de_at=${de_at%%/*}
 	case $de_at in localhost:* | 127.0.0.1:* | "" ) ;; * ) echo "$de_at" ;; esac
 }
 
@@ -651,13 +653,15 @@ vault_db() (
 )
 
 # dsn_clean <file>: that DSN, made anew of its login, password, host, port, database and pool. The service can
-# write the file, so root takes nothing else from it, and nothing at all from one with other characters.
+# write the file, so root takes nothing else from it, and nothing at all from one with other characters or a second line.
 dsn_clean() {
-	dc=$(sed -nE '1s#^postgres(ql)?://([a-z_]+):([A-Za-z0-9_.~-]+)@([A-Za-z0-9][A-Za-z0-9.-]*):([0-9]+)/([a-z_]+)([?].*)?$#\2:\3@\4:\5/\6 \7#p' "$1" 2>/dev/null)
+	dc=$(sed -nE '1{$s#^postgres(ql)?://([a-z_]+):([A-Za-z0-9_.~-]+)@([A-Za-z0-9][A-Za-z0-9.-]*):([0-9]+)/([a-z_]+)([?].*)?$#\2:\3@\4:\5/\6 \7#p;}' "$1" 2>/dev/null)
 	[ -n "$dc" ] || { warn "$1 is not a DSN that Artio wrote"; return 1; }
 	dc_pool=$(printf '%s\n' "${dc#* }" | sed -nE 's/.*[?&]pool_max_conns=([0-9]{1,5})(&.*)?$/\1/p')
 	echo "postgres://${dc%% *}?sslmode=verify-full&sslrootcert=/etc/xogta/tls/ca.pem${dc_pool:+&pool_max_conns=$dc_pool}"
 }
+# is_word <text>: whether it is one line of what an id, a token or a key of Vault is made of.
+is_word() { case $1 in "" | *[!A-Za-z0-9._+/=-]* ) return 1 ;; esac; }
 # dsn_for_root <file>: a copy of it like that, for a program that root runs, in memory. Prints where it is.
 dsn_for_root() {
 	df_to=/run/xogta/dsn-$(basename "$(dirname "$1")")-$(basename "$1")
@@ -1574,7 +1578,7 @@ pg_seg_size() { pg_control "$1" | awk '/^Bytes per WAL segment:/ { print $NF; ok
 # pg_history <data directory>: "<timeline> <position>" for each timeline it left, and where.
 pg_history() {
 	hi_f=$(find "$1/pg_wal" -maxdepth 1 -name '*.history' 2>/dev/null | sort | tail -n 1)
-	[ -z "$hi_f" ] || awk '$1 ~ /^[0-9]+$/ { print $1, $2 }' "$hi_f"
+	[ -z "$hi_f" ] || awk '$1 ~ /^[0-9]+$/ && $2 ~ /^[0-9A-F]+\/[0-9A-F]+$/ { print $1, $2 }' "$hi_f"
 }
 
 # pg_facts <cluster>: what this host has of a vault, one NAME=value to a line.
@@ -1675,7 +1679,7 @@ pg_timeline() {
 	for pt_h in $(find "$1/pg_wal" -maxdepth 1 -name '*.history' 2>/dev/null | sort -r); do
 		pt_t=$(printf '%d' "0x$(basename "$pt_h" .history)")
 		[ "$pt_t" -gt "$pt_tl" ] || break
-		pt_from=$(awk '$1 ~ /^[0-9]+$/ { at = $2 } END { print at }' "$pt_h")
+		pt_from=$(awk '$1 ~ /^[0-9]+$/ && $2 ~ /^[0-9A-F]+\/[0-9A-F]+$/ { at = $2 } END { print at }' "$pt_h")
 		pt_rc=0; pg_wal_dump "$1" "$pt_t" "$pt_from" -n 1 >/dev/null || pt_rc=$?
 		case $pt_rc in 0 ) echo "$pt_t $pt_from"; return 0 ;; 1 ) printf '%s\n' "$wd_why" | tail -n 1; return 2 ;; esac
 	done
@@ -2098,6 +2102,7 @@ pg_look() {
 	lk_there=$(printf '%s' "$lk_is" | cut -d'|' -f1) lk_ptl=$(printf '%s' "$lk_is" | cut -d'|' -f2) lk_lsn=$(printf '%s' "$lk_is" | cut -d'|' -f3)
 	# Where the primary's history left the timeline this cluster is on.
 	lk_fork=""
+	case $lk_ptl in "" | *[!0-9]* ) rm -f "$lk_pass" "$lk_pass.err"; fail "the primary at $2:$3 did not say which timeline it is on; $1 was not touched. Run this again" ;; esac
 	if [ "$lk_ptl" != "$lk_tl" ]; then
 		lk_fork=$(lk_ask "TIMELINE_HISTORY $lk_ptl") || { rm -f "$lk_pass" "$lk_pass.err"; fail "the primary at $2:$3 did not say what its history is; $1 was not touched. Run this again"; }
 		lk_fork=$(printf '%s\n' "$lk_fork" | sed 's/^[^|]*|//' | awk -v t="$lk_tl" '$1 == t { print $2 }')
@@ -2283,7 +2288,7 @@ pg_create_standby() {
 	tries=${PG_BASEBACKUP_TRIES:-60}
 	while :; do
 		if su postgres -c "PGPASSFILE=$passfile PGSSLMODE=verify-full PGSSLROOTCERT=/etc/xogta/tls/ca.pem \
-			pg_basebackup -h $primary_host -p $primary_port -U replicator -D $clone -R -S standby1 -X stream -c fast" \
+			pg_basebackup -h '$primary_host' -p '$primary_port' -U replicator -D '$clone' -R -S standby1 -X stream -c fast" \
 			>"$cs_err" 2>&1; then
 			break
 		fi
@@ -2460,7 +2465,7 @@ gate_where() {
 	ga_end=$(later "${ga_at% *}" "${ga_at#* }")
 	ga_tl=""
 	for ga_h in $(find "$ga_data/pg_wal" -maxdepth 1 -name '*.history' | sort -r); do
-		ga_from=$(awk '$1 ~ /^[0-9]+$/ { at = $2 } END { print at }' "$ga_h")
+		ga_from=$(awk '$1 ~ /^[0-9]+$/ && $2 ~ /^[0-9A-F]+\/[0-9A-F]+$/ { at = $2 } END { print at }' "$ga_h")
 		[ -z "$ga_from" ] || [ "$(later "$ga_from" "$ga_end")" = "$ga_from" ] || { ga_tl=$(printf '%d' "0x$(basename "$ga_h" .history)"); break; }
 	done
 	[ -n "$ga_tl" ] || ga_tl=$(pg_control "$ga_data" | sed -n "s/^Latest checkpoint's TimeLineID: *//p")

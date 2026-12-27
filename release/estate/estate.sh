@@ -1174,13 +1174,14 @@ register_agents() {
 	set --
 	for a in $(agent_names); do
 		pub="$STATE/$a/agent.pub.pem"
-		if ssh -o ConnectTimeout=10 "$SSH_USER@$(agent_public "$a")" "cat /etc/xogta/agent/signing-key.pub.pem" >"$pub.new" 2>/dev/null </dev/null &&
-			openssl pkey -pubin -in "$pub.new" -noout 2>/dev/null; then
+		if ssh -o ConnectTimeout=10 "$SSH_USER@$(agent_public "$a")" "cat /etc/xogta/agent/signing-key.pub.pem" >"$pub.got" 2>/dev/null </dev/null &&
+			openssl pkey -pubin -in "$pub.got" -pubout -out "$pub.new" 2>/dev/null; then # the key, and nothing beside it
+			rm -f "$pub.got"
 			[ ! -s "$pub" ] || cmp -s "$pub" "$pub.new" || warn "$a signs with a new key; the last is kept as $pub.old"
 			[ ! -s "$pub" ] || cmp -s "$pub" "$pub.new" || mv -f "$pub" "$pub.old"
 			mv -f "$pub.new" "$pub"
 		else
-			rm -f "$pub.new"
+			rm -f "$pub.got" "$pub.new"
 			if [ ! -s "$pub" ]; then warn "$a has no signing key yet; install its agent role, then run install again"; continue; fi
 			warn "$a cannot be asked for its public key; using the one collected before"
 		fi
@@ -1447,6 +1448,15 @@ cmd_signed_bundle() {
 
 RESULTS=${ESTATE_RESULTS:-./estate-results}
 
+# unpack <archive> <directory>: of an archive that a host made, plain files and directories, by way of an empty directory.
+unpack() {
+	un_all=$(tar -tvzf "$1" 2>/dev/null) && ! printf '%s\n' "$un_all" | grep -q '^[^-d]' || return 1
+	rm -rf "${2:?}/.unpacked"; mkdir "$2/.unpacked" || return 1
+	un_rc=0; tar -xzf "$1" --no-same-owner -C "$2/.unpacked" 2>/dev/null && cp -R "$2/.unpacked/." "$2/" || un_rc=1
+	rm -rf "$2/.unpacked"
+	return "$un_rc"
+}
+
 harvest_host() {
 	name=$1 roles=$2 public=$3 private=$4 extras=$5
 	dest="$RESULTS/$name"
@@ -1464,7 +1474,7 @@ harvest_host() {
 	# returned. Cursors are hex, '=' and ';' only, so single quotes are safe.
 	cursor=""
 	if [ -r "$dest/.journal-cursor" ]; then
-		cursor="--after-cursor='$(cat "$dest/.journal-cursor")'"
+		cursor="--after-cursor='$(tr -cd 'A-Za-z0-9=;' <"$dest/.journal-cursor")'"
 	fi
 	stamp=$(date -u +%Y%m%dT%H%M%SZ)
 	ssh -o StrictHostKeyChecking=accept-new "$SSH_USER@$public" \
@@ -1527,9 +1537,10 @@ harvest_host() {
 		cp /etc/systemd/system/xogta-*.service "$t/config/" 2>/dev/null
 		cp /etc/vault.d/vault.hcl "$t/config/" 2>/dev/null
 		for d in /etc/postgresql/*/*/; do
-			[ -d "$d" ] && mkdir -p "$t/config/pg/$(basename $(dirname $d))-$(basename $d)" &&
-				cp "$d"postgresql.conf "$d"pg_hba.conf "$t/config/pg/$(basename $(dirname $d))-$(basename $d)/" 2>/dev/null
-			[ -d "$d/conf.d" ] && cp "$d"conf.d/*.conf "$t/config/pg/$(basename $(dirname $d))-$(basename $d)/" 2>/dev/null
+			[ -d "$d" ] || continue
+			to="$t/config/pg/$(basename "$(dirname "$d")")-$(basename "$d")"; mkdir -p "$to"
+			# These are files of postgres, and so are its logs below: read as that account.
+			for f in "$d"postgresql.conf "$d"pg_hba.conf "$d"conf.d/*.conf; do [ ! -f "$f" ] || as_owner_of "$d" cat "$f" >"$to/$(basename "$f")" 2>/dev/null; done
 		done
 		# Postgres logs and the statistics that explain a run.
 		for d in /srv/pg/postgresql/*/*/log /var/lib/postgresql/*/*/log; do
@@ -1540,7 +1551,7 @@ harvest_host() {
 			# What goes on in the next line begins with a tab there. A password can be in a statement.
 			with="DETAIL:  .*(arameters: |Failing row contains|Key [(])|ROLE .*PASSWORD"; : >"$t/left-out"
 			for l in "$d"/*; do
-				[ ! -f "$l" ] || LC_ALL=C awk -v n="$t/left-out" "/$with/ { skip = 1; left++; next } /^\t/ && skip { next } { skip = 0; print } END { print left + 0 >>n }" "$l" >"$to/$(basename "$l")"
+				[ ! -f "$l" ] || as_owner_of "$d" cat "$l" | LC_ALL=C awk -v n="$t/left-out" "/$with/ { skip = 1; left++; next } /^\t/ && skip { next } { skip = 0; print } END { print left + 0 >>n }" >"$to/$(basename "$l")"
 			done
 			out=$(awk "{ n += \$1 } END { print n + 0 }" "$t/left-out"); rm "$t/left-out"
 			[ "$out" = 0 ] || echo "  $d: $out lines with identifiers, keys, rows or passwords were left out. They are still in the files on that host"
@@ -1557,12 +1568,14 @@ harvest_host() {
 		# Whatever the runs wrote: manifests, timings, stage output.
 		[ -d /srv/xogta/results ] && cp -r /srv/xogta/results/. "$t/runs/" 2>/dev/null
 		[ -d /srv/target/results ] && cp -r /srv/target/results/. "$t/runs/" 2>/dev/null
-		tar czf /opt/xogta/harvest.tgz -C "$t" . 2>/dev/null
+		find "$t" ! -type f ! -type d -delete
+		tar czf /opt/xogta/harvest.tgz --hard-dereference -C "$t" . 2>/dev/null
 		rm -rf "$t"
 	' 2>/dev/null || true
-	scp -q "$SSH_USER@$public:/opt/xogta/harvest.tgz" "$dest/harvest-$stamp.tgz" 2>/dev/null &&
-		tar xzf "$dest/harvest-$stamp.tgz" -C "$dest" 2>/dev/null &&
-		rm -f "$dest/harvest-$stamp.tgz"
+	if scp -q "$SSH_USER@$public:/opt/xogta/harvest.tgz" "$dest/harvest-$stamp.tgz" 2>/dev/null; then
+		unpack "$dest/harvest-$stamp.tgz" "$dest" && rm -f "$dest/harvest-$stamp.tgz" ||
+			warn "$name: $dest/harvest-$stamp.tgz was not unpacked: it is not whole, or has something else in it than files and directories"
+	fi
 	ssh "$SSH_USER@$public" "rm -f /opt/xogta/harvest.tgz" 2>/dev/null || true
 
 	# The control host also carries the metric series themselves. A snapshot is
@@ -1570,6 +1583,8 @@ harvest_host() {
 	if has_role "$roles" orchestra; then
 		snap=$(ssh "$SSH_USER@$public" \
 			"curl -s -XPOST http://$private:9090/api/v1/admin/tsdb/snapshot 2>/dev/null | sed -n 's/.*\"name\":\"\([^\"]*\)\".*/\1/p'" 2>/dev/null || true)
+		# It goes into a command there, and Prometheus is no more than its account.
+		case $snap in [!0-9]* | *[!A-Za-z0-9-]* ) warn "$name: Prometheus did not give the name of a snapshot"; snap="" ;; esac
 		if [ -n "$snap" ]; then
 			ssh "$SSH_USER@$public" "tar czf /opt/xogta/prom-snap.tgz -C /var/lib/prometheus/snapshots $snap 2>/dev/null || tar czf /opt/xogta/prom-snap.tgz -C /var/lib/prometheus/metrics2/snapshots $snap 2>/dev/null" || true
 			scp -q "$SSH_USER@$public:/opt/xogta/prom-snap.tgz" "$dest/prometheus-$stamp.tgz" 2>/dev/null || true
@@ -1780,6 +1795,7 @@ PY
 			set -e
 			k() { k3s kubectl -n $ns \"\$@\"; }
 			img=\$(k get deploy artio-orchestra-master-control -o jsonpath='{.spec.template.spec.containers[?(@.name==\"scheduler\")].image}')
+			case \$img in '' | *[!A-Za-z0-9._:/@-]* ) echo 'error: the cluster does not say which image the Master has' >&2; exit 1 ;; esac
 			o=\$(sed \"s|IMAGE|\$img|\")
 			name=reveal-mint-\$(date +%s%N | tail -c 9)
 			k run \$name --image=\"\$img\" --restart=Never --quiet --attach --rm --overrides=\"\$o\" 2>/dev/null"
@@ -2275,6 +2291,7 @@ done
 # upgrade they can be of two releases. A look-up of a card goes through the gateway, tokenize and
 # hmacsvc. It is a number for tests, writes nothing, and what comes back is not shown.
 who=""; [ "$bad" != 0 ] || [ -z "$LOOKUP" ] || who=$(jq -r "[to_entries[] | select(.value.capabilities | index(\"api:lookup\")) | .key][0] // empty" /etc/xogta/custody/gw-principals.json) || who=""
+is_word "${who:-none}" || { bad=1 who=""; echo "/etc/xogta/custody/gw-principals.json is not as Artio wrote it  <- estate.sh install of this host writes it anew"; }
 if [ -n "$who" ]; then
 	said=$(printf "authorization: Bearer %s\n" "$who" | curl -s --max-time 30 -w "\n%{http_code}" --cacert /etc/xogta/tls/ca.pem --cert /etc/xogta/tls/host.crt --key /etc/xogta/tls/host.key \
 		-H content-type:application/json -H @- -d "{\"pans\":[\"4000000000000002\"]}" "https://$THIS_BIND_IP:${GATEWAY_PORT:-8443}/v1/lookup")
@@ -2286,8 +2303,8 @@ fi
 for f in $DSNS; do
 	[ -s "$f" ] || continue
 	# The service can write that file, so nothing goes into the question but what the installer writes there.
-	head -n 1 "$f" | grep -Eq "^postgres(ql)?://[a-z_]+:[A-Za-z0-9_.~-]+@[A-Za-z0-9.-]+:[0-9]+/[a-z_]+([?]|\$)" || { bad=1; echo "$f is not as Artio wrote it  <- estate.sh rejoin of this vault writes it anew. If nobody here changed it, somebody works as the account of the service: see docs/ESTATE.md, \"Files that a service'"'"'s account cannot change\""; continue; }
-	d=$(cat "$f"); d=${d#*://}; u=${d%%:*} d=${d#*:}; w=${d%%@*} d=${d#*@}; at=${d%%/*} d=${d#*/}
+	d=$(dsn_clean "$f") || { bad=1; echo "$f is not as Artio wrote it  <- estate.sh rejoin of this vault writes it anew. If nobody here changed it, somebody works as the account of the service: see docs/ESTATE.md, \"Files that a service'"'"'s account cannot change\""; continue; }
+	d=${d#*://}; u=${d%%:*} d=${d#*:}; w=${d%%@*} d=${d#*@}; at=${d%%/*} d=${d#*/}
 	case $(PGPASSWORD=$w PGCONNECT_TIMEOUT=5 psql -X "host=${at%:*} port=${at##*:} dbname=${d%%\?*} user=$u sslmode=require" -Atqc "SELECT 1" 2>&1 </dev/null) in *"password authentication failed"* )
 		bad=1; echo "the password of $u in $f is not the one it has in the database  <- estate.sh install gives it a new one, when the database is on this host" ;;
 	esac
@@ -2303,7 +2320,8 @@ serve_host() {
 	if has_role "$roles" custody; then case " $keys_bad " in *" custody "* ) ;; * ) lookup=yes services="$services xogta-tok-hmacsvc: xogta-tok-vaultsvc:9465 xogta-tok-tokenize:9466 xogta-tok-gateway:9464" ;; esac; fi
 	[ -n "$dsns" ] || return 0
 	rc=0
-	out=$(printf '%s' "$SERVE_SCRIPT" | ssh -o StrictHostKeyChecking=accept-new -o ConnectTimeout=10 "$SSH_USER@$public" "SERVICES='$services' DSNS='$dsns' LOOKUP=$lookup sh -s" 2>/dev/null) || rc=$?
+	[ -n "$RELEASE_LIB" ] || RELEASE_LIB=$(release_lib) || exit 1
+	out=$(printf '%s\n%s' "$RELEASE_LIB" "$SERVE_SCRIPT" | ssh -o StrictHostKeyChecking=accept-new -o ConnectTimeout=10 "$SSH_USER@$public" "SERVICES='$services' DSNS='$dsns' LOOKUP=$lookup sh -s" 2>/dev/null) || rc=$?
 	[ "$rc" = 0 ] || { printf '%s\n' "${out:-it did not say whether its services are ready}" | sed "s/^/  $name  /"; echo "$name" >>"$STATE/.verify-failed"; }
 }
 
@@ -3071,6 +3089,7 @@ $c_s "* ) ;; * ) c_here=no ;; esac; done
 		* ) [ "$c_mark" = yes ] || { all_ran; return; }; SAME=yes ;;
 	esac
 	A_TAIL=$($A_ASK ACT=tail TL="$c_tl" AT="$c_at" UPTO="$(of A end)") && B_TAIL=$($B_ASK ACT=tail TL="$c_tl" AT="$c_at" UPTO="$(of B end)") || no_answer || return 1
+	A_TAIL=$(printf '%s\n' "$A_TAIL" | plain) B_TAIL=$(printf '%s\n' "$B_TAIL" | plain)
 	A_MORE=$(printf '%s\n' "$A_TAIL" | sed -n 's/^commits=//p'); A_MORE=${A_MORE:-unknown}
 	B_MORE=$(printf '%s\n' "$B_TAIL" | sed -n 's/^commits=//p'); B_MORE=${B_MORE:-unknown}
 	all_ran
@@ -4029,7 +4048,8 @@ says() { sed -n "s/^$1 //p" "$d/LIST"; }
 # operator says: it is what confirms that these are the keys of this vault.
 dsn_at=$K/dsn
 if [ ! -s "$dsn_at" ]; then
-	dsn_at=$(part etc/xogta/keyring/dsn); at=$(sed "s#.*@\([^/@]*\)/.*#\1#" "$dsn_at" 2>/dev/null) || at=""
+	dsn_at=$(part etc/xogta/keyring/dsn); at=$(dsn_clean "$dsn_at") || at=""
+	at=${at#*@}; at=${at%%/*}
 	[ -n "$at" ] || fail "neither this host nor the copy says where the database of the vault is. Nothing was changed"
 	[ "$DATABASE" = "$at" ] || fail "this host has no settings of the database, and those in the copy name $at. If that is where the database of this vault is, run this again with --database $at. Nothing was changed"
 fi
@@ -4381,7 +4401,7 @@ cmd_restore() {
 		for side_ in current previous; do
 			[ -d "$set/$side_" ] || continue
 			login=$(cat "$set/$side_/identity/name" 2>/dev/null) || login=""
-			[ -n "$login" ] || fail "$vault: $copy does not say which KMS its $side_ keys are in"
+			case $login in "" | *[!A-Za-z0-9._-]* | .* ) fail "$vault: $copy does not say which KMS its $side_ keys are in" ;; esac
 			if [ "$side_" = "$through" ]; then
 				(kms_dir "$login" >/dev/null) || fail "$vault: the copy's keys are in the KMS $login, and its logins are needed. Nothing has been changed"
 			fi

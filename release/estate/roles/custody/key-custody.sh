@@ -64,7 +64,7 @@ on_kms() { [ -e "$KMS_STATE" ] || fail "custody's keys are in its Vault's KV"; }
 # no superuser, and it exists for one command: the password goes when that ends, and is
 # good for 12 hours if this host does not live to see it.
 database_login() {
-	dl_port=$(sed -n 's#.*@localhost:\([0-9]*\)/.*#\1#p' "$CONF/vaultsvc-dsn")
+	dl_port=$(dsn_clean "$CONF/vaultsvc-dsn" | sed -n 's#.*@localhost:\([0-9]*\)/.*#\1#p')
 	[ -n "$dl_port" ] || fail "custody's database is on another host. Bring it back to this one first (estate.sh promote custody): this needs a login that is made on the database's own host"
 	# It has the rights of postgres, so nobody else's code may be where it writes.
 	vault_roles "$dl_port"
@@ -112,7 +112,10 @@ kv_versions() {
 	meta=$(kv kv metadata get -format=json "secret/tokenization/$1") || return 1
 	case $2 in live ) want='== ""' ;; * ) want='!= ""' ;; esac
 	found=$(printf '%s' "$meta" | jq -r "(.data.versions // {}) | to_entries[] | select((.value.destroyed | not) and .value.deletion_time $want) | .key") || return 1
-	[ -z "$found" ] || printf '%s\n' "$found" | sort -n
+	[ -n "$found" ] || return 0
+	# Numbers, each on its line: they go into a unit and into flags.
+	! printf '%s\n' "$found" | grep -qvxE '[0-9]{1,9}' || return 1
+	printf '%s\n' "$found" | sort -n
 }
 plain_has() {
 	case $1 in k_index | dek ) kv_versions "$1" live 2>/dev/null | grep -qx "$2" ;; * ) return 1 ;; esac
@@ -161,8 +164,9 @@ reader() {
 	done
 	got=$(for_a_moment tok-reader 'path "secret/data/tokenization/k_index" { capabilities = ["read"] }
 path "secret/data/tokenization/dek" { capabilities = ["read"] }') || fail "could not make a login that reads both keys"
+	rid=$(printf '%s\n' "$got" | head -n 1); is_word "$rid" || fail "Vault did not say which login reads both keys"
 	(umask 077; printf '%s\n' "$got" | tail -n 1 >"$READER")
-	FROM="$FROM -from-vault-addr $VAULT_ADDR -from-vault-ca-cert $VAULT_CACERT -from-vault-role-id $(printf '%s\n' "$got" | head -n 1) -from-vault-secret-id-file $READER"
+	FROM="$FROM -from-vault-addr $VAULT_ADDR -from-vault-ca-cert $VAULT_CACERT -from-vault-role-id $rid -from-vault-secret-id-file $READER"
 }
 
 unit_says() { sed -n "s/.* -$1 \([0-9,]*\).*/\1/p" "$UNITS/xogta-tok-vaultsvc.service" | head -n 1; }
