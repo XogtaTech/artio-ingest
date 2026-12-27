@@ -2734,6 +2734,8 @@ day-gone | day-back )
 	kd_port=$PORT; rc=0; KDA=$(mktemp -d); trap "rm -rf $KDA" EXIT
 	kd_ask_vault || fail "the vault does not say which targets it knows (above)"
 	kd_place || fail "this release of the keyring has no place for it"
+	# ABOUT was read from a table of the vault, and this is a statement for psql.
+	case $ID$ABOUT$BY in *[!A-Za-z0-9\ ._@:-]* ) fail "the vault says of a target what is none: $ABOUT. Nothing was recorded" ;; esac
 	word="INSERT INTO dump_word (target, about, said_by) VALUES (\$\$$ID\$\$, \$\$$ABOUT\$\$, \$\$$BY\$\$);"
 	[ "$ACT" = day-gone ] || word="INSERT INTO vault_database (database) VALUES (vault_database_here() || \$\$ brought back, said by $BY at \$\$ || clock_timestamp());"
 	kd_q "timeout -s INT -k 30 60" <<-SQL || rc=$?
@@ -2757,7 +2759,7 @@ dates )
 day )
 	[ ! -s "$KD/targets" ] || echo "on $(systemctl is-active xogta-keyring-day.timer 2>/dev/null)"
 	! systemctl show xogta-keyring-day.service -p SubState --value 2>/dev/null | grep -qx start || echo "at-work"
-	if ! systemctl show xogta-keyring-day.service -p SubState --value 2>/dev/null | grep -qx start; then for f in "$KD_RUN"/*.conf; do [ ! -e "$f" ] || echo "settings $f"; done; fi
+	if ! systemctl show xogta-keyring-day.service -p SubState --value 2>/dev/null | grep -qx start; then for f in "$KD_RUN"/*.conf; do [ ! -e "$f" ] || printf "settings %s\n" "$(printf %s "$f" | LC_ALL=C tr -c " -~" "?")"; done; fi
 	echo "now $(date -u +%s)"; cat "$KDS/result" 2>/dev/null || true ;;
 sums ) pg_wal_sums "$(side_dir)" "$TL" "$AT" "$COUNT" ;;
 list ) pg_wal_list "$(side_dir)" "$TL" "$SEGMENT" ;;
@@ -3720,7 +3722,7 @@ cmd_discard_copies() {
 			[ "$vault" = keyring ] && [ $# = 1 ] || fail "usage: estate.sh discard-copies keyring --before-restore"
 			br_l=$(ask_side "$N" ACT=before-restore) || fail "keyring: $(at "$N") did not say which servers it knows. Nothing was changed"
 			[ -n "$br_l" ] || { say "keyring: it knows no server from before a restore"; return 0; }
-			printf '%s\n' "$br_l" >"$STATE/.places"
+			printf '%s\n' "$br_l" | LC_ALL=C tr -cd ' -~\n' >"$STATE/.places"
 			while read -r br_p br_about <&5; do
 				br_about=$(printf '%s' "$br_about" | LC_ALL=C tr -cd ' -~' | cut -c1-200)
 				audit "keyring: ${USER:-unknown} says that $br_p ($br_about), from before the restore, is no more"

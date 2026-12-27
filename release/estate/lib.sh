@@ -3492,11 +3492,13 @@ kd_rules() {
 		[ -n "$kl_of" ] || return 1
 		kl_new="hostssl keyring keyring_clean $2/32 cert map=keyring_clean # xogta keyring-day"
 	fi
+	# Read as postgres, whose files they are, and once: what cannot be read is not written anew.
+	kl_h=$(as_owner_of "$kl_e" timeout 60 cat "$kl_e/pg_hba.conf") && kl_i=$(as_owner_of "$kl_e" timeout 60 cat "$kl_e/pg_ident.conf") && [ -n "$kl_h" ] || return 1
 	# The rule of pg_socket_login stays the first.
-	kl_hba() { head -n 1 "$kl_e/pg_hba.conf"; [ -z "$kl_new" ] || echo "$kl_new"; sed 1d "$kl_e/pg_hba.conf" | grep -v '# xogta keyring-day$'; }
-	kl_map() { grep -v '^keyring_clean ' "$kl_e/pg_ident.conf" || true; [ -z "$kl_of" ] || echo "keyring_clean /^[^.]+\\.$kl_of\$ keyring_clean"; }
-	[ "$(grep '# xogta keyring-day$' "$kl_e/pg_hba.conf")" != "$kl_new" ] || [ "$(kl_map)" != "$(cat "$kl_e/pg_ident.conf")" ] || return 0
-	put_output "$kl_e/pg_hba.conf" 0640 postgres:postgres kl_hba; put_output "$kl_e/pg_ident.conf" 0640 postgres:postgres kl_map
+	kl_hba() { printf '%s\n' "$kl_h" | sed -n 1p; [ -z "$kl_new" ] || echo "$kl_new"; printf '%s\n' "$kl_h" | sed -e 1d -e '/# xogta keyring-day$/d'; }
+	kl_map() { printf '%s\n' "$kl_i" | sed '/^keyring_clean /d'; [ -z "$kl_of" ] || echo "keyring_clean /^[^.]+\\.$kl_of\$ keyring_clean"; }
+	[ "$(printf '%s\n' "$kl_h" | sed -n '/# xogta keyring-day$/p')" != "$kl_new" ] || [ "$(kl_map)" != "$kl_i" ] || return 0
+	put_output "$kl_e/pg_hba.conf" 0640 postgres:postgres kl_hba && put_output "$kl_e/pg_ident.conf" 0640 postgres:postgres kl_map || return 1
 	pg_ctlcluster "$PG_VERSION" "$1" reload >/dev/null; sleep 1
 }
 # kd_says <step> <ok, warn or fail> <what>: for verify, and in the journal.
@@ -3531,8 +3533,8 @@ kd_run() {
 	done
 	[ -n "$(kd_here)" ] || kd_says run fail "this host has no database of the keyring"
 	kd_odd=""
-	[ "$kd_bad" = yes ] || for kr_c in $(kd_here); do [ "$kr_c" = "$kd_lead" ] || kd_rules "$kr_c"; done
-	[ -z "$kd_lead" ] || kd_rules "$kd_lead" "$(kd_standby)" || kd_says run fail "this host's certificate does not say which estate it is of"
+	[ "$kd_bad" = yes ] || for kr_c in $(kd_here); do [ "$kr_c" = "$kd_lead" ] || kd_rules "$kr_c" || kd_says run fail "the login rules of $kr_c could not be read or written"; done
+	[ -z "$kd_lead" ] || kd_rules "$kd_lead" "$(kd_standby)" || kd_says run fail "the login rules of $kd_lead could not be read or written, or this host's certificate does not say which estate it is of"
 	# Before the dump, so that nothing copied after it has the keys. The dump does not depend on it: it
 	# reads rows.
 	kd_clean || true
@@ -3559,7 +3561,7 @@ kd_clean() {
 	install -d -o postgres -g postgres -m 0700 "$KD_RUN"
 	for kc_c in $(kd_here); do
 		kc_f="/etc/postgresql/$PG_VERSION/$kc_c/conf.d/45-xogta-clean.conf" kc_is="include_if_exists = '$KD_RUN/$kc_c.conf'"
-		[ "$(cat "$kc_f" 2>/dev/null)" = "$kc_is" ] || { echo "$kc_is" | put_file "$kc_f" 0644; pg_ctlcluster "$PG_VERSION" "$kc_c" reload >/dev/null; }
+		[ "$(as_owner_of "$(dirname "$kc_f")" cat "$kc_f" 2>/dev/null)" = "$kc_is" ] || { echo "$kc_is" | put_file "$kc_f" 0644; pg_ctlcluster "$PG_VERSION" "$kc_c" reload >/dev/null; }
 	done
 	[ -z "$kd_lead" ] || kd_let_in || return 1
 	kc_on=""
@@ -3598,7 +3600,7 @@ kd_clean_as() {
 		ks_dsn="-primary-dsn-file $KD_RUN/$1.dsn"
 		# The first time the primary's part makes this login, and the two do not begin at the same
 		# second. The right to answer it gives before it asks for one.
-		ks_n=0; until [ "$(echo "SELECT 1" | su postgres -c "PGCONNECT_TIMEOUT=5 psql -XAtq \"$(cat "$KD_RUN/$1.dsn")\"" 2>/dev/null)" = 1 ]; do
+		ks_n=0; until [ "$(echo "SELECT 1" | su postgres -c "PGCONNECT_TIMEOUT=5 psql -XAtq \"\$(cat $KD_RUN/$1.dsn)\"" 2>/dev/null)" = 1 ]; do
 			ks_n=$((ks_n + 1)); [ "$ks_n" -lt "${KD_LET_IN:-60}" ] || break # the program says what is wrong
 			sleep 5
 		done
@@ -3627,7 +3629,8 @@ kd_let_in() {
 # file is the one that was made here. In a copy of the directory it says nothing.
 pg_server_name() {
 	sn_f="$1/pgsql_tmp.artio-keyring-name"
-	{ read -r sn_n sn_i <"$sn_f"; } 2>/dev/null || return 1
+	sn_n=$(as_owner_of "$1" timeout 60 head -c 100 "$sn_f" 2>/dev/null) || return 1
+	sn_i=${sn_n#* } sn_n=${sn_n%% *}
 	case $sn_n in *[!0-9a-f]* ) return 1 ;; esac
 	[ "${#sn_n}" = 16 ] && [ "$sn_i" = "$(stat -c %i "$sn_f")" ] && echo "$sn_n"
 }
@@ -3685,10 +3688,14 @@ kd_lists() {
 #   rows    the dumps that this database has recorded, "<number> <when>", to the microsecond
 #   kept    the targets that it waits for, and "gone" those that a person gave up: "<id> <target>"
 #   asks    "yes" when it waits for a person's word on targets that it cannot know of
+# The tables are the daemon's, and what they say goes into later statements. psql takes a line with a backslash for a
+# command to itself, and it runs as postgres. So a number, a time and a target have their own form, or are none.
+KD_ROW='^[0-9]{1,18} [0-9]{4,6}(-[0-9]{2}){2}T[0-9]{2}(:[0-9]{2}){2}[.][0-9]{6}Z$'
+KD_TARGET='[a-z_][a-z0-9_-]*@[A-Za-z0-9.-]+(:[0-9]+)?'
 kd_ask_vault() {
 	kd_has=$(echo "SELECT to_regclass('dump_target') IS NOT NULL" | kd_q) || return 1
 	case $kd_has in t ) ;; f ) return 0 ;; * ) return 1 ;; esac
-	echo "SELECT number || ' ' || to_char(begun_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') FROM vault_dump" | kd_q >"${KDA:-$KDS}/rows" || return 1
+	echo "SELECT number || ' ' || to_char(begun_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') FROM vault_dump" | kd_q >"${KDA:-$KDS}/rows" && ! grep -qvE "$KD_ROW" "${KDA:-$KDS}/rows" || return 1
 	kv_word="EXISTS (SELECT 1 FROM dump_word WHERE target = t.id) ORDER BY about, known_at, id"
 	echo "SELECT id || ' ' || about FROM dump_target t WHERE NOT $kv_word" | kd_q >"${KDA:-$KDS}/kept" || return 1
 	echo "SELECT id || ' ' || about FROM dump_target t WHERE $kv_word" | kd_q >"${KDA:-$KDS}/gone" || return 1
@@ -3706,7 +3713,7 @@ kd_other() {
 	: >"$KDS/other"; [ -d "$KDS/at/.lists" ] || return 0
 	find "$KDS/at/.lists" -type f >"$KDS/lists" || return 1
 	while read -r ko_f <&5; do
-		ko_n=$(sed -n 's/^number //p' "$ko_f") && ko_b=$(sed -n 's/^begun //p' "$ko_f") && [ -n "$ko_n" ] || return 1
+		ko_n=$(sed -n 's/^number //p' "$ko_f") && ko_b=$(sed -n 's/^begun //p' "$ko_f") && ! printf '%s\n' "$ko_n ${ko_b:-2000-01-01T00:00:00.000000Z}" | grep -qvE "$KD_ROW" || return 1
 		grep -qxF "$ko_n $ko_b" "${KDA:-$KDS}/rows" || echo "${ko_b:-none} $ko_n $(sed -n 's/^date \(.*\)T.*/\1/p' "$ko_f") $(basename "$ko_f" | sed 's/[.][0-9]*$//')" >>"$KDS/other"
 	done 5<"$KDS/lists"
 	sort -o "$KDS/other" "$KDS/other"
@@ -3729,7 +3736,7 @@ kd_known() {
 		{
 			while read -r kn_t _ <&3; do [ ! -e "$KDS/at/$kn_t" ] || sed -n "s#^id \(.*\)#keeps \1 $kn_t#p" "$KDS/at/$kn_t"; done 3<"$KD/targets"
 			[ ! -d "$KDS/at/.lists" ] || find "$KDS/at/.lists" -type f -exec cat {} +
-		} | grep -E '^keeps [0-9a-f]{32} [a-z_][a-z0-9_-]*@[A-Za-z0-9.-]+(:[0-9]+)?$' | awk -v q="'" '!seen[$2]++ { printf "INSERT INTO dump_target (id, about) VALUES (%s%s%s, %s%s%s) ON CONFLICT DO NOTHING;\n", q, $2, q, q, $3, q }'
+		} | grep -E "^keeps [0-9a-f]{32} $KD_TARGET\$" | awk -v q="'" '!seen[$2]++ { printf "INSERT INTO dump_target (id, about) VALUES (%s%s%s, %s%s%s) ON CONFLICT DO NOTHING;\n", q, $2, q, q, $3, q }'
 		echo "SELECT 'all of it';"
 	} >"$KDS/tell"
 	kd_q <"$KDS/tell" >"$KDS/told" 2>"$KDS/refused" && grep -qx 'all of it' "$KDS/told" && kd_ask_vault 2>"$KDS/refused"
@@ -3762,7 +3769,7 @@ kd_dump() {
 		else kd_to="$kd_to $ku_t"; fi
 	done 4<"$KD/targets"
 	[ -n "$kd_to" ] || return 0
-	kd_n=0; ! kd_place || kd_n=$(echo 'SELECT coalesce(max(number), 0) FROM vault_dump' | kd_q) || { kd_says dump fail "the vault's database does not say which number the last dump had; there is no dump of today"; return 1; }
+	kd_n=0; ! kd_place || { kd_n=$(echo 'SELECT coalesce(max(number), 0) FROM vault_dump' | kd_q) && [ "${#kd_n}" -le 18 ] && case $kd_n in "" | *[!0-9]* ) false ;; esac; } || { kd_says dump fail "the vault's database does not say which number the last dump had; there is no dump of today"; return 1; }
 	kd_n=$( { kd_all | awk '$1 == "dump" { print $4 }'; echo "$kd_n"; } | sort -n | tail -n 1); kd_n=$((kd_n + 1))
 	# Which erasures this one is the first without. Written down before the snapshot: what is erased
 	# in between is the next dump's, though this one may lack it already.
@@ -3804,9 +3811,9 @@ kd_make() {
 			"select 'lsn ' || pg_current_wal_lsn() || E'\\ntimeline ' || timeline_id from pg_control_checkpoint();" \
 			'\o' '\! pg_dump -Fc -p "$PORT" -U "$OWNER" $(pg_dump --help | grep -o -m 1 -e --no-statistics) --exclude-table-data=erased_note --snapshot="$SNAP" keyring' \
 			'\if :SHELL_ERROR' 'select 1/0;' '\endif' '\o | cat >&2' "select 'whole';" '\o'
-	} >"$KDS/script"; chmod 0644 "$KDS/script"
+	} >"$KDS/script"
 	km_made=$(kd_now)
-	{ (cd /tmp && PORT=$kd_port OWNER=$KD_OWNER PGOPTIONS='-c statement_timeout=0 -c idle_in_transaction_session_timeout=0' runuser -u postgres -- psql -XqAt -p "$kd_port" -U "$KD_OWNER" -d keyring) <"$KDS/script" 2>"$KDS/told" || true; } | # its last word is "whole"
+	{ (export PORT="$kd_port" OWNER="$KD_OWNER" PGOPTIONS='-c statement_timeout=0 -c idle_in_transaction_session_timeout=0'; RUN_AS_ENV="PORT OWNER PGOPTIONS"; run_as postgres psql -XqAt -p "$kd_port" -U "$KD_OWNER" -d keyring) <"$KDS/script" 2>"$KDS/told" || true; } | # its last word is "whole"
 		(cd "$kd_out" && FOR="$KD/for.pem" split -b "$KD_PIECE" -d -a 4 --filter='openssl cms -encrypt -binary -aes-256-gcm -outform DER -out "$FILE" "$FOR"' - piece.) ||
 		{ kd_why="it could not be encrypted, or this host's disk is full"; return 1; }
 	grep -qx whole "$KDS/told" && [ -s "$kd_out/piece.0000" ] || { kd_why=$(grep -v '^count \|^lsn \|^timeline \|^whole$' "$KDS/told" | tail -n 1 | tr -cd '[:print:]' | cut -c1-200); kd_why=${kd_why:-pg_dump did not come to its end}; return 1; }

@@ -95,6 +95,7 @@ lib.sh: 10-xogta-quiet.conf
 lib.sh: /security.toml
 lib.sh: cat >"$2" <<EOF
 lib.sh: $KDS/
+lib.sh: >"${KDA:-$KDS}/
 lib.sh: mv "$KD/login.new.pub"
 lib.sh: "$kd_out/
 lib.sh: as_owner_of "$po_dir" sh -c
