@@ -11,14 +11,15 @@ artio-catalog v1.1.1 and the iceberg-go fork v0.8.0-artio.3.
 2. **Let no long read of your own be at work on a vault's database,** such as a `pg_dump`. artio-keyring v1.8.0 has new tables, and the install waits a minute
    and a half for whoever holds the old ones. Then it stops, the vault goes on as it was, and you run the same install again.
 3. **Give the keyring's Postgres to the keyring alone.** Another database on it keeps erasures waiting, and the run names it.
-4. **With a vault's keys in a KMS, on an estate of 1.0.0.104 or earlier:** an install compares where the vault logs in with your `estate-kms` directory, and stops before it changes anything when the
+4. **With a vault's keys in a KMS, on an estate of 1.0.0.104 or earlier, or of 1.0.0.105 with a Google credential file for a workload identity federation:** an install compares where the vault logs in with your `estate-kms` directory, and stops before it changes anything when the
    two differ. It names the command that puts it right, `estate.sh key-custody <vault> identity <KMS>`. With a second KMS that is not retired, it says which
    login to give first.
 5. **Nothing starts by itself.** The keyring's day is off until the inventory names a certificate and one or two targets. Choose first who holds the private key
    for the dumps: somebody else than whoever keeps the KEKs. Each target needs room for 31 dumps. docs/ESTATE.md, "The keyring's day".
 6. **Encrypt the disks of the vaults' hosts and of the targets.** The clean-up overwrites files. It does not reach what an SSD keeps aside.
 
-The upgrade itself is as before: `init`, `push`, `install`, `verify`. It builds the keyring's index file anew.
+The upgrade itself is as before: `pause`, `init`, `push`, `install`, `verify`, `resume` (docs/ESTATE.md, "Upgrading one"). It builds the keyring's index file
+anew, which takes a while in a large vault.
 
 ### Added
 - Estate installer: **the keyring's day.** Once a night, when the inventory names a certificate and one or two
