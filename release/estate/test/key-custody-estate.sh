@@ -8,8 +8,9 @@
 #     sh release/estate/package-estate.sh /tmp/dist
 #   release/estate/test/key-custody-estate.sh /tmp/dist 0.0.1     # KEEP=1 keeps the containers
 #
-# It takes about 45 minutes, 5 GB of memory and 4 GB of disk, and removes what it
-# made. What it checks:
+# It takes about 55 minutes, 5 GB of memory and 4 GB of disk, and removes what it made. PART=files, kms or outage runs a
+# part of it, on hosts of its own: CI runs the three side by side. outage goes the short way to the second KMS first.
+# What it checks:
 #
 #   a vault on files fails over, and an install over a failed-over one leaves the
 #     promoted database as it is
@@ -38,6 +39,14 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 DOC=$(cd ../../docs && pwd)/ESTATE.md
 DIST=$(cd "${1:?usage: $0 <dist dir> <version>}" && pwd) VERSION=${2:?usage: $0 <dist dir> <version>}
+PARTS="files kms outage"
+case " $PARTS " in *" ${PART:=} "* ) ;; * ) [ -z "$PART" ] || { echo "PART is one of: $PARTS"; exit 1; } ;; esac
+in_part() { [ -z "$PART" ] || [ "$PART" = "$1" ]; }
+# Every part is a job, or it would not run.
+if [ "${GITHUB_ACTIONS:-}" = true ]; then
+	jobs=$(sed -n 's/^ *part: \[\(.*\)\] # key-custody-estate.sh$/\1/p' ../../.github/workflows/estate-kms.yml | tr -d ,)
+	[ "$jobs" = "$PARTS" ] || { echo "the jobs in estate-kms.yml are not the parts of this test: $PARTS"; exit 1; }
+fi
 N=artio-estate-keys-test NET=${NET:-172.30.7}
 W=$(mktemp -d)
 down() {
@@ -318,6 +327,9 @@ he_stops() { for b in kr cu; do on $b 'systemctl stop "at-work-*"; for t in /etc
 # old_rights: the rights that an install by 1.0.0.104 or earlier left.
 old_rights() { on kr 'chown -R keyvault:keyvault /etc/xogta/keyring; chmod 0700 /etc/xogta/keyring'; on cu 'chown -R tok:tok /etc/xogta/custody; chown -R vault:vault /etc/vault.d'; }
 
+sql() { on cu "su postgres -c \"psql -d tokenization -qtA\"" <<<"$1"; }
+
+if in_part files; then
 say "an upgrade while the accounts of the services are at work"
 old_rights; at_work all; sleep 5
 if ONLY="kr cu" estate install; then echo "it went through"; else
@@ -344,8 +356,6 @@ ONLY="kr kr-sb cu cu-sb" must install # one after a failover, all four hosts
 all_there "after an install over a failed-over estate"
 must promote keyring; must promote custody
 all_there "after failing back"
-
-sql() { on cu "su postgres -c \"psql -d tokenization -qtA\"" <<<"$1"; }
 
 say "no key is made where there were some"
 on kr 'mkdir /root/k; mv /etc/xogta/keyring/kek /etc/xogta/keyring/kek-restricted /root/k; mv /etc/xogta/keyring.env /root/k'
@@ -425,7 +435,10 @@ as_before "by an install whose standby stayed away"
 for _ in $(seq 60); do on cu "su postgres -c \"psql -Atqc \\\"SELECT sync_state FROM pg_stat_replication\\\"\"" | grep -q sync && break; sleep 1; done
 ONLY=cu must install
 all_there "and once it is there again"
+fi
 
+if in_part kms || in_part outage; then
+[ -z "$PART" ] || at_work # from here on to the end
 say "two KMSs, and who may do what in them"
 vk() { local k=$1; shift; docker exec -i -e VAULT_ADDR=https://127.0.0.1:8200 -e VAULT_CACERT=/tmp/vault-ca.pem -e VAULT_TOKEN=root-of-this-test "$N-kms-$k" vault "$@"; }
 at() { case $1 in a ) echo "$NET.20" ;; * ) echo "$NET.21" ;; esac; }
@@ -504,7 +517,17 @@ for i in range(4000):
 	done
 }
 kms_of() { on "$1" "sh /opt/xogta/$2/current/role/key-custody.sh kms $3"; }
+switched() { # as in docs/ESTATE.md; the files are carried between the machines
+	as_written request /work
+	docker exec "$N-op" sh -c 'cp /work/estate-state/kr/request-keyring-switch /work/estate-state/cu/request-custody-switch /approver/a/'
+	as_written approve-switch /approver/a
+	docker exec "$N-op" sh -c 'cp /approver/a/approval-* /work/'
+	waited "switch, with a check after each" as_written switch /work
+	[ "$(kms_of kr keyring current)$(kms_of cu custody current)$(kms_of kr keyring previous)" = vault-bvault-bvault-a ] || die "the vaults are not on the second KMS"
+}
+fi
 
+if in_part kms; then
 say "move"
 if estate key-custody keyring move vault-a; then die "moved with a login that may not open the restricted KEK"; fi
 grep -q "stays on its files" "$W/out" || { tail -n 20 "$W/out"; die "the move did not stop before the vault"; }
@@ -606,14 +629,6 @@ must key-custody custody reseal; must key-custody custody remove dek.1
 all_there "dek.1 removed"
 
 say "to the second KMS"
-switched() { # as in docs/ESTATE.md; the files are carried between the machines
-	as_written request /work
-	docker exec "$N-op" sh -c 'cp /work/estate-state/kr/request-keyring-switch /work/estate-state/cu/request-custody-switch /approver/a/'
-	as_written approve-switch /approver/a
-	docker exec "$N-op" sh -c 'cp /approver/a/approval-* /work/'
-	waited "switch, with a check after each" as_written switch /work
-	[ "$(kms_of kr keyring current)$(kms_of cu custody current)$(kms_of kr keyring previous)" = vault-bvault-bvault-a ] || die "the vaults are not on the second KMS"
-}
 refuses "a move that nobody approved" "nothing was moved" key-custody keyring switch vault-b approval
 # The connection breaks while the vault host works, which it does for as long as the new KMS
 # says nothing.
@@ -660,7 +675,13 @@ docker unpause "$N-kms-b" >/dev/null
 [ "$(kms_of kr keyring current)$(kms_of cu custody current)" = vault-avault-a ] || die "the vaults are not back on the first KMS"
 all_there "back on the first KMS"; new_ones 6 "back on the first KMS"
 switched; all_there "on the second KMS once more"
+fi
 
+if in_part outage; then
+if [ -n "$PART" ]; then
+	say "the short way to the second KMS"
+	right a; as_written move /work; switched; all_there "on the second KMS"
+fi
 say "both KMSs down"
 docker pause "$N-kms-a" "$N-kms-b" >/dev/null
 P=$(pids)
@@ -778,5 +799,6 @@ G
 	[ "$(kms_of kr keyring current)" = vault-b ] || die "the keyring is not back"
 	all_there "back from it"
 	on kr ': >/fake/stop; for i in $(seq 100); do pgrep -f /fake/server >/dev/null || break; sleep 0.1; done; tail -n 1 /fake/log | grep -q PASS' || die "the simulated cloud was asked something that the vendor's documentation does not have: $(on kr 'tail -n 20 /fake/log')"
+fi
 fi
 say "passed"
