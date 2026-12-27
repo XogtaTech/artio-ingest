@@ -3661,6 +3661,7 @@ kd_run() {
 		kw_n=$((kw_n + 1)); [ "$kw_n" -lt "${KD_WAIT:-120}" ] || { kd_says run fail "an install or a key-custody command was at work on this host for two hours, so nothing was done"; kd_end; return 1; }
 		sleep 60
 	done
+	pg_lsclusters -h >/dev/null 2>&1 || { kd_says run fail "pg_lsclusters fails, so which databases are here is not known, and nothing was done. Run it on this host: it says what it cannot read"; kd_end; return 1; }
 	for kr_c in $(kd_here); do
 		kr_p=$(pg_port_of "$kr_c"); kr_is=$(su postgres -c "psql -p $kr_p -Atqc 'SELECT pg_is_in_recovery()'" 2>/dev/null) || kr_is=""
 		case $kr_is in f ) [ -z "$kd_lead" ] || { kd_says run fail "there are two primaries on this host, $kd_lead and $kr_c: see estate.sh verify"; kd_end; return 1; }; kd_lead=$kr_c kd_port=$kr_p ;; t ) ;; * ) kd_says run fail "$kr_c does not answer" ;; esac

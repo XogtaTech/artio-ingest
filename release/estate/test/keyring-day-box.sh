@@ -349,16 +349,18 @@ strange )
 	clock 2; day; [ ! -e $R ] && says "dump .* is at t1" && ok "  and when it is one again, the day's dump is made" || { bad "after a time that was none: $(cat $R 2>/dev/null)"; cat /tmp/ran-?; }
 	# The description of a target that does the same.
 	id=$(printf '%032d' 7); su postgres -c 'psql -p 5432 -d keyring -q -v ON_ERROR_STOP=1' <<-X >/dev/null || bad "the test could not plant a target"
-		SET session_replication_role = replica; INSERT INTO dump_target (id, about) VALUES ('$id', 't@x\$\$, 1); \! id>/tmp/ran-as');
+		SET session_replication_role = replica; INSERT INTO dump_target (id, about, known_at) VALUES ('$id', 't@x\$\$, 1); \! id>/tmp/ran-as', now());
 	X
 	clock 3; day; estate_day keyring-dumps gone "$id" && bad "a target that is none was recorded as gone"
 	[ ! -e $R ] && grep -q "says of a target what is none" /tmp/out && [ "$(here 'SELECT count(*) FROM dump_word')" = 0 ] && ok "a target in the vault's tables that is none: nothing is recorded or run" || { bad "a target that is none: $(cat $R 2>/dev/null)"; tail -n 5 /tmp/out; }
 	# Links in the place of what postgres owns.
-	echo "a line of root's" >/root/only; chmod 0600 /root/only
+	echo "# a line of root's" >/root/only; chmod 0600 /root/only
 	su postgres -c "ln -sfn /root/only $KR/owner-5432.dsn && ln -sfn /root/only $C/conf.d/45-xogta-clean.conf && cp -p $C/pg_ident.conf $C/pg_ident.was && ln -sfn /root/only $C/pg_ident.conf"
-	rm -rf /var/lib/xogta/day-A/result; day A; [ "$(cat /root/only)" = "a line of root's" ] && [ "$(stat -c '%U %a' /root/only)" = "root 600" ] && ! grep -rqs "a line of root's" /etc/postgresql $KR && [ -s /var/lib/xogta/day-A/result ] && says "login rules of keyring could not be read or written" &&
+	rm -rf /var/lib/xogta/day-A/result; day A; [ "$(cat /root/only)" = "# a line of root's" ] && [ "$(stat -c '%U %a' /root/only)" = "root 600" ] && ! grep -rqs "a line of root's" /etc/postgresql $KR && [ -s /var/lib/xogta/day-A/result ] && says "login rules of keyring could not be read or written" &&
 		ok "a link to a file of root's in the place of pg_ident.conf: it is not followed, and the run says what it could not read" || { bad "links in the place of Postgres's files"; ls -l $C $KR; cat /tmp/ran-A; }
-	su postgres -c "mv -fT $C/pg_ident.was $C/pg_ident.conf"; day A; [ "$(cat /root/only)" = "a line of root's" ] && [ ! -L $KR/owner-5432.dsn ] && [ ! -L $C/conf.d/45-xogta-clean.conf ] && says "nothing is left of an erased key\|are not proved" && ok "  and when that is back, the others are files again" || { bad "after the links"; ls -l $C/conf.d $KR; cat /tmp/ran-A; }
+	su postgres -c "mv -fT $C/pg_ident.was $C/pg_ident.conf"; day A; [ "$(cat /root/only)" = "# a line of root's" ] && [ ! -L $KR/owner-5432.dsn ] && [ ! -L $C/conf.d/45-xogta-clean.conf ] && says "nothing is left of an erased key\|are not proved" && ok "  and when that is back, the others are files again" || { bad "after the links"; ls -l $C/conf.d $KR; cat /tmp/ran-A; }
+	# A setting that Debian's own tool cannot read.
+	echo "no setting" >$C/conf.d/99-odd.conf; day A; says "pg_lsclusters fails, so which databases are here is not known" && ok "a list of databases that cannot be read is said, and is not none" || { bad "a list that cannot be read"; cat /tmp/ran-A; }; rm $C/conf.d/99-odd.conf
 	# The name of a server, in a directory of postgres's.
 	N=/srv/pg/name; install -d -o postgres -m 0700 $N; echo 0123456789abcdef 1 >/root/name; su postgres -c "ln -s /root/name $N/pgsql_tmp.artio-keyring-name"; chmod 0600 /root/name
 	named() { (. $E/lib.sh; timeout 90 sh -c ". $E/lib.sh; pg_server_name $N"); }
