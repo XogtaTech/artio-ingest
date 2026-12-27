@@ -43,11 +43,11 @@ case \$* in
 	*key-custody.sh*asked* ) cat "$T/\$H.keys" 2>/dev/null || echo rc=0; exit ;;
 	*vault-unseal.cred* ) [ ! -e "$T/\$H.quiet" ] || exit 255; [ ! -e "$T/\$H.nokey" ]; exit ;;
 esac
-case \$s in *pg_stat_wal_receiver* ) [ ! -e "$T/\$H.away" ] || exit 255
+case \$*\$s in *SERVICES=* ) for a; do last=\$a; done; eval "export \${last% sh -s}"
+	printf '%s' "\$s" | sed "s|/etc/xogta/estate.conf|$T/etc/\$H|; s|/etc/systemd/system|$T/units|; s|/etc/xogta/custody|$T/custody-etc|g" | sh ;;
+*pg_stat_wal_receiver* ) [ ! -e "$T/\$H.away" ] || exit 255
 	printf '%s' "\$s" | sed "s|/etc/xogta/estate.conf|$T/etc/\$H|; s|/etc/systemd/system/xogta-artio-keyringd|$T/\$H.unit|; s|/var/lib/keyring/resolve.idx|$T/\$H.idx|g; s|/proc/meminfo|$T/meminfo|" | sh ;;
 */opt/xogta/*/current* ) exit ;;
-*"/ready"* ) for a; do last=\$a; done; eval "export \${last% sh -s}"
-	printf '%s' "\$s" | sed "s|/etc/xogta/estate.conf|$T/etc/\$H|; s|/etc/systemd/system|$T/units|; s|/etc/xogta/custody|$T/custody-etc|g" | sh ;;
 * ) echo ok ;; esac
 STUB
 mkdir units; READY_PAUSE=0 FOLLOW_PAUSE=0; export READY_PAUSE FOLLOW_PAUSE

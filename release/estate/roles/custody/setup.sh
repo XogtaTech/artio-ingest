@@ -253,6 +253,7 @@ vault_init() {
 	out=$(vault operator init -key-shares=1 -key-threshold=1 -format=json)
 	VAULT_UNSEAL_KEY=$(printf '%s' "$out" | jq -r '.unseal_keys_b64[0]')
 	VAULT_ROOT_TOKEN=$(printf '%s' "$out" | jq -r '.root_token')
+	is_word "$VAULT_UNSEAL_KEY" && is_word "$VAULT_ROOT_TOKEN" || fail "Vault did not say its unseal key. Nothing is in it yet: run the install again"
 	# Handed over at once, before anything else can fail: a vault whose only
 	# key died with a half-finished install is a vault nobody can open.
 	write_secret_env "$HANDOFF_ENV" "VAULT_UNSEAL_KEY=$VAULT_UNSEAL_KEY"
@@ -278,7 +279,9 @@ vault_reset() {
 # empty role id or secret id leaves the services down. So it is asked by itself, and the install ends here.
 vault_says() {
 	vs_a=$(vault "$@") && [ -n "$vs_a" ] || fail "Vault did not answer \"vault $*\" (above). Run the install again"
-	printf '%s\n' "$vs_a" | tr -d '\r'
+	vs_a=$(printf '%s\n' "$vs_a" | tr -d '\r')
+	case "$*" in *-field=* ) is_word "$vs_a" || fail "what Vault answered to \"vault $*\" is no id. Run the install again" ;; esac
+	printf '%s\n' "$vs_a"
 }
 # vault_unseal opens this host's Vault with the key at hand.
 vault_unseal() {
@@ -867,7 +870,7 @@ if [ -z "$vault_args" ] && [ "$newest" != 1 ] && [ ! -e "$KMS_STATE" ]; then
 	# Not one that was deleted: vaultsvc does not start without a version that it is told.
 	it_says=$(vault_says kv metadata get -format=json secret/tokenization/dek)
 	deks=$(printf '%s\n' "$it_says" | jq -r '.data.versions | to_entries[] | select((.value.destroyed or (.value.deletion_time // "") != "") | not) | .key' | sort -n | paste -sd, -)
-	[ -n "$deks" ] || fail "Vault does not say which versions of the DEK it has. Nothing was changed"
+	case $deks in "" | *[!0-9,]* ) fail "Vault does not say which versions of the DEK it has. Nothing was changed" ;; esac
 	vault_args=" -dek-versions $deks"
 fi
 vault_args="$vault_args$(unit_flag vaultsvc current-dek)"

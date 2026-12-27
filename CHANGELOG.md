@@ -9,7 +9,10 @@
 - Estate installer: the vaults' directories that their services only read belong to root now, `/etc/xogta/keyring`,
   `/etc/xogta/custody` and `/etc/vault.d`, and where a service writes, the installer works as that service's account. An
   upgrade takes them over while the services run, and stops at anything there that Artio did not make, with its name.
-  Of a DSN the installer takes only what it wrote itself. docs/ESTATE.md, "Files that a service's account cannot change".
+  Of a DSN the installer takes only what it wrote itself, one line of it. docs/ESTATE.md, "Files that a service's account cannot change".
+- Estate installer: what a service, a database, Vault or another host answers is taken in its own form, a number, an id, a name or
+  a position, before it goes into a command, a unit or a file. `harvest` reads Postgres's settings and logs as `postgres`, and
+  unpacks plain files and directories only. From an Agent's host its public key is taken, and nothing beside it.
 
 ### Fixed
 - Estate installer: `verify` warns when so many people came since the keyring's index file was built that its next start needs half
