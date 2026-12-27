@@ -1458,8 +1458,10 @@ HashiCorp Vault live on the vault host, so while that one is down the vault does
 answer at all ("Losing a vault host", below).
 
 The standby is cut off from that primary first, also if this then ends in a refusal: `rejoin` connects
-them again. Of its log only the end is read, when that shows that nothing is missing; the rest is in
-its database. So it takes no longer after a big load than on a quiet day. The new primary writes all
+them again. Of its log only the end is read, when each piece of it is there and the end shows that nothing is
+missing; the rest is in its database. So it takes no longer after a big load than on a quiet day. **If that server
+restarts before the promotion is through, nothing is promoted by what was read before:** run it again, and all of
+its log is read. A database that then lacks rows is not used, and `verify` says so. Bring the lost host up. The new primary writes all
 of that to its disk before it serves. **If it cannot, `promote` stops and says not to restart that
 database.** Do not: it could come up without some of its rows, and it is the only copy. Free its disk, run
 `CHECKPOINT` in it as the message says, and then `estate.sh verify`.
@@ -2320,9 +2322,9 @@ a person who is erased later. Such a key opens only together with the KEK, and o
 keyring overwrites the old file. Until then count these blocks among the places where an erased person's wrapped key can still be, as an
 image of the host's disk is.
 
-**A vault's log.** To say that a vault's standby can take over, `verify` and `status` read the end of the log on both sides, from the segment
-before the last record, and say that it was the end. A promotion needs no more, and it takes the same time after a big load as on a quiet day. When the end does not prove it, all of
-the log since the last checkpoint is read. A restart after a crash needs all of that. To see that it is there, which reads as much as the log is long:
+**A vault's log.** To say that a vault's standby can take over, `verify` and `status` look that each piece of the log since
+the last checkpoint is there, read the end of it on both sides, and say that it was the end. When a piece is missing, or the end does not prove it, all of it is read.
+A restart after a crash needs all of the log. A piece that is damaged inside shows only when it is read, which takes as long as the log is:
 
     sh estate.sh verify --whole-log
 

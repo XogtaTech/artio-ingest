@@ -50,6 +50,8 @@ if [ -e /tmp/quiet ]; then
 	case "$h $last" in "$qh "*"$qa"* ) sed -i 1d /tmp/quiet; [ -s /tmp/quiet ] || rm /tmp/quiet; cat >/dev/null; exit 255 ;; esac
 fi
 FAKE_HOST=$h PATH=${PATH#/operator:}; export FAKE_HOST PATH
+# /tmp/at-up and /tmp/at-promote are run before a side is asked for that.
+for at in up promote; do case "$last" in *"ACT=$at "* ) [ ! -e /tmp/at-$at ] || { mv /tmp/at-$at /tmp/at-now; sh /tmp/at-now >/tmp/at-now.said 2>&1; } ;; esac; done
 # /tmp/cut: the two hosts answer the operator, and not each other.
 [ ! -e /tmp/cut ] || last=$(printf '%s\n' "$last" | sed '/ACT=reach/s/PEER=[^ ]*/PEER=240.0.0.1/')
 # On one of the two a login prints something before every answer, unless /tmp/no-greeting.
@@ -66,17 +68,23 @@ printf '#!/bin/sh\necho "$*" >>/tmp/journal\n' >$B/logger; printf '#!/bin/sh\nec
 # Starting a cluster that is up is no error where systemd does it.
 cat >$B/pg_ctlcluster <<'X'
 #!/bin/sh
-[ "$3" != promote ] || [ ! -e /tmp/no-promote ] || exit 0 # one that has no effect
 rc=0; /usr/bin/pg_ctlcluster "$@" || rc=$?
-[ "$3" != promote ] || [ ! -e /tmp/after-promote ] || mv /tmp/after-promote /tmp/quiet
 [ "$rc" != 2 ] || [ "$3" != start ] || rc=0
 exit $rc
 X
 # With /tmp/no-psql, psql has no connection; with /tmp/no-waldump, pg_waldump ends early, and
-# with /tmp/no-lsclusters there is no list. With /tmp/no-checkpoint one that was promoted makes none.
+# with /tmp/no-lsclusters there is no list. With /tmp/no-promote a promotion has no effect, and with
+# /tmp/no-checkpoint one that was promoted makes none. /tmp/after-promote becomes /tmp/quiet then, and
+# /tmp/at-checkpoint is run before it is asked for its checkpoint.
 cat >$B/su <<'X'
 #!/bin/sh
-[ ! -e /tmp/no-checkpoint ] || case "$*" in *timeline_id*pg_walfile_name* ) echo f; exit ;; *psql*CHECKPOINT* ) echo "ERROR:  checkpoint request failed" >&2; exit 1 ;; esac
+case "$*" in
+*pg_promote* )
+	[ ! -e /tmp/no-promote ] || { echo f; exit; }
+	rc=0; /usr/bin/su "$@" || rc=$?; [ ! -e /tmp/after-promote ] || mv /tmp/after-promote /tmp/quiet; exit $rc ;;
+*timeline_id*pg_walfile_name* ) [ ! -e /tmp/at-checkpoint ] || { mv /tmp/at-checkpoint /tmp/at-now; sh /tmp/at-now >/tmp/at-now.said 2>&1; } ;;
+esac
+[ ! -e /tmp/no-checkpoint ] || case "$*" in *timeline_id*pg_walfile_name* ) echo "1 2"; exit ;; *psql*CHECKPOINT* ) echo "ERROR:  checkpoint request failed" >&2; exit 1 ;; esac
 case "$*" in *psql* ) [ ! -e /tmp/no-psql ] || { echo "FATAL:  sorry, too many clients already" >&2; exit 2; } ;; esac
 exec /usr/bin/su "$@"
 X

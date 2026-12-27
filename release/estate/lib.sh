@@ -1589,6 +1589,7 @@ pg_history() {
 #   up        yes or no
 #   sys tl end did   its database, timeline, the end of its WAL, and how far its rows are
 #   hist      the timelines it left, as 1@0/5000000,2@...
+#   judged    yes, when it was to be promoted, and that did not come to its end (pg_judge)
 #   log       ok, lost (it answers with rows whose log was written over), or unknown
 #   startable no, and startwhy
 #   read      whether that is from all of its log since its checkpoint, or from the end of it
@@ -1642,9 +1643,17 @@ pg_dir_facts() {
 		df_bad="global/pg_control cannot be read"
 	fi
 	df_rc=0
+	# One that was judged, and has not replayed as far since, as after a restart: by all of its log.
+	df_was=""; [ -z "${3:-}" ] || df_was=$(pg_judged "$3" did)
+	[ -z "$df_was" ] || pg_reached "${2:-0}" "$df_was" || LOST_PRIMARY="" LOG_END=""
 	[ -n "$df_bad" ] || pg_log "$1" "${2:-}" || df_rc=$?
 	case $df_rc in 0 ) ;; 2 ) df_unread "its log could not be read: $lg_why"; return ;; * ) df_bad="how far it goes could not be read" ;; esac
 	if [ -n "$df_bad" ]; then printf 'kind=damaged\nwhy=its data directory is damaged: %s\n' "$df_bad"; return; fi
+	if [ -n "${3:-}" ]; then
+		df_lacks=$(pg_lacks "$3" "$1" "${2:-}") || { df_unread "it does not say on which timeline it is"; return; }
+		if [ -n "$df_lacks" ]; then printf 'kind=damaged\nwhy=it %s\n' "$df_lacks"; return; fi
+		[ -z "$df_was" ] || echo judged=yes
+	fi
 	printf '%s\n' "$df_ctl" | sed -n -e 's/^Database system identifier: */sys=/p' -e 's/^Bytes per WAL segment: */seg=/p' -e 's/^Database cluster state: */state=/p'
 	echo "read=$lg_read"; echo "tl=$lg_tl"; echo "end=$(later "$lg_end" "$lg_did")"; echo "did=$lg_did"
 	echo "hist=$(pg_history "$1" | tr ' ' @ | paste -sd, -)"
@@ -1702,9 +1711,11 @@ pg_timeline() {
 #                       when it did not say. lg_has: whether the log has it
 #   lg_read             end, when only the end of it was read, and else all
 # With LOST_PRIMARY=yes, of a standby that runs and whose primary is lost, only the end is read, if
-# that proves enough. A promotion needs no more: it has replayed the rest. The records have to
+# that proves enough. A promotion needs no more: it has replayed the rest (see pg_judge). Each
+# segment since its checkpoint has to be there, whole by its size. The records have to
 # lead from the segment before to where it is, and to all that it received, with its last
 # transaction among them. Else, and for whatever is restarted, it is all of it.
+# What this does not see is a segment that is there and damaged inside. As long as that server goes on nobody needs it.
 # With LOG_END=yes, for verify, the same of a standby that runs, by the same proof; and of a primary that runs from the
 # segment before where it is, as it says itself how far that is.
 # 1 when its control file does not say, and 2, with lg_why, when its log could not be read.
@@ -1733,14 +1744,15 @@ pg_log() {
 	lg_rc=0; lg_tl=$(pg_timeline "$1" "$lg_ctl") || lg_rc=$?
 	[ "$lg_rc" = 0 ] || { lg_why=$lg_tl; return "$lg_rc"; }
 	lg_from=${lg_tl#* } lg_tl=${lg_tl%% *}
-	if [ -n "${LOST_PRIMARY:-}${LOG_END:-}" ] && [ -n "${2:-}" ] && sf_size=$(pg_seg_size "$1"); then
-		lg_n=$((0x$(lsn "${lg_now:-$lg_did}") / sf_size - 1)); [ "$lg_n" -ge 1 ] || lg_n=1; lg_n=$((lg_n * sf_size))
-		lg_near=$(later "$lg_from" "$(printf '%X/%X' $((lg_n / 4294967296)) $((lg_n % 4294967296)))")
-		if [ -n "$lg_now" ]; then
-			if pg_wal_read "$1" "$lg_tl" "$lg_near"; then lg_read=end; lg_end=$(later "$(later "$lg_cp" "$lg_end")" "$lg_now"); return 0; fi
-		elif [ -n "$lg_time" ] && lg_got=$(su postgres -c "psql -p $2 -Atqc 'SELECT pg_last_wal_receive_lsn() WHERE pg_is_in_recovery()'" 2>/dev/null) && [ -n "$lg_got" ]; then
-			if pg_wal_read "$1" "$lg_tl" "$lg_near" &&
-				[ "$lg_leads/$lg_has" = yes/yes ] && [ "$(lsn "$(later "$lg_end" "$lg_got")")" = "$(lsn "$lg_end")" ]; then lg_read=end; return 0; fi
+	if [ -n "${LOST_PRIMARY:-}${LOG_END:-}" ] && [ -n "${2:-}" ] && [ "$lg_was" = "$lg_tl" ] && sf_size=$(pg_seg_size "$1"); then
+		lg_n=$((0x$(lsn "${lg_now:-$lg_did}") / sf_size - 1)); [ "$lg_n" -ge 1 ] || lg_n=1
+		if pg_has_segments "$1" "$lg_tl" $((0x$(lsn "$lg_redo") / sf_size)) "$lg_n"; then
+			lg_n=$((lg_n * sf_size)); lg_near=$(later "$lg_from" "$(printf '%X/%X' $((lg_n / 4294967296)) $((lg_n % 4294967296)))")
+			if [ -n "$lg_now" ]; then
+				if pg_wal_read "$1" "$lg_tl" "$lg_near"; then lg_read=end; lg_end=$(later "$(later "$lg_cp" "$lg_end")" "$lg_now"); return 0; fi
+			elif [ -n "$lg_time" ] && lg_got=$(su postgres -c "psql -p $2 -Atqc 'SELECT pg_last_wal_receive_lsn() WHERE pg_is_in_recovery()'" 2>/dev/null) && [ -n "$lg_got" ] &&
+				pg_wal_read "$1" "$lg_tl" "$lg_near" && [ "$lg_leads/$lg_has" = yes/yes ] &&
+				[ "$(lsn "$(later "$lg_end" "$lg_got")")" = "$(lsn "$lg_end")" ] && pg_reached "$2" "$lg_did"; then lg_read=end; return 0; fi
 		fi
 	fi
 	pg_wal_read "$1" "$lg_tl" "$lg_from" || return 2
@@ -1843,6 +1855,11 @@ pg_seg_file() {
 	return 1
 }
 FORK_KEPT=xogta-fork
+# pg_has_segments <data directory> <timeline> <first> <last>: whether each of them is in its log, by name and size.
+pg_has_segments() {
+	perl -e 'my ($d, $tl, $n, $to, $size) = @ARGV; my $per = 4294967296 / $size;
+		for (; $n <= $to; $n++) { my $f = sprintf("%s/pg_wal/%08X%08X%08X", $d, $tl, int($n / $per), $n % $per); -f $f && -s _ == $size or exit 1 }' "$1" "$2" "$3" "$4" "$sf_size"
+}
 
 # pg_keep_fork <data directory>: keeps the end of the timeline that a promotion left. The
 # old primary may come back when Postgres has long removed it, and by it the two are seen
@@ -2184,6 +2201,7 @@ pg_set_aside() {
 	fi
 	pg_dropcluster "$PG_VERSION" "$1" >/dev/null 2>&1 || true
 	pg_rm "/var/lib/postgresql/${PG_VERSION:?}/${1:?}" "/etc/postgresql/${PG_VERSION:?}/${1:?}"
+	rm -f "/etc/xogta/judged-$1"
 }
 
 # pg_copies: the data directories that were set aside on this host, one to a line. A name
@@ -2321,14 +2339,62 @@ pg_create_standby() {
 	pg_comes_up "$cluster"
 }
 
-# pg_past_fork <cluster>: a checkpoint on the timeline that it was promoted to. Until there is one,
-# a crash or a restart reads the log from before the promotion again. If a part of that is gone,
-# Postgres opens the database without it, says nothing, and rows are missing. PostgreSQL makes that
-# checkpoint by itself too, and takes minutes.
-pg_past_fork() {
-	pf_is() { [ "$(su postgres -c "psql -p $(pg_port_of "$1") -Atqc \"SELECT timeline_id = ('x' || substr(pg_walfile_name(pg_current_wal_lsn()), 1, 8))::bit(32)::int FROM pg_control_checkpoint()\"" 2>/dev/null)" = t ]; }
-	pf_is "$1" || { su postgres -c "psql -p $(pg_port_of "$1") -Atqc CHECKPOINT" >/dev/null 2>&1 && pf_is "$1"; } ||
-		fail "$1 was promoted, and has made no checkpoint since. DO NOT RESTART THIS DATABASE, nor its host: it could come up without rows that it has now. See why in /var/log/postgresql/postgresql-$PG_VERSION-$1.log (a full disk?), then run CHECKPOINT in it, and estate.sh verify, which says how to go on"
+# A standby whose primary is lost is promoted by the end of its log alone (pg_log), because it has replayed the rest. That
+# is true for as long as the same server runs, and until its first checkpoint after the promotion. One that restarts before
+# that replays its log again from its own checkpoint. If a part is gone or damaged, PostgreSQL ends there, opens the
+# database without an error, and rows are missing. So what was judged is on this host's disk from then on until that
+# checkpoint is made: which database, on which timeline, and how far it was. One that has replayed as far as that has all of
+# it, also after a restart. When its server began to run says nothing: after a crash of one of its processes PostgreSQL
+# replays the log again, and pg_postmaster_start_time stays as it was.
+pg_judged() { [ ! -e "/etc/xogta/judged-$1" ] || sed -n "s/^$2=//p" "/etc/xogta/judged-$1"; } # pg_judged <cluster> <sys, tl or did>
+# pg_judge <cluster> <timeline> <position>
+pg_judge() {
+	jd_sys=$(pg_control "$(pg_data_of "$1")" | sed -n 's/^Database system identifier: *//p')
+	[ -n "$jd_sys" ] && [ -n "$2" ] && [ -n "$3" ] || fail "which database $1 is, and how far it goes, could not be written down. Nothing was changed"
+	printf 'sys=%s\ntl=%s\ndid=%s\n' "$jd_sys" "$2" "$3" | put_file "/etc/xogta/judged-$1" 0600 root:root
+}
+# pg_reached <port> <position>: whether the standby there has replayed as far as that, now.
+pg_reached() { [ "$(su postgres -c "psql -p $1 -Atqc \"SELECT pg_is_in_recovery() AND pg_last_wal_replay_lsn() >= '$2'\"" 2>/dev/null)" = t ]; }
+# pg_lacks <cluster> <data directory> [<port, if it is up>]: why it has not all that it had when it was judged, or nothing.
+# After pg_log, for one that is down or a standby.
+pg_lacks() {
+	la_tl=$(pg_judged "$1" tl) la_did=$(pg_judged "$1" did)
+	[ -n "$la_tl" ] && [ -n "$la_did" ] && [ "$(pg_control "$2" | sed -n 's/^Database system identifier: *//p')" = "$(pg_judged "$1" sys)" ] || return 0
+	la_leads() { (lg_did=$la_did; pg_wal_read "$2" "$1" "$3" && [ "$lg_leads" = yes ]); } # its log leads there, from that position on
+	if [ -e "$2/standby.signal" ]; then
+		[ "$lg_read" != end ] && [ "$(later "$lg_end" "$la_did")" != "$lg_end" ] && ! la_leads "$lg_tl" "$2" "$lg_from" || return 0
+		echo "lacks rows that it had: it was at $la_did, and restarted. A part of its log is gone or damaged, and it goes to $lg_end"; return
+	fi
+	# Promoted: it left that timeline there, or later.
+	la_left=$(pg_history "$2" | awk -v t="$la_tl" '$1 == t { print $2 }')
+	if [ -n "${3:-}" ]; then
+		la_on=$(su postgres -c "psql -p $3 -Atqc \"SELECT ('x' || substr(pg_walfile_name(pg_current_wal_lsn()), 1, 8))::bit(32)::int\"" 2>/dev/null) || la_on=""
+		[ -n "$la_on" ] || return 2
+	else
+		la_on=$lg_was
+		[ "$la_on" != "$la_tl" ] || ! la_leads "$la_tl" "$2" "$lg_cp" || return 0 # it is recovered from its log
+	fi
+	[ "$la_on" -le "$la_tl" ] || [ -z "$la_left" ] || [ "$(later "$la_left" "$la_did")" != "$la_left" ] || return 0
+	echo "lacks rows that it had: it was at $la_did when it was to be promoted, and restarted before its first checkpoint after that. A part of its log is gone or damaged"
+}
+# pg_promoted <cluster>: it has made a checkpoint on its timeline, or makes one now, and has all that it had when it was
+# judged. PostgreSQL makes that checkpoint by itself too, and takes minutes. Before it nothing may restart that server.
+pg_promoted() {
+	pm_port=$(pg_port_of "$1")
+	# After a crash it starts up again by itself, and says nothing meanwhile.
+	pm_ask() { pm_n=0; until pm_said=$(pm_once) && [ -n "$pm_said" ]; do pm_n=$((pm_n + 1)); [ "$pm_n" -lt "${PROMOTE_TRIES:-60}" ] || return 1; sleep 1; done; echo "$pm_said"; }
+	pm_once() { su postgres -c "psql -p $pm_port -Atqc \"SELECT timeline_id || ' ' || ('x' || substr(pg_walfile_name(pg_current_wal_lsn()), 1, 8))::bit(32)::int FROM pg_control_checkpoint()\"" 2>/dev/null; }
+	pm_not="$1 does not say whether it has made a checkpoint since its promotion. Do not restart it before it has: it could come up without rows that it has now. Run this again"
+	pm_is=$(pm_ask) || fail "$pm_not"
+	if [ "${pm_is% *}" != "${pm_is#* }" ]; then
+		su postgres -c "psql -p $pm_port -Atqc CHECKPOINT" >/dev/null 2>&1 || true
+		pm_is=$(pm_ask) || fail "$pm_not"
+		[ "${pm_is% *}" = "${pm_is#* }" ] ||
+			fail "$1 was promoted, and has made no checkpoint since. DO NOT RESTART THIS DATABASE, nor its host: it could come up without rows that it has now. See why in /var/log/postgresql/postgresql-$PG_VERSION-$1.log (a full disk?), then run CHECKPOINT in it, and estate.sh verify, which says how to go on"
+	fi
+	pm_lacks=$(pg_lacks "$1" "$(pg_data_of "$1")" "$pm_port") || fail "$pm_not"
+	[ -z "$pm_lacks" ] || fail "$1 $pm_lacks. DO NOT USE THIS DATABASE. estate.sh verify says how to go on"
+	rm -f "/etc/xogta/judged-$1"; sync /etc/xogta
 }
 
 # pg_in_force <cluster>: Postgres itself says that it runs with our settings: that some come

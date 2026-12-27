@@ -2342,7 +2342,7 @@ one_vault() {
 	case $CAN in
 		ok* )
 			echo "  $1: $SAY"
-			[ "$(of "$(other "$V")" read)" != end ] || echo "  $1: of the log only the end was read, which is what a promotion needs. A restart after a crash needs all of it since the last checkpoint: estate.sh verify --whole-log looks at that"
+			[ "$(of "$(other "$V")" read)" != end ] || echo "  $1: each piece of the log is there, and only its end was read. A piece that is damaged inside shows with estate.sh verify --whole-log"
 			[ -n "$dsn" ] || { echo "  ->  Run estate.sh install$([ "$V" = A ] || echo ", which says to fail back first")"; echo "$1" >>"$STATE/.verify-failed"; } ;;
 		* )
 			echo "  $1: $SAY"; echo "$1" >>"$STATE/.verify-failed"
@@ -2679,9 +2679,16 @@ start_units() {
 side_dir() { if [ -n "${DIR:-}" ]; then echo "$DIR"; else pg_data_of "$CL"; fi; }
 case $ACT in
 facts )
-	# A primary that is said to be lost and is not could write over the log while it is read.
-	if [ "${LOST_PRIMARY:-}" = yes ] && [ "$(q "SELECT pg_is_in_recovery()")" = t ]; then cut_off; fi
-	pg_facts "$CL"
+	# A primary that is said to be lost and is not could write over the log while it is read. So the end of it
+	# is enough only for a standby that was cut off, and what is found by it is on the disk before it is said.
+	if [ "${LOST_PRIMARY:-}" != yes ]; then pg_facts "$CL"
+	elif [ "$(q "SELECT pg_is_in_recovery()")" != t ]; then LOST_PRIMARY=""; pg_facts "$CL"
+	else
+		cut_off; echo cut=yes; is=$(pg_facts "$CL")
+		fact() { printf "%s\n" "$is" | sed -n "s/^$1=//p" | tail -n 1; }
+		[ "$(fact read)" != end ] || pg_judge "$CL" "$(fact tl)" "$(fact did)"
+		printf "%s\n" "$is"
+	fi
 	set -- ${DSN_FILES:-}
 	# One that is not as the installer writes it is for rejoin to write anew.
 	[ $# = 0 ] || [ ! -s "$1" ] || if d=$(dsn_clean "$1"); then d=${d#*@}; echo "dsn=${d%%/*}"; else echo "dsn=a-DSN-that-was-changed"; fi ;;
@@ -2759,6 +2766,9 @@ checkpoint )
 	done
 	q "SELECT checkpoint_lsn FROM pg_control_checkpoint()" || true ;;
 up )
+	# One of which only the end was read is not started. One that restarted since has to be as far again.
+	[ "${READ:-}" != end ] || pg_reached "$PORT" "$DID" ||
+		fail "$CL restarted since the end of its log was read, and is not as far as it was, or does not answer. It was not started, and nothing was promoted. Run this again: then all of its log is read"
 	if [ -z "$(q "SELECT 1")" ]; then pg_heal "$CL"; pg_comes_up "$CL"; fi
 	echo "up: $CL" ;;
 cut-off )
@@ -2767,11 +2777,22 @@ cut-off )
 	cut_off
 	echo "cut off: $CL takes nothing from its primary" ;;
 promote )
-	[ "$(q "SELECT pg_is_in_recovery()")" = f ] || pg_ctlcluster "$PG_VERSION" "$CL" promote >/dev/null || true
-	n=0; until [ "$(q "SELECT pg_is_in_recovery()")" = f ]; do
-		n=$((n + 1)); [ $n -lt ${PROMOTE_TRIES:-60} ] || fail "$CL did not leave recovery"; sleep 1
-	done
-	pg_past_fork "$CL"
+	case $(q "SELECT pg_is_in_recovery()") in
+	f ) ;; # by a run that was cut
+	t )
+		pg_judge "$CL" "$TL" "$DID"
+		# In one statement, which ends with its server: nothing can come between the look and the promotion.
+		only=""; [ "${READ:-}" != end ] || only="WHERE pg_last_wal_replay_lsn() >= '"'"'$DID'"'"'"
+		is=$(q "SELECT pg_promote(true, ${PROMOTE_TRIES:-60}) $only") || is=""
+		case $is in
+			t ) ;;
+			f ) fail "$CL did not leave recovery" ;;
+			* ) [ -z "$only" ] || fail "$CL restarted while it was to be promoted by the end of its log alone, and is not as far as it was. Run this again: then all of its log is read"
+				fail "$CL did not say that it was promoted. Run estate.sh verify" ;;
+		esac ;;
+	* ) fail "$CL does not answer, and was not promoted" ;;
+	esac
+	pg_promoted "$CL"
 	pg_keep_fork "$(pg_data_of "$CL")"
 	echo "promoted: $CL" ;;
 serve )
@@ -2782,7 +2803,7 @@ serve )
 	# The vault'"'"'s primary, whichever side it is, serves the estate certificate, answers on
 	# the private address, and admits its standby and (when the services are on another
 	# host) the vault application role, all over TLS. What is so already stays.
-	pg_past_fork "$CL"
+	pg_promoted "$CL"
 	pg_heal "$CL"
 	pg_tls "$CL"
 	again=no doing="its address"
@@ -3158,7 +3179,7 @@ lost_facts() {
 		[ "$l_rc" = 255 ] || continue
 		l_f=$(facts $l_s yes) || return 1
 		if [ $l_s = A ]; then A_FACTS=$l_f B_FACTS=$(facts B); else B_FACTS=$l_f A_FACTS=$(facts A); fi
-		[ "$(of $l_s kind)$(of $l_s up)" != standbyyes ] || say "$vault: $(of $l_o NAME) does not answer, so $(at $l_s) was cut off from $(at $l_o), before its log was read. If this ends without a promotion and $(of $l_o NAME) comes back, estate.sh rejoin $vault connects them again"
+		[ "$(of $l_s cut)" != yes ] || say "$vault: $(of $l_o NAME) does not answer, so $(at $l_s) was cut off from $(at $l_o), before its log was read. If this ends without a promotion and $(of $l_o NAME) comes back, estate.sh rejoin $vault connects them again"
 		return 0
 	done
 	return 1
@@ -3229,9 +3250,17 @@ pair_decides() {
 	for d_s in A B; do
 		d_o=$(other $d_s)
 		d_is=$(of $d_s kind) d_ot=$(of $d_o kind)
+		[ "$d_is/$d_ot" != unreachable/damaged ] || continue
+		if [ "$d_is/$d_ot" = damaged/unreachable ]; then
+			LOOK=yes SAY="$(at $d_s): $(of $d_s why). $(of $d_o NAME) does not answer$(ssh_said $d_o)" WAY="Do not use $(at $d_s). Bring $(of $d_o NAME) up, and run estate.sh verify, which says how to go on. If it is lost for good, restore the vault from your backup. What is there was not touched"; return
+		fi
 		case $d_ot in unreachable | none | damaged ) ;; * ) continue ;; esac
 		case $d_is/$d_ot in
 			primary/unreachable )
+				if [ "$(of $d_s judged)" = yes ]; then
+					V=$d_o CAN=forced SAY="$(of $d_o NAME) does not answer$(ssh_said $d_o). $(at $d_s) was promoted, and that did not come to its end"
+					WAY="To go on with it: estate.sh promote $vault --old-primary-is-down=powered-off (or =isolated). If $(of $d_o NAME) is back, run estate.sh rejoin $vault"; return
+				fi
 				V=$d_s SAY="$(of $d_o NAME) does not answer$(ssh_said $d_o). $(at $d_s) is a primary; whether it is the vault's, the other side would have to say" WAY="Bring $(of $d_o NAME) up, and run estate.sh rejoin $vault"; return ;;
 			standby/unreachable )
 				V=$d_o CAN=forced SAY="$(of $d_o NAME) does not answer$(ssh_said $d_o). $(at $d_s) is its standby, and its last row is of $(of $d_s last)"
@@ -3501,7 +3530,7 @@ switch_to() {
 		fi
 	fi
 	step "$vault: promote $(at "$T")"
-	if ! side "$T" ACT=up || ! side "$T" ACT=promote; then
+	if ! take_over "$T"; then
 		if [ "$O_GONE" != yes ] && [ "$(of "$O" kind)" = primary ] && ask_side "$T" ACT=facts | grep -qx kind=standby; then back_to "$O" "$(at "$T") did not become a primary"; fi
 		fail "$vault: $(at "$T") did not become a primary. Run estate.sh verify, which says how to go on"
 	fi
@@ -3511,6 +3540,12 @@ switch_to() {
 		case $o_was in primary | standby ) compare || fail "$vault: $(at "$T") was promoted, and is the primary now. The rest is not done: the services on $A_NAME are stopped, and the vault serves nobody until you run estate.sh rejoin $vault, which goes on from here" ;; esac
 	else is_primary "$T"; fi
 	settle "$T"
+}
+# take_over <A|B>: that side is started if need be, and promoted, by what was read of it: how far it was, and whether that
+# was by the end of its log alone (pg_judge in lib.sh).
+take_over() {
+	set -- "$1" READ="$(of "$1" read)" TL="$(of "$1" tl)" DID="$(of "$1" did)"
+	side "$1" ACT=up "$2" "$3" "$4" && side "$1" ACT=promote "$2" "$3" "$4"
 }
 # apart: when the hosts of the two sides, which both answer here, do not reach each other on
 # the estate's network: between which addresses, and what to do. A promotion would then wait
@@ -3679,19 +3714,20 @@ cmd_promote() {
 		case $to in "$A_CL" ) t=A ;; "$B_CL" ) t=B ;; * ) fail "--to is $A_CL (on $A_NAME) or $B_CL (on $B_NAME)" ;; esac
 	else t=""; fi
 	case " $CAN " in "  " | *" forced "* ) ;; * ) together ;; esac
+	[ -z "$down" ] || [ "$LOOK" != yes ] || fail "$vault: $SAY. Nothing has been changed. $WAY"
 	[ -z "$down" ] || [ "$CAN" = forced ] || fail "$vault: both hosts answer, or the one that does is no standby; run it without --old-primary-is-down"
 	case " $CAN " in
 		*" forced "* )
 			[ -n "$down" ] || fail "$vault: $SAY. An unreachable host may still be taking writes, so nothing has been changed. $WAY. The statement is recorded in $STATE/fence-audit.log"
 			t=$(other "$V") O_GONE=yes
-			can_take_over "$t" || fail "$vault: $(at "$t") cannot take over ($(of "$t" startwhy)$([ "$(of "$t" follows)" != paused ] || echo "its replay is paused")); nothing has been changed"
+			[ "$(of "$t" kind)" = primary ] || can_take_over "$t" || fail "$vault: $(at "$t") cannot take over ($(of "$t" startwhy)$([ "$(of "$t" follows)" != paused ] || echo "its replay is paused")); nothing has been changed"
 			audit "promote $vault: $(at "$V") unreachable, operator states it is $down; promoting $(at "$t"), whose last row is of $(of "$t" last), without fencing it"
 			warn "$(at "$V") is unreachable; promoting on your statement that it is $down (recorded in $STATE/fence-audit.log)"
-			if [ "$V" = A ]; then
-				# Its host has the services, and does not answer either.
+			if [ "$V" = A ] || [ "$(of "$t" kind)" = primary ]; then
+				# With A its host has the services, and does not answer either.
 				step "$vault: promote $(at "$t")"
-				side "$t" ACT=up && side "$t" ACT=promote || fail "$vault: $(at "$t") did not become a primary. Run estate.sh verify"
-				is_primary "$t"; USED=B; settle B
+				take_over "$t" || fail "$vault: $(at "$t") did not become a primary. Run estate.sh verify"
+				is_primary "$t"; [ "$V" != A ] || USED=B; settle "$t"
 			else switch_to "$t"; fi ;;
 		*" either "* )
 			[ -n "$t" ] || fail "$vault: $SAY. $WAY"

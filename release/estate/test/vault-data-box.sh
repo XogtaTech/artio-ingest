@@ -365,8 +365,9 @@ here 'INSERT INTO subject VALUES (9003)' 5433; crosses; until_state 5432 'SELECT
 q 5433 CHECKPOINT; sleep 1; q 5432 CHECKPOINT; sleep 1; [ "$(says_log keyring)" = log=ok ] && ok "  and with a checkpoint on that one" || bad "one that crossed, with a checkpoint since: $(says_log keyring)"
 
 echo "-- the primary's host is lost"
-# The standby has replayed all of its log, and only the end of it is read, however much it is. It
-# is cut off first, makes a checkpoint right after its promotion, and is not restarted before.
+# The standby has replayed all of its log, and only the end of it is read, however much it is, when each piece of it is
+# there. It is cut off first, makes a checkpoint right after its promotion, and is not restarted before. If it restarts all
+# the same, nothing is promoted by what was read before, and one that lacks rows is never called a vault.
 lost_host() { echo 127.0.0.2 >/tmp/unreachable; estate promote keyring --old-primary-is-down=powered-off; l_rc=$?; rm -f /tmp/unreachable; return $l_rc; }
 long_log() { # a pair with some segments since the standby's checkpoint, and its primary gone
 	fresh; for port in 5432 5433; do q $port "ALTER SYSTEM SET checkpoint_timeout = '1d'"; q $port 'SELECT pg_reload_conf()' >/dev/null; done; q 5432 CHECKPOINT; sleep 1; q 5433 CHECKPOINT
@@ -376,22 +377,58 @@ long_log() { # a pair with some segments since the standby's checkpoint, and its
 	from=$(seg_of checkpoint_lsn ' FROM pg_control_checkpoint()') to=$(seg_of 'pg_last_wal_replay_lsn()'); began=$(q 5433 'SELECT pg_postmaster_start_time()')
 }
 beyond() { [ "$(q 5433 "SELECT timeline_id = 2 AND redo_lsn >= split_part(trim(E'\\n' FROM pg_read_file('pg_wal/00000002.history')), E'\\t', 2)::pg_lsn FROM pg_control_checkpoint()")" = t ]; }
-long_log; rm -rf /tmp/gone-wal; mkdir /tmp/gone-wal; n=$((from + 1)); while [ $n -lt $((to - 1)) ]; do mv "$P/keyring_standby/pg_wal/$(printf '00000001%016X' $n)" /tmp/gone-wal/; n=$((n + 1)); done; [ "$(find /tmp/gone-wal -type f | wc -l)" -ge 4 ] || bad "the test took no log away ($from to $to)"
-[ "$(says_log)" != log=ok ] && ok "with a hole in the middle of its log, a standby is not in order for anything else" || bad "a hole in the log is not seen"
-[ "$(LOG_END=yes lib pg_facts keyring_standby | grep '^read=\|^log=' | xargs)" = "read=end log=ok" ] && ok "  and for verify, which reads the end alone, it is" || bad "the end of a log: $(LOG_END=yes lib pg_facts keyring_standby)"
-lost_host && beyond || bad "a promotion with the end of the log alone"
+facts_end() { LOG_END=yes lib pg_facts "${1:-keyring_standby}" | grep '^read=\|^log=' | xargs; }
+piece_of() { printf "$P/keyring_standby/pg_wal/00000001%016X" $((from + $1)); }
+long_log; [ "$(facts_end)" = "read=end log=ok" ] && lost_host && beyond && [ "$(rows 5433)" = "$had" ] && [ ! -e /etc/xogta/judged-keyring_standby ] || bad "a promotion by the end of the log alone"
 pg_ctlcluster $PG_VERSION keyring_standby stop -m immediate; pg_ctlcluster $PG_VERSION keyring_standby start; until_state 5433 'SELECT pg_is_in_recovery()' f
-[ "$(rows 5433)" = "$had" ] && ok "  it is promoted, makes its checkpoint, and has every row after a crash" || bad "after the promotion and a crash: $(rows 5433) of $had rows"
+[ "$(rows 5433)" = "$had" ] && ok "a standby is promoted by the end of its log, makes its checkpoint, and has every row after a crash" || bad "after the promotion and a crash: $(rows 5433) of $had rows"
+# A piece in the middle is gone.
+long_log; mkdir -p /tmp/gone-wal; mv "$(piece_of 2)" /tmp/gone-wal/
+[ "$(says_log)" != log=ok ] && [ "$(facts_end)" = "read=all $(says_log)" ] && ok "with a hole in the middle of its log, all of it is read, and it is not in order" || bad "a hole in the log is not seen: $(facts_end)"
+lost_host && bad "a standby with a hole in its log is promoted" || { [ "$(q 5433 'SELECT pg_is_in_recovery()')/$(rows 5433)/$(q 5433 'SELECT pg_postmaster_start_time()')" = "t/$had/$began" ] && ok "  it is not promoted, and still runs and answers with all its rows" || bad "a hole in the log"; }
+long_log; dd if=/dev/zero of="$(piece_of 2)" bs=1000000 count=1 conv=notrunc 2>/dev/null; dd if=/dev/zero bs=1000000 count=1 2>/dev/null >"$(piece_of 3)"; [ "$(facts_end | cut -d' ' -f1)" = read=all ] && ok "  nor is one with a piece that is short" || bad "a piece that is short: $(facts_end)"
 # verify, of a pair that is up: the end alone says that it does, and all of the log is read when it is asked for.
-long_log; pg_ctlcluster $PG_VERSION keyring start; until_state 5433 "SELECT count(*) FROM pg_stat_wal_receiver WHERE status = 'streaming'" 1; rm -rf /tmp/gone-wal/*; mv "$P/keyring_standby/pg_wal/$(printf '00000001%016X' $((from + 2)))" /tmp/gone-wal/
-estate verify; grep -q "keyring_standby follows it" /tmp/out && grep -q "of the log only the end was read, .*verify --whole-log" /tmp/out && ok "verify reads the ends of both logs, and says so" || bad "verify with the ends of the logs"
-estate verify --whole-log; ! grep -q "keyring_standby follows it\|only the end was read" /tmp/out && ok "  and with --whole-log it finds a hole in the middle" || bad "verify --whole-log"
+long_log; pg_ctlcluster $PG_VERSION keyring start; until_state 5433 "SELECT count(*) FROM pg_stat_wal_receiver WHERE status = 'streaming'" 1; dd if=/dev/zero of="$(piece_of 2)" bs=8192 count=1 conv=notrunc 2>/dev/null
+estate verify; grep -q "keyring_standby follows it" /tmp/out && grep -q "only its end was read.*verify --whole-log" /tmp/out && ok "verify reads the ends of both logs, and says so" || bad "verify with the ends of the logs"
+estate verify --whole-log; ! grep -q "keyring_standby follows it\|only its end was read" /tmp/out && ok "  and with --whole-log it finds a piece that is damaged inside" || bad "verify --whole-log"
 [ "$(LOG_END=yes lib pg_facts keyring | grep '^read=')" = read=end ] && [ "$(lib pg_facts keyring | grep '^read=')" = read=all ] && [ "$(LOG_END=yes lib pg_facts keyring | grep '^end=')" = "$(lib pg_facts keyring | grep '^end=')" ] && ok "  the primary's end is the same in both ways" || bad "the primary's end: $(LOG_END=yes lib pg_facts keyring) $(lib pg_facts keyring)"
+mv "$(piece_of 2)" /tmp/gone-wal/; estate verify; ! grep -q "keyring_standby follows it" /tmp/out && ok "  a piece that is gone it finds by itself" || bad "verify, with a hole in the log"
+# The server restarts at the worst moment. Many of its pages are not written yet, or PostgreSQL's own checkpoint is
+# there first, and this shows nothing. A log that is damaged inside is not seen by its end.
+cat >/tmp/crash.sh <<'X'
+p=$(head -n 1 /srv/pg/postgresql/17/keyring_standby/postmaster.pid); kill -9 $(pgrep -P $p -f checkpointer); sleep 1
+n=0; until [ "$(/usr/bin/su postgres -c "psql -p 5433 -qAtc 'SELECT 1'" 2>/dev/null)" = 1 ] || [ $n -gt 60 ]; do n=$((n + 1)); sleep 0.5; done
+/usr/bin/su postgres -c "psql -p 5433 -d keyring -qAtc 'SELECT count(*) FROM big'"
+X
+echo '/usr/bin/pg_ctlcluster 17 keyring_standby stop -m immediate; echo 0' >/tmp/stop.sh
+dirty() {
+	fresh; for port in 5432 5433; do q $port "ALTER SYSTEM SET checkpoint_timeout = '1d'"; q $port 'SELECT pg_reload_conf()' >/dev/null; done
+	q 5432 'CREATE TABLE big (id int, t text)'; q 5432 CHECKPOINT; sleep 1; q 5433 CHECKPOINT
+	for i in 1 2 3 4 5 6; do q 5432 "INSERT INTO big SELECT g, repeat('x', 300) FROM generate_series(1, 30000) g"; q 5432 'SELECT pg_switch_wal()' >/dev/null; done; here 'INSERT INTO big VALUES (0)'; sleep 3
+	pg_ctlcluster $PG_VERSION keyring stop -m immediate
+	from=$(seg_of checkpoint_lsn ' FROM pg_control_checkpoint()'); [ "$(big 5433)" = 180001 ] || bad "the test's own rows: $(big 5433)"
+}
+big() { q "$1" 'SELECT count(*) FROM big'; }
+for w in whole damaged; do for how in crash:up crash:promote stop:promote crash:checkpoint; do
+	at=${how#*:}; dirty; [ $w = whole ] || dd if=/dev/zero of="$(piece_of 2)" bs=8192 seek=1 count=40 conv=notrunc 2>/dev/null
+	cp /tmp/${how%:*}.sh /tmp/at-$at; rc=0; lost_host || rc=$?; cp /tmp/out /tmp/first
+	[ ! -e /tmp/at-$at ] || { bad "the server was not killed at $at"; rm -f /tmp/at-$at; continue; }
+	[ $rc != 0 ] || [ "$(big 5433)" = 180001 ] || bad "a $how, its log is $w: promoted WITHOUT ROWS, $(big 5433) of 180001"
+	if [ $w = whole ]; then
+		[ $rc = 0 ] || lost_host; [ "$(q 5433 'SELECT pg_is_in_recovery()')/$(big 5433)" = f/180001 ] && [ ! -e /etc/xogta/judged-keyring_standby ] && ok "a ${how%:*} at $at: promoted with every row, $([ $rc = 0 ] && echo "at once" || echo "by the second try")" || bad "a $how, and its log is whole: $(big 5433)"
+		continue
+	fi
+	[ "$(cat /tmp/at-now.said)" -lt 180001 ] || bad "the test: it has every row after a restart with a damaged log"
+	lost_host && bad "a $how: the second try goes through, $(big 5433) of 180001 rows"
+	echo 127.0.0.2 >/tmp/unreachable; estate rejoin keyring && bad "rejoin goes through with one that lacks rows"; estate verify; grep -q "keyring_standby: it lacks rows that it had" /tmp/out && grep -q "Bring kr up" /tmp/out && ok "a ${how%:*} at $at with a damaged log: it is not used, and verify, rejoin and promote say that it lacks rows" || bad "one that lacks rows, at $at: $(cat /tmp/first)"
+	rm /tmp/unreachable; pg_ctlcluster $PG_VERSION keyring start; until_state 5432 'SELECT 1' 1; estate rejoin keyring && [ "$(big 5432)/$(big 5433)" = 180001/180001 ] && [ ! -e /etc/xogta/judged-keyring_standby ] && ok "  when the lost host is back, rejoin makes it again from that one, with every row" || bad "rejoin when the lost host is back: $(big 5432)/$(big 5433)"
+done; done
 # Its end written over is found by the end alone: then all of it is read.
 steered later; [ "$(LOG_END=yes lib pg_facts keyring_standby | grep '^read=\|^log=' | xargs)" = "read=all log=lost" ] && ok "  and a log that was written over is lost in both ways" || bad "a log that was written over, by its end: $(LOG_END=yes lib pg_facts keyring_standby)"
 # Without that checkpoint a crash would open it, without an error, and rows would be missing.
 long_log; : >/tmp/no-checkpoint; lost_host && bad "it goes on without a checkpoint" || { grep -q "DO NOT RESTART THIS DATABASE" /tmp/out && [ "$(q 5433 'SELECT pg_postmaster_start_time()')" = "$began" ] && [ "$(rows 5433)" = "$had" ] && ok "no checkpoint after the promotion: it stops there, says so, and has restarted nothing" || bad "no checkpoint after the promotion"; }
-rm -f /tmp/no-checkpoint; pg_ctlcluster $PG_VERSION keyring start; sleep 1; estate rejoin keyring && [ "$(rows 5432)/$(rows 5433)" = "$had/$had" ] && ok "  and rejoin goes on from there" || bad "rejoin after a promotion that made no checkpoint"
+rm -f /tmp/no-checkpoint; echo 127.0.0.2 >/tmp/unreachable; estate verify; rm /tmp/unreachable; grep -q "was promoted, and that did not come to its end" /tmp/out && lost_host && beyond && [ "$(rows 5433)" = "$had" ] && ok "  and the same command again goes on with it" || bad "promote again after no checkpoint"
+long_log; : >/tmp/no-checkpoint; lost_host; rm /tmp/no-checkpoint; pg_ctlcluster $PG_VERSION keyring start; sleep 1; estate rejoin keyring && [ "$(rows 5432)/$(rows 5433)" = "$had/$had" ] && ok "  and rejoin goes on from there" || bad "rejoin after a promotion that made no checkpoint"
 # Without the segment of its last record PostgreSQL ends the promotion, and the cluster with it.
 long_log; last=$(printf '00000001%016X' "$to"); mv "$P/keyring_standby/pg_wal/$last" /tmp/gone-wal/
 lost_host && bad "a standby without its last segment is promoted" || { [ "$(q 5433 'SELECT pg_is_in_recovery()')/$(rows 5433)/$(q 5433 'SELECT pg_postmaster_start_time()')" = "t/$had/$began" ] && ok "without the last segment of its log: refused, and it still runs and answers with all its rows" || bad "without the last segment of its log"; }
