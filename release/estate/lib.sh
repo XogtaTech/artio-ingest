@@ -1575,9 +1575,11 @@ later() { if [ "$(printf '%s\n%s\n' "$(lsn "$1")" "$(lsn "$2")" | sort | tail -n
 # With what it says beside it: that the file is damaged is a warning, on stderr from 17 on.
 pg_control() { su postgres -c "/usr/lib/postgresql/$PG_VERSION/bin/pg_controldata '$1'" 2>&1; }
 pg_seg_size() { pg_control "$1" | awk '/^Bytes per WAL segment:/ { print $NF; ok = 1 } END { exit !ok }'; }
-# pg_history <data directory>: "<timeline> <position>" for each timeline it left, and where.
+# pg_history <data directory> [<timeline>]: "<timeline> <position>" for each timeline it left, and where, on its way to
+# that one, or to the last that there is.
 pg_history() {
-	hi_f=$(find "$1/pg_wal" -maxdepth 1 -name '*.history' 2>/dev/null | sort | tail -n 1)
+	if [ -n "${2:-}" ]; then hi_f=$1/pg_wal/$(printf '%08X.history' "$2"); [ -e "$hi_f" ] || hi_f=""
+	else hi_f=$(find "$1/pg_wal" -maxdepth 1 -name '*.history' 2>/dev/null | sort | tail -n 1); fi
 	[ -z "$hi_f" ] || awk '$1 ~ /^[0-9]+$/ && $2 ~ /^[0-9A-F]+\/[0-9A-F]+$/ { print $1, $2 }' "$hi_f"
 }
 
@@ -1658,7 +1660,7 @@ pg_dir_facts() {
 	fi
 	printf '%s\n' "$df_ctl" | sed -n -e 's/^Database system identifier: */sys=/p' -e 's/^Bytes per WAL segment: */seg=/p' -e 's/^Database cluster state: */state=/p'
 	echo "read=$lg_read"; echo "tl=$lg_tl"; echo "end=$(later "$lg_end" "$lg_did")"; echo "did=$lg_did"
-	echo "hist=$(pg_history "$1" | tr ' ' @ | paste -sd, -)"
+	echo "hist=$(pg_history "$1" "$lg_tl" | tr ' ' @ | paste -sd, -)"
 	df_last=$lg_last
 	[ -n "$df_last" ] || df_last=$(TZ=UTC date -d "$(printf '%s\n' "$df_ctl" | sed -n 's/^Time of latest checkpoint: *//p')" '+%Y-%m-%d %H:%M:%S' 2>/dev/null || true)
 	echo "last=${df_last:-unknown} UTC"
@@ -1686,12 +1688,23 @@ pg_dir_facts() {
 # on, and where to read it from: from its last checkpoint, or, when it went on to a newer
 # timeline since, from where that one begins. 1 when the control file does not say, and 2, with
 # why, when its log could not be read.
+# The files of a later timeline can be left from a promotion that a crash took back. So a primary that runs, by its port, is
+# asked. One that is stopped goes where PostgreSQL would: no further than its control file says, and only a standby goes on
+# to the last that there is.
 pg_timeline() {
 	pt_tl=$(printf '%s\n' "$2" | sed -n "s/^Latest checkpoint's TimeLineID: *//p") pt_at=$(printf '%s\n' "$2" | sed -n "s/^Latest checkpoint's REDO location: *//p")
 	[ -n "$pt_tl" ] && [ -n "$pt_at" ] || return 1
+	pt_is=""; [ -z "${3:-}" ] || pt_is=$(su postgres -c "psql -p $3 -Atqc \"SELECT ('x' || substr(pg_walfile_name(pg_current_wal_lsn()), 1, 8))::bit(32)::int WHERE NOT pg_is_in_recovery()\"" 2>/dev/null) || pt_is=""
+	if [ -n "$pt_is" ]; then
+		[ "$pt_is" = "$pt_tl" ] || { pt_at=$(pg_history "$1" "$pt_is" | sed -n '$s/^[0-9]* //p'); [ -n "$pt_at" ] || return 1; }
+		echo "$pt_is $pt_at"; return 0
+	fi
+	pt_last=$(printf '%s\n' "$2" | sed -n "s/^Min recovery ending loc's timeline: *//p"); pt_last=${pt_last:-0}
+	if [ -e "$1/standby.signal" ]; then pt_last=4294967295; ! as_owner_of "$1" grep -qs "^$PG_THIS_TIMELINE\$" "$1/postgresql.auto.conf" || pt_last=0; fi
 	for pt_h in $(find "$1/pg_wal" -maxdepth 1 -name '*.history' 2>/dev/null | sort -r); do
 		pt_t=$(printf '%d' "0x$(basename "$pt_h" .history)")
 		[ "$pt_t" -gt "$pt_tl" ] || break
+		[ "$pt_t" -le "$pt_last" ] || continue
 		pt_from=$(awk '$1 ~ /^[0-9]+$/ && $2 ~ /^[0-9A-F]+\/[0-9A-F]+$/ { at = $2 } END { print at }' "$pt_h")
 		pt_rc=0; pg_wal_dump "$1" "$pt_t" "$pt_from" -n 1 >/dev/null || pt_rc=$?
 		case $pt_rc in 0 ) echo "$pt_t $pt_from"; return 0 ;; 1 ) printf '%s\n' "$wd_why" | tail -n 1; return 2 ;; esac
@@ -1745,7 +1758,7 @@ pg_log() {
 		) || lg_time="" lg_asked=no
 		lg_late=${lg_time#*|} lg_time=${lg_time%|*}
 	fi
-	lg_rc=0; lg_tl=$(pg_timeline "$1" "$lg_ctl") || lg_rc=$?
+	lg_rc=0; lg_tl=$(pg_timeline "$1" "$lg_ctl" "${2:-}") || lg_rc=$?
 	[ "$lg_rc" = 0 ] || { lg_why=$lg_tl; return "$lg_rc"; }
 	lg_from=${lg_tl#* } lg_tl=${lg_tl%% *}
 	if [ -n "${LOST_PRIMARY:-}${LOG_END:-}" ] && [ -n "${2:-}" ] && [ "$lg_was" = "$lg_tl" ] && sf_size=$(pg_seg_size "$1"); then
@@ -1933,7 +1946,7 @@ pg_wal_pieces() {
 # which table, as <database>/<file>:<rows>.
 pg_tail() {
 	ta_t=$2 ta_at=$3 ta_end=$4
-	sf_size=$(pg_seg_size "$1") && ta_own=$(pg_control "$1") && ta_own=$(pg_timeline "$1" "$ta_own") || { echo commits=unknown; return; }
+	sf_size=$(pg_seg_size "$1") && ta_own=$(pg_control "$1") && ta_own=$(pg_timeline "$1" "$ta_own" "${5:-}") || { echo commits=unknown; return; }
 	ta_own=${ta_own%% *}
 	{ ta_records "$1" && echo whole; } | awk '
 		$0 == "whole" { whole = 1; next }
@@ -1955,7 +1968,7 @@ pg_tail() {
 # file on the way: on a full disk pg_waldump loses what it prints, and does not say so.
 ta_records() {
 	while :; do
-		ta_to=""; [ "$ta_t" = "$ta_own" ] || ta_to=$(pg_history "$1" | awk -v t="$ta_t" '$1 == t { print $2 }')
+		ta_to=""; [ "$ta_t" = "$ta_own" ] || ta_to=$(pg_history "$1" "$ta_own" | awk -v t="$ta_t" '$1 == t { print $2 }')
 		[ -n "$ta_to" ] || [ "$ta_t" = "$ta_own" ] || return 1
 		if [ "$(later "$ta_at" "${ta_to:-$ta_end}")" != "$ta_at" ]; then
 			ta_f=$(pg_seg_file "$1" "$ta_t" $((0x$(lsn "$ta_at") / sf_size))) || ta_f=""
@@ -1968,7 +1981,7 @@ ta_records() {
 			fi
 		fi
 		[ "$ta_t" != "$ta_own" ] || return 0
-		ta_t=$(pg_history "$1" | awk -v t="$ta_t" 'seen { print $1; exit } $1 == t { seen = 1 }'); ta_t=${ta_t:-$ta_own} ta_at=$ta_to
+		ta_t=$(pg_history "$1" "$ta_own" | awk -v t="$ta_t" 'seen { print $1; exit } $1 == t { seen = 1 }'); ta_t=${ta_t:-$ta_own} ta_at=$ta_to
 	done
 }
 
@@ -2042,7 +2055,7 @@ pg_startable() {
 # it, however far each went. sw_why says why not.
 pg_same_wal() {
 	sw_size=$(su postgres -c "/usr/lib/postgresql/$PG_VERSION/bin/pg_controldata '$1'" | sed -n 's/^Bytes per WAL segment: *//p')
-	sw_last=$((0x$(lsn "$3") - 1)) # the last byte of it
+	sw_last=$((0x$(lsn "$3") - 1)) sw_bytes=0 # the last byte of it, and how much was fetched
 	sw_name() { printf '%08X%08X%08X' "$1" "$(($2 / (4294967296 / sw_size)))" "$(($2 % (4294967296 / sw_size)))"; }
 	sw_file=$(sw_name "$2" $((sw_last / sw_size)))
 	sw_dir=$(mktemp -d) || { sw_why="its WAL could not be compared: no directory could be made in ${TMPDIR:-/tmp}"; return 1; }
@@ -2068,6 +2081,7 @@ pg_same_wal() {
 		say "  waiting for $4:$5 to send WAL to compare ($(tail -n 1 "$sw_err" | cut -c1-90))"
 		sleep 5
 	done
+	sw_bytes=$((sw_last + 1 - (sw_n - sw_back + 1) * sw_size))
 	sw_got=$sw_dir/$sw_file
 	[ -e "$sw_got" ] || sw_got=$sw_got.partial
 	sw_ok=0 sw_rc=0
@@ -2377,6 +2391,7 @@ pg_reached() { [ "$(su postgres -c "psql -p $1 -Atqc \"SELECT pg_is_in_recovery(
 # pg_lacks <cluster> <data directory> [<port, if it is up>]: why it has not all that it had when it was judged, or nothing.
 # After pg_log, for one that is down or a standby.
 pg_lacks() {
+	[ "${TAKEN:-}" != yes ] || return 0 # a person goes on with it as it is
 	la_tl=$(pg_judged "$1" tl) la_did=$(pg_judged "$1" did)
 	[ -n "$la_tl" ] && [ -n "$la_did" ] && [ "$(pg_control "$2" | sed -n 's/^Database system identifier: *//p')" = "$(pg_judged "$1" sys)" ] || return 0
 	la_leads() { (lg_did=$la_did; pg_wal_read "$2" "$1" "$3" && [ "$lg_leads" = yes ]); } # its log leads there, from that position on
@@ -2385,7 +2400,6 @@ pg_lacks() {
 		echo "lacks rows that it had: it was at $la_did, and restarted. A part of its log is gone or damaged, and it goes to $lg_end"; return
 	fi
 	# Promoted: it left that timeline there, or later.
-	la_left=$(pg_history "$2" | awk -v t="$la_tl" '$1 == t { print $2 }')
 	if [ -n "${3:-}" ]; then
 		la_on=$(su postgres -c "psql -p $3 -Atqc \"SELECT ('x' || substr(pg_walfile_name(pg_current_wal_lsn()), 1, 8))::bit(32)::int\"" 2>/dev/null) || la_on=""
 		[ -n "$la_on" ] || return 2
@@ -2393,6 +2407,7 @@ pg_lacks() {
 		la_on=$lg_was
 		[ "$la_on" != "$la_tl" ] || ! la_leads "$la_tl" "$2" "$lg_cp" || return 0 # it is recovered from its log
 	fi
+	la_left=$(pg_history "$2" "$la_on" | awk -v t="$la_tl" '$1 == t { print $2 }')
 	[ "$la_on" -le "$la_tl" ] || [ -z "$la_left" ] || [ "$(later "$la_left" "$la_did")" != "$la_left" ] || return 0
 	echo "lacks rows that it had: it was at $la_did when it was to be promoted, and restarted before its first checkpoint after that. A part of its log is gone or damaged"
 }
@@ -2413,7 +2428,28 @@ pg_promoted() {
 	fi
 	pm_lacks=$(pg_lacks "$1" "$(pg_data_of "$1")" "$pm_port") || fail "$pm_not"
 	[ -z "$pm_lacks" ] || fail "$1 $pm_lacks. DO NOT USE THIS DATABASE. estate.sh verify says how to go on"
+	pm_auto=$(pg_data_of "$1")/postgresql.auto.conf
+	if as_owner_of "$(dirname "$pm_auto")" grep -q "^$PG_THIS_TIMELINE\$" "$pm_auto"; then # of pg_from_here, and a copy of this one would take it along
+		pm_plain() { as_owner_of "$(dirname "$pm_auto")" grep -v "^$PG_THIS_TIMELINE\$" "$pm_auto"; }
+		put_output "$pm_auto" 0600 postgres:postgres pm_plain; pg_ctlcluster "$PG_VERSION" "$1" reload >/dev/null
+	fi
 	rm -f "/etc/xogta/judged-$1"; sync /etc/xogta
+}
+PG_THIS_TIMELINE="recovery_target_timeline = 'current'"
+# pg_from_here <cluster>: makes a standby of a primary that lacks rows it had, so that a promotion gives it a timeline of its
+# own from where it is. After such a crash PostgreSQL goes on on the timeline of the lost primary, and the two would write
+# different things under the same names. A run that was cut is begun again.
+pg_from_here() {
+	fh_d=$(pg_data_of "$1") fh_p=$(pg_port_of "$1")
+	[ ! -e "$fh_d/standby.signal" ] || return 0
+	pg_comes_up "$1" # after a crash it ends its recovery first
+	fh_auto() { as_owner_of "$fh_d" grep -v "^primary_conninfo = \|^$PG_THIS_TIMELINE\$" "$fh_d/postgresql.auto.conf" || true; printf "primary_conninfo = ''\n%s\n" "$PG_THIS_TIMELINE"; }
+	put_output "$fh_d/postgresql.auto.conf" 0600 postgres:postgres fh_auto
+	pg_ctlcluster "$PG_VERSION" "$1" stop >/dev/null 2>&1 || true
+	pg_control "$fh_d" | grep -q "^Database cluster state: *shut down$" || fail "$1 was not shut down cleanly. Run this again"
+	as_owner_of "$fh_d" touch "$fh_d/standby.signal"; sync "$fh_d"
+	pg_comes_up "$1"
+	[ "$(su postgres -c "psql -p $fh_p -Atqc 'SELECT pg_is_in_recovery()'" 2>/dev/null)" = t ] || fail "$1 did not start as a standby. Run this again"
 }
 
 # pg_in_force <cluster>: Postgres itself says that it runs with our settings: that some come
@@ -2578,6 +2614,7 @@ gate_check() {
 	[ "${ga_is%%|*}" = "$ga_own" ] || { GATE_WHY="the primary at $GATE_HOST:$GATE_PORT is another database"; return 1; }
 	[ "$(gate_ask 'SHOW in_hot_standby')" = off ] || { GATE_WHY="the database at $GATE_HOST:$GATE_PORT is no primary"; return 1; }
 	ga_ptl=$(printf '%s' "$ga_is" | cut -d'|' -f2) ga_lsn=$(printf '%s' "$ga_is" | cut -d'|' -f3)
+	case $ga_ptl in "" | *[!0-9]* ) GATE_WHY="the primary did not say which timeline it is on"; return 1 ;; esac
 	ga_ends=$ga_lsn
 	if [ "$ga_ptl" != "$ga_tl" ]; then
 		ga_hist=$(gate_ask "TIMELINE_HISTORY $ga_ptl") || { GATE_WHY="the primary did not say what its history is"; return 1; }
@@ -2587,7 +2624,10 @@ gate_check() {
 		GATE_WHY="the primary is behind this standby, as after an older image (timeline and position $ga_ptl $ga_lsn there, $ga_tl $ga_end here). Run estate.sh verify, which says how to go on"; return 1
 	fi
 	if [ "$ga_ptl" = "$ga_tl" ]; then
-		ga_diff=$(SW_RUN='sh -c' PG_BASEBACKUP_TRIES=1; pg_same_wal "$ga_data" "$ga_tl" "$ga_end" "$GATE_HOST" "$GATE_PORT" "$ga_conf.pass" >/dev/null || echo "$sw_why")
+		[ "${gr_shut:-1}" != 0 ] || echo "$1: the primary answered; its log up to $ga_end is compared"
+		ga_diff=$(SW_RUN='sh -c' PG_BASEBACKUP_TRIES=1; pg_same_wal "$ga_data" "$ga_tl" "$ga_end" "$GATE_HOST" "$GATE_PORT" "$ga_conf.pass" >/dev/null || sw_no=yes; echo "$sw_bytes ${sw_no:+$sw_why}")
+		[ "${gr_shut:-1}" != 0 ] || echo "$1: compared, ${ga_diff%% *} bytes were fetched"
+		ga_diff=${ga_diff#* }
 		case $ga_diff in
 			"" ) ;;
 			*"No space left"* | *"no directory could be made"* ) GATE_WHY="${TMPDIR:-/tmp} on this host is full, so the primary's log could not be compared; make room there"; return 1 ;;
@@ -2628,7 +2668,7 @@ gate_run() {
 			"t cut-off"* ) gate_close "$1"; gate_says "$1" "closed: this standby is cut off from its primary on purpose"; sleep 2 ;;
 			"t set"* )
 				if [ -n "$gr_around" ]; then gate_close "$1"; gate_says "$1" "$gr_around"; sleep 5
-				elif gate_check "$1"; then
+				elif { [ "$gr_shut" != 0 ] || echo "$1: not connected; the primary is asked"; } && gate_check "$1"; then
 					gate_says "$1" "open: the primary has all that this standby has"; gr_shut=0
 					gate_open "$1"
 					# Postgres tries every five seconds. A reload has it try now.

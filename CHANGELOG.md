@@ -26,6 +26,25 @@
   before, and a database that lacks rows after it is not used. The other side is taken for the vault then only when its log shows that it
   has them, and `verify` prints how to save what is left. docs/ESTATE.md, "Failing a vault over".
 - Estate installer: `verify` and `status` read the end of a vault's log on both sides, and say so. `verify --whole-log` reads all of it since the last checkpoint.
+- Estate installer: the gate of a standby writes to its journal when it begins to look at the primary, when it compares the two logs, and how many bytes it
+  fetched for that. `journalctl -u 'xogta-standby-gate@*'` then shows what a standby waited for.
+
+### Added
+- Estate installer: `promote <vault> --with-rows-missing=<cluster>` goes on with a database that lacks rows it had, once a person has decided for it. What is
+  missing is written to `fence-audit.log`. `verify` prints the command where it applies.
+
+### Fixed
+- Estate installer: a primary that runs is asked for its timeline, and one that is stopped is read as PostgreSQL would start it. Before, files of
+  a later timeline, which a power cut in the middle of a promotion can leave, could make a healthy pair look like one to decide about.
+- Estate installer: for a paused standby that has more than its primary, the printed command cuts it off from that primary before it lets it replay. Without a
+  gate an older primary writes over the standby's log within 15 seconds.
+- Estate installer: `verify` no longer takes what a host prints at a login for the release of a role there.
+- Estate installer: `key-custody request` for a third KMS says how to retire the one before (`request-retire`, `retire`), and asks before anything is lent.
+- Estate installer: `key-custody forget` with nothing left to destroy says so, changes nothing, and writes no line that keys were destroyed.
+- Estate installer: the gate of a standby takes the primary's timeline only as a number, as the install does.
+- Estate installer, from a Mac: an install of a vault with its keys in a KMS no longer prints "Directory loop detected". The copies were
+  compared correctly before too.
+
 ## v1.11.4 — 2026-12-27
 
 ### Fixed

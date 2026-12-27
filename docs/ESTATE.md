@@ -1590,8 +1590,9 @@ standby was promoted a standby. What each command does in every state is in
 **No row is given up by itself.** If each side has commits that the other lacks, or that
 cannot be told, every command stops before it changes anything and says what each has: how
 many commits, from when to when, how many rows in which table. You decide which is the
-vault's, and set the other's directory aside as the message says. That can happen when the
-primary's host loses power in the middle of a load: it can have commits that it never
+vault's, and set the other's directory aside as the message says. The last of its lines, `pg_dropcluster`, then says
+"corrupted cluster: data directory does not exist". That is harmless: the line before has just moved that directory away.
+Both sides can have commits of their own when the primary's host loses power in the middle of a load: it can have commits that it never
 sent. Nobody was told that those were done, unless the synchronous setting had been taken away or
 that host came back from an older image.
 
@@ -1619,8 +1620,16 @@ missing; the rest is in its database. So it takes no longer after a big load tha
 restarts before the promotion is through, nothing is promoted by what was read before:** run it again, and all of
 its log is read. A database that then lacks rows is not used, and `verify` says so. Bring the lost host up: `rejoin` makes the
 database again from it, when it is shown to have all that the other had. One that came back from an older image is not,
-and a person decides, as above. If the host is lost for good, restore your backup, and before that save what the database still has, with the
-command that `verify` prints.
+and a person decides, as above. If the host is lost for good, save what the database still has, with the
+command that `verify` prints. Then restore your backup, or go on with that database as it is, without the rows it lacks:
+
+    sh estate.sh promote keyring --with-rows-missing=keyring_standby
+
+With the other host still down it takes `--old-primary-is-down=` as well. It is written to `fence-audit.log`.
+When a run of it is cut, run the same command again.
+**Rows that are missing can be erasures.** Make those again that came after that database's last row, which `verify` names.
+**They can be people with their keys too.** Such a person gets a new key with the next value of theirs, and what was encrypted under
+the old one stays unreadable. So keep the lost host's disk: if it can be read again, so can they.
 
 The new primary writes all of its rows to its disk before it serves. **If it cannot, `promote` stops and says not to restart that
 database.** Do not: it could come up without some of its rows, and it is the only copy. Free its disk, run

@@ -1,0 +1,26 @@
+# The parts of vault-data-test.sh, one job each in CI: <part> | <section of vault-data-box.sh>. The test compares this with the sections there are,
+# and in CI with the jobs. Minutes in CI, without a minute or two for the box: installs 19, older-image 19, logins 23, lost-host 22, custody-vault 20.
+installs | both databases gone, and a copy of the vault's files kept
+installs | cut in the first install
+installs | an ordinary week
+installs | an install cut after the vault opened, before its services were there
+older-image | what a replaced side leaves
+older-image | a commit that waits for a standby
+older-image | a standby that comes back while rows are written without a pause
+older-image | below estate.sh: the clone itself
+older-image | a primary from an older image, and the log of its standby
+older-image | a promotion that fails, and a log lost at the wrong moment
+older-image | a question that fails is no answer
+older-image | an older image, and the network between the two hosts is cut
+older-image | where the standby's own checkpoint is
+lost-host | the primary's host is lost
+logins | the time of the last commit, and of the checkpoint
+logins | an install of the vault's host alone, whose standby has to be copied again
+logins | what a database writes into its log
+logins | hosts of an earlier release
+logins | a vault restored from a backup alone, with the commands of docs/ESTATE.md
+logins | a thief who has the login of a vault's database
+logins | the KEKs lost, and the rows not
+custody-vault | custody's Vault lost, and the cards not
+custody-vault | a new Vault whose only unseal key is still in memory
+custody-vault | a new Vault, and the install cut before the operator had anything of it
