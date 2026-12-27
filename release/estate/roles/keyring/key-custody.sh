@@ -276,19 +276,12 @@ copy )
 	set -- etc/xogta/keyring/dsn etc/xogta/keyring/api-token etc/xogta/keyring/restricted-capability \
 		etc/xogta/keyring.env etc/xogta/keyring-db.env etc/xogta/keyring-pg.env
 	if [ -e "$KMS_STATE" ]; then
-		for kind in operational restricted; do
-			for v in $(set_versions "$kind"); do
-				! grep -Evq '^artio-wrapped-key-v[0-9]*\.|^$' "$KEYS/active/current/$kind.$v" || fail "$KEYS/active/current/$kind.$v is not a wrapped key; nothing was copied"
-			done
-		done
 		all_in_set && files=$(set_files) || fail "the key set in use is not whole; nothing was copied"
 		# shellcheck disable=SC2086 # one name to a word
 		set -- "$@" $files
 	fi
 	! grep -Eq '^ARTIO_KEYRING_KEK(_RESTRICTED)?(_PRIOR)?=' /etc/xogta/keyring.env || fail "/etc/xogta/keyring.env holds a KEK itself; nothing was copied"
-	cd /
-	for f in "$@"; do shift; [ ! -e "$f" ] || set -- "$@" "$f"; done
-	tar -cf - "$@" ;;
+	tar_of "$@" ;;
 state )
 	if [ -e "$KMS_STATE" ]; then
 		set_state "${2:-}"

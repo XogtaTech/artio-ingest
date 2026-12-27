@@ -419,18 +419,11 @@ copy )
 	# as what it should be.
 	set -- etc/xogta/custody/tokenize-dsn etc/xogta/custody/vaultsvc-dsn etc/xogta/custody/tokenize-vault-credential etc/xogta/custody-pg.env
 	if [ -e "$KMS_STATE" ]; then
-		for key in k_index dek; do
-			for v in $(set_versions "$key"); do
-				! grep -Evq '^artio-wrapped-key-v[0-9]*\.|^$' "$KEYS/active/current/$key.$v" || fail "$KEYS/active/current/$key.$v is not a wrapped key; nothing was copied"
-			done
-		done
 		all_in_set && files=$(set_files) || fail "the key set in use is not whole; nothing was copied"
 		# shellcheck disable=SC2086 # one name to a word
 		set -- "$@" $files
 	fi
-	cd /
-	for f in "$@"; do shift; [ ! -e "$f" ] || set -- "$@" "$f"; done
-	tar -cf - "$@" ;;
+	tar_of "$@" ;;
 state )
 	if [ -e "$KMS_STATE" ]; then
 		set_state "${2:-}"

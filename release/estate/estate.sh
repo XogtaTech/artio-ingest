@@ -4083,30 +4083,32 @@ if [ -e /etc/xogta/keyring-kms.env ]; then
 fi
 [ ! -e "$K/kms/active" ] ||
 	unsure "there is a key set in $K/kms, and nothing that says whether the vault uses it (/etc/xogta/keyring-kms.env is not there): a move that was cut short, or a file that was lost"
-marks() {
+marks() { # marks <directory>
 	for f in kek kek-restricted kek-prior kek-restricted-prior; do
-		[ -e "$K/$f" ] || continue
-		m=$(sha256sum "$K/$f") || return 1
+		[ -e "$1/$f" ] || continue
+		m=$(sha256sum "$1/$f") || return 1
 		echo "$f=$(printf %s "${m%% *}" | sha256sum | cut -c1-16)"
 	done
 }
 [ -s "$K/kek" ] && [ -s "$K/kek-restricted" ] || unsure "$K does not have both KEKs"
-if [ "$DO" = which ]; then marks; exit 0; fi
+if [ "$DO" = which ]; then marks "$K"; exit 0; fi
 
 version=$(sed -n "s/.*-kek-version \([0-9][0-9]*\).*/\1/p" /etc/systemd/system/xogta-artio-keyringd.service | tail -n 1)
 [ -n "$version" ] || fail "the unit of the keyring does not say which version its KEK is (-kek-version); no copy was made"
-rows=checked rc=0; opens_rows "$version" "$K" || rc=$?
-case $rc in 0 ) ;; 2 ) rows="not checked: this release of the keyring cannot" ;; * ) fail "the keys in $K do not open this vault (above). No copy was made" ;; esac
-id=$(vault_of "$K/dsn") && [ -n "$id" ] || fail "the database did not say which vault this is; no copy was made"
-
+# What is looked at from here on is the copy.
 in_memory; mkdir "$d/c"
 for f in $FILES; do [ ! -f "/$f" ] || { mkdir -p "$d/c/$(dirname "$f")"; cp "/$f" "$d/c/$f"; }; done
+C=$d/c$K
+rows=checked rc=0; opens_rows "$version" "$C" || rc=$?
+case $rc in 0 ) ;; 2 ) rows="not checked: this release of the keyring cannot" ;; * ) fail "the keys in $K do not open this vault (above). No copy was made" ;; esac
+id=$(vault_of "$C/dsn") && [ -n "$id" ] || fail "the database did not say which vault this is; no copy was made"
+
 for f in "$K"/*; do case " $(echo $FILES) " in *" ${f#/} "* ) ;; * ) echo "note: $f is not in the copy, which has the files that the keyring reads" >&2 ;; esac; done
 word=$(openssl rand -hex 16)
 (
 	cd "$d/c"
 	printf "vault %s\nhost %s\nmade %s\nkek-version %s\nrows %s\nword %s\n" "$id" "$HOST_NAME" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$version" "$rows" "$word"
-	marks | sed "s/^/key /"
+	marks "$C" | sed "s/^/key /"
 	find etc -type f | LC_ALL=C sort | xargs sha256sum
 ) >"$d/LIST" && mv "$d/LIST" "$d/c/LIST"
 tar -C "$d/c" -cf "$d/tar" LIST etc
@@ -4542,10 +4544,10 @@ if [ ! -s "$dsn_at" ]; then
 	[ -n "$at" ] || fail "neither this host nor the copy says where the database of the vault is. Nothing was changed"
 	[ "$DATABASE" = "$at" ] || fail "this host has no settings of the database, and those in the copy name $at. If that is where the database of this vault is, run this again with --database $at. Nothing was changed"
 fi
-id=$(vault_of "$dsn_at") && [ -n "$id" ] || fail "the database did not say which vault it is of, so whether these are its keys is not known. Bring it up first. Nothing was changed"
+mkdir "$d/k"; cp "$dsn_at" "$d/k/dsn" # which the vault is asked by from here on
+id=$(vault_of "$d/k/dsn") && [ -n "$id" ] || fail "the database did not say which vault it is of, so whether these are its keys is not known. Bring it up first. Nothing was changed"
 [ "$id" = "$(says vault)" ] || fail "this database is of the vault $id, and the copy of $(says vault). Nothing was changed"
-mkdir "$d/k"; for f in kek kek-restricted kek-prior kek-restricted-prior; do [ ! -e "$(part "etc/xogta/keyring/$f")" ] || cp "$(part "etc/xogta/keyring/$f")" "$d/k/$f"; done
-cp "$dsn_at" "$d/k/dsn"
+for f in kek kek-restricted kek-prior kek-restricted-prior; do [ ! -e "$(part "etc/xogta/keyring/$f")" ] || cp "$(part "etc/xogta/keyring/$f")" "$d/k/$f"; done
 rc=0; opens_rows "$(says kek-version)" "$d/k" || rc=$?
 case $rc in 0 ) say "these keys open the rows of the vault" ;; 2 ) warn "this release of the keyring cannot check whether these keys open the rows of the vault" ;; * ) fail "these keys do not open the rows of this vault (above): it had others since the copy was made. Nothing was changed" ;; esac
 put_file "$mark" 0600 root:root </dev/null

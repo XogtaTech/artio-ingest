@@ -50,6 +50,7 @@
 - Estate installer and docs/ESTATE.md: each command that runs as `postgres` names the database it goes to.
 - Estate installer: `key-custody <vault> identity` sets the rights in a key set of an earlier release before the vault's program is asked, which works for root
   in no other from artio-keyring v1.8.0 on. An install that stops at a login to another KMS asks for that command.
+- Estate installer: the installer compares the copy that it installs. `key-custody`'s copy for the operator and `backup-keys` are of the files that were looked at.
 - Estate installer: Google's credential file for a workload identity federation, which holds no key and names the file with the token, belongs to
   root now, for the vault to read, like the KMS's address and its CA. A service account's file, which holds its key, stays the vault's.
   docs/ESTATE.md, "Files that a service's account cannot change".

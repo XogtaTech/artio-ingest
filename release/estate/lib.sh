@@ -350,7 +350,7 @@ kms_plain() {
 	# Google's is a login when it is a service account's, with its key in it. One for a federation names another file, where
 	# the token is, and no secret: root goes by it.
 	kp_g=$(as_owner_of "$1" timeout 60 sed -n 's/^GOOGLE_APPLICATION_CREDENTIALS=@\([^/]*\)$/\1/p' "$1/kms.env")
-	[ -z "$kp_g" ] || ! as_owner_of "$1" timeout 60 cat "$1/$kp_g" 2>/dev/null | tr -d '\n' | grep -qE '"type"[[:space:]]*:[[:space:]]*"external_account"' || printf '%s\n' "$kp_g"
+	[ -z "$kp_g" ] || ! as_owner_of "$1" timeout 60 head -c 1000000 "$1/$kp_g" 2>/dev/null | tr -d '\n' | grep -qE '"type"[[:space:]]*:[[:space:]]*"external_account"' || printf '%s\n' "$kp_g"
 }
 # kms_strange: those of them that the service could change, and that are not as estate.sh gave them.
 kms_strange() {
@@ -364,38 +364,70 @@ kms_strange() {
 }
 kms_known() {
 	kk_not=$(kms_strange)
-	[ -z "$kk_not" ] || fail "where $VAULT logs in to its KMS was the service's to change until now, and this is not as it is in the directory of your KMSs (KMS_DIR, estate-kms):
-$kk_not
+	[ -z "$kk_not" ] || kms_unknown "$kk_not"
+}
+kms_unknown() { # kms_unknown <files>
+	fail "where $VAULT logs in to its KMS was the service's to change until now, and this is not as it is in the directory of your KMSs (KMS_DIR, estate-kms):
+$1
 Nothing was changed, and what runs here goes on. Is that KMS missing there, put it back and run estate.sh push. Else give the login once more, estate.sh key-custody $VAULT identity <KMS>: that of the KMS whose file it is, which is the second one for a file below \"previous\". Then run this again. If nobody here changed it, somebody works as $ACCOUNT: docs/ESTATE.md, \"Files that a service's account cannot change\""
 }
 # kms_take <current|previous>: for a login that is given once more, before the program reads the one there is. An install that stops
-# at such a login has not come to the rights yet, so they are set here.
+# at such a login has not come to the rights yet, so they are set here. The previous KMS's comes first, so that the one in use changes
+# at the end, in one go with its login.
 kms_take() {
-	kms_strange | while IFS= read -r kt_f; do
-		kt_from=$(lent)/to/identity
-		case $(readlink -f "$kt_f") in "$(readlink -f "$KEYS/active/$1")"/* ) kt_n=${kt_f##*/identity/} ;; * ) continue ;; esac
-		[ ! -f "$kt_from/$kt_n" ] || put_file "$kt_f" 0440 "root:$ACCOUNT" <"$kt_from/$kt_n"
-	done
-	kt_not=$(kms_strange)
-	[ -z "$kt_not" ] || fail "what says where that KMS is has been put back. This is of the other one, and not as in the directory of your KMSs either:
+	kt_not=$(kms_strange | while IFS= read -r kt_f; do kt_of=$(kms_side "$kt_f"); [ "$kt_of" = "$1" ] || printf '%s\n' "$kt_f"; done)
+	[ -z "$kt_not" ] || [ "$1" = previous ] || fail "this is of the other KMS, and not as in the directory of your KMSs either:
 $kt_not
-Give the login of that one too, estate.sh key-custody $VAULT identity <KMS>, and then this one again"
+Give the login of that one first, estate.sh key-custody $VAULT identity <KMS>. Nothing was changed"
+	kms_strange | while IFS= read -r kt_f; do
+		kt_from=$(lent)/to/identity kt_n=${kt_f##*/identity/}
+		[ "$(kms_side "$kt_f")" = "$1" ] && [ -f "$kt_from/$kt_n" ] || continue
+		put_file "$kt_f" 0440 "root:$ACCOUNT" <"$kt_from/$kt_n"
+	done
+	[ -z "$kt_not" ] || fail "what says where that KMS is has been put back. Now give the login of the one in use, whose file is not as in the directory of your KMSs either, and then this one again: estate.sh key-custody $VAULT identity <KMS>
+$kt_not"
 	set_rights # the program refuses root in key sets that the service can change
+}
+kms_side() { case $(readlink -f "$1") in "$(readlink -f "$KEYS/active/current")"/* ) echo current ;; "$(readlink -f "$KEYS/active/previous")"/* ) echo previous ;; esac; }
+# kms_own <file>: a file of a key set becomes root's, for the service to read. What is compared is the copy, which takes its place.
+kms_own() {
+	[ "$(stat -c %U "$1")" != "$ACCOUNT" ] || {
+		cp "$1" "$1.new" && chown "root:$ACCOUNT" "$1.new" || return 1
+		case $1 in
+		*/identity/name ) ;;
+		*/identity/* ) grep -qxsF "$(sha256sum <"$1.new" | cut -d' ' -f1)" $KMS_KNOWN || { rm -f "$1.new"; kms_unknown "$1"; } ;;
+		esac
+		sync "$1.new" && mv -fT "$1.new" "$1" || return 1
+	}
+	chown "root:$ACCOUNT" "$1" && chmod 0440 "$1"
 }
 set_rights() {
 	[ -d "$KEYS" ] && [ "$(owner_on "$KEYS")" = 0 ] || return 0
 	kms_known
 	find "$KEYS" -type d -exec chown "root:$ACCOUNT" {} + -exec chmod 0750 {} + || return 1
+	# Each kms.env first, as it says which of the other files are no login.
+	find "$KEYS" -type f -name kms.env -path '*/identity/*' | while IFS= read -r sr_e; do kms_own "$sr_e" || exit 1; done || return 1
 	sr_plain=$(find "$KEYS" -type f -name kms.env -path '*/identity/*' | while IFS= read -r sr_e; do
 		sr_d=$(dirname "$sr_e"); kms_plain "$sr_d" | while IFS= read -r sr_f; do printf '%s\n' "$sr_d/$sr_f"; done
 	done; find "$KEYS" -type f -path '*/identity/name')
 	find "$KEYS" -type f | while IFS= read -r sr_f; do
 		case $sr_f in */identity/* ) printf '%s\n' "$sr_plain" | grep -qxF "$sr_f" || { chown "$ACCOUNT:$ACCOUNT" "$sr_f" && chmod 0400 "$sr_f" || exit 1; continue; } ;; esac
-		[ "$(stat -c %U "$sr_f")" != "$ACCOUNT" ] || { cp "$sr_f" "$sr_f.new" && mv -fT "$sr_f.new" "$sr_f" || exit 1; }
-		chown "root:$ACCOUNT" "$sr_f" && chmod 0440 "$sr_f" || exit 1
+		kms_own "$sr_f" || exit 1
 	done || return 1
 	sync
 }
+# tar_of <name below />...: the copy that key-custody.sh gives, of those that are there. The keys in it are looked at where
+# they were copied to: each is a wrapped one, or nothing is copied.
+tar_of() (
+	umask 077; mkdir -p /run/xogta; to=$(mktemp -d /run/xogta/copy.XXXXXX); trap 'rm -rf "$to"' EXIT; trap 'exit 130' INT TERM HUP
+	cd /
+	for f in "$@"; do shift; [ ! -e "$f" ] || set -- "$@" "$f"; done
+	cp -a --parents "$@" "$to" || fail "what is to be copied could not be read"
+	for f in "$@"; do case $f in "${KEYS#/}"/*/current/*.[0-9]* | "${KEYS#/}"/*/previous/*.[0-9]* )
+		! grep -Evq '^artio-wrapped-key-v[0-9]*\.|^$' "$to/$f" || fail "/$f is not a wrapped key; nothing was copied" ;;
+	esac; done
+	tar -C "$to" -cf - "$@"
+)
 
 # set_versions <kind>: the versions in the set in use, oldest first.
 set_versions() { (cd "$KEYS/active/current" 2>/dev/null && ls "$1".[0-9]* 2>/dev/null) | sed 's/.*\.//' | sort -n; }
