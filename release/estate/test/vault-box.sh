@@ -107,7 +107,7 @@ part() { cut_out "$E/roles/$1/setup.sh" "$2" "$3" | sed -e '$d' -e 's/"$PG_PORT"
 } >/tmp/keyring.sh
 {
 	echo 'set -eu; here=/estate; . /estate/lib.sh; . /etc/xogta/estate.conf; REPL_PASS=pw PRIMARY_PORT=5432 PORT=5433; pg_numa_interleave() { :; }; . /test/pg-tune-stub.sh'
-	part standby '^step "base backup"' '^step "metrics"'
+	part standby '^step "base backup"' '^say "done: standby of'
 } >/tmp/standby.sh
 [ ! -s $CUT_NOTHING ] || { cat $CUT_NOTHING; exit 1; }
 cat >/opt/xogta/release/install.sh <<'X'
