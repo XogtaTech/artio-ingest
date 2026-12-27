@@ -31,6 +31,7 @@ case $1 in
 	gone ) b_sums='8 aa\n9 bb\n' ;; # a segment is not there
 	order ) B_FACTS=$(facts_of standby 0/A123456 | sed 's/follows=no/follows=streaming/') b_tail='commits=0\n' ;;
 	quiet ) ask_fails=yes ;;
+	names ) b_tail='commits=1\nfirst=2026-12-25 09:00:00\nlast=2026-12-25 09:00:01\nwrote=16385/16400 ##p;s/.*/made/p;s#x:7\n' ;; # a table is known by two numbers
 	# One side fails to answer one of the questions, having said the first of it.
 	*:* ) fails_at=${1#*:} b_sums='8 aa\n9 bb\n10 dd\nmark\n' b_page=other a_tail='commits=2\nfirst=2026-12-25 09:30:00\nlast=2026-12-25 09:30:02\nwrote=16385/16400:20\n' ;;
 	twice ) # the standby's log is gone the first time, and there the second
@@ -81,6 +82,8 @@ try "an older image, the standby ahead" behind "SAME=yes A_MORE=0 B_MORE=1 V=B C
 try "  by many segments" far "SAME=yes A_MORE=0 B_MORE=1 V=B CAN=switch AT=0/A123456" "brought back from an older image"
 try "  that wrote log since and no commit: found to the record, and still promote" differs "SAME=no A_MORE=0 B_MORE=1 V=B CAN=switch AT=0/A004010" "Run estate.sh promote keyring"
 try "two histories, each with rows" both "SAME=no A_MORE=2 B_MORE=1 V= CAN= AT=0/A004010" "20 rows in subject"
+try "a table that is none by its numbers" names "SAME=yes A_MORE=0 B_MORE=1 V=B CAN=switch AT=0/A123456" "a table that .* does not name"
+! ${TEST_SH:-sh} "$T/one.sh" names 2>&1 | grep -q "in made" || { echo "FAIL what a host says of a table is worked on as a program of sed"; fails=$((fails + 1)); }
 for c in behind far differs both; do
 	out=$(${TEST_SH:-sh} "$T/one.sh" $c 2>&1) || true; if printf '%s\n' "$out" | sed -n 2p | grep -q "^$older"; then echo "ok     $c: it says first to stop the services"; else echo "FAIL $c: nothing of the services"; fails=$((fails + 1)); fi
 done
