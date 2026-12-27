@@ -33,8 +33,7 @@ concurrency:
 
 env:
   # The products the vault roles are built from. Moved with the release that needs them.
-  # The commit that v1.8.0 is to be; its name once it is tagged.
-  KEYRING_REF: 5ad05614ff5caf9c68e4fd844d910a9b180e6f95
+  KEYRING_REF: v1.8.0
   CUSTODY_REF: v1.7.1
   # The release that the part "day" upgrades from.
   EARLIER_ESTATE: v1.11.4
