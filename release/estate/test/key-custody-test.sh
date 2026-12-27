@@ -47,6 +47,7 @@ case $act in
 	sums ) printf '2 aa\n3 bb\nmark\n'; exit ;;
 	tail ) echo commits=0; exit ;;
 	fingerprint ) cat "$FAKE/rows-$host"; exit "$(rc fingerprint)" ;;
+	day ) cat "$FAKE/day-$host" 2>/dev/null; exit 0 ;;
 esac
 case $last in
 	*"rm -f /run/xogta/failed-keyring" ) [ ! -e "$FAKE/begins-late" ] || { rm "$FAKE/begins-late"; mkdir "$FAKE/lock"; echo "0a1b late@elsewhere now" >"$FAKE/lock/owner"; } ;;
@@ -325,4 +326,11 @@ if [ "$said" = "$( (echo kms.env; echo name; for n in $six; do echo "$n.file"; d
 said=$(KMS_DIR=$T/six; eval "$(sed -n '/^kms_digests() {/,/^}/p' "$HERE/../estate.sh")"; kms_digests)
 want=$(cd "$T/six/k/keyring" && for f in kms.env $six; do [ "$f" = kms.env ] || f=$f.file; openssl dgst -sha256 -r <"$f" | cut -d' ' -f1; done | sort -u)
 if [ "$said" = "$want" ]; then good "and push brings the digests of the same"; else bad "push brings other digests than those: $(echo "$said" | wc -l)"; fi
+# The keyring's day at work, on either host: an install changes nothing on any.
+rm -rf "$T/lock" "$T/running"
+for h in vaulthost sbhost; do
+	echo at-work >"$T/day-$h"; : >"$T/log"
+	if an_install; then bad "an install while the keyring's day is at work on $h"; else grep -q "its day, the clean-up and the dump, is at work on kr.*Nothing has been installed" "$T/out" && ! grep -q "install.sh --role" "$T/log" && good "the keyring's day is at work on $h: an install says so, and begins nothing" || bad "the day at work on $h: $(tail -n 3 "$T/out")"; fi
+	rm "$T/day-$h"
+done
 [ "$fails" = 0 ] || exit 1

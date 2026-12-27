@@ -947,6 +947,13 @@ vaults_in_place() {
 		promote_sides "$v"
 		[ -n "$(install_lines | awk -v a="$A_NAME" -v b="$B_NAME" '$1 == a || $1 == b')" ] || continue
 		pair_state "$v"
+		# Its dump and an install do not go together, on whichever host it is. Asked of both before anything is changed on one.
+		if [ "$v" = keyring ]; then
+			for vp_s in A B; do
+				vp_day=$(ask_side $vp_s ACT=day) || continue # what does not answer is said of its database
+				! printf '%s\n' "$vp_day" | grep -qx at-work || fail "$v: its day, the clean-up and the dump, is at work on $(of $vp_s NAME). Nothing has been installed. Run this again when it has ended; estate.sh verify says so"
+			done
+		fi
 		case $CAN in
 			new )
 				kept=$(find "$STATE/$A_NAME" -maxdepth 1 -name "copy-$v*" 2>/dev/null | sort | tail -n 1)

@@ -3961,7 +3961,7 @@ kd_make() {
 			'\if :SHELL_ERROR' 'select 1/0;' '\endif' '\o | cat >&2' "select 'whole';" '\o'
 	} >"$KDS/script"
 	km_made=$(kd_now)
-	{ (export PORT="$kd_port" OWNER="$KD_OWNER" PGOPTIONS='-c statement_timeout=0 -c idle_in_transaction_session_timeout=0'; RUN_AS_ENV="PORT OWNER PGOPTIONS"; run_as postgres psql -XqAt -p "$kd_port" -U "$KD_OWNER" -d keyring) <"$KDS/script" 2>"$KDS/told" || true; } | # its last word is "whole"
+	{ (export PORT="$kd_port" OWNER="$KD_OWNER" PGAPPNAME=$KD_NAME PGOPTIONS='-c statement_timeout=0 -c idle_in_transaction_session_timeout=0'; RUN_AS_ENV="PORT OWNER PGAPPNAME PGOPTIONS"; run_as postgres psql -XqAt -p "$kd_port" -U "$KD_OWNER" -d keyring) <"$KDS/script" 2>"$KDS/told" || true; } | # its last word is "whole"
 		(cd "$kd_out" && FOR="$KD/for.pem" split -b "$KD_PIECE" -d -a 4 --filter='openssl cms -encrypt -binary -aes-256-gcm -outform DER -out "$FILE" "$FOR"' - piece.) ||
 		{ kd_why="it could not be encrypted, or this host's disk is full"; return 1; }
 	grep -qx whole "$KDS/told" && [ -s "$kd_out/piece.0000" ] || { kd_why=$(grep -v '^count \|^lsn \|^timeline \|^whole$' "$KDS/told" | tail -n 1 | tr -cd '[:print:]' | cut -c1-200); kd_why=${kd_why:-pg_dump did not come to its end}; return 1; }
@@ -4084,6 +4084,26 @@ kd_files() {
 	EOF
 	systemctl daemon-reload; systemctl enable --now xogta-keyring-day.timer >/dev/null 2>&1 || fail "the timer of the keyring's day could not be switched on"
 	say "the keyring's day begins at $(cat "$KD/time") UTC. Its login for the targets: $KD/login.pub"
+}
+# kd_migrated <DSN file> <command>...: the command changes the vault's tables, which no dump may hold meanwhile. Whichever
+# host makes one, after a failover the other, its sessions have a name in the database. So it is waited for there, and again
+# when one began just then. A dump of somebody else is not waited for: the command says what holds the tables.
+KD_NAME=artio-keyring-day
+kd_dumping() { # since when, in kg_since
+	kg_since=$(vault_db "$1" "SELECT to_char(min(backend_start) AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI') FROM pg_stat_activity WHERE datname = current_database() AND application_name = '$KD_NAME'" 2>/dev/null) || return 1
+	case $kg_since in "" | *[!0-9:\ -]* ) return 1 ;; esac
+}
+kd_migrated() {
+	kg_dsn=$1 kg_n=0; shift
+	while :; do
+		while kd_dumping "$kg_dsn"; do
+			[ $((kg_n % 6)) != 0 ] || say "  waiting for the keyring's dump, which is being made since $kg_since UTC. The tables are changed when it is through; this waits $((${KD_DUMP_WAIT:-720} * ${KD_DUMP_PAUSE:-10} / 60)) minutes at most"
+			kg_n=$((kg_n + 1)); [ "$kg_n" -lt "${KD_DUMP_WAIT:-720}" ] || fail "the keyring's dump is being made since $kg_since UTC, and is not through. The tables were not changed, and the vault goes on as it was. Run this again when it has ended (on the host of the vault's primary: systemctl status xogta-keyring-day)"
+			sleep "${KD_DUMP_PAUSE:-10}"
+		done
+		"$@" && return 0
+		kd_dumping "$kg_dsn" || return 1
+	done
 }
 # kd_busy: an install does not begin while a run is at work.
 kd_busy() {
