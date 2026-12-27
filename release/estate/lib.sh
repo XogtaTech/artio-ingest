@@ -2511,7 +2511,7 @@ gate_peer() {
 
 # gate_close <cluster>; gate_open <cluster>: the file, which postgres alone can read, in a
 # directory that is its own.
-gate_close() { rm -f "$(gate_file "$1")" "$(gate_dir "$1")"/.pass.*; }
+gate_close() { rm -f "$(gate_file "$1")" "$(gate_file "$1").new" "$(gate_dir "$1")"/.pass.*; } # .new is an earlier release's
 gate_open() {
 	install -d -m 0755 /run/xogta-gate
 	install -d -o postgres -g postgres -m 0700 "$(gate_dir "$1")"
@@ -2642,20 +2642,17 @@ gate_run() {
 	done
 }
 
-# gate_files <cluster> <lib.sh>: the unit, on both hosts of a vault. It is on from here for
-# a cluster that is made a standby later, by promote or rejoin.
-gate_files() {
-	[ -d /run/systemd/system ] || return 0
-	mkdir -p "$(dirname "$GATE_BIN")"
-	{
-		echo '#!/bin/sh'
-		echo '# Written by the Artio estate installer: lib.sh, and the gate of a standby.'
-		cat "$2"
-		echo '[ ! -r /etc/xogta/estate.conf ] || . /etc/xogta/estate.conf'
-		echo ': "${PG_VERSION:=17}"'
-		echo 'gate_run "$1"'
-	} | put_file "$GATE_BIN" 0755
-	put_file /etc/systemd/system/xogta-standby-gate@.service 0644 <<'UNIT'
+# gate_program <lib.sh>: what the gate runs. gate_unit: its unit.
+gate_program() {
+	echo '#!/bin/sh'
+	echo '# Written by the Artio estate installer: lib.sh, and the gate of a standby.'
+	cat "$1"
+	echo '[ ! -r /etc/xogta/estate.conf ] || . /etc/xogta/estate.conf'
+	echo ': "${PG_VERSION:=17}"'
+	echo 'gate_run "$1"'
+}
+gate_unit() {
+	cat <<'UNIT'
 [Unit]
 Description=lets the standby %i reach its primary once that has all it has
 After=network-online.target
@@ -2672,7 +2669,29 @@ RestartSec=1
 [Install]
 WantedBy=multi-user.target
 UNIT
-	systemctl daemon-reload
+}
+gate_put() { mkdir -p "$(dirname "$GATE_BIN")"; gate_program "$1" | put_file "$GATE_BIN" 0755; gate_unit | put_file /etc/systemd/system/xogta-standby-gate@.service 0644; systemctl daemon-reload; }
+
+# gate_renew <lib.sh>: a gate that is on here runs by this release from here on. It opens by itself whenever its standby lost
+# the connection, and an install takes that away more than once: so this comes before anything else is touched, and one of
+# an earlier release opens no more. A stream that is up goes on meanwhile. Each file is whole and on the disk before the
+# next, and the unit stays enabled: after a power cut the old one starts, or this one. Where there is no gate none is made.
+# Also when the files are these already, as what runs can be from before them.
+gate_renew() {
+	[ -d /run/systemd/system ] && [ -e "$GATE_BIN" ] || return 0
+	# shellcheck disable=SC2046 # one unit to a word
+	set -- "$1" $(for gw_f in /etc/xogta/gate-*.on; do [ ! -e "$gw_f" ] || { gw_f=${gw_f##*/gate-}; echo "xogta-standby-gate@${gw_f%.on}"; }; done)
+	[ $# -gt 1 ] || return 0
+	gate_put "$1"; shift
+	# By systemd in one step, which goes on when this is killed.
+	systemctl restart "$@" || fail "the gate of a standby did not start again ($*): see journalctl -u for it. Nothing else was changed. Run this again"
+}
+
+# gate_files <cluster> <lib.sh>: the unit, on both hosts of a vault. It is on from here for
+# a cluster that is made a standby later, by promote or rejoin.
+gate_files() {
+	[ -d /run/systemd/system ] || return 0
+	gate_put "$2"
 	put_file "$(gate_conf "$1").on" 0644 </dev/null
 	systemctl enable "xogta-standby-gate@$1" >/dev/null 2>&1 || true
 	systemctl restart "xogta-standby-gate@$1"
