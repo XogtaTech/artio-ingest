@@ -162,9 +162,10 @@ password up ""; [ $e_rc = 0 ] && grep -qx "=made-anew" "$T/out" && grep -q "^sec
 password down ""; if [ $e_rc = 0 ]; then bad "orchestra makes a new password though the cluster did not answer"; else [ ! -s "$T/asked" ] && grep -q "Nothing was changed" "$T/out" && ok "  and not when the cluster does not answer" || bad "a cluster that does not answer"; fi
 
 # What is not root's, or comes from another host, is taken in the form that Artio writes, a line of it, and else not at all.
-E=$HERE/../estate.sh L=$HERE/../lib.sh; T_LIB="fail() { echo \"error: \$*\" >&2; exit 1; }; $(cat "$L")"
-in_lib() { sh -c "$T_LIB
-$1"; }
+E=$HERE/../estate.sh L=$HERE/../lib.sh
+# By a file: Linux takes no more than 128 KB in one argument, and lib.sh alone is more.
+{ echo 'fail() { echo "error: $*" >&2; exit 1; }'; cat "$L"; } >"$T/with-lib"
+in_lib() { printf '. "%s"\n%s\n' "$T/with-lib" "$1" >"$T/piece"; sh "$T/piece"; }
 of_estate() { sed -n "/^$1() {/,/^}/p" "$E"; }
 good='postgres://keyvault_app:pw@db.example:5432/keyring'
 # verify's question about a login.
