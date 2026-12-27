@@ -3825,11 +3825,14 @@ kd_lists() {
 # The tables are the daemon's, and what they say goes into later statements. psql takes a line with a backslash for a
 # command to itself, and it runs as postgres. So a number, a time and a target have their own form, or are none.
 KD_ROW='^[0-9]{1,18} [0-9]{4,6}(-[0-9]{2}){2}T[0-9]{2}(:[0-9]{2}){2}[.][0-9]{6}Z$'
+# kd_fits <file, or ->: every line of it is a number and a time. One that cannot be read is not.
+kd_fits() { kf_rc=0; grep -qvE "$KD_ROW" "$1" || kf_rc=$?; [ "$kf_rc" = 1 ]; }
 KD_TARGET='[a-z_][a-z0-9_-]*@[A-Za-z0-9.-]+(:[0-9]+)?'
 kd_ask_vault() {
 	kd_has=$(echo "SELECT to_regclass('dump_target') IS NOT NULL" | kd_q) || return 1
 	case $kd_has in t ) ;; f ) return 0 ;; * ) return 1 ;; esac
-	echo "SELECT number || ' ' || to_char(begun_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') FROM vault_dump" | kd_q >"${KDA:-$KDS}/rows" && ! grep -qvE "$KD_ROW" "${KDA:-$KDS}/rows" || return 1
+	echo "SELECT number || ' ' || to_char(begun_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') FROM vault_dump" | kd_q >"${KDA:-$KDS}/rows" || return 1
+	kd_fits "${KDA:-$KDS}/rows" || { echo "a row of vault_dump is no number and time as this release writes them, or could not be read" >&2; return 1; }
 	kv_word="EXISTS (SELECT 1 FROM dump_word WHERE target = t.id) ORDER BY about, known_at, id"
 	echo "SELECT id || ' ' || about FROM dump_target t WHERE NOT $kv_word" | kd_q >"${KDA:-$KDS}/kept" || return 1
 	echo "SELECT id || ' ' || about FROM dump_target t WHERE $kv_word" | kd_q >"${KDA:-$KDS}/gone" || return 1
@@ -3847,7 +3850,7 @@ kd_other() {
 	: >"$KDS/other"; [ -d "$KDS/at/.lists" ] || return 0
 	find "$KDS/at/.lists" -type f >"$KDS/lists" || return 1
 	while read -r ko_f <&5; do
-		ko_n=$(sed -n 's/^number //p' "$ko_f") && ko_b=$(sed -n 's/^begun //p' "$ko_f") && ! printf '%s\n' "$ko_n ${ko_b:-2000-01-01T00:00:00.000000Z}" | grep -qvE "$KD_ROW" || return 1
+		ko_n=$(sed -n 's/^number //p' "$ko_f") && ko_b=$(sed -n 's/^begun //p' "$ko_f") && printf '%s\n' "$ko_n ${ko_b:-2000-01-01T00:00:00.000000Z}" | kd_fits - || { echo "a list that a target keeps has no number and time as this release writes them: $ko_f" >"$KDS/refused"; return 1; }
 		grep -qxF "$ko_n $ko_b" "${KDA:-$KDS}/rows" || echo "${ko_b:-none} $ko_n $(sed -n 's/^date \(.*\)T.*/\1/p' "$ko_f") $(basename "$ko_f" | sed 's/[.][0-9]*$//')" >>"$KDS/other"
 	done 5<"$KDS/lists"
 	sort -o "$KDS/other" "$KDS/other"

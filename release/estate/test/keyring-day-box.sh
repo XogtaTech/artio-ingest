@@ -342,7 +342,7 @@ strange )
 		CREATE FUNCTION public.to_char(timestamp, text) RETURNS text LANGUAGE sql AS $$SELECT E'2026-01-01T00:00:00.000000Z'';\f\\!\fid>/tmp/ran-as'$$;
 		ALTER ROLE keyvault_app SET search_path = public, pg_catalog;
 	X
-	was=$(kept_at t1); clock 1; day; [ ! -e $R ] && [ "$(kept_at t1)" = "$was" ] && says "could not be written down in the vault, so there is no dump of today" && ok "a time in the vault's tables that is none: there is no dump, and it says so" || { bad "a time that is none: $(cat $R 2>/dev/null)"; cat /tmp/ran-?; }
+	was=$(kept_at t1); clock 1; day; [ ! -e $R ] && [ "$(kept_at t1)" = "$was" ] && says "could not be written down in the vault, so there is no dump of today: a row of vault_dump is no number and time" && ok "a time in the vault's tables that is none: there is no dump, and it says so" || { bad "a time that is none: $(cat $R 2>/dev/null)"; cat /tmp/ran-?; }
 	own <<-'X'
 		ALTER ROLE keyvault_app RESET search_path; DROP FUNCTION public.to_char(timestamp, text);
 	X
