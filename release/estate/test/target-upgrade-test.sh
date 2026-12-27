@@ -44,7 +44,8 @@ export DATA MASTER_PORT VOLUME_PORT S3_PORT METRICS_PORT BUCKET S3_ACCESS_KEY S3
 mkdir -p "$DATA/data" "$DATA/conf" "$DATA/logs"
 openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj /CN=store -addext "subjectAltName=IP:$THIS_BIND_IP" \
 	-keyout "$DATA/conf/tls.key" -out "$DATA/conf/tls.crt" 2>/dev/null
-eval "$(sed -n '/^cat >"$DATA\/conf\/s3.json"/,/^EOF$/p' "$ROLE/setup.sh")"
+# shellcheck disable=SC1091 # beside this test, functions only
+(. "$HERE/../lib.sh"; eval "$(sed -n '/^put_file "$DATA\/conf\/s3.json"/,/^EOF$/p' "$ROLE/setup.sh" | sed 's/ seaweed:seaweed / root:root /')"); [ -s "$DATA/conf/s3.json" ] || { echo "FAIL the role's lines for s3.json are gone"; exit 1; }
 printf '{"identities":[{"name":"estate","credentials":[{"accessKey":"%s","secretKey":"%s"}],"actions":["Read","Write","List","Tagging","Admin"]}]}' \
 	$S3_ACCESS_KEY $S3_SECRET_KEY >"$DATA/conf/s3-old.json"
 chown -R $STORE_USER "$DATA"

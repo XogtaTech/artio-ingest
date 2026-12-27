@@ -93,6 +93,14 @@ kek_fits() {
 	[ "${kf_max:-0}" -le "$1" ] ||
 		fail "this vault has keys under version $kf_max of the KEK, and its unit names version $1. An install by 1.0.0.103 or earlier writes that after a rotation, and whoever was taken in since is written under a wrong number. Nothing was changed. What to do is in docs/ESTATE.md, \"A vault whose keys were rotated on 1.0.0.103\""
 }
+# What the service only reads is root's, before anything here goes by it.
+ensure_user keyvault
+# shellcheck disable=SC2034 # read by set_rights in lib.sh
+SECRETS=/etc/xogta/keyring KEYS=/etc/xogta/keyring/kms VAULT=keyring ACCOUNT=keyvault
+kms_known
+roots_own "$SECRETS" "$ACCOUNT"
+set_rights
+dsn_readable "$SECRETS/dsn" keyring
 # Before anything is touched, where the database answers.
 if [ -z "$(db_elsewhere /etc/xogta/keyring/dsn)" ] && [ "$(local_db "$PG_PORT" postgres "SELECT count(*) FROM pg_database WHERE datname = 'keyring'" 2>/dev/null)" = 1 ]; then
 	vault_roles "$PG_PORT"
@@ -195,10 +203,9 @@ fi
 [ -n "$primary_at" ] || pg_password_fits "$PG_PORT" keyring keyvault_app "$PG_APP_PASS" || { PG_APP_PASS=$(rand_hex 24); write_secret_env /etc/xogta/keyring-db.env "PG_APP_PASS=$PG_APP_PASS"; }
 [ -n "$primary_at" ] || { pg_app_role "$PG_PORT" keyring keyvault_app "$PG_APP_PASS"; pg_password_new "$PG_PORT" keyvault_app "$PG_APP_PASS" /etc/xogta/keyring/dsn; }
 
-ensure_user keyvault
 install -d -o keyvault -g keyvault -m 0750 "$STATE"
 # Every secret artio-keyringd reads is a file of its own under $SECRETS, mode
-# 0400 and owned by keyvault, and $ENVFILE holds only the *_FILE variables
+# 0400 and owned by keyvault in a directory of root's, and $ENVFILE holds only the *_FILE variables
 # naming them (and any non-secret setting an operator added). The daemon runs
 # with -require-secret-files, so a secret in a plain variable is refused at
 # startup rather than read; a variable can be read back from
@@ -209,9 +216,6 @@ install -d -o keyvault -g keyvault -m 0750 "$STATE"
 # an image without $SECRETS and every wrapped key in the database is scrap.
 # Back that directory up the way an HSM partition would be backed up.
 #
-SECRETS=/etc/xogta/keyring
-install -d -o keyvault -g keyvault -m 0700 "$SECRETS"
-chown -R keyvault:keyvault "$SECRETS" # a restored one has another host's numbers
 sync /etc/xogta
 
 # file:VARIABLE for every secret artio-keyringd reads.
@@ -250,7 +254,6 @@ if [ -e "$KMS_STATE" ]; then
 		ls "$SECRETS/kms/active/current/$f"* >/dev/null 2>&1 ||
 			fail "$KMS_STATE says the KEKs are in a KMS, and $SECRETS/kms/active/current/$f* is missing. Restore it (estate.sh restore keyring, or your backup)."
 	done
-	chown -R keyvault:keyvault "$SECRETS/kms" # restored ones are root's
 	say "the KEKs are kept in a KMS; the key set stays as it is"
 elif [ ! -s "$SECRETS/kek" ] || [ ! -s "$SECRETS/kek-restricted" ]; then
 	for k in kek kek-restricted; do
@@ -279,19 +282,12 @@ if [ ! -s "$SECRETS/api-token" ]; then
 	: "${ARTIO_KEYRING_API_TOKEN:?secrets.env must set ARTIO_KEYRING_API_TOKEN}"
 	keyring_put api-token "$ARTIO_KEYRING_API_TOKEN"
 fi
-# The pool size is configuration, not a secret, and a box installed with the
-# old default of 72 must not keep it: the DSN is carried, the pool re-applied.
-if [ -s "$SECRETS/dsn" ]; then
-	# With the password as the database has it now: the file it was in may be new.
-	dsn=$(dsn_with "$(cat "$SECRETS/dsn")" keyvault_app "$PG_APP_PASS")
-else
-	dsn="postgres://keyvault_app:$PG_APP_PASS@localhost:$PG_PORT/keyring?sslmode=verify-full&sslrootcert=$TLS/ca.pem"
-fi
-case $dsn in
-	*pool_max_conns=* ) newdsn=$(printf '%s' "$dsn" | sed "s/pool_max_conns=[0-9]*/pool_max_conns=$KEYRING_POOL_MAX_CONNS/") ;;
-	*'?'* ) newdsn="$dsn&pool_max_conns=$KEYRING_POOL_MAX_CONNS" ;;
-	* ) newdsn="$dsn?pool_max_conns=$KEYRING_POOL_MAX_CONNS" ;;
-esac
+# Made anew each time, for the database that it named. The pool size is configuration, not a secret,
+# and a box installed with the old default of 72 must not keep it.
+dsn=""; [ ! -s "$SECRETS/dsn" ] || dsn=$(dsn_clean "$SECRETS/dsn")
+dsn=${dsn#*@}
+dsn=${dsn%%/*}
+newdsn="postgres://keyvault_app:$PG_APP_PASS@${dsn:-localhost:$PG_PORT}/keyring?sslmode=verify-full&sslrootcert=$TLS/ca.pem&pool_max_conns=$KEYRING_POOL_MAX_CONNS"
 [ -s "$SECRETS/dsn" ] && [ "$newdsn" = "$(cat "$SECRETS/dsn")" ] || keyring_put dsn "$newdsn"
 unset dsn newdsn
 
@@ -341,7 +337,7 @@ kek_fits "$kek_version" must
 say "the KEK in use is version $kek_version"
 
 step "schema and index"
-# The same files and the same strict mode the service runs with. Any secret
+# As the service's account, with the same files and the same strict mode. Any secret
 # variable this shell holds (secrets.env sets the API token) is dropped first:
 # beside its _FILE it would be refused as given twice.
 keyringd_once() {
@@ -353,17 +349,21 @@ keyringd_once() {
 		# shellcheck disable=SC1090 # written by key-custody.sh when the KEKs are in a KMS
 		[ ! -e "$KMS_STATE" ] || . "$KMS_STATE"
 		set +a
+		# shellcheck disable=SC2034 # read by run_as in lib.sh
+		RUN_AS_ENV=$(cat "$ENVFILE" "$KMS_STATE" 2>/dev/null | sed -n 's/^\([A-Za-z_][A-Za-z0-9_]*\)=.*/\1/p' | sort -u | xargs)
 		# shellcheck disable=SC2086 # KEYRING_CUSTODY_ARGS is flags, one to a word, or nothing
-		exec "$BIN/artio-keyringd" -require-secret-files -kek-version "$kek_version" ${KEYRING_CUSTODY_ARGS:-} "$@"
+		run_as keyvault "$BIN/artio-keyringd" -require-secret-files -kek-version "$kek_version" ${KEYRING_CUSTODY_ARGS:-} "$@"
 	)
 }
+until_in_sync keyring "$PG_PORT" "$SECRETS/dsn" "a change of the tables"
 keyringd_once -migrate || {
 	views=""; [ -n "$primary_at" ] || views=$(vault_sql "$PG_PORT" keyring "SELECT string_agg(relname, ', ' ORDER BY relname) FROM pg_class WHERE relnamespace = 'public'::regnamespace AND relkind IN ('v', 'm', 'f') AND NOT EXISTS (SELECT 1 FROM pg_depend WHERE objid = pg_class.oid AND deptype = 'e')" | LC_ALL=C tr -cd ' -~') || views=""
 	[ -z "$views" ] || fail "the keyring's tables could not be brought up to this release, and its database has something in the place of a table, or beside them: $views. The keyring has tables only. Whoever made it had the login of the vault: see docs/ESTATE.md, \"What a stolen login of a vault's database can do\", before you take it away. The vault that was here goes on as it was"
 	fail "the keyring's tables could not be brought up to this release (above). The vault that was here goes on as it was"
 }
+# What an install that was killed left of it can be root's, and is in the way.
+as_owner_of "$STATE" rm -rf "$STATE/resolve.idx.building"
 keyringd_once -index "$STATE/resolve.idx" -build-index
-chown keyvault:keyvault "$STATE/resolve.idx"
 
 step "reveal"
 # Authorised reads (artio-ingest ADR 0004): POST /v1/reveal/decrypt, routed
@@ -401,6 +401,8 @@ EnvironmentFile=$ENVFILE
 # KEYRING_CUSTODY_ARGS, the key set, when the KEKs are in a KMS; nothing on hex files.
 Environment=KEYRING_CUSTODY_ARGS=
 EnvironmentFile=-$KMS_STATE
+# A power cut between a change of its key set and that set's rights.
+ExecStartPre=-+/bin/sh $BIN/../role/key-custody.sh rights
 Environment=GOGC=$XOGTA_GOGC
 # Its reveal audit lines, one per request, are the record of who opened what;
 # journald's default rate limit would drop them under a bulk reveal.

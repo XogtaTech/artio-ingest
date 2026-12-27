@@ -211,7 +211,7 @@ if [ -z "$argv" ]; then ok "no program is given a password or a DSN as an argume
 mkdir -p "$tmp/spy"; for p in sed awk grep perl cat stat; do printf '#!/bin/sh\necho "%s $*" >>"%s/spied"\nexec %s "$@"\n' "$p" "$tmp" "$(command -v $p)" >"$tmp/spy/$p"; done; chmod +x "$tmp"/spy/*
 echo 'postgres://tok_app:old@localhost:5432/tokenization?sslmode=verify-full&x=a@b' >"$tmp/a-dsn"
 (PATH=$tmp/spy:$PATH; put_file() { cat >"$1.new"; }; local_db() { :; }; export PASS_IS_NEW=yes; pg_password_new 5432 tok_app "$pass" "$tmp/a-dsn") >/dev/null 2>&1
-if [ "$(cat "$tmp/a-dsn.new")" = "postgres://tok_app:$pass@localhost:5432/tokenization?sslmode=verify-full&x=a@b" ] && [ -s "$tmp/spied" ] && ! grep -qF -e "$pass" "$tmp/spied"; then ok "a service's DSN gets its new password, and no program sees it"
+if [ "$(cat "$tmp/a-dsn.new")" = "postgres://tok_app:$pass@localhost:5432/tokenization?sslmode=verify-full&sslrootcert=/etc/xogta/tls/ca.pem" ] && [ -s "$tmp/spied" ] && ! grep -qF -e "$pass" "$tmp/spied"; then ok "a service's DSN gets its new password, and no program sees it"
 else no "a new password in a DSN: $(cat "$tmp/spied")"; fi
 
 # The orchestra role creates its Secrets only through kube_secret.

@@ -62,7 +62,6 @@ lib.sh: ln -sfn "$place" "$data"
 lib.sh: "/etc/systemd/system/$ui_u.new"
 lib.sh: "$XOGTA_INSTALL_DIR/current.new"
 lib.sh: ln -s "$ws_f" "$ws_dir/
-lib.sh: >/tmp/dpkg.log
 lib.sh: >"$as_tmp"
 lib.sh: >"$(gate_file "$1").new"
 lib.sh: mv -f "$(gate_file "$1").new"
@@ -89,6 +88,7 @@ custody-kms: >"$DSN"
 custody-kms: >"$READER"
 custody: >"$OPEN_HCL"
 custody: >"$OPENED"
+custody: >"$prove_log" 2>&1
 custody: -exec mv -t "$aside"
 lib.sh: /etc/grafana/grafana.ini
 lib.sh: 10-xogta-quiet.conf
@@ -97,6 +97,12 @@ lib.sh: cat >"$2" <<EOF
 lib.sh: $KDS/
 lib.sh: mv "$KD/login.new.pub"
 lib.sh: "$kd_out/
+lib.sh: as_owner_of "$po_dir" sh -c
+lib.sh: >"$pi_log" 2>&1
+lib.sh: >"$cs_err" 2>&1
+lib.sh: cp "$f" "$f.new"
+lib.sh: cp "$sr_f" "$sr_f.new"
+lib.sh: >"$sw_err" 2>&1
 X
 # A daemon's own setting that is made again, a package list, a password file that lives
 # for one command, a kernel switch, a word in a message, a scrape configuration on the control host, the object store's settings on the target, and directories that are
