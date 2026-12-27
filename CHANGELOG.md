@@ -15,6 +15,12 @@
   KEK that the vault lacks, and an answer that did not come was taken for "none".
 - Estate installer: orchestra's install stops when the cluster does not say how often the Master's containers restarted.
 - Estate installer and docs/ESTATE.md: each command that runs as `postgres` names the database it goes to.
+## v1.11.4 — 2026-12-27
+
+### Fixed
+- Estate installer: of a vault that takes rows while its standby comes back, `install`, `verify`, `promote` and `rejoin` could say that the
+  standby has rows that the primary lacks, as after an older image, and to stop the vault's services. The two are asked in the right order now each
+  time, the standby first, and once more before that is said of two that both run.
 
 ## v1.11.3 — 2026-12-27
 

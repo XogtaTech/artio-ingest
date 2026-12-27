@@ -121,6 +121,21 @@ fresh; pg_ctlcluster $PG_VERSION keyring_standby stop
 sleep 1; [ ! -e /tmp/waited ] && ok "an install does not let it report success, and its own statements do not wait" || bad "a commit that waited returned $(cat /tmp/waited)"
 pkill -f 'INSERT INTO subject VALUES .9001' 2>/dev/null; pg_ctlcluster $PG_VERSION keyring_standby start; wait; rm -f /tmp/waited
 
+echo "-- a standby that comes back while rows are written without a pause"
+# Its primary refuses it for some seconds, so that it is asked for the first time before it follows, and again after.
+comes_back() { # comes_back <the primary's port> <the standby's>
+	q $2 "ALTER SYSTEM SET wal_retrieve_retry_interval = '300ms'"; q $2 'SELECT pg_reload_conf()' >/dev/null
+	rm -f /tmp/enough; for w in 1 2 3; do (while [ ! -e /tmp/enough ]; do here "INSERT INTO subject SELECT 7 FROM generate_series(1, 20)" $1; done) & done
+	wrong=0; for cb_i in $(seq 1 12); do
+		here 'ALTER ROLE replicator NOLOGIN' $1; q $1 'SELECT pg_terminate_backend(pid) FROM pg_stat_replication' >/dev/null
+		(sleep "$((1 + cb_i % 4)).$((cb_i % 10))"; here 'ALTER ROLE replicator LOGIN' $1) & back=$!
+		estate verify; wait $back; ! grep -q "back from an older image\|separate ways\|systemctl stop\|Run estate.sh promote\|has more log" /tmp/out || { wrong=$((wrong + 1)); cp /tmp/out /tmp/wrong; }
+	done
+	: >/tmp/enough; wait; [ $wrong = 0 ] || cp /tmp/wrong /tmp/out
+}
+fresh; comes_back 5432 5433; [ $wrong = 0 ] && grep -q "keyring_standby follows it" /tmp/out && ok "asked twelve times, it is never said to have rows that the primary lacks" || bad "a pair in order is said not to be, $wrong times of 12"
+estate promote keyring || bad "promote"; comes_back 5433 5432; [ $wrong = 0 ] && grep -q "keyring follows it" /tmp/out && ok "  and not with the primary on the other host" || bad "a pair in order on the other host is said not to be, $wrong times of 12"
+
 echo "-- below estate.sh: the clone itself"
 fresh
 clone() { (. $E/lib.sh; . /etc/xogta/estate.conf; . /test/pg-tune-stub.sh; sleep() { :; }; pg_create_standby keyring_standby 5433 127.0.0.1 "$1" pw) >/tmp/out 2>&1; }
