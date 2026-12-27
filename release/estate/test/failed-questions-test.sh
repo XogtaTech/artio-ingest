@@ -216,7 +216,8 @@ rm -rf "$T/into/runs"; ! unpack "$T/link.tgz" "$T/into" && [ -z "$(ls -A "$T/int
 # The gate of a standby asks its primary for the history of a timeline, which is a number.
 eval "$(sed -n '/^gate_check() {/,/^}/p' "$L")"
 # shellcheck disable=SC2034 # read by gate_check
-gate_conf() { echo "$T/gate"; }; gate_where() { ga_data=x ga_tl=1 ga_end=0/3000000; }; pg_control() { echo "Database system identifier: 77"; }
+gate_where() { ga_data=x ga_tl=1 ga_end=0/3000000; }
+gate_conf() { echo "$T/gate"; }; pg_control() { echo "Database system identifier: 77"; }
 echo x >"$T/gate.pass"; echo 'GATE_HOST=h GATE_PORT=1' >"$T/gate.peer"
 gate_ask() { echo "$1" >>"$T/asked"; case $1 in IDENTIFY_SYSTEM ) printf '77|%s|0/4000000|\n' "$on" ;; SHOW* ) echo off ;; * ) echo "1|0/3500000" ;; esac; }
 for on in "2; x" ""; do : >"$T/asked"; gate_check keyring_standby && bad "a gate opens for a timeline that is none"; [ "$GATE_WHY" = "the primary did not say which timeline it is on" ] && ! grep -q HISTORY "$T/asked" && ok "a gate, and a primary that names a timeline '$on'" || bad "a gate and '$on': $GATE_WHY $(cat "$T/asked")"; done
