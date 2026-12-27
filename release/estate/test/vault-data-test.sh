@@ -14,7 +14,11 @@
 set -eu
 HERE=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 # Every section is in one part, and every part is a job, or nothing runs.
-parts=$(grep -v '^#' "$HERE/vault-data-parts.txt"); all=$(sed -n 's/^echo "-- \(.*\)"$/\1/p' "$HERE/vault-data-box.sh" | sort)
+parts=$(grep -v '^#' "$HERE/vault-data-parts.txt"); 
+# A section is a line that begins with a clean /tmp, or says that it goes on from the one before, and then stands behind that in the same part.
+titles() { sed -n -e 's/^clean_tmp; echo "-- \(.*\)"$/\1/p' -e 's/^echo "-- \(.*\)" # goes on from the one before$/\1/p' "$HERE/vault-data-box.sh"; }
+[ "$(titles | wc -l)" = "$(grep -c '^[^#]*echo "-- ' "$HERE/vault-data-box.sh")" ] || { echo "a section of vault-data-box.sh begins neither with a clean /tmp nor with what it goes on from"; exit 1; }
+all=$(titles | sort)
 [ "$(printf '%s\n' "$parts" | sed 's/^[a-z-]* | //' | sort)" = "$all" ] || { echo "vault-data-parts.txt has not each section of vault-data-box.sh once"; exit 1; }
 if [ "${GITHUB_ACTIONS:-}" = true ]; then
 	jobs=$(sed -n 's/^ *part: \[\(.*\)\] # vault-data-parts.txt$/\1/p' "$HERE/../../../.github/workflows/ci.yml" | tr -d ' ' | tr ',' '\n' | sort)
@@ -35,7 +39,11 @@ docker rm -v "$v" >/dev/null
 # What stands before the first section and after the last is in each part.
 docker exec "$box" awk -v part="${PART:-}" '
 	NR == FNR { if ($0 !~ /^#/) { p = $1; sub(/^[a-z-]* \| /, ""); of[$0] = p }; next }
-	/^echo "-- / { t = $0; sub(/^echo "-- /, "", t); sub(/"$/, "", t); skip = part != "" && of[t] != part }
+	/^(clean_tmp; )?echo "-- / {
+		t = $0; sub(/^(clean_tmp; )?echo "-- /, "", t); sub(/"( # goes on .*)?$/, "", t)
+		if ($0 ~ /# goes on/ && of[t] != of[was]) { print "echo \"FAIL a section goes on from one of another part: " t "\"; exit 1"; exit }
+		skip = part != "" && of[t] != part; was = t
+	}
 	/^# -- the end$/ { skip = 0 }
 	!skip' /test/vault-data-parts.txt /test/vault-data-box.sh | docker exec -i "$box" sh -c 'cat >/vault-data.sh'
 docker exec "$box" sh /vault-data.sh
