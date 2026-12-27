@@ -3510,26 +3510,27 @@ kd_lists() {
 	done 3<"$KD/targets"
 	rm -rf "$KDS/at/.one" "$KDS/at/.said" "$KDS/at/.head"
 }
-# kd_ask_vault: what the vault says of its dumps and targets, each answer in a file. A question that fails
-# is no answer, and a pipe hides that it did: so each is asked by itself, and nothing goes on without it.
+# kd_ask_vault: what the vault says of its dumps and targets, each answer in a file: in $KDS, or in $KDA for whoever
+# asks beside a run. A question that fails is no answer, and a pipe hides that it did: so each is asked by itself, and
+# nothing goes on without it.
 #   rows    the dumps that this database has recorded, "<number> <when>", to the microsecond
 #   kept    the targets that it waits for, and "gone" those that a person gave up: "<id> <target>"
 #   asks    "yes" when it waits for a person's word on targets that it cannot know of
 kd_ask_vault() {
 	kd_has=$(echo "SELECT to_regclass('dump_target') IS NOT NULL" | kd_q) || return 1
 	case $kd_has in t ) ;; f ) return 0 ;; * ) return 1 ;; esac
-	echo "SELECT number || ' ' || to_char(begun_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') FROM vault_dump" | kd_q >"$KDS/rows" || return 1
+	echo "SELECT number || ' ' || to_char(begun_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') FROM vault_dump" | kd_q >"${KDA:-$KDS}/rows" || return 1
 	kv_word="EXISTS (SELECT 1 FROM dump_word WHERE target = t.id) ORDER BY about, known_at, id"
-	echo "SELECT id || ' ' || about FROM dump_target t WHERE NOT $kv_word" | kd_q >"$KDS/kept" || return 1
-	echo "SELECT id || ' ' || about FROM dump_target t WHERE $kv_word" | kd_q >"$KDS/gone" || return 1
-	echo "SELECT CASE WHEN count(*) > 1 AND NOT EXISTS (SELECT 1 FROM dump_word WHERE target = 'unknown' AND said_in = (SELECT max(id) FROM vault_database)) THEN 'yes' ELSE 'no' END FROM vault_database" | kd_q >"$KDS/asks" || return 1
-	grep -qx 'yes\|no' "$KDS/asks"
+	echo "SELECT id || ' ' || about FROM dump_target t WHERE NOT $kv_word" | kd_q >"${KDA:-$KDS}/kept" || return 1
+	echo "SELECT id || ' ' || about FROM dump_target t WHERE $kv_word" | kd_q >"${KDA:-$KDS}/gone" || return 1
+	echo "SELECT CASE WHEN count(*) > 1 AND NOT EXISTS (SELECT 1 FROM dump_word WHERE target = 'unknown' AND said_in = (SELECT max(id) FROM vault_database)) THEN 'yes' ELSE 'no' END FROM vault_database" | kd_q >"${KDA:-$KDS}/asks" || return 1
+	grep -qx 'yes\|no' "${KDA:-$KDS}/asks"
 }
 # kd_place: whether this release of the keyring has a place for all that.
 kd_place() { [ "$kd_has" = t ]; }
-kd_asks() { grep -qx yes "$KDS/asks"; }
+kd_asks() { grep -qx yes "${KDA:-$KDS}/asks"; }
 # kd_away: the targets that keep dumps and are not here now.
-kd_away() { { kd_all | sed -n 's/^id /here /p'; cat "$KDS/kept"; } | awk '$1 == "here" { h[$2] = 1; next } !($1 in h)'; }
+kd_away() { { kd_all | sed -n 's/^id /here /p'; cat "${KDA:-$KDS}/kept"; } | awk '$1 == "here" { h[$2] = 1; next } !($1 in h)'; }
 # kd_other: writes the dumps that are kept and that this database did not record into the file "other":
 # "<when recorded> <number> <day> <target>".
 kd_other() {
@@ -3537,7 +3538,7 @@ kd_other() {
 	find "$KDS/at/.lists" -type f >"$KDS/lists" || return 1
 	while read -r ko_f <&5; do
 		ko_n=$(sed -n 's/^number //p' "$ko_f") && ko_b=$(sed -n 's/^begun //p' "$ko_f") && [ -n "$ko_n" ] || return 1
-		grep -qxF "$ko_n $ko_b" "$KDS/rows" || echo "${ko_b:-none} $ko_n $(sed -n 's/^date \(.*\)T.*/\1/p' "$ko_f") $(basename "$ko_f" | sed 's/[.][0-9]*$//')" >>"$KDS/other"
+		grep -qxF "$ko_n $ko_b" "${KDA:-$KDS}/rows" || echo "${ko_b:-none} $ko_n $(sed -n 's/^date \(.*\)T.*/\1/p' "$ko_f") $(basename "$ko_f" | sed 's/[.][0-9]*$//')" >>"$KDS/other"
 	done 5<"$KDS/lists"
 	sort -o "$KDS/other" "$KDS/other"
 }
@@ -3573,7 +3574,7 @@ kd_question() {
 	echo "is there a dump of this vault at any other place than at the targets named here? If there is none: estate.sh keyring-dumps gone unknown. If there is: put that target into the inventory, or delete its dumps. It is asked because $kq_was. The vault knows these targets: $(while read -r kq_i kq_t; do
 		kq_f=$(grep -lx "id $kq_i" "$KDS"/at/*@* 2>/dev/null | head -n 1)
 		echo "$kq_t with the id $kq_i, $([ -z "$kq_f" ] && echo "which does not answer" || awk '$1 == "dump" { if (!m || $5 > m) m = $5 } END { print m + 0 }' "$kq_f" | while read -r kq_m; do [ "$kq_m" = 0 ] && echo "without a dump" || echo "whose newest dump is of $(kd_date "$kq_m" | cut -c1-10)"; done)"
-	done <"$KDS/kept" | paste -sd';' - | sed 's/;/; /g')"
+	done <"${KDA:-$KDS}/kept" | paste -sd';' - | sed 's/;/; /g')"
 }
 kd_of() { cat "$KDS/at/$1" 2>/dev/null; }
 # kd_all: the lines of every target that answered.
@@ -3608,7 +3609,7 @@ kd_dump() {
 			ARRAY(SELECT id FROM erasure_event EXCEPT SELECT unnest(erasures) FROM vault_dump ORDER BY 1),
 			ARRAY(SELECT id FROM purge_event EXCEPT SELECT unnest(purges) FROM vault_dump ORDER BY 1);
 		SQL
-		kd_ask_vault && kd_begun=$(sed -n "s/^$kd_n //p" "$KDS/rows") && [ -n "$kd_begun" ] || { kd_says dump fail "which erasures the dump is the first without could not be written down; there is no dump of today"; return 1; }
+		kd_ask_vault && kd_begun=$(sed -n "s/^$kd_n //p" "${KDA:-$KDS}/rows") && [ -n "$kd_begun" ] || { kd_says dump fail "which erasures the dump is the first without could not be written down; there is no dump of today"; return 1; }
 	fi
 	kd_out="$KDS/out.$kd_n"; rm -rf "$KDS"/out.*; mkdir "$kd_out" || return 1
 	kd_make || { rm -rf "$kd_out"; kd_says dump fail "there is no dump of today: $kd_why"; return 1; }
@@ -3647,7 +3648,7 @@ kd_make() {
 		echo "for $(openssl x509 -noout -fingerprint -sha256 -in "$KD/for.pem" | sed 's/^.*=//; s/://g' | tr A-F a-f)"
 		echo "proof $(printf '%s' "$km_word" | sha256sum | cut -c1-64)"
 		[ -z "$kd_begun" ] || echo "begun $kd_begun"
-		! kd_place || sed 's/^/keeps /' "$KDS/kept"
+		! kd_place || sed 's/^/keeps /' "${KDA:-$KDS}/kept"
 		(cd "$kd_out" && sha256sum word piece.*)
 	} >"$kd_out/list"
 	kd_sign "$kd_out/list" >"$kd_out/sig"; echo >>"$kd_out/sig"; rm -f "$KDS/script" "$KDS/told"
@@ -3681,7 +3682,7 @@ kd_dates() {
 	kt_away=$(kd_away | sed 's/\([^ ]*\) \(.*\)/\2, which had the id \1/' | paste -sd';' -)
 	[ -z "$kt_away" ] || { kd_says dates warn "nobody's date is stated: dumps are kept where nobody answers: $kt_away. Mount that disk, or put the target back. When all dumps there are deleted: estate.sh keyring-dumps gone <id>"; return 1; }
 	! kd_asks || { kd_says dates warn "nobody's date is stated until you answer this: $(kd_question)"; return 1; }
-	kt_back=$(kd_all | sed -n 's/^id //p' | while read -r kt_i; do ! grep -q "^$kt_i " "$KDS/gone" || echo "$kt_i"; done | paste -sd' ' -)
+	kt_back=$(kd_all | sed -n 's/^id //p' | while read -r kt_i; do ! grep -q "^$kt_i " "${KDA:-$KDS}/gone" || echo "$kt_i"; done | paste -sd' ' -)
 	[ -z "$kt_back" ] || { kd_says dates fail "nobody's date is stated: a target answers whose dumps were said to be deleted, $kt_back. Delete them, and give it a new id (keyring-dumps.sh <directory> setup)"; return 1; }
 	# A higher number is a later state only within one history of the database. A restore begins another,
 	# and so does a failover that lost the last row: dumps from before can have a higher number and

@@ -2647,14 +2647,15 @@ before-restore )
 	su postgres -c "psql -p $PORT -U $KD_OWNER -d keyring -XqAtc \"SELECT concat(kind, chr(58), name, chr(32), about) FROM clean_place WHERE system_id <> (SELECT system_identifier::text FROM pg_control_system())\"" ;;
 day-away )
 	# What is here now is what the last run saw. After a failover there was none on this host, or one of long ago.
-	kd_port=$PORT; mkdir -p "$KDS"
+	kd_port=$PORT; KDA=$(mktemp -d); trap "rm -rf $KDA" EXIT
 	kd_ask_vault || fail "the vault does not say which targets it knows (above)"
 	if ! kd_place; then echo no-place
+	elif [ -e "$KDS/lock" ] && ! flock -n "$KDS/lock" true; then echo at-work
 	elif [ -z "$(find "$KDS/at" -maxdepth 0 -mmin -1560 2>/dev/null)" ]; then echo no-run
 	else kd_away | sed "s/^/away /"; ! kd_asks || echo asks; fi ;;
 day-gone | day-back )
 	# By the vault, as its own login. It is there when the standby has it, or after a minute.
-	kd_port=$PORT; rc=0; mkdir -p "$KDS"
+	kd_port=$PORT; rc=0; KDA=$(mktemp -d); trap "rm -rf $KDA" EXIT
 	kd_ask_vault || fail "the vault does not say which targets it knows (above)"
 	kd_place || fail "this release of the keyring has no place for it"
 	word="INSERT INTO dump_word (target, about, said_by) VALUES (\$\$$ID\$\$, \$\$$ABOUT\$\$, \$\$$BY\$\$);"
@@ -3959,6 +3960,7 @@ cmd_keyring_dumps() {
 			ko_l=$(ask_side "$V" ACT=day-away) || fail "keyring: $(at "$V") did not say which targets it waits for. Nothing was recorded"
 			case $ko_l in
 				*no-place* ) fail "this release of the keyring has no place for it. Nothing was recorded" ;;
+				*at-work* ) fail "the keyring's day is at work on $(at "$V") just now. Say it again when it has ended. Nothing was recorded" ;;
 				*no-run* ) fail "$(at "$V") has not run the keyring's day since it has the vault, or not for a day, so it is not known who answers. Run it first: estate.sh keyring-dumps run. Nothing was recorded" ;;
 			esac
 			ko_by=$(printf %s "${4:-${USER:-unknown}}" | tr -cd 'A-Za-z0-9 ._@-' | cut -c1-100); ko_by=${ko_by:-unknown}
