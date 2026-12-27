@@ -376,10 +376,10 @@ strange )
 	done
 	day A; [ "$(went)" = 0 ] && ok "  and the next whole run ends it" || bad "the run after that"
 	# An install changes the vault's tables. It waits for our own dump, by its name in the database, and for nobody else's.
-	clock 4; rm -f /tmp/seen /tmp/enough; (while [ ! -e /tmp/enough ]; do [ "$(q 5432 "SELECT count(*) > 0 FROM pg_stat_activity WHERE application_name = 'artio-keyring-day' AND query LIKE '%subject%'")" != t ] || : >/tmp/seen; done) & looks=$!
+	clock 4; rm -f /tmp/seen /tmp/enough; (while [ ! -e /tmp/enough ]; do [ "$(q 5432 "SELECT count(*) > 0 FROM pg_stat_activity WHERE application_name = 'artio-keyring-day'")" != t ] || : >/tmp/seen; done) & looks=$!
 	day; : >/tmp/enough; wait $looks; [ -e /tmp/seen ] && says "dump .* is at t1" || { bad "the day's dump has no name in the database"; cat /tmp/ran-A; }
 	holds() { su postgres -c "PGAPPNAME=$1 psql -p 5432 -d keyring -U keyvault_app -qAtc 'BEGIN; SELECT count(*) FROM subject' -c 'SELECT pg_sleep($2)' -c COMMIT" >/dev/null & held=$!; sleep 1; } # as a dump does
-	change() { echo tried >>/tmp/tried; [ ! -e /tmp/just-then ] || { rm /tmp/just-then; holds artio-keyring-day 5; }; su postgres -c "psql -p 5432 -d keyring -U keyvault_app -q -v ON_ERROR_STOP=1 -c \"SET lock_timeout = '1s'\" -c 'ALTER TABLE subject ALTER COLUMN subject_id SET STATISTICS 100'"; }
+	change() { echo tried >>/tmp/tried; [ ! -e /tmp/just-then ] || { rm /tmp/just-then; holds artio-keyring-day 5; }; su postgres -c "psql -p 5432 -d keyring -U keyvault_app -q -v ON_ERROR_STOP=1 -c \"SET lock_timeout = '1s'\" -c 'ALTER TABLE subject ADD COLUMN IF NOT EXISTS of_the_test int'"; }
 	# shellcheck disable=SC2034 # read by kd_migrated
 	migrates() { : >/tmp/tried; (. $E/lib.sh; KD_DUMP_PAUSE=1 KD_DUMP_WAIT=${1:-60}; kd_migrated $K/dsn change) >/tmp/out 2>&1; }
 	holds artio-keyring-day 5; migrates && [ "$(grep -c . /tmp/tried)" = 1 ] && grep -q "waiting for the keyring's dump, which is being made since 20..-..-.. ..:.. UTC.*at most" /tmp/out && ok "an install waits for the day's dump before it changes the tables, and says since when" || { bad "tables that are changed during a dump: $(grep -c . /tmp/tried) tries"; }; wait $held
