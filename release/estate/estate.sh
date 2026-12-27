@@ -919,6 +919,23 @@ copied_again() {
 		{ [ "$SAME" != yes ] || [ "$(later "$(of A end)" "$(of B end)")" != "$(of A end)" ]; }
 }
 in_the_run() { [ -n "$(install_lines | awk -v h="$1" '$1 == h')" ]; }
+# gates_renew: the gate of a standby that this install comes to runs by this release before any role begins. The two hosts
+# of a vault are installed at once, and the primary's takes the standby's connection away before the standby's role is that far.
+gates_renew() {
+	[ -n "$RELEASE_LIB" ] || RELEASE_LIB=$(release_lib) || exit 1
+	gr_done=" "
+	for v in keyring custody; do
+		[ -n "$(role_addr "$v")" ] || continue
+		promote_sides "$v"
+		for gr_h in "$A_NAME $A_PUB" "$B_NAME $B_PUB"; do
+			in_the_run "${gr_h% *}" || continue
+			case $gr_done in *" ${gr_h#* } "* ) continue ;; esac
+			gr_done="$gr_done${gr_h#* } "
+			printf 'set -eu; umask 077; here=$(mktemp); trap "rm -f $here" EXIT\ncat >"$here" <<'"'"'XOGTA_LIB'"'"'\n%s\nXOGTA_LIB\n. "$here"; gate_renew "$here"\n' "$RELEASE_LIB" |
+				ssh -o StrictHostKeyChecking=accept-new -o ConnectTimeout=10 "$SSH_USER@${gr_h#* }" "sh -s" >/dev/null || fail "$v: the gate of a standby on ${gr_h% *} was not brought up to this release (above). Nothing has been installed. Run this again"
+		done
+	done
+}
 # vaults_begin: what an install that never opened a vault left on its standby's host goes.
 vaults_begin() {
 	for v in keyring custody; do
@@ -996,6 +1013,7 @@ cmd_install() {
 	vaults_in_place
 	no_key_command
 	began=$(date -u +%Y%m%dT%H%M%SZ)
+	gates_renew
 	vaults_begin
 	rm -f "$STATE"/.install-rc.* "$STATE"/.install-log.*
 

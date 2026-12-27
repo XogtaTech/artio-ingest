@@ -138,6 +138,44 @@ if estate promote keyring && [ "$(rows 5432)/$(rows 5433)" = 100/100 ] && grep -
 q 5433 'SELECT pg_terminate_backend(pid) FROM pg_stat_replication' >/dev/null; sleep 0.3; within 20 synced 5433 && ok "  which opens for it (after $took ms)" || bad "the gate of the vault's host: $(cat $RUN/keyring.state)"
 estate promote keyring && [ "$(rows 5432)/$(rows 5433)" = 100/100 ] && within 20 synced && ok "and back" || bad "failing back: $(state)"
 
+echo "-- an upgrade over the gate of v1.11.1, which runs"
+# Each gate writes down that it opens, and which it is. The old one is of this release, with what v1.11.1 opened it by.
+G=/usr/local/lib/xogta/standby-gate.sh
+fresh; within 20 synced; cp -p $E/lib.sh /tmp/lib.sh
+sed '/^gate_open() {/,/^}/d; /^gate_close() /d' /tmp/lib.sh >/tmp/lib-1.11.1.sh; cat >>/tmp/lib-1.11.1.sh <<'X'
+gate_close() { rm -f "$(gate_file "$1")" "$(gate_file "$1").new"; }
+gate_open() {
+	echo old >>/tmp/openings
+	install -d -m 0755 /run/xogta-gate
+	install -d -o postgres -g postgres -m 0700 "$(gate_dir "$1")"
+	(umask 077; cat "$(gate_conf "$1").pass" >"$(gate_file "$1").new") &&
+		chown postgres:postgres "$(gate_file "$1").new" && mv -f "$(gate_file "$1").new" "$(gate_file "$1")"
+}
+X
+sed -i 's/^gate_open() {$/&\n\techo new >>\/tmp\/openings/' $E/lib.sh
+opened() { sort -u /tmp/openings 2>/dev/null | xargs; }
+cut_off() { : >/tmp/openings; q 5432 'SELECT pg_terminate_backend(pid) FROM pg_stat_replication' >/dev/null; sleep 0.3; within 20 synced; }
+old_gate() { # as v1.11.1 leaves it: its program and unit, and it runs
+	(. $E/lib.sh; gate_program /tmp/lib-1.11.1.sh) >$G; real daemon-reload; real restart $UNIT; sleep 1; cut_off; [ "$(opened)" = old ] || bad "the test: the old gate does not open ($(opened))"
+}
+old_gate; : >/tmp/openings; : >/tmp/gaps; rm -f /tmp/enough
+(gap=0; while [ ! -e /tmp/enough ]; do if synced; then [ $gap = 0 ] || echo $gap >>/tmp/gaps; gap=0; else gap=$((gap + 1)); fi; sleep 0.1; done) & watcher=$!
+estate install && within 30 synced || bad "an install over the gate of v1.11.1: $(state)"
+sleep 3; : >/tmp/enough; wait $watcher; [ "$(opened)" = new ] && ok "both hosts installed at once: the gate opened $(grep -c . /tmp/openings) times, and never as the old one (without a synchronous standby, in tenths of a second: $(xargs </tmp/gaps))" || bad "openings: $(sort /tmp/openings | uniq -c | xargs)"
+# What it takes from a stream that is up, and one that is cut at just that moment.
+old_gate; pid=$(q 5433 'SELECT pid FROM pg_stat_wal_receiver'); (. $E/lib.sh; gate_renew $E/lib.sh); [ "$(q 5433 'SELECT pid FROM pg_stat_wal_receiver')" = "$pid" ] && ok "a stream that is up goes on while the gate is changed" || bad "the gate was changed, and the stream ended"
+from_cut() { fc_t=$(date +%s%N); q 5432 'SELECT pg_terminate_backend(pid) FROM pg_stat_replication' >/dev/null; [ -z "${1:-}" ] || (. $E/lib.sh; gate_renew $E/lib.sh); within 20 synced && [ "$(q 5433 'SELECT pid FROM pg_stat_wal_receiver')" != "$fc_p" ] || bad "cut: $(state)"; all="$all $((($(date +%s%N) - fc_t) / 1000000))"; }
+all=""; for _ in 1 2 3 4 5 6 7 8; do old_gate; fc_p=$(q 5433 'SELECT pid FROM pg_stat_wal_receiver'); from_cut change; done; with=$all
+all=""; for _ in 1 2 3 4 5 6 7 8; do sleep 1; fc_p=$(q 5433 'SELECT pid FROM pg_stat_wal_receiver'); from_cut; done; ok "one that is cut at that moment is in sync again after$with ms, and without the change after$all ms"
+# The power goes between the steps: one of the two starts at boot, whole.
+for step in "none old" "the program new" "both new"; do
+	old_gate; : >/tmp/openings
+	case $step in none* ) ;; the* ) (. $E/lib.sh; gate_program $E/lib.sh | put_file $G 0755) ;; * ) (. $E/lib.sh; gate_put $E/lib.sh) ;; esac
+	cut_power; boot; within 60 synced && [ "$(opened)" = "${step##* }" ] && real is-enabled --quiet $UNIT && ok "the power goes with ${step% *} of the files there: the ${step##* } gate starts with the host" || bad "a power cut with ${step% *} of the files: $(opened), $(state)"
+done
+(rm -f $G; . $E/lib.sh; gate_renew $E/lib.sh); [ ! -e $G ] && ok "where there is no gate none is made" || bad "a gate was made"
+cp -p /tmp/lib.sh $E/lib.sh
+
 echo "-- an estate without it is installed again, one host at a time, while it takes people"
 fresh; within 20 synced; real disable --now $UNIT xogta-standby-gate@keyring 2>/dev/null; rm -f /etc/xogta/gate-*
 sed -i "s#passfile=$RUN/keyring_standby/pass#password=pw#" $auto; pg_ctlcluster $PG_VERSION keyring_standby reload; sleep 7; within 20 synced || bad "the pair without a gate"
