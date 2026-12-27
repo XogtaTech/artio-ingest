@@ -363,6 +363,8 @@ strange )
 	echo "an odd line's" >$C/conf.d/99-odd.conf; day A; says "pg_lsclusters fails, so which databases are here is not known" && ok "a list of databases that cannot be read is said, and is not none" || { bad "a list that cannot be read"; cat /tmp/ran-A; }; rm $C/conf.d/99-odd.conf
 	# A run that ends in the middle.
 	sed 's/^kd_run$/kd_clean() { fail "an odd end"; }; kd_run/' /tmp/day-A.sh >/tmp/day-C.sh; rm -f /var/lib/xogta/day-A/result; day C; grep -q "^run fail it ended before it was through" /var/lib/xogta/day-A/result && ok "a run that ends in the middle leaves its result, for verify" || { bad "a run that ends in the middle"; cat /tmp/ran-C; }
+	sed 's/^kd_run$/kd_clean() { : >\/tmp\/at-clean; sleep 3; }; kd_run/' /tmp/day-A.sh >/tmp/day-C.sh; rm -f /var/lib/xogta/day-A/result /tmp/at-clean; sh /tmp/day-C.sh >/tmp/ran-C 2>&1 & stopped=$!
+	n=0; until [ -e /tmp/at-clean ] || [ $n -gt 60 ]; do n=$((n + 1)); sleep 0.5; done; kill -TERM $stopped; wait $stopped; [ $? = 143 ] && grep -q "^run fail it ended before it was through" /var/lib/xogta/day-A/result && ! grep -q "^dump" /var/lib/xogta/day-A/result && ok "  and one that is stopped" || { bad "a run that is stopped"; cat /tmp/ran-C; }
 	# The name of a server, in a directory of postgres's.
 	N=/srv/pg/name; install -d -o postgres -m 0700 $N; echo 0123456789abcdef 1 >/root/name; su postgres -c "ln -s /root/name $N/pgsql_tmp.artio-keyring-name"; chmod 0600 /root/name
 	named() { (. $E/lib.sh; timeout 90 sh -c ". $E/lib.sh; pg_server_name $N"); }

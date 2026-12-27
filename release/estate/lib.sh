@@ -3656,6 +3656,7 @@ kd_run() {
 	: >"$KDS/result.new"; kd_bad=no kd_port="" kd_lead="" kd_has="" kd_rc=0
 	# Whatever ends it, verify is told, and does not go on with the result of the day before. kd_end takes that file away.
 	trap 'kd_rc=$?; [ ! -e "$KDS/result.new" ] || { kd_says run fail "it ended before it was through: journalctl -u xogta-keyring-day says why"; kd_end; }; exit $kd_rc' EXIT
+	trap 'exit 143' TERM # systemctl stop, and a host that goes down: without it dash leaves the other one out
 	# Two empty answers would be the same, and a dump of nobody's ours.
 	[ -n "$(kd_sign /dev/null)" ] || { kd_says run fail "no signature can be made or checked: it needs $KD/secret, and perl with Digest::SHA (apt-get install perl)"; kd_end; return 1; }
 	# An install restarts the database, and a key-custody command the vault.
