@@ -376,7 +376,7 @@ strange )
 	done
 	day A; [ "$(went)" = 0 ] && ok "  and the next whole run ends it" || bad "the run after that"
 	# An install changes the vault's tables. It waits for our own dump, by its name in the database, and for nobody else's.
-	clock 4; rm -f /tmp/seen /tmp/enough; (while [ ! -e /tmp/enough ]; do q 5432 "SELECT DISTINCT usename FROM pg_stat_activity WHERE application_name = 'artio-keyring-day'" >>/tmp/seen; done) & looks=$!
+	clock 4; erase before4 4 before; rm -f /tmp/seen /tmp/enough; (while [ ! -e /tmp/enough ]; do q 5432 "SELECT DISTINCT usename FROM pg_stat_activity WHERE application_name = 'artio-keyring-day' AND datname = 'keyring'" >>/tmp/seen; done) & looks=$!
 	day; : >/tmp/enough; wait $looks; grep -qx keyvault_app /tmp/seen && grep -qx postgres /tmp/seen && says "dump .* is at t1" && ok "the day's dump and its clean-up have a name in the database" || { bad "the day's sessions have no name in the database: $(sort -u /tmp/seen | xargs)"; cat /tmp/ran-A; }
 	holds() { su postgres -c "PGAPPNAME=$1 psql -p 5432 -d keyring -U keyvault_app -qAtc 'BEGIN; SELECT count(*) FROM subject' -c 'SELECT pg_sleep($2)' -c COMMIT" >/dev/null & held=$!; sleep 1; } # as a dump does
 	change() { echo tried >>/tmp/tried; [ ! -e /tmp/just-then ] || { rm /tmp/just-then; holds artio-keyring-day 5; }; su postgres -c "psql -p 5432 -d keyring -U keyvault_app -q -v ON_ERROR_STOP=1 -c \"SET lock_timeout = '1s'\" -c 'ALTER TABLE subject ADD COLUMN IF NOT EXISTS of_the_test int'"; }

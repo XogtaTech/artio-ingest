@@ -4086,12 +4086,13 @@ kd_files() {
 	say "the keyring's day begins at $(cat "$KD/time") UTC. Its login for the targets: $KD/login.pub"
 }
 # kd_migrated <DSN file> <command>...: the command changes the vault's tables, which the keyring's day may not hold meanwhile,
-# with its dump or its clean-up. Whichever host is at it, after a failover the other, its sessions have a name in the database.
+# with its dump or its clean-up. Whichever host is at it, after a failover the other, its sessions have a name in the database;
+# the clean-up on the standby's host gives itself one there.
 # So it is waited for there, and again when it began just then. Somebody else is not waited for: the command says what holds
 # the tables.
 KD_NAME=artio-keyring-day KD_STOP="It can be stopped for an install that cannot wait: systemctl stop xogta-keyring-day on that host. There is no dump of that day then, and the targets keep the ones they have"
 kd_dumping() { # since when, in kg_since
-	kg_since=$(vault_db "$1" "SELECT to_char(min(backend_start) AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI') FROM pg_stat_activity WHERE datname = current_database() AND application_name = '$KD_NAME'" 2>/dev/null) || return 1
+	kg_since=$(vault_db "$1" "SELECT to_char(min(backend_start) AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI') FROM pg_stat_activity WHERE datname = current_database() AND (application_name = '$KD_NAME' OR application_name LIKE 'artio-keyringd clean%')" 2>/dev/null) || return 1
 	case $kg_since in "" | *[!0-9:\ -]* ) return 1 ;; esac
 }
 kd_migrated() {
