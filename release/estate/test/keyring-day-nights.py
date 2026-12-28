@@ -389,7 +389,7 @@ def again():
     """As the timer does that looks every half hour whether today's run has to begin again."""
     lead = primary()
     port = "$(pg_lsclusters -h | awk '$2 ~ /^keyring/ { print $3; exit }')"
-    until(lead, f"su postgres -c \"psql -XAtq -p {port} -c \\\"SELECT count(*) FROM pg_stat_replication WHERE state = 'streaming'\\\"\" | grep -qx 1", limit=300)
+    until(lead, f"su postgres -c \"psql -XAtq -p {port} -c \\\"SELECT count(*) FROM pg_stat_replication WHERE state = 'streaming'\\\"\" | grep -qx 1", limit=300)  # nosec B608 # port is the number that pg_lsclusters gives
     on(lead, "systemctl start xogta-keyring-day-again.service; until systemctl show xogta-keyring-day.service -p SubState --value | grep -qx \"dead\\|failed\"; do sleep 1; done", limit=o.wait)
 
 
