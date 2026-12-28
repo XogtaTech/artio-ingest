@@ -40,13 +40,22 @@ cat >hostbin/docker <<'STUB'
 read -r is jobs <"$HOST_DIR/agent" 2>/dev/null || exit 0
 case $1 in
 	ps ) [ -z "$is" ] || echo 0a1b2c ;;
-	container ) echo PATH=/usr/bin; [ "$is" != new ] || echo ARTIO_ORCHESTRA_STOP_LIMIT_SECONDS=600 ;;
+	container )
+		[ ! -e "$HOST_DIR/restarts" ] || { echo "Cannot connect to the Docker daemon" >&2; exit 1; }
+		echo PATH=/usr/bin; [ "$is" != new ] || echo ARTIO_ORCHESTRA_STOP_LIMIT_SECONDS=600 ;;
 	top )
 		[ ! -e "$HOST_DIR/ended" ] || { : >"$HOST_DIR/agent"; echo "Error response from daemon: container 0a1b2c is not running" >&2; exit 1; }
 		[ ! -e "$HOST_DIR/odd" ] || { printf 'PID PPID COMMAND\n5 1 something else\n'; exit; }
 		echo "PID PPID COMMAND"; echo "100 1 python -m artio_orchestra_agent"; n=101
 		for j in $jobs; do echo "$n 100 /opt/xogta/source/current/bin/artio-run run /etc/xogta/contracts/$j.yaml -state /x"; n=$((n + 1)); done ;;
 esac
+STUB
+# systemd starts the Agent again after a few looks, when it is "between" two starts, or never does.
+cat >hostbin/systemctl <<'STUB'
+#!/bin/sh
+[ -e "$HOST_DIR/between" ] || { echo inactive; exit 3; }
+echo x >>"$HOST_DIR/between"; [ "$(grep -c x "$HOST_DIR/between")" -lt 3 ] || [ ! -e "$HOST_DIR/then" ] || { mv "$HOST_DIR/then" "$HOST_DIR/agent"; rm "$HOST_DIR/between"; }
+echo activating; exit 3
 STUB
 printf '#!/bin/sh\nexit 0\n' | tee bin/ssh-keyscan >hostbin/sleep; chmod +x bin/* hostbin/*
 export FAKE="$T" HOME="$T"
@@ -55,7 +64,7 @@ PATH="$T/bin:$PATH"; export PATH
 fails=0
 ok() { echo "ok   $1"; }
 bad() { echo "FAIL $1"; { tail -n 6 out; cat log; } | sed 's/^/     /' | cut -c1-300; fails=$((fails + 1)); }
-has() { : >"h$1/agent"; rm -f "h$1/silent" "h$1/no-docker" "h$1/ended" "h$1/odd"; echo "$2" >"h$1/agent"; }
+has() { : >"h$1/agent"; rm -f "h$1/silent" "h$1/no-docker" "h$1/ended" "h$1/odd" "h$1/restarts" "h$1/between" "h$1/then"; echo "$2" >"h$1/agent"; }
 goes() { : >log; estate install >out 2>&1; }
 installed() { grep '^installed' log | paste -sd, - || true; }
 # stops <what> <why> [<what was installed>]
@@ -72,6 +81,11 @@ has 13 ""; has 14 "early"; : >h14/silent
 stops "an Agent's host that does not answer is not one without a job" "src-2, which has an Agent, does not say whether a job runs there: .*No route to host. Nothing has been installed"
 has 14 "early"; : >h14/no-docker; stops "  nor is one whose Docker does not answer" "src-2, .*Cannot connect to the Docker daemon. Nothing has been installed"
 has 14 "early"; : >h14/odd; stops "  nor one in whose container no Agent is seen" "src-2, .*no Agent is seen in it. Nothing has been installed"
+has 14 "early parts"; : >h14/restarts; stops "  nor one whose container Docker lists and does not describe" "src-2, .*Cannot connect to the Docker daemon. Nothing has been installed"
+has 14 ""; : >h14/between; echo "early parts" >h14/then; stops "an Agent that systemd is about to start again is waited for, and has its job again" "parts on src-2"
+has 14 ""; : >h14/between; goes && [ "$(grep -c '^installed' log)" = 6 ] && ok "  one that never starts is not in the way of the install that mends it" || bad "an Agent that never starts"
+has 14 "early ????"; stops "a job whose name cannot be shown is a job" "a job is at work: one whose name cannot be shown on src-2"
+has 14 "early $(printf '\346\263\250\346\226\207')"; stops "  also in other letters" "a job is at work: one whose name cannot be shown on src-2"
 has 13 ""; has 14 "early"
 goes && [ "$(grep -c '^installed' log)" = 6 ] && grep -q "no job is at work on src-2. .*estate.sh pause prevents that" out && ok "an early Agent without a job: it goes through, and says what the pause is for" || bad "no job"
 has 14 "early parts"; : >h14/ended; goes && [ "$(grep -c '^installed' log)" = 6 ] && ok "a container that ends at that moment is asked for again" || bad "a container that ends"

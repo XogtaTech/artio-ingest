@@ -2391,7 +2391,7 @@ eleven minutes, and an install says for which job it waits. After `estate.sh pau
 **With an Agent before v1.7.0, run `estate.sh pause` before you upgrade, again until no job runs.** When Orchestra's host is upgraded, or such an Agent is stopped, while a job is at work,
 the job goes on to its end, and nobody hears of it: it is run a second time from its start. A load that appends then has its rows twice. So an install that includes Orchestra's
 host asks every Agent's host first, and once more just before Orchestra's: with a job at work, or a host that does not answer, it stops and says so. A job that begins in the
-minute after that is not seen. That is what the pause is for.
+minutes after that is not seen. That is what the pause is for.
 
 The archives name the image tag they were built with, for the Master and the
 Agents alike. `ARTIO_ORCHESTRA_IMAGE_TAG=<tag>` names another. At the top of the

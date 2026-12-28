@@ -3256,18 +3256,23 @@ agent_early() {
 	command -v docker >/dev/null 2>&1 || return 1
 	ae_c=$(docker ps -q --filter "name=^$AGENT\$" 2>&1) || { printf '%s\n' "$ae_c" | tail -n 1 >&2; return 2; }
 	[ -n "$ae_c" ] || return 1
-	ae_e=$(docker container inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$ae_c" 2>/dev/null) || return 1 # it ended just now
+	ae_e=$(docker container inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$ae_c" 2>&1) || { printf '%s\n' "$ae_e" | tail -n 1 >&2; return 2; }
 	! printf '%s\n' "$ae_e" | grep -q '^ARTIO_ORCHESTRA_STOP_LIMIT_SECONDS='
 }
 # agent_says: for estate.sh, before it touches Orchestra's host: "early" when an Agent from before v1.7.0 is here, "job <name>" for each of its jobs, and
-# then "end".
+# then "end". A name is shown as far as it can be: that there is a job is said by the line. What Docker does not say is asked again, as a container may
+# be ending just then; and an Agent that systemd is about to start again has none for some seconds, and may take its job up once more.
 agent_says() {
 	as_n=0
-	while as_rc=0; agent_early || as_rc=$?; [ "$as_rc" = 0 ]; do
-		if as_j=$(agent_jobs); then echo early; [ -z "$as_j" ] || printf '%s\n' "$as_j" | LC_ALL=C tr -cd ' -~\n' | sed 's/^/job /'; break; fi
-		as_n=$((as_n + 1)); [ "$as_n" -lt 3 ] || return 1; sleep 2 # it may be ending
+	while :; do
+		as_rc=0; agent_early || as_rc=$?
+		case $as_rc in
+			0 ) if as_j=$(agent_jobs); then echo early; [ -z "$as_j" ] || printf '%s\n' "$as_j" | LC_ALL=C tr -c ' -~\n' '?' | sed 's/^/job /'; break; fi ;;
+			1 ) [ "$as_n" -lt 8 ] && [ "$(systemctl is-active "$AGENT.service" 2>/dev/null)" = activating ] || break ;;
+		esac
+		as_n=$((as_n + 1)); [ "$as_n" -lt 8 ] || [ "$as_rc" = 1 ] || return 1
+		sleep 2
 	done
-	[ "$as_rc" != 2 ] || return 1
 	echo end
 }
 # agent_idle: waits until such an Agent has no job, for $STOP_LIMIT seconds, before it is replaced.
@@ -3275,8 +3280,8 @@ agent_idle() {
 	ai_n=0
 	while :; do
 		ai_said=$(agent_says 2>&1) || fail "whether a job of this host's Agent runs could not be told: $(printf '%s\n' "$ai_said" | tail -n 1). The Agent that was here goes on"
+		printf '%s\n' "$ai_said" | grep -q '^job ' || return 0
 		ai_j=$(printf '%s\n' "$ai_said" | sed -n 's/^job //p' | paste -sd, - | sed 's/,/, /g')
-		[ -n "$ai_j" ] || return 0
 		[ "$ai_n" -lt "$STOP_LIMIT" ] || fail "a job of this host is still running, or a new one began: $ai_j. The Agent that is here is from before v1.7.0, and would be stopped in the middle of it. It goes on. On the machine that you run the estate from: sh estate.sh pause, again until none runs, and then install again"
 		[ $((ai_n % 30)) != 0 ] || say "waiting for a job to end before its Agent is replaced: $ai_j"
 		sleep 5; ai_n=$((ai_n + 5))

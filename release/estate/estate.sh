@@ -1079,8 +1079,9 @@ agents_free() {
 		af_said=$(printf 'set -eu\n%s\nagent_says\n' "$RELEASE_LIB" | ssh -o StrictHostKeyChecking=accept-new -o ConnectTimeout=10 "$SSH_USER@$(hosts_lines | awk -v a="$af_a" '$1 == a { print $3 }')" "sh -s" 2>"$STATE/.asked") &&
 			[ "$(printf '%s\n' "$af_said" | tail -n 1)" = end ] ||
 			fail "$af_a, which has an Agent, does not say whether a job runs there: $(grep -v '^$' "$STATE/.asked" | tail -n 1 | plain). $1. Bring it up, or take it out of the inventory, and run this again"
-		af_j=$(printf '%s\n' "$af_said" | sed -n 's/^job //p' | plain | paste -sd, - | sed 's/,/, /g')
-		[ -z "$af_j" ] || af_busy="${af_busy:+$af_busy; }$af_j on $af_a"
+		# By the line, and never by the name: that can be of signs which are not shown.
+		af_j=$(printf '%s\n' "$af_said" | sed -n 's/^job //p' | plain | sed 's/^[ .]*$/one whose name cannot be shown/' | paste -sd, - | sed 's/,/, /g')
+		! printf '%s\n' "$af_said" | grep -q '^job ' || af_busy="${af_busy:+$af_busy; }$af_j on $af_a"
 		! printf '%s\n' "$af_said" | grep -qx early || af_early="$af_early $af_a"
 	done
 	[ -z "$af_busy" ] || fail "a job is at work: $af_busy. The Agent there is from before v1.7.0, and would run it a second time from its start once Orchestra's host is upgraded, so that a load that appends has its rows twice. $1. Run sh estate.sh pause, again until none runs, and then this again: without the pause a schedule can start one at any moment"
