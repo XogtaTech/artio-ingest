@@ -65,6 +65,9 @@ with what follows it; `run`, `evidence retry` and `archive` still take a contrac
   all, the install stops and gives the command that lets it go on.
 - Estate installer: the same release installed again on a source host puts right a tool whose mode or owner was changed.
 - Estate installer: the word that an upgrade says of an early Agent without a job no longer reads as if you had not paused.
+- Estate installer: there is a place on both hosts of the keyring, `/var/lib/artio-keyring-notes`, where its daemon notes an index file that the vault does not know of yet. The
+  clean-up of the keyring's day reads it, in the keyring's release after v1.8.1. docs/ESTATE.md, "The keyring's day", also says how long a run of that release can wait.
+- An archive is not made when a program in it was built with the tag `leaveout`, by which the keyring's tests leave a check out.
 - `release/package.sh`: a version that is given for artio-etl has to be the one of the tag that its checkout is at.
 
 ## v1.12.0 — 2026-12-28

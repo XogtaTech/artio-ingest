@@ -484,6 +484,10 @@ X'
 must init; ONLY="kr kr-sb" must push; ONLY="kr kr-sb" must install
 on op 'cd /work && sh estate.sh keyring-dumps logins /srv/keyring-dumps >/home/dumps/.ssh/authorized_keys && chown -R dumps /home/dumps/.ssh && [ "$(wc -l </home/dumps/.ssh/authorized_keys)" = 2 ]' || die "the logins for the target"
 on kr 'systemd-analyze verify /etc/systemd/system/xogta-keyring-day*.timer /etc/systemd/system/xogta-keyring-day*.service 2>&1 | grep xogta-keyring-day' && die "systemd has something against the units"
+# Where the daemon notes an index file that the vault does not know of, as its own unit lets it write, and nobody else.
+for h in kr kr-sb; do [ "$(on $h 'cd /var/lib/artio-keyring-notes && stat -c "%n %U %a" . daemon clean | xargs')" = ". root 755 daemon $([ $h = kr ] && echo keyvault || echo root) 755 clean postgres 755" ] || die "the place for the notes on $h: $(on $h 'ls -la /var/lib/artio-keyring-notes')"; done
+on kr 'p=$(systemctl show xogta-artio-keyringd -p MainPID --value); as() { nsenter -t "$p" -m -- setpriv --reuid keyvault --regid keyvault --clear-groups "$@"; }
+	as sh -c "echo x >/var/lib/artio-keyring-notes/daemon/try && rm /var/lib/artio-keyring-notes/daemon/try" && ! as sh -c "echo x >/var/lib/artio-keyring-notes/clean/try" 2>/dev/null && ! as sh -c "echo x >/var/lib/try" 2>/dev/null' || die "the daemon cannot write its notes, or can write beside them"
 # Meanwhile the vault's own login, by which an install asks, looks who is at work in the database.
 on kr 'nohup sh -c ". /opt/xogta/keyring/current/role/lib.sh; set +e; while [ ! -e /tmp/enough ]; do vault_db /etc/xogta/keyring/dsn \"SELECT DISTINCT application_name FROM pg_stat_activity WHERE datname = current_database()\"; sleep 0.1; done" >/tmp/at-work 2>/dev/null </dev/null &'
 must keyring-dumps run; cat "$W/out" | sed 's/^/     /' | cut -c1-200
@@ -491,6 +495,9 @@ on kr 'touch /tmp/enough; grep -qx "artio-keyring-day" /tmp/at-work' || { on kr 
 on op '[ "$(ls /srv/keyring-dumps | grep -vx id)" = 1 ]' || die "there is no dump at the target"
 # The first run of all, where the standby's part has to wait for the login that the primary's makes.
 grep -q "clean ok nothing is left of an erased key" <(on kr 'cat /var/lib/xogta/keyring-day/result') || { on kr-sb 'cat /var/lib/xogta/keyring-day/result; tail -n 3 /var/lib/xogta/keyring-day/clean.*' >&2; die "the first clean-up did not prove that nothing is left"; }
+for h in kr kr-sb; do if on $h '"$(readlink -f /opt/xogta/*/current/bin/artio-keyringd)" clean -h 2>&1 | grep -q index-notes'; then
+	on $h '[ "$(stat -c %U /var/lib/artio-keyring-notes/clean/sign)" = postgres ]' || die "the clean-up on $h did not leave its sign at the place for the notes, and the daemon relies on no note"
+else echo "NOT TESTED: the sign of the clean-up on $h: this release of the keyring has none"; fi; done
 grep -q "keeps 1 dumps, the newest 0 hours old" "$W/out" || die "what verify says of the dumps"
 [ "$(on kr 'su postgres -c "psql -d keyring -XqtAc \"SELECT count(*) FILTER (WHERE live_store_gone_at IS NULL) || chr(47) || (count(*) > 0) FROM erasure_event\""')" = 0/true ] || die "an erasure is not proved to be gone from the live store"
 must verify

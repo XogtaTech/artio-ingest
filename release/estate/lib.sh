@@ -3988,6 +3988,17 @@ kd_again() {
 	systemctl start --no-block xogta-keyring-day.service
 }
 
+# kr_notes: where the keyring's daemon notes an index file that the vault does not know of while no standby is in sync, so that the clean-up gives no
+# evidence before that is settled (artio-keyring, ADR 0005). The daemon writes in one directory of it and reads the other, the clean-up the other way
+# round. Without it the daemon removes such a file. It is made on both hosts before anything of the keyring runs; the standby's has no daemon.
+KR_NOTES=/var/lib/artio-keyring-notes
+kr_notes() {
+	kn_u=root; ! id keyvault >/dev/null 2>&1 || kn_u=keyvault
+	install -d -o root -g root -m 0755 "$KR_NOTES"
+	install -d -o "$kn_u" -g "$kn_u" -m 0755 "$KR_NOTES/daemon"
+	install -d -o postgres -g postgres -m 0755 "$KR_NOTES/clean"
+}
+
 # KD_RUN: where the clean-up lets the log go while it runs, a file for each cluster. Under /run, so
 # that a restart of the host takes away what a killed run left. verify looks for it.
 KD_RUN=/run/artio-keyring-clean

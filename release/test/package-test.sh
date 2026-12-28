@@ -97,6 +97,18 @@ else
 	bad "a sibling was given another release's version"
 fi
 
+# A program that leaves a check out, as artio-keyring's tests build them, goes into no archive.
+mkdir -p "$tmp/tagged" "$tmp/with/bin" "$tmp/without/bin"
+(cd "$tmp/tagged"; printf 'package main\nfunc main() {}\n' >main.go; go mod init tagged >/dev/null 2>&1
+	go build -tags leaveout -o "$tmp/with/bin/x" .; go build -tags other -o "$tmp/without/bin/x" .)
+if sh "$ROOT/release/buildinfo.sh" "$tmp/with" >"$tmp/tagged.out" 2>&1; then
+	bad "a program built with the tag leaveout was accepted"
+elif grep -F "built with the tag leaveout" "$tmp/tagged.out" >/dev/null && [ ! -e "$tmp/with/SHA256SUMS" ] && sh "$ROOT/release/buildinfo.sh" "$tmp/without"; then
+	pass "a program built with the tag leaveout is refused"
+else
+	bad "the tag leaveout: $(cat "$tmp/tagged.out")"
+fi
+
 # The release itself: the channel and artio-ingest's version differ, so a
 # tool stamped with the channel's is told apart from one stamped correctly.
 out=$tmp/dist

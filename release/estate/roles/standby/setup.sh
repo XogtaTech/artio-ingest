@@ -86,6 +86,8 @@ pg_install
 PG_ONE_CLUSTER_PER_HOST=yes
 export PG_ONE_CLUSTER_PER_HOST
 
+[ "$STANDBY_OF" != keyring ] || kr_notes
+
 # Before the copy: the vault opens as soon as this standby follows, and may take rows then.
 step "metrics"
 metrics_node

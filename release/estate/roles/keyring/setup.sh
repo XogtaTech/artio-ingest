@@ -206,6 +206,7 @@ fi
 [ -n "$primary_at" ] || { pg_app_role "$PG_PORT" keyring keyvault_app "$PG_APP_PASS"; pg_password_new "$PG_PORT" keyvault_app "$PG_APP_PASS" /etc/xogta/keyring/dsn; }
 
 install -d -o keyvault -g keyvault -m 0750 "$STATE"
+kr_notes
 # Every secret artio-keyringd reads is a file of its own under $SECRETS, mode
 # 0400 and owned by keyvault in a directory of root's, and $ENVFILE holds only the *_FILE variables
 # naming them (and any non-secret setting an operator added). The daemon runs
@@ -445,7 +446,7 @@ NoNewPrivileges=true
 PrivateTmp=true
 ProtectSystem=strict
 ProtectHome=true
-ReadWritePaths=$STATE
+ReadWritePaths=$STATE -$KR_NOTES/daemon
 ProtectKernelTunables=true
 ProtectControlGroups=true
 RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX

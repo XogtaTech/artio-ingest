@@ -38,6 +38,9 @@ permissions:
   contents: read
 
 env:
+  # A transfer of git's that stands still for a minute is ended, and actions/checkout and ci/sibling.sh then try again, up to three times in all.
+  GIT_HTTP_LOW_SPEED_LIMIT: 1000
+  GIT_HTTP_LOW_SPEED_TIME: 60
   # The releases the test runs against. Raised deliberately, with the
   # baseline looked at again when either changes.
   CUSTODY_TAG: v1.7.2
