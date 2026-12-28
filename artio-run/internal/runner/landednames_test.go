@@ -76,7 +76,7 @@ func TestAnOwedBatchIsLookedForWhereItsRunPutIt(t *testing.T) {
 		t.Fatal(got)
 	}
 	// What configures the store stays behind the path, as the loader has it.
-	if got := landedBy(c, "/runs/r1", "s3://landing/customer/?endpoint=https://s3.example:9000&region=eu"); got != "s3://landing/customer/r1?endpoint=https://s3.example:9000&region=eu" {
+	if got := landedBy(c, "/runs/r1", "s3://landing/raw data/customer/?endpoint=https://s3.example:9000&region=eu"); got != "s3://landing/raw data/customer/r1?endpoint=https://s3.example:9000&region=eu" {
 		t.Fatal(got)
 	}
 	// A transfer's path is no URL, whatever is in it.

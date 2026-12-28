@@ -51,6 +51,13 @@ landed prefix, in a transfer and in every mirror. The files of a
 `transfer-ingest` keep the names that their sender gave them, in a directory
 for each run: `<dest_path>/<run>/` and `<landed_prefix>/<run>/`.
 
+Do not rename a contract while a batch of it is owed or a run's evidence is
+pending. The name is its directory under the state directory, where the next
+run finds the owed batch, the checkpoint and the landing ledger, and part of
+the key by which a destination knows a batch that it has. Under a new name the
+owed batch is not offered again, the checkpoint is not found, and a batch that
+is loaded a second time is not recognised.
+
 Leave the sender's file and its manifest in place until its `transfer-ingest`
 has succeeded. When a run fails with some destinations loaded and others not,
 the next `-incremental` run offers the batch again from that file. If the

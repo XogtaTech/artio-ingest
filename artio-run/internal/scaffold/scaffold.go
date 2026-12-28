@@ -47,6 +47,9 @@ func FromManifest(manifestPath, name string) (string, error) {
 	if name == "" {
 		return "", fmt.Errorf("-name required (manifest has no table label)")
 	}
+	if err := contract.CheckName(name); err != nil {
+		return "", err
+	}
 
 	var sb strings.Builder
 	w := func(format string, a ...any) { fmt.Fprintf(&sb, format+"\n", a...) }

@@ -5,7 +5,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
-	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -77,17 +76,31 @@ func samePlace(src, dst string) bool {
 // argument, or worse, accepts an object nobody will find again. artio-extract
 // hit this and fixed it; the same mistake was still here.
 func joinPrefix(prefix, name string) string {
+	path, query := splitQuery(prefix)
+	return strings.TrimRight(path, "/") + "/" + name + query
+}
+
+// splitQuery takes an object-store URL apart at its first "?", and leaves
+// both parts as they were written: a path that is parsed and written again
+// has a %20 for each blank, which is another object. A local path has no
+// query, whatever is in it.
+func splitQuery(prefix string) (path, query string) {
 	if !strings.Contains(prefix, "://") || strings.HasPrefix(prefix, "file://") {
-		return strings.TrimRight(prefix, "/") + "/" + name
+		return prefix, ""
 	}
-	u, err := url.Parse(prefix)
-	if err != nil {
-		// Unparseable: fall back to the old behaviour rather than dropping the
-		// push, and let the store report what it makes of it.
-		return strings.TrimRight(prefix, "/") + "/" + name
+	if i := strings.IndexByte(prefix, '?'); i >= 0 {
+		return prefix[:i], prefix[i:]
 	}
-	u.Path = strings.TrimRight(u.Path, "/") + "/" + name
-	return u.String()
+	return prefix, ""
+}
+
+// storedPrefix is where a batch's files lie as a table names them: the landed
+// prefix without the query that configures a store. The table's FileIO has
+// its settings from the catalog's properties, and takes a query for a part of
+// the object's name.
+func storedPrefix(prefix string) string {
+	path, _ := splitQuery(strings.TrimSpace(prefix))
+	return strings.TrimRight(path, "/")
 }
 
 // landing is where one file of a batch is referenced by the table, and

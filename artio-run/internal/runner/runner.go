@@ -12,7 +12,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -1469,19 +1468,16 @@ func landedBy(c *contract.Contract, runDir, prefix string) string {
 }
 
 // joinPrefix places name inside prefix. An object-store URL can carry its
-// endpoint and region in a query, which stays behind the path: the rule of
-// artio-load's function of this name, whose files these are.
+// endpoint and region in a query, which stays behind the path; both are left as
+// they are written, as artio-ship and artio-load take them.
 func joinPrefix(prefix, name string) string {
-	plain := strings.TrimRight(prefix, "/") + "/" + name
-	if !strings.Contains(prefix, "://") || strings.HasPrefix(prefix, "file://") {
-		return plain
+	query := ""
+	if strings.Contains(prefix, "://") && !strings.HasPrefix(prefix, "file://") {
+		if i := strings.IndexByte(prefix, '?'); i >= 0 {
+			prefix, query = prefix[:i], prefix[i:]
+		}
 	}
-	u, err := url.Parse(prefix)
-	if err != nil {
-		return plain
-	}
-	u.Path = strings.TrimRight(u.Path, "/") + "/" + name
-	return u.String()
+	return strings.TrimRight(prefix, "/") + "/" + name + query
 }
 
 func transferArgv(c *contract.Contract, src, runDir, runID string) ([]string, []string, error) {

@@ -757,6 +757,17 @@ func (c *Contract) applyDefaults() {
 // digest>.parquet, and for a temporary file's own letters.
 const maxNameBytes = 150
 
+// CheckName refuses a name too long for the files that a run writes. It is
+// for a contract that is being written: one that runs has to go on running,
+// and its evidence has to be found again, so Validate leaves it alone.
+func CheckName(name string) error {
+	if len(name) <= maxNameBytes {
+		return nil
+	}
+	return fmt.Errorf("name has %d bytes, and at most %d fit: it is the first part of every file that a run "+
+		"writes, before the run's time, the part's number and a digest, and a file's name ends at 255", len(name), maxNameBytes)
+}
+
 var validChecks = map[string]bool{
 	"not_null": true, "accepted_range": true, "accepted_values": true,
 	"matches_pattern": true, "max_length": true,
@@ -822,10 +833,6 @@ func (c *Contract) validate(caps Capabilities) error {
 	}
 	if c.Name == "" {
 		return fmt.Errorf("name is required")
-	}
-	if n := len(c.Name); n > maxNameBytes {
-		return fmt.Errorf("name has %d bytes, and at most %d fit: it is the first part of every file that a run "+
-			"writes, before the run's time, the part's number and a digest, and a file's name ends at 255", n, maxNameBytes)
 	}
 	if err := validateLineageRef("source.lineage", c.Source.Lineage); err != nil {
 		return err

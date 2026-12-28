@@ -179,6 +179,9 @@ func runValidate(args []string) int {
 		return validateReverse(rest[0], *catalogsFile, *connectionsFile, *egress, *revealToken)
 	}
 	c, err := contract.LoadWithCapabilities(rest[0], caps)
+	if err == nil {
+		err = contract.CheckName(c.Name)
+	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "invalid:", err)
 		return 1

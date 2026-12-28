@@ -40,7 +40,11 @@ one whose commit was refused between them: `tests/no-overwrite/run.sh`.
 
 **What changes for whoever reads the files themselves:** the names `extract.parquet` and `part-NNNNN.parquet` are gone from run directories, mirrors and the transfer's destination, and `transfer-ingest` puts its files
 one directory deeper. `artio-extract sql -parallel` names its files `<name of -out>-part-NNNNN.parquet`. Empty an `-out` directory that you use again
-first: the parts from before have other names, and stay. `validate` refuses a contract's name of more than 150 bytes, which would not fit into a file's name with what follows it.
+first: the parts from before have other names, and stay. `validate` and `scaffold` refuse a contract's name of more than 150 bytes, which hardly fits into a file's name
+with what follows it; `run`, `evidence retry` and `archive` still take a contract that has one.
+
+- A `landed_prefix` or mirror on object storage with settings in a query (`s3://lake/landed?region=...`) never loaded: the file was pushed under one name, and the table was given another, so the commit failed. The query is left out of both now;
+  the loader has its settings from the catalog's `props_ref`. A blank in the prefix stays a blank.
 
 ### Fixed
 - A run that ends in a fault of the program itself reports `FAILED` in its events, and a reverse run in its `run.json`. Both said that it had succeeded.

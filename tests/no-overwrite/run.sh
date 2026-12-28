@@ -76,17 +76,19 @@ rows() {
 		insert into people values (1,'run$1'),(2,'run$1'),(3,'run$1'),(4,'run$1'),(5,'run$1'),(6,'run$1')"
 }
 
-# contract <name> <lake> <flow> <parallel> <mirror: no|bare|read>
+# contract <name> <lake> <flow> <parallel> <mirror: no|bare|read>. LANDED is the landed prefix's last directory, and
+# QUERY what configures the store behind it.
+LANDED=landed QUERY=
 contract() {
 	local name=$1 lake=$2 flow=$3 parallel=$4 mirror=$5 props c source transfer='' extract='' mirrors=''
-	mkdir -p "$WORK/$name" "$DIR/$name/landed" "$DIR/$name/mirror"
+	mkdir -p "$WORK/$name" "$DIR/$name/$LANDED" "$DIR/$name/mirror"
 	props="sql.driver=sqlite,sql.dialect=sqlite"
 	case $lake in s3:*) props="$props,$S3" ;; esac
 	for c in main also; do secret "$WORK/$name/$c.props" "$props,warehouse=$lake/$name/wh-$c"; done
 	source="{kind: sql, engine: sqlite, dsn_ref: \"file:$WORK/dsn\", table: people}"
 	[ "$flow" != transfer-ingest ] || source="{kind: files, path: $WORK/$name/daily.parquet}"
 	[ "$parallel" = 1 ] || extract="extract: {parallel: $parallel, partition_column: id}"
-	case $flow in *transfer*) transfer="transfer: {provider: s3compat, bucket: lake, dest_path: $name/landed, backend: native, auth_ref: \"file:$WORK/s3.json\"}" ;; esac
+	case $flow in *transfer*) transfer="transfer: {provider: s3compat, bucket: lake, dest_path: \"$name/$LANDED\", backend: native, auth_ref: \"file:$WORK/s3.json\"}" ;; esac
 	[ "$mirror" = no ] || mirrors="mirrors: [\"$lake/$name/mirror\"]"
 	cat >"$WORK/$name/c.yaml" <<YAML
 contract: 1
@@ -98,7 +100,7 @@ $extract
 destination:
   format: iceberg
   table: raw.people
-  landed_prefix: "$lake/$name/landed"
+  landed_prefix: "$lake/$name/$LANDED$QUERY"
   catalog: {provider: sql, uri: "$WORK/$name/main.db", props_ref: "file:$WORK/$name/main.props"}
   $mirrors
   load: {mode: append}
@@ -204,6 +206,13 @@ done
 contract s3-files s3://lake transfer-ingest 1 no
 touch "$WORK/s3-files/daily"
 three_runs s3-files
+LANDED="raw data" QUERY="?region=us-east-1"
+contract s3-blank-and-query s3://lake direct-ingest 2 no
+three_runs s3-blank-and-query
+contract s3-files-blank-and-query s3://lake transfer-ingest 1 no
+touch "$WORK/s3-files-blank-and-query/daily"
+three_runs s3-files-blank-and-query
+LANDED=landed QUERY=
 contract s3-old-transfer s3://lake extract-transfer-ingest 1 no
 old_layout s3-old-transfer extract.parquet
 contract s3-old-files s3://lake transfer-ingest 1 no
