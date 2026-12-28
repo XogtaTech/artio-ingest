@@ -11,13 +11,13 @@ working and is not.
 
     artio-run -version                       # which build is this
     ls <state>/<contract>/runs | tail -3     # the last few runs
-    cat <state>/<contract>/runs/<ts>/run.json
     cat <state>/<contract>/runs/<ts>/run-state.json
 
 `run.json` is the run manifest — the record of what happened: which steps ran, what each
 held, what the DQ checks said. `run-state.json` is where the run's data,
 checkpoint and evidence each stand now, with `rows_must_not_be_resent` and a
-`guidance` line. Everything below assumes you have them open.
+`guidance` line. A run that was refused before it began has `run-state.json`
+alone. Everything below assumes you have open what is there.
 
 ## The rule that explains most of what you will see
 
@@ -34,6 +34,13 @@ delivery can fail at.
 **The exception is exit code 3.** It means the rows are already in the
 destination and only something after them is outstanding. Do not run the
 window again; finish what the message names (next section).
+
+**So are reverse runs** (`kind: reverse`). Nothing guards a delivery out of the
+lake against a second one. When such a run's `run-state.json` says `incomplete`
+or `committed`, look at the destination before you run it again.
+
+**And a mirror that no entry of `catalogs_also` reads.** Its readers see files,
+and no guard stands before them. `files_may_lie_in` in `run-state.json` names it.
 
 ---
 

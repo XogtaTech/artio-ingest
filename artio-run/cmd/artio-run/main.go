@@ -44,7 +44,7 @@ Usage:
 
 Exit codes of run:
   0  the run finished: data, checkpoint and evidence
-  1  the run failed; run.json and run-state.json say whether any rows were sent
+  1  the run failed; run-state.json says whether a destination may show rows
   2  usage
   3  the rows were committed and something after them is pending (checkpoint,
      evidence or archive). Do NOT run the window again or resend the rows;
@@ -179,6 +179,9 @@ func runValidate(args []string) int {
 		return validateReverse(rest[0], *catalogsFile, *connectionsFile, *egress, *revealToken)
 	}
 	c, err := contract.LoadWithCapabilities(rest[0], caps)
+	if err == nil {
+		err = contract.CheckName(c.Name)
+	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "invalid:", err)
 		return 1

@@ -909,11 +909,15 @@ pg_numa_interleave() {
 	[ "$(ls -d /sys/devices/system/node/node[0-9]* 2>/dev/null | wc -l)" -gt 1 ] || return 0
 	unit="postgresql@$PG_VERSION-$cluster"
 	mkdir -p "/etc/systemd/system/$unit.service.d"
-	put_file "/etc/systemd/system/$unit.service.d/10-numa.conf" 0644 <<EOF
+	ni_f=/etc/systemd/system/$unit.service.d/10-numa.conf
+	cat >"/run/xogta-numa.$$" <<EOF
 [Service]
 ExecStart=
 ExecStart=/usr/bin/numactl --interleave=all /usr/bin/pg_ctlcluster --skip-systemctl-redirect $PG_VERSION-$cluster start
 EOF
+	# Left as it is when it is the same: pg_wants_restart goes by its time.
+	cmp -s "/run/xogta-numa.$$" "$ni_f" || put_file "$ni_f" 0644 <"/run/xogta-numa.$$"
+	rm -f "/run/xogta-numa.$$"
 	systemctl daemon-reload
 }
 
@@ -2151,6 +2155,24 @@ pg_startable() {
 		grep -Eq "^[[:space:]]*recovery_target(_action|_lsn|_name|_time|_xid)?[[:space:]=]"
 }
 
+# pg_private: a directory in memory, into pp_dir, for what must not be read later: the replication password, and pieces of the primary's log, which can
+# have what is erased since. It is the calling script's, which removes it when it ends (pg_private_ends, by a trap). What one left that was killed goes
+# here, and what an installer of 1.0.0.106 and before left in /tmp: that is removed as postgres, and so nobody else's.
+pg_private() {
+	for pp_d in "${PG_PRIVATE_IN:-/run}"/xogta-standby.*; do
+		[ ! -d "$pp_d" ] || kill -0 "${pp_d##*.}" 2>/dev/null || rm -rf "$pp_d"
+	done
+	su postgres -c 'for f in /tmp/tmp.*; do
+		[ -O "$f" ] && [ ! -L "$f" ] || continue
+		if [ -f "$f" ]; then grep -q ":replication:replicator:" "$f" || continue
+		elif [ -d "$f" ]; then n=$(ls -A "$f") && [ -n "$n" ] && ! printf "%s\n" "$n" | grep -qvE "^[0-9A-F]{24}([.]partial)?$" || continue
+		else continue; fi
+		rm -rf "$f"; done' || true
+	pp_dir=${PG_PRIVATE_IN:-/run}/xogta-standby.$$
+	install -d -m 0711 "$pp_dir"
+}
+pg_private_ends() { rm -rf "${PG_PRIVATE_IN:-/run}/xogta-standby.$$"; }
+
 # pg_same_wal <data directory> <timeline> <position> <host> <port> <passfile>: whether
 # the segment of WAL here that ends at, or holds, that position is the one the primary
 # there has. Two histories of one database, as after an image was brought back, differ in
@@ -2160,20 +2182,22 @@ pg_same_wal() {
 	sw_last=$((0x$(lsn "$3") - 1)) sw_bytes=0 # the last byte of it, and how much was fetched
 	sw_name() { printf '%08X%08X%08X' "$1" "$(($2 / (4294967296 / sw_size)))" "$(($2 % (4294967296 / sw_size)))"; }
 	sw_file=$(sw_name "$2" $((sw_last / sw_size)))
-	sw_dir=$(mktemp -d) || { sw_why="its WAL could not be compared: no directory could be made in ${TMPDIR:-/tmp}"; return 1; }
+	pg_private && sw_dir=$(mktemp -d "$pp_dir/wal.XXXXXX") || { sw_why="its WAL could not be compared: no directory could be made in ${PG_PRIVATE_IN:-/run}"; return 1; }
 	# The last two: the last can have begun a moment ago, and be the same in two histories.
 	sw_n=$((sw_last / sw_size)) sw_back=2; [ "$sw_n" -ge 3 ] || sw_back=1 # it takes no segment 0 for one
 	# pg_receivewal goes on after the last segment it finds, and ends when it has more
-	# than it was asked for.
+	# than it was asked for. Told to end, it asks the server for that first and waits for the
+	# answer, which does not come when the network is gone: so it is killed then.
 	truncate -s "$sw_size" "$sw_dir/$(sw_name "$2" $((sw_n - sw_back)))"
-	sw_err=$(mktemp) || { sw_why="its WAL could not be compared: no file could be made in ${TMPDIR:-/tmp}"; rm -rf "$sw_dir"; return 1; }
+	sw_err=$(mktemp "$pp_dir/said.XXXXXX") || { sw_why="its WAL could not be compared: no file could be made in ${PG_PRIVATE_IN:-/run}"; rm -rf "$sw_dir"; return 1; }
 	[ -n "${SW_RUN:-}" ] || chown -R postgres "$sw_dir"
 	sw_tries=${PG_BASEBACKUP_TRIES:-60} sw_all=yes
 	until
-		${SW_RUN:-su postgres -c} "PGPASSFILE=$6 PGCONNECT_TIMEOUT=5 timeout 60 /usr/lib/postgresql/$PG_VERSION/bin/pg_receivewal -D $sw_dir -n --no-sync \
+		${SW_RUN:-su postgres -c} "PGPASSFILE=$6 PGCONNECT_TIMEOUT=5 timeout -k 5 60 /usr/lib/postgresql/$PG_VERSION/bin/pg_receivewal -D $sw_dir -n --no-sync \
 			-E $(printf '%X/%X' $((sw_last / 4294967296)) $((sw_last % 4294967296))) \
 			-d 'host=$4 port=$5 user=replicator sslmode=verify-full sslrootcert=/etc/xogta/tls/ca.pem'" >"$sw_err" 2>&1
 	do
+		case $? in 124 | 137 ) sw_tries=$((sw_tries - 6)) ;; esac # that was a minute
 		# An install restarts the primary at this moment. WAL that is gone stays gone.
 		if [ "$sw_back" = 2 ] && grep -q 'already been removed' "$sw_err"; then
 			sw_back=1; ${SW_RUN:-su postgres -c} "rm -f $sw_dir/0*; truncate -s $sw_size $sw_dir/$(sw_name "$2" $((sw_n - 1)))"; continue
@@ -2181,7 +2205,7 @@ pg_same_wal() {
 		sw_tries=$((sw_tries - 1))
 		if [ "$sw_tries" -le 0 ] || grep -q 'already been removed' "$sw_err"; then sw_all=no; break; fi
 		say "  waiting for $4:$5 to send WAL to compare ($(tail -n 1 "$sw_err" | cut -c1-90))"
-		sleep 5
+		given_up 5
 	done
 	sw_bytes=$((sw_last + 1 - (sw_n - sw_back + 1) * sw_size))
 	sw_got=$sw_dir/$sw_file
@@ -2192,7 +2216,7 @@ pg_same_wal() {
 	elif [ "$sw_all" = no ] || [ ! -e "$sw_got" ]; then
 		# On a full disk there is no room for what it said either.
 		sw_ok=1 sw_why=$(tail -n 1 "$sw_err" | cut -c1-200)
-		[ "$(df -Pk "$sw_dir" | awk 'NR == 2 { print $4 }')" -ge $((sw_size / 1024)) ] || sw_why="No space left in ${TMPDIR:-/tmp}"
+		[ "$(df -Pk "$sw_dir" | awk 'NR == 2 { print $4 }')" -ge $((sw_size / 1024)) ] || sw_why="No space left in ${PG_PRIVATE_IN:-/run}"
 		sw_why="its WAL could not be fetched to compare: ${sw_why:-it said nothing}"
 	else
 		sw_said=$(cmp -n $((sw_last % sw_size + 1)) "$sw_got" "$1/pg_wal/$sw_file" 2>&1) || sw_rc=$?
@@ -2217,18 +2241,19 @@ pg_look() {
 	[ -n "$lk_own" ] && [ -n "$lk_at" ] || fail "could not read which database $1 on this host is and how far it goes; it was not touched"
 	lk_tl=${lk_at%% *} lk_did=${lk_at##* } lk_end=${lk_at#* }
 	lk_end=$(later "${lk_end% *}" "$lk_did")
-	lk_pass=$(mktemp)
+	pg_private; lk_pass=$(mktemp "$pp_dir/pass.XXXXXX")
 	printf '%s:%s:replication:replicator:%s\n' "$2" "$3" "$4" >"$lk_pass"
 	chmod 0600 "$lk_pass"; chown postgres "$lk_pass"
 	lk_tries=${PG_BASEBACKUP_TRIES:-60}
 	lk_ask() { # retried while it does not answer, as an install restarts it
 		while :; do
 			lk_rc=0
-			su postgres -c "PGPASSFILE=$lk_pass PGCONNECT_TIMEOUT=5 psql -Atqc '$1' \"host=$lk_host port=$lk_port user=replicator dbname=replication replication=true sslmode=verify-full sslrootcert=/etc/xogta/tls/ca.pem\"" 2>"$lk_pass.err" || lk_rc=$?
-			lk_tries=$((lk_tries - 1))
-			[ "$lk_rc" = 2 ] && [ "$lk_tries" -gt 0 ] || return "$lk_rc"
+			su postgres -c "PGPASSFILE=$lk_pass PGCONNECT_TIMEOUT=5 timeout -k 5 60 psql -Atqc '$1' \"host=$lk_host port=$lk_port user=replicator dbname=replication replication=true sslmode=verify-full sslrootcert=/etc/xogta/tls/ca.pem\"" 2>"$lk_pass.err" || lk_rc=$?
+			lk_tries=$((lk_tries - 1)); case $lk_rc in 124 | 137 ) lk_tries=$((lk_tries - 5)) ;; esac # that was a minute
+			case $lk_rc in 2 ) ;; 124 | 137 ) echo "it did not answer within a minute" >"$lk_pass.err" ;; * ) return "$lk_rc" ;; esac
+			[ "$lk_tries" -gt 0 ] || return "$lk_rc"
 			say "  waiting for $lk_host:$lk_port to answer ($(tail -n 1 "$lk_pass.err" | cut -c1-90))" >&2
-			sleep 10
+			given_up 10
 		done
 	}
 	lk_is=$(lk_ask IDENTIFY_SYSTEM) || {
@@ -2387,7 +2412,8 @@ holds_rows() {
 	return 1
 }
 
-# pg_create_standby <cluster> <port> <primary host> <primary port> <password>
+# pg_create_standby <cluster> <port> <primary host> <primary port> <password>, in a script that
+# ends with pg_private_ends
 #
 # Retries, because the primary is being installed at the same time and passes
 # through three states before it is ready: not listening at all, listening with
@@ -2426,7 +2452,7 @@ pg_create_standby() {
 	# The replication password goes to pg_basebackup in a passfile, written
 	# by the shell's own printf: in PGPASSWORD on the su command line it was
 	# readable by anyone listing processes for as long as the backup ran.
-	passfile=$(mktemp) cs_err=$(mktemp)
+	pg_private; passfile=$(mktemp "$pp_dir/pass.XXXXXX") cs_err=$(mktemp "$pp_dir/said.XXXXXX")
 	printf '%s:%s:replication:replicator:%s\n' "$primary_host" "$primary_port" "$replpass" >"$passfile"
 	chmod 0600 "$passfile"
 	chown postgres "$passfile"
@@ -2584,6 +2610,21 @@ pg_in_force() {
 	done
 }
 
+# pg_wants_restart <cluster>: whether it has to be started again for what this install set: a setting that is taken at a start alone, a program or a library
+# (OpenSSL) that was replaced under it, or a unit that changed since. When it does not say, it has to. A configuration that it refuses
+# ends this: it runs on with the one before, and would not start again. A standby that is started again cuts the vault off for some seconds.
+pg_wants_restart() {
+	wr_no=$(su postgres -c "PGOPTIONS='-c lc_messages=C' psql -d postgres -p $(pg_port_of "$1") -Atqc \"SELECT concat_ws(' ', sourcefile, 'line', sourceline || ':', name, error) FROM pg_file_settings f WHERE error IS NOT NULL AND NOT EXISTS (SELECT 1 FROM pg_settings s WHERE s.name = f.name AND pending_restart) AND error NOT LIKE '%cannot be changed without restarting the server'\"" 2>/dev/null) || return 0 # the last is of a setting that was taken out: it has no name, and the text is in the language of who asks
+	[ -z "$wr_no" ] || fail "$1 refuses its settings, and runs on with the ones before. It was not started again, as it would not come up: $(printf '%s\n' "$wr_no" | paste -sd';' -). Put that right, and run this again"
+	wr_n=$(su postgres -c "psql -d postgres -p $(pg_port_of "$1") -Atqc 'SELECT count(*) FROM pg_settings WHERE pending_restart'" 2>/dev/null) || wr_n=""
+	[ "$wr_n" = 0 ] || return 0
+	wr_p=$(as_owner_of "$(pg_data_of "$1")" sed -n '1p;3p' "$(pg_data_of "$1")/postmaster.pid" 2>/dev/null | paste -sd' ' -) && [ -n "$wr_p" ] || return 0
+	wr_rc=0; grep -qE ' /(usr/)?lib/.* \(deleted\)$' "/proc/${wr_p% *}/maps" || wr_rc=$?
+	[ "$wr_rc" = 1 ] || return 0
+	wr_u=$(stat -c %Y "/etc/systemd/system/postgresql@$PG_VERSION-$1.service.d/10-numa.conf" 2>/dev/null) || return 1
+	[ "$wr_u" -ge "${wr_p#* }" ]
+}
+
 # pg_comes_up <cluster>: starts it, or ends this with what Postgres itself said: systemd
 # only says that it failed.
 pg_comes_up() {
@@ -2670,7 +2711,7 @@ gate_says() {
 
 # gate_ask <command>: of the primary, as the standby would.
 gate_ask() {
-	PGPASSFILE="$ga_conf.pass" PGCONNECT_TIMEOUT=3 psql -Atqc "$1" "host=$GATE_HOST port=$GATE_PORT user=replicator dbname=replication replication=true sslmode=verify-full sslrootcert=/etc/xogta/tls/ca.pem" 2>&1
+	PGPASSFILE="$ga_conf.pass" PGCONNECT_TIMEOUT=3 timeout -k 5 30 psql -Atqc "$1" "host=$GATE_HOST port=$GATE_PORT user=replicator dbname=replication replication=true sslmode=verify-full sslrootcert=/etc/xogta/tls/ca.pem" 2>&1
 }
 # gate_where <cluster>: ga_tl and ga_end, how far this standby's own log goes. A standby that
 # answers is asked: what it has received and what it has replayed, the later of the two. Its
@@ -2732,7 +2773,7 @@ gate_check() {
 		ga_diff=${ga_diff#* }
 		case $ga_diff in
 			"" ) ;;
-			*"No space left"* | *"no directory could be made"* ) GATE_WHY="${TMPDIR:-/tmp} on this host is full, so the primary's log could not be compared; make room there"; return 1 ;;
+			*"No space left"* | *"no directory could be made"* ) GATE_WHY="${PG_PRIVATE_IN:-/run} on this host is full, so the primary's log could not be compared; make room there"; return 1 ;;
 			* ) GATE_WHY="$ga_diff. Run estate.sh verify, which says how to go on"; return 1 ;;
 		esac
 	fi
@@ -2748,6 +2789,7 @@ gate_around() {
 gate_run() {
 	install -d -m 0755 /run/xogta-gate
 	gate_close "$1"
+	trap pg_private_ends EXIT; trap 'exit 1' HUP INT TERM
 	# su writes to the log of logins each time, and this unit asks often.
 	su() { env -i PATH="$PATH" LANG="${LANG:-C}" setpriv --reuid="$1" --regid="$1" --init-groups sh -c "$3"; }
 	gate_own() { su postgres -c "psql -d postgres -p $gr_port -Atq -F ' ' -c \"SELECT pg_is_in_recovery(), CASE current_setting('primary_conninfo') WHEN '' THEN 'cut-off' ELSE 'set' END, (SELECT status || ' ' || pid FROM pg_stat_wal_receiver)\"" 2>/dev/null; }
@@ -3250,27 +3292,33 @@ agent_jobs() {
 		{ rm -f "$aj_f"; echo "its container runs, and no Agent is seen in it" >&2; return 1; }
 	sed -E -e 's#^.*/artio-run run ([^ ]*/)?([^ /]+)[.]yaml( .*)?$#\2#' -e t -e 's#^([^ ]*/)?([^ /]+)( .*)?$#\2#' "$aj_f" | sort; rm -f "$aj_f"
 }
-# agent_early: whether an Agent from before v1.7.0 runs here: 0 yes, 1 no, 2 Docker does not say. The container is asked for the setting that a later one
+# agent_early: whether an Agent from before v1.7.0 runs here: 0 yes, 1 a later one does, or there is no Docker, 2 Docker does not say, 3 none runs. The container is asked for the setting that a later one
 # has: the file has the new one's already after an install that was cut.
 agent_early() {
 	command -v docker >/dev/null 2>&1 || return 1
 	ae_c=$(docker ps -q --filter "name=^$AGENT\$" 2>&1) || { printf '%s\n' "$ae_c" | tail -n 1 >&2; return 2; }
-	[ -n "$ae_c" ] || return 1
+	[ -n "$ae_c" ] || return 3
 	ae_e=$(docker container inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$ae_c" 2>&1) || { printf '%s\n' "$ae_e" | tail -n 1 >&2; return 2; }
 	! printf '%s\n' "$ae_e" | grep -q '^ARTIO_ORCHESTRA_STOP_LIMIT_SECONDS='
 }
 # agent_says: for estate.sh, before it touches Orchestra's host: "early" when an Agent from before v1.7.0 is here, "job <name>" for each of its jobs, and
 # then "end". A name is shown as far as it can be: that there is a job is said by the line. What Docker does not say is asked again, as a container may
-# be ending just then; and an Agent that systemd is about to start again has none for some seconds, and may take its job up once more.
+# be ending just then. Where none runs, systemd has to say that none is wanted: one that it starts, or is about to start again, may take its job up once
+# more. One that is not seen within a minute either is no answer, and neither is a systemd that says nothing.
 agent_says() {
 	as_n=0
 	while :; do
-		as_rc=0; agent_early || as_rc=$?
+		as_rc=0 as_max=8; agent_early || as_rc=$?
 		case $as_rc in
 			0 ) if as_j=$(agent_jobs); then echo early; [ -z "$as_j" ] || printf '%s\n' "$as_j" | LC_ALL=C tr -c ' -~\n' '?' | sed 's/^/job /'; break; fi ;;
-			1 ) [ "$as_n" -lt 8 ] && [ "$(systemctl is-active "$AGENT.service" 2>/dev/null)" = activating ] || break ;;
+			1 ) break ;;
+			3 ) as_max=30 as_is=$(systemctl is-active "$AGENT.service" 2>/dev/null) || :; case $as_is in inactive | failed | unknown ) break ;; esac ;;
 		esac
-		as_n=$((as_n + 1)); [ "$as_n" -lt 8 ] || [ "$as_rc" = 1 ] || return 1
+		as_n=$((as_n + 1))
+		if [ "$as_n" -ge "$as_max" ]; then
+			[ "$as_rc" != 3 ] || echo "no Agent is seen to run there, and systemd says of it: ${as_is:-nothing}. When it cannot start, run on that host: systemctl stop $AGENT. An install of that host starts the new one" >&2
+			return 1
+		fi
 		sleep 2
 	done
 	echo end
@@ -3721,11 +3769,11 @@ EOF
 bucket_ready() {
 	_br_said=""
 	for _br_try in 1 2 3 4 5 last; do
-		printf 's3.bucket.list\n' | timeout 60 weed shell -master "$1" 2>/dev/null |
+		printf 's3.bucket.list\n' | timeout -k 5 60 weed shell -master "$1" 2>/dev/null |
 			awk -v want="$2" '$1 == want { found = 1 } END { exit !found }' && return 0
 		[ "$_br_try" != last ] || break
 		[ "$_br_try" = 1 ] || sleep "${BUCKET_READY_PAUSE:-3}"
-		_br_said=$(printf 's3.bucket.create -name %s\n' "$2" | timeout 60 weed shell -master "$1" 2>&1) || true
+		_br_said=$(printf 's3.bucket.create -name %s\n' "$2" | timeout -k 5 60 weed shell -master "$1" 2>&1) || true
 	done
 	warn "$_br_said"
 	return 1

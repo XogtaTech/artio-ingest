@@ -132,7 +132,7 @@ func (g *runGauges) recordChain(pipeline string, link *chainRecord) {
 // succeeded when nothing is left to do, and its rows are committed when any
 // destination may hold them.
 func (g *runGauges) recordState(pipeline string, s RunState) {
-	s.settle()
+	s.Settle()
 	for stage, states := range stageStates {
 		current := map[string]string{"data": s.Data, "checkpoint": s.Checkpoint, "evidence": s.Evidence}[stage]
 		for _, st := range states {

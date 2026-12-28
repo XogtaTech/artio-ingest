@@ -75,7 +75,9 @@ func TestJoinPrefixKeepsQueryOutOfTheKey(t *testing.T) {
 			"part.parquet",
 			"abfss://container@account.dfs.core.windows.net/landed/part.parquet",
 		},
+		{"a blank stays one", "s3://lake/raw data/cust?region=eu", "part.parquet", "s3://lake/raw data/cust/part.parquet?region=eu"},
 		{"local path", "/var/landed", "part.parquet", "/var/landed/part.parquet"},
+		{"a local path with a question mark", "/var/landed?", "part.parquet", "/var/landed?/part.parquet"},
 		{"file url", "file:///var/landed", "part.parquet", "file:///var/landed/part.parquet"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -84,6 +86,21 @@ func TestJoinPrefixKeepsQueryOutOfTheKey(t *testing.T) {
 					tc.prefix, tc.file, got, tc.want)
 			}
 		})
+	}
+}
+
+// The table's FileIO takes a query for a part of the name: a file was pushed to
+// one name, and the table was given another, so nothing was ever committed.
+func TestATableNamesAFileWithoutItsStoresSettings(t *testing.T) {
+	for prefix, want := range map[string]string{
+		"s3://lake/landed/?endpoint=https://s3.example:9000&region=eu": "s3://lake/landed",
+		"s3://lake/raw data": "s3://lake/raw data",
+		"/var/landed?":       "/var/landed?",
+		"file:///var/a?b/":   "file:///var/a?b",
+	} {
+		if got := storedPrefix(prefix); got != want {
+			t.Errorf("%s: %s, want %s", prefix, got, want)
+		}
 	}
 }
 

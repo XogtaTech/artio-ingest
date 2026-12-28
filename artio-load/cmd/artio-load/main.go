@@ -701,7 +701,7 @@ func runAppendLike(mode string, args []string) int {
 	// catalog assigns the location at creation. So the layout of this batch
 	// onto the prefix waits until the iceberg branch below has both.
 	tableRelative := ice.IsTablePrefix(*objectPrefix)
-	prefix := strings.TrimRight(*objectPrefix, "/")
+	prefix := storedPrefix(*objectPrefix)
 
 	// sources are where the extract wrote; paths are where the table will read.
 	// They are the same location when the platform runs beside the warehouse,

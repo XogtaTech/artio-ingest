@@ -34,7 +34,8 @@
 #                         artio-ingest's tools carry ARTIO_VERSION and a
 #                         sibling's carry the release tag its checkout is at
 #                         (artio-etl v1.7.4 -> 1.7.4); a sibling at no tag is
-#                         refused unless ARTIO_ALLOW_DIRTY=yes
+#                         refused unless ARTIO_ALLOW_DIRTY=yes, and so is a
+#                         version that is not of the sibling's tag
 #
 # ARTIO_VERSION names the channel directory and the archives, and is
 # artio-ingest's release. Each tool reports its own repository's release, so
@@ -104,18 +105,21 @@ etlrevision=${ARTIO_ETL_REVISION:-$(git_head "$estate/artio-etl")}
 
 # Each repository's release: XOGTA_COMPONENT_VERSIONS when it names the
 # repository (the same list package-estate.sh takes), else ARTIO_VERSION for
-# this one and the exact release tag of a sibling's checkout.
+# this one and the exact release tag of a sibling's checkout. A version that is
+# named for a sibling has to be the one of that tag, or a platform's version of
+# it (1.7.4.1.0.0.0-1): it does not turn another commit into that release.
 for pair in ${XOGTA_COMPONENT_VERSIONS:-}; do
 	case ${pair#*=} in
 		*[!0-9A-Za-z.+-]* | "" | .* ) echo "BAD_VERSION: '$pair' in XOGTA_COMPONENT_VERSIONS" >&2; exit 1 ;;
 	esac
 done
 version_of() {
+	named=""
 	for pair in ${XOGTA_COMPONENT_VERSIONS:-}; do
-		[ "${pair%%=*}" = "$1" ] && { printf '%s' "${pair#*=}"; return; }
+		[ "${pair%%=*}" != "$1" ] || { named=${pair#*=}; break; }
 	done
 	if [ "$1" = artio-ingest ]; then
-		printf '%s' "$version"
+		printf '%s' "${named:-$version}"
 		return
 	fi
 	tag=$(cd "$estate/$1" && git describe --tags --exact-match --match 'v[0-9]*' HEAD 2>/dev/null) || tag=""
@@ -123,10 +127,14 @@ version_of() {
 		tag=$(cd "$estate/$1" && git describe --tags --always --match 'v[0-9]*' HEAD 2>/dev/null) || tag=""
 	fi
 	if [ -z "$tag" ]; then
-		echo "UNTAGGED_SIBLING: $estate/$1 is not at a release tag; check one out or name it in XOGTA_COMPONENT_VERSIONS." >&2
+		echo "UNTAGGED_SIBLING: $estate/$1 is not at a release tag; check one out." >&2
 		return 1
 	fi
-	printf '%s' "${tag#v}"
+	case ${named:-${tag#v}} in
+		"${tag#v}" | "${tag#v}".* ) ;;
+		* ) [ "${ARTIO_ALLOW_DIRTY:-no}" = yes ] || { echo "OTHER_RELEASE: $estate/$1 is at $tag, and XOGTA_COMPONENT_VERSIONS names it $named." >&2; return 1; } ;;
+	esac
+	printf '%s' "${named:-${tag#v}}"
 }
 ingestversion=$(version_of artio-ingest)
 etlversion=$(version_of artio-etl)

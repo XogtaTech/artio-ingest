@@ -13,6 +13,8 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/xogtatech/artio-ingest/artio-run/internal/runstate"
 )
 
 const baseContract = `contract: 1
@@ -565,8 +567,8 @@ func TestKafkaTransportInReverse(t *testing.T) {
 	}
 }
 
-// A malformed tls stops run before the vault is asked, a run directory
-// exists or artio-etl is started.
+// A malformed tls stops run before the vault is asked or artio-etl is
+// started.
 func TestKafkaMalformedTLSRefusedBeforeAnyRow(t *testing.T) {
 	dir := t.TempDir()
 	body := kafkaContract()
@@ -595,8 +597,8 @@ func TestKafkaMalformedTLSRefusedBeforeAnyRow(t *testing.T) {
 	if asked {
 		t.Fatal("the vault was asked before the setting was refused")
 	}
-	if _, err := os.Stat(state); !os.IsNotExist(err) {
-		t.Fatalf("a run directory was made: %v", err)
+	if st := stateOf(t, c, Options{StateDir: state}); st.Data != runstate.DataNotCommitted {
+		t.Fatalf("state %+v", st)
 	}
 }
 

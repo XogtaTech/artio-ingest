@@ -87,11 +87,14 @@ grep -q 'readlink -f /opt/xogta/source/current):/opt/xogta/source/current:ro' "$
 # shellcheck disable=SC2034 # install.sh's own names
 again() { (cd "$(readlink "$T/i/current")" && role=source install_dir="$T/i" dest="$T/i/versions/1" unpacked="$T/new-1" && . "$T/again.sh" && [ "$(cat tool)" = first ]) >"$T/out" 2>&1; }
 was=$(ls -id "$T/i/versions/1"); again && again && [ "$(ls -id "$T/i/versions/1")" = "$was" ] && [ ! -e "$T/i/versions/.was" ] && ok "  and the tools that it began with: the same release again leaves them alone" || bad "the tools of a job at work"
+chmod 700 "$T/new-1/tool"; chmod 600 "$T/i/versions/1/tool"
+# shellcheck disable=SC2034 # as above
+(cd "$T" && role=source install_dir="$T/i" dest="$T/i/versions/1" unpacked="$T/new-1" && . "$T/again.sh") && [ -x "$T/i/current/tool" ] && [ ! -e "$T/i/versions/.new" ] && ok "  one whose mode was changed is put right" || bad "a tool with another mode"
 echo second >"$T/new-1/tool"; again && [ "$(cat "$T/i/current/tool")" = second ] && ok "  another build of it takes their place, and the job keeps its own" || bad "the tools of a job at work, and another build"
 
 # ---- an install over an earlier Agent
 { sed -n '/^agent_jobs() {$/,/^}$/p; /^agent_early() {$/,/^}$/p; /^agent_says() {$/,/^}$/p; /^agent_idle() {$/,/^}$/p' "$HERE/../lib.sh"; echo 'agent_idle && echo went on'; } >"$T/idle.sh"
-idle() { { echo "AGENT=$N STOP_LIMIT=$1; say() { echo \"\$*\"; }; fail() { echo \"error: \$*\"; exit 1; }"; cat "$T/idle.sh"; } >"$T/run.sh"; shift; sh "$T/run.sh" "$@" >"$T/out" 2>&1; }
+idle() { { echo "AGENT=$N STOP_LIMIT=$1; say() { echo \"\$*\"; }; fail() { echo \"error: \$*\"; exit 1; }; systemctl() { echo inactive; return 3; }"; cat "$T/idle.sh"; } >"$T/run.sh"; shift; sh "$T/run.sh" "$@" >"$T/out" 2>&1; }
 idle 600 && ok "no Agent runs: an install goes on" || bad "no Agent"
 OLD=yes; begins; docker exec -d "$N" sleep 30
 idle 600 && [ "$(grep -c "waiting for a job to end before its Agent is replaced: orders$" "$T/out")" -ge 1 ] && [ "$(said)" = ended ] && ok "over an Agent before v1.7.0 it waits for the job, and names it" || bad "over an earlier Agent"

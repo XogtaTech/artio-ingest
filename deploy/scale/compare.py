@@ -48,7 +48,7 @@ def gather(direct: bool):
                     (parse(s["completed_at"]) - parse(s["started_at"])).total_seconds())
             except Exception:  # noqa: BLE001
                 pass
-        for p in run.parent.glob("extract.parquet"):
+        for p in run.parent.glob("*.parquet"):
             staged_bytes += p.stat().st_size
     return runs, steps, staged_bytes
 

@@ -47,6 +47,33 @@ image() { # image <pull secret> <what the pod says, a line for each time>
 [ "$(image "" 'Pending||ContainerCreating||')" = "not here: yes ContainerCreating " ] || { echo "FAIL a pod that does not start: $(cat "$I/out")"; exit 1; }
 grep -A3 '^image_here "' "$R" | grep -q '/opt/xogta/images' || { echo "FAIL it does not say where else the image can come from"; exit 1; }
 rm -r "$I"; echo "ok   the image is brought here before the running Master is touched, and why it cannot be is said"
+# On a new host the namespace's account comes some moments after the namespace.
+account() ( # account <at which look it is there>
+	# shellcheck disable=SC2034 # read by account_here
+	at=$1 s=0 ACCOUNT_TRIES=5 ARTIO_ORCHESTRA_NS=orch
+	eval "$(sed -n '/^account_here() {$/,/^}$/p' "$R")"
+	sleep() { s=$((s + 1)); }; fail() { echo "error: $*"; exit 1; }
+	kc() { [ "$*" = "get serviceaccount default" ] || return 1; [ "$s" -ge "$at" ] || { echo 'Error from server (NotFound): serviceaccounts "default" not found' >&2; return 1; }; }
+	account_here; echo "there after $s"
+)
+[ "$(account 3)" = "there after 3" ] && account 9 | grep -q 'no service account "default" after 5 seconds.*NotFound' || { echo "FAIL the wait for a namespace's account: $(account 3), $(account 9)"; exit 1; }
+[ "$(grep -n '^account_here$' "$R" | cut -d: -f1)" -lt "$(grep -n '^image_here "' "$R" | cut -d: -f1)" ] || { echo "FAIL a pod is asked for before the namespace has its account"; exit 1; }
+echo "ok   the first pod waits until its namespace has its account"
+# custody's tokenize ends when the standby is not in sync at its start, and is tried again at once when that is, here for one second alone, and not before.
+(
+	# shellcheck disable=SC2034 # read by tokenize_comes
+	THIS_BIND_IP=h PG_PORT=1 CONF=/c s=0 up=no log=""
+	eval "$(sed -n '/^tokenize_comes() {$/,/^}$/p' "$HERE/../roles/custody/setup.sh")"
+	sleep() { s=$((s + 1)); }
+	curl() { [ "$up" = no ] || printf 200; }
+	local_db() { [ "$s" != 3 ] || echo "standby1: streaming, sync IN SYNC"; }
+	systemctl() { case $1 in is-active ) [ "$up" = yes ] && echo active || echo activating ;; restart ) log="$log$s:$2,$3"; [ "$s" != 3 ] || echo up >"$T_UP" ;; esac; }
+	T_UP=$(mktemp); curl() { ! grep -q up "$T_UP" || printf 200; }
+	tokenize_comes
+	rm -f "$T_UP"; [ "$log/$s" = "3:xogta-tok-tokenize.service,xogta-tok-gateway.service/4" ] || { echo "FAIL tokenize and a standby that is in sync for a second: $log/$s"; exit 1; }
+) || exit 1
+grep -q '^tokenize_comes$' "$HERE/../roles/custody/setup.sh" || { echo "FAIL the custody role does not wait for tokenize"; exit 1; }
+echo "ok   custody's tokenize is started again as soon as the standby is in sync"
 # What "estate.sh status" says of them.
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT; mkdir "$T/bin"; cd "$T"
 printf 'ESTATE_NAME=lab\nVERSION=1\nTRANSPORT=vlan\nHOSTS="\nor orchestra 203.0.113.1 10.0.0.1\n"\n' >estate.inventory

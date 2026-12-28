@@ -229,6 +229,15 @@ restarts() {
 	printf '%s\n' "$rs_n" | awk '{ for (i = 1; i <= NF; i++) s += $i } END { print s + 0 }'
 }
 
+# account_here: a new namespace has its account "default" some moments later, and before that the cluster takes no pod in it.
+account_here() {
+	ac_n=0
+	until ac_said=$(kc get serviceaccount default 2>&1); do
+		ac_n=$((ac_n + 1))
+		[ "$ac_n" -lt "${ACCOUNT_TRIES:-120}" ] || fail "the namespace $ARTIO_ORCHESTRA_NS has no service account \"default\" after $ac_n seconds, and without it no pod starts: $(printf '%s\n' "$ac_said" | tail -n 1). What runs here was left as it is. Look at the cluster (kubectl get nodes, journalctl -u k3s), and run this again"
+		sleep 1
+	done
+}
 # image_here <image>: brings it to this host before anything that runs is touched, as the charts
 # would: by a pod of its own, with the same secret. That the pod then ends in an error is no
 # matter, only that the image was there. When it was not, ih_why says why: what is wrong with the
@@ -251,6 +260,7 @@ image_here() {
 	kc delete pod artio-image-check --ignore-not-found --wait=false >/dev/null 2>&1 || true
 	return 1
 }
+account_here
 image_here "$image_repo:$ARTIO_ORCHESTRA_VERSION" || { [ "$ih_wait" = no ] ||
 	fail "the pod that looks for the image $image_repo:$ARTIO_ORCHESTRA_VERSION did not start, so whether it is here is not known. It waits for this: $ih_why. What runs here was left as it is. Look at the node (kubectl describe node), and run this again"
 	fail "the image $image_repo:$ARTIO_ORCHESTRA_VERSION cannot be had on this host${ih_why:+: $ih_why}. What runs here was left as it is. Let the host reach ghcr.io, or put a docker save of the image into /opt/xogta/images as a .tar, and run this again"; }

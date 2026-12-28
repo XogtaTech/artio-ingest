@@ -19,7 +19,8 @@
 #   - install.sh installs this host's archive from the channel directory
 #     (a file:// base URL) and the installed tools report those versions;
 #   - XOGTA_COMPONENT_VERSIONS with a bad version, and a sibling at no
-#     release tag, are refused before anything is built.
+#     release tag or named as another release than its tag, are refused
+#     before anything is built.
 set -eu
 HERE=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 ROOT=$(CDPATH='' cd -- "$HERE/../.." && pwd)
@@ -70,6 +71,30 @@ elif grep -F "UNTAGGED_SIBLING: $tmp/estate/artio-etl" "$tmp/untagged.out" >/dev
 else
 	bad "an untagged sibling failed for another reason"
 	sed 's/^/     /' "$tmp/untagged.out"
+fi
+
+# A version named for a sibling is the one of the tag that it is at.
+if ARTIO_VERSION=$channel XOGTA_COMPONENT_VERSIONS="artio-etl=1.7.4" sh "$tmp/estate/artio-ingest/release/package.sh" "$tmp/untagged" >"$tmp/untagged.out" 2>&1; then
+	bad "an untagged artio-etl was accepted under a version it was given"
+elif grep -F "UNTAGGED_SIBLING: $tmp/estate/artio-etl" "$tmp/untagged.out" >/dev/null && [ ! -e "$tmp/untagged/$channel" ]; then
+	pass "a version that is named does not stand for a tag"
+else
+	bad "an untagged sibling that is named failed for another reason"
+	sed 's/^/     /' "$tmp/untagged.out"
+fi
+git -C "$tmp/estate/artio-etl" tag v1.7.4
+sed -n '/^version_of() {$/,/^}$/p' "$ROOT/release/package.sh" >"$tmp/version_of"
+# shellcheck disable=SC2034 # the function's own names
+named() { (estate=$tmp/estate version=$channel XOGTA_COMPONENT_VERSIONS=$1; . "$tmp/version_of"; version_of artio-etl) 2>"$tmp/named.err"; }
+if [ "$(named "")" = 1.7.4 ] && [ "$(named "artio-ingest=1.2.3 artio-etl=1.7.4")" = 1.7.4 ] && [ "$(named "artio-etl=1.7.4.1.0.0.0-1")" = 1.7.4.1.0.0.0-1 ]; then
+	pass "its tag's version, or a platform's version of it, is taken"
+else
+	bad "the version of a tagged sibling: $(cat "$tmp/named.err")"
+fi
+if ! named "artio-etl=1.7.5" >/dev/null && grep -q "OTHER_RELEASE: .* is at v1.7.4, .* names it 1.7.5" "$tmp/named.err" && ! named "artio-etl=1.7.40" >/dev/null; then
+	pass "another release's version is refused"
+else
+	bad "a sibling was given another release's version"
 fi
 
 # The release itself: the channel and artio-ingest's version differ, so a

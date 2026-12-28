@@ -64,9 +64,7 @@ func TestProtectedDestinationRefusesBeforeAnythingIsWritten(t *testing.T) {
 	if strings.Contains(msg, clearValue) {
 		t.Fatalf("refusal carries the column's value: %v", msg)
 	}
-	if _, statErr := os.Stat(stateDir); !os.IsNotExist(statErr) {
-		t.Fatalf("the run got as far as creating state (%v); the refusal must come first", statErr)
-	}
+	onlyItsRecord(t, stateDir)
 }
 
 func TestPermittedDestinationIsNotRefusedForEgress(t *testing.T) {
@@ -183,9 +181,7 @@ func TestAnOnSiteExceptionDoesNotCarryAClearColumnToTheCloud(t *testing.T) {
 	if strings.Contains(msg, clearValue) {
 		t.Fatalf("refusal carries the column's value: %v", msg)
 	}
-	if _, statErr := os.Stat(stateDir); !os.IsNotExist(statErr) {
-		t.Fatalf("the run got as far as creating state (%v); the refusal must come first", statErr)
-	}
+	onlyItsRecord(t, stateDir)
 }
 
 // Every destination on this machine: the run starts, and its manifest records

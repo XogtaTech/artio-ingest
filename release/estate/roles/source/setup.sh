@@ -655,7 +655,7 @@ if [ "$SOURCE_KIND" = db2 ]; then
 	step "db2 client"
 	# The extract's own connect, through IBM's driver, with the credential
 	# as a job will read it: what the first job would otherwise find out.
-	PARQ_DSN_FILE=$SECRETS/source-dsn timeout 120 "$DB2_EXTRACT" sql -driver db2 -list-tables >/dev/null ||
+	PARQ_DSN_FILE=$SECRETS/source-dsn timeout -k 5 120 "$DB2_EXTRACT" sql -driver db2 -list-tables >/dev/null ||
 		fail "artio-extract-db2 could not list the tables of CARDS through IBM's CLI driver"
 	say "artio-extract-db2 connects to CARDS"
 fi

@@ -1,5 +1,72 @@
 # Changelog
 
+## Unreleased
+
+### Security
+- Estate installer: the password of a vault's replication, and the pieces of its log that two hosts compare, are kept in memory while they are needed and are removed when the
+  install ends, also when it is interrupted. They were in `/tmp` before, for postgres and root alone, and an interrupted install left them there. The next install of
+  the standby's host removes what is still there.
+
+### Changed: a run says from its start whether rows may be at a destination
+- artio-run writes `run-state.json` before anything that can refuse the run. A run that is refused before it begins, for a business date
+  that is none, an egress policy, a proxy or a vault's refusal for example, left no such file, and Orchestra had to take it for one that may have loaded rows:
+  it was not repeated, and waited for a person. It says `not_committed` now.
+- Just before the first loader starts the file changes to `incomplete`, synced to the disk. A run that cannot write that starts none.
+  A run that is killed in its extract or its transfer is `not_committed`, as one that fails there: files may lie at the landed prefix that no table names.
+- **A contract with a mirror that no entry of `catalogs_also` reads:** its run is `incomplete` from the start of the extract, also when a step before the load fails. It said
+  `not_committed`. Readers of such a mirror see its files, so the run waits for a person; `files_may_lie_in` names the mirror.
+- A reverse run keeps the file too: `committed`, `not_committed`, or `incomplete` from the first file it writes at the destination. An unfinished sealed file that cannot be removed is named.
+- A run that fails while it delivers a batch that an earlier run left owed is `incomplete`. It said `not_committed`, though a destination had been asked. Orchestra
+  does not repeat such a run by itself; the next run of the job offers the batch again, as before.
+- **A job whose script loads rows by its own means and then calls `artio-run`** can be repeated after a refusal now, if its `recovery_policy.restart` is on or its schedule has a `RERUN` action.
+  Turn that off, or make two jobs of it. docs/ESTATE.md, "A job that ends without evidence".
+- `artio-run status` counts a refused run as well, as it has a run directory now.
+
+### Fixed: a run could write over an earlier run's file at the destination
+Three cases lost rows. What a run extracts is now named for the contract and the run, in every flow and every mirror; a parallel extract's files carry
+the name too; and the files of a `transfer-ingest` go into a directory for each run. Two runs were tried side by side on a local lake and on S3, with a run that was killed and
+one whose commit was refused between them: `tests/no-overwrite/run.sh`.
+
+- **A table that v1.6.0 or an earlier release loaded** with `extract-transfer-ingest` or `transfer-ingest`. Those releases committed the transferred file itself, which had the same name
+  in every run, so the next transfer replaced it, and the rows with it. Since v1.7.0 the loader commits a copy of its own, but the transfer still replaces the last file that the old release named. **Do not run
+  such a contract with any release before this one.** This release leaves that file alone.
+  With `direct-ingest` to object storage and `extract.parallel`, v1.6.0 put `part-00000.parquet` and so on into one place too, and a run replaced the part of an earlier one when its size was another. That ended with v1.7.0.
+  - *Is a table concerned?* `SELECT file_path, record_count, file_size_in_bytes FROM <table>.files` in Spark (`"<table>$files"` in Trino). It is when a file lies at the landed prefix under
+    `extract.parquet`, `extract-NNNNN.parquet`, `part-NNNNN.parquet`, or the plain name of a file that a sender delivers again and again.
+  - *Were its rows replaced?* Yes, if the object there has another size than `file_size_in_bytes`, or its own footer another row count than `record_count`. If both agree, compare
+    its SHA-256 with the one in the `extract.manifest.json` of the run that loaded it, under `<state>/<contract>/runs/`.
+  - *A table that was compacted or rewritten since* names those files no longer, and has whatever they held by then. Compare the row count in each run's `extract.manifest.json` with the rows that the
+    table has for that run or that day.
+  - Rows that were replaced have to be loaded again from the source.
+- **A mirror that no entry of `catalogs_also` reads,** with `extract.parallel`, or with `extract-transfer-ingest`: each run replaced the files of the run before, so the mirror held the last run alone.
+  Tables were not concerned. The files are named for their run now; what is there from before stays.
+- **A Delta table loaded with `extract-transfer-ingest` or `transfer-ingest`:** it kept the last run's rows alone. Delta is off unless `-allow-delta` is given and the loader was built for it.
+- `extract-transfer-ingest` with `extract.parallel` works. It ended after the extract with `extract manifest missing`, and committed nothing.
+
+**What changes for whoever reads the files themselves:** the names `extract.parquet` and `part-NNNNN.parquet` are gone from run directories, mirrors and the transfer's destination, and `transfer-ingest` puts its files
+one directory deeper. `artio-extract sql -parallel` names its files `<name of -out>-part-NNNNN.parquet`. Empty an `-out` directory that you use again
+first: the parts from before have other names, and stay. `validate` and `scaffold` refuse a contract's name of more than 150 bytes, which hardly fits into a file's name
+with what follows it; `run`, `evidence retry` and `archive` still take a contract that has one.
+
+- A `landed_prefix` or mirror on object storage with settings in a query (`s3://lake/landed?region=...`) never loaded: the file was pushed under one name, and the table was given another, so the commit failed. The query is left out of both now;
+  the loader has its settings from the catalog's `props_ref`. A blank in the prefix stays a blank.
+
+### Fixed
+- A run that ends in a fault of the program itself reports `FAILED` in its events, and a reverse run in its `run.json`. Both said that it had succeeded.
+- Two runs of a contract that start at the same instant have a run directory each.
+- Estate installer: when the network between a vault's two hosts goes away during an install, the standby's part no longer waits for as long as TCP does. Each look at the primary's
+  log ends after about a minute, also at the gate of a standby, and the install gives up after ten to fifteen.
+- Estate installer: a second install on a host waits up to five minutes for one that is still at work there, as after Ctrl-C, and then stops and names it. Two could run
+  beside each other before.
+- Estate installer: custody pauses for less time in an upgrade. Its tokenize service starts as soon as the standby is in sync, and not only at the next try after five seconds; and
+  an install that sets nothing new for the standby's PostgreSQL no longer starts that again.
+- Estate installer: the first install of Orchestra on a small or slow host waits for the account that Kubernetes makes for its namespace.
+- Estate installer: an Agent from before artio-orchestra v1.7.0 that is starting, and is not seen to run yet, is no longer taken for one without a job. When it cannot start at
+  all, the install stops and gives the command that lets it go on.
+- Estate installer: the same release installed again on a source host puts right a tool whose mode or owner was changed.
+- Estate installer: the word that an upgrade says of an early Agent without a job no longer reads as if you had not paused.
+- `release/package.sh`: a version that is given for artio-etl has to be the one of the tag that its checkout is at.
+
 ## v1.12.0 — 2026-12-28
 
 The estate installer has the keyring's day, and needs artio-keyring v1.8.1, artio-custody v1.7.2 and artio-orchestra v1.7.1. No Go module changed: artio-decode v1.3.4, artio-extract v1.8.5,

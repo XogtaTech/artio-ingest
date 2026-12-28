@@ -305,4 +305,7 @@ echo x >"$T/gate.pass"; echo 'GATE_HOST=h GATE_PORT=1' >"$T/gate.peer"
 gate_ask() { echo "$1" >>"$T/asked"; case $1 in IDENTIFY_SYSTEM ) printf '77|%s|0/4000000|\n' "$on" ;; SHOW* ) echo off ;; * ) echo "1|0/3500000" ;; esac; }
 for on in "2; x" ""; do : >"$T/asked"; gate_check keyring_standby && bad "a gate opens for a timeline that is none"; [ "$GATE_WHY" = "the primary did not say which timeline it is on" ] && ! grep -q HISTORY "$T/asked" && ok "a gate, and a primary that names a timeline '$on'" || bad "a gate and '$on': $GATE_WHY $(cat "$T/asked")"; done
 on=2; : >"$T/asked"; gate_check keyring_standby || :; grep -qx "TIMELINE_HISTORY 2" "$T/asked" && ok "  and one that names a number" || bad "a gate and a number: $GATE_WHY"
+# What asks over the network ends in its time also when it takes the signal for that and waits on.
+no_kill=$(grep -nE '[^-]timeout [0-9]+ [^|]*(weed|pg_receivewal|psql|EXTRACT)' "$L" "$HERE"/../roles/*/*.sh || true)
+[ -z "$no_kill" ] && [ "$(grep -hE 'timeout -k [0-9]+ [0-9]+ [^|]*(weed|pg_receivewal|psql|EXTRACT)' "$L" "$HERE"/../roles/*/*.sh | grep -c .)" -ge 8 ] && ok "a program that does not end when it is told to is killed" || bad "a time limit that a program can sit out: $no_kill"
 [ "$fails" = 0 ]

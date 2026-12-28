@@ -91,7 +91,7 @@ def run_one(engine: str, table: str) -> dict:
     elapsed = round(time.time() - started, 2)
 
     # The measurement that matters: did anything get staged locally?
-    staged = list((ROOT / "state" / name).glob("runs/*/extract.parquet"))
+    staged = list((ROOT / "state" / name).glob("runs/*/*.parquet"))
 
     return {"pipeline": name, "engine": engine, "table": table,
             "target": f"emr.{target}", "provision": prov,
