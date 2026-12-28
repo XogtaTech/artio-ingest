@@ -21,6 +21,7 @@ chown "$AGENT_USER" bus-dsn signing-key
 chown "root:${AGENT_USER#*:}" .; chmod 0750 . # what is in it changes by nobody but root
 { cat "$A/signing-key.pem" >signing-key && rm -f signing-key bus-dsn; } &
 
+# The tools are the release that is in use now, by its own directory: a job goes on with them to its end, also when the next release comes meanwhile.
 exec docker run --rm --name xogta-orchestra-agent --log-driver none \
 	--network host --user "$AGENT_USER" --read-only --tmpfs /tmp \
 	--cap-drop ALL --security-opt no-new-privileges \
@@ -29,6 +30,6 @@ exec docker run --rm --name xogta-orchestra-agent --log-driver none \
 	-v "$A/tls:/etc/xogta/tls:ro" \
 	-v "$A/source-secrets:/etc/xogta/source-secrets:ro" \
 	-v /etc/xogta/contracts:/etc/xogta/contracts:ro \
-	-v /opt/xogta/source:/opt/xogta/source:ro \
+	-v "$(readlink -f /opt/xogta/source/current):/opt/xogta/source/current:ro" \
 	-v "$WORK:$WORK:ro" -v "$OUT:$OUT" \
 	"$IMAGE"

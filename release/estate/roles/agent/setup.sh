@@ -8,7 +8,7 @@
 #
 # It runs the published Agent image, which holds Python and nothing else: no
 # shell, no artio tools. The tools are static binaries, so the container is
-# given the source role's own (/opt/xogta/source) and a job runs them there.
+# given the source role's own (/opt/xogta/source/current) and a job runs them there.
 # What else a job can see is what start.sh mounts: the work area read-only, a
 # directory of its own to write, the contracts read-only, and copies of the
 # source's credentials that the Agent's account can read.
@@ -102,6 +102,8 @@ agent_put "$A/bus-dsn" "postgresql://agent_$THIS_NAME:$DB_PASS@$ARTIO_ORCHESTRA_
 # these where the host has the originals, so source.env's paths hold in it. A
 # contract names a DSN and a catalog's keys by file, so the ones the source
 # role holds another way are written out as files too.
+# They take the place of the ones that are there once the Agent has stopped: a job that runs has those until it ends.
+rm -rf "${A:?}"/new.*
 new=$(mktemp -d "$A/new.XXXXXX")
 mkdir "$new/source-secrets" "$new/tls"
 cp /etc/xogta/source-secrets/* "$new/source-secrets/"
@@ -115,9 +117,6 @@ fi
 chmod 0400 "$new"/*/*
 chmod 0700 "$new"/*
 chown -R "$uid:$gid" "$new"/*
-rm -rf "${A:?}/source-secrets" "${A:?}/tls"
-mv "$new/source-secrets" "$new/tls" "$A/"
-rmdir "$new"
 
 step "jobs"
 # results/orchestra is under results, so harvest brings home what the jobs
@@ -155,6 +154,18 @@ fi
 
 step "agent"
 agent_idle # one can have begun since
+# Until the Agent has stopped nothing is changed that a job of it can still open. However this ends from here on, an Agent is started again:
+# also when nobody reads any more what it says, as after the operator's connection was lost during the wait.
+trap 'systemctl start xogta-orchestra-agent.service' EXIT; trap 'exit 1' HUP INT TERM PIPE
+systemctl stop xogta-orchestra-agent.service >/dev/null 2>&1 & stops=$! stop_n=0
+while kill -0 "$stops" 2>/dev/null; do
+	[ $((stop_n % 30)) != 5 ] || { stop_j=$(agent_jobs 2>/dev/null | paste -sd, - | sed 's/,/, /g'); [ -z "$stop_j" ] || say "the Agent takes no new job, and lets this one end, which can take $((STOP_LIMIT / 60)) minutes: $stop_j"; }
+	sleep 1; stop_n=$((stop_n + 1))
+done
+wait "$stops" || true
+mkdir "$new/was"
+for d in source-secrets tls; do [ ! -e "$A/$d" ] || mv "$A/$d" "$new/was/"; mv "$new/$d" "$A/"; done
+rm -rf "$new"
 # No value here is a secret; the two that are reach the container as files.
 cat >"$A/container.env" <<ENV
 ARTIO_ORCHESTRA_AGENT_ID=$THIS_NAME
@@ -199,13 +210,8 @@ RestartSec=10
 [Install]
 WantedBy=multi-user.target
 UNIT
-systemctl stop xogta-orchestra-agent.service >/dev/null 2>&1 & stops=$! stop_n=0
-while kill -0 "$stops" 2>/dev/null; do
-	[ $((stop_n % 30)) != 5 ] || { stop_j=$(agent_jobs 2>/dev/null | paste -sd, - | sed 's/,/, /g'); [ -z "$stop_j" ] || say "the Agent takes no new job, and lets this one end, which can take $((STOP_LIMIT / 60)) minutes: $stop_j"; }
-	sleep 1; stop_n=$((stop_n + 1))
-done
-wait "$stops" || true
 systemctl restart xogta-orchestra-agent.service
+trap - EXIT HUP INT TERM PIPE
 
 step "ready"
 # The image's own probe: the Agent has gone round its loop, so it holds the

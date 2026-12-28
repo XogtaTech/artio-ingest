@@ -179,8 +179,18 @@ main() {
 	# release/install.sh, for the same reason.
 	dest="$install_dir/versions/$version"
 	mkdir -p "$install_dir/versions"
-	rm -rf "$dest"
-	cp -R "$unpacked" "$dest"
+	# The tools of a source host can be at work in a job of the Agent's, which has this directory mounted. The same release again leaves it as it is. Another
+	# build of it is copied beside, and takes its place in one step; the one before goes with the next that comes.
+	if [ "$role" = source ] && [ -d "$dest" ]; then
+		if ! diff -r "$unpacked" "$dest" >/dev/null 2>&1; then
+			rm -rf "$install_dir/versions/.was" "$install_dir/versions/.new"
+			cp -R "$unpacked" "$install_dir/versions/.new"
+			mv "$dest" "$install_dir/versions/.was"; mv "$install_dir/versions/.new" "$dest"
+		fi
+	else
+		rm -rf "$dest"
+		cp -R "$unpacked" "$dest"
+	fi
 	in_use() {
 		ln -sfn "$dest" "$install_dir/current"
 		mkdir -p "$bin_dir"

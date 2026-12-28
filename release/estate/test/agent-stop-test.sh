@@ -11,11 +11,11 @@ HERE=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 . "$HERE/cut.sh"
 ROLE=$HERE/../roles/agent/setup.sh
 N=agent-stop-test-$$ T=$(mktemp -d)
-trap 'docker rm -f -v "$N" "$N-look" >/dev/null 2>&1; docker volume rm "$N" >/dev/null 2>&1; docker rmi -f "$N" >/dev/null 2>&1; rm -rf "$T"' EXIT
+trap 'docker rm -f -v "$N" "$N-look" >/dev/null 2>&1; docker rm -f -v "$N-files" >/dev/null 2>&1; docker volume rm "$N" "$N-files" >/dev/null 2>&1; docker rmi -f "$N" >/dev/null 2>&1; rm -rf "$T"' EXIT
 fails=0; ok() { echo "ok   $1"; }; bad() { echo "FAIL $1"; tail -n 6 "$T/out" | sed 's/^/     /'; fails=$((fails + 1)); }
 docker build -q -t "$N" - >/dev/null <<'X'
 FROM python:3.11-slim
-RUN mkdir -p /app/artio_orchestra_agent /opt/xogta/source/current/bin /out && printf '#!/bin/sh\nn=0; while [ $n -lt "${LASTS:-6}" ]; do sleep 1; n=$((n + 1)); done; echo ended >>/out/said\n' >/opt/xogta/source/current/bin/artio-run && chmod +x /opt/xogta/source/current/bin/artio-run && printf '%s\n' \
+RUN mkdir -p /app/artio_orchestra_agent /opt/xogta/source/current/bin /out && printf '#!/bin/sh\nn=0; while [ $n -lt "${LASTS:-6}" ]; do sleep 1; n=$((n + 1)); done; echo ended >>/out/said; [ ! -d /secrets ] || cat /secrets/key >>/out/said\n' >/opt/xogta/source/current/bin/artio-run && chmod +x /opt/xogta/source/current/bin/artio-run && printf '%s\n' \
   'import os, signal, subprocess, sys, time' \
   'job = subprocess.Popen(["/opt/xogta/source/current/bin/artio-run", "run", "/etc/xogta/contracts/orders.yaml", "-state", "/out"], start_new_session=True)' \
   'asked = []' \
@@ -28,7 +28,7 @@ CMD ["python", "-m", "artio_orchestra_agent"]
 X
 docker volume create "$N" >/dev/null
 said() { docker run --rm --name "$N-look" -v "$N:/out" "$N" sh -c 'cat /out/said 2>/dev/null; rm -f /out/said'; }
-begins() { docker run --rm --name "$N" --log-driver none -v "$N:/out" -e "LASTS=${LASTS:-6}" -e "${OLD:+NOT_}ARTIO_ORCHESTRA_STOP_LIMIT_SECONDS=60" -e "OLD=${OLD:-}" "$N" >/dev/null 2>&1 & client=$!; n=0; until docker top "$N" -eo pid,args 2>/dev/null | grep -q artio-run || [ $n -gt 100 ]; do n=$((n + 1)); sleep 0.1; done; }
+begins() { docker run --rm --name "$N" --log-driver none -v "$N:/out" ${MORE:-} -e "LASTS=${LASTS:-6}" -e "${OLD:+NOT_}ARTIO_ORCHESTRA_STOP_LIMIT_SECONDS=60" -e "OLD=${OLD:-}" "$N" >/dev/null 2>&1 & client=$!; n=0; until docker top "$N" -eo pid,args 2>/dev/null | grep -q artio-run || [ $n -gt 100 ]; do n=$((n + 1)); sleep 0.1; done; }
 here() { docker container inspect "$N" >/dev/null 2>&1; }
 gone() { g=0; while here; do g=$((g + 1)); [ $g -lt 50 ] || return 1; sleep 0.2; done; } # Docker removes it a moment after it has ended
 
@@ -47,6 +47,47 @@ begins; sh -c "$(lines ExecStop)" >"$T/out" 2>&1 || true; wait $client || true
 begins; kill -9 $client; wait $client 2>/dev/null || true; here || bad "the test: the container ended with its client"
 lines ExecStartPre >"$T/pre"; sh "$T/pre" >"$T/out" 2>&1 || true; [ "$(said)" = ended ] && gone && ok "a start after the client was killed lets the job of the container that stayed end first" || bad "a start after the client was killed"
 LASTS=1; gone; begins; here && ok "  and then a new one starts" || bad "a new one"; sh -c "$(lines ExecStop)" >/dev/null 2>&1; wait $client || true; said >/dev/null; LASTS=6
+
+# ---- an install puts new credentials in place: the job that runs has the ones that it began with, to its end. The role's own lines, in its own order, with
+# the Agent's directory in a volume, as its container has it mounted.
+docker volume create "$N-files" >/dev/null; docker run -d --name "$N-files" -v "$N-files:/a" "$N" sleep 900 >/dev/null
+files() { docker exec "$N-files" "$@"; }
+files sh -c 'mkdir -p /a/source-secrets /a/tls /a/new.1/source-secrets /a/new.1/tls; echo old >/a/source-secrets/key; echo new >/a/new.1/source-secrets/key'
+gone; LASTS=6; MORE="--mount type=volume,src=$N-files,dst=/secrets,volume-subpath=source-secrets"; begins; MORE=""
+{
+	echo 'A=/a new=/a/new.1 STOP_LIMIT=600; say() { :; }; rm() { files rm "$@"; }; mv() { files mv "$@"; }; mkdir() { files mkdir "$@"; }; rmdir() { files rmdir "$@"; }; agent_jobs() { :; }'
+	echo 'systemctl() { sh -c "$(lines ExecStop)" >/dev/null 2>&1; }'
+	sed -n '/^rm -rf "${A:?}\/source-secrets"/p; /^mv "$new\/source-secrets"/p; /^rmdir "$new"$/p; /^mkdir "$new\/was"$/p; /^for d in source-secrets/p; /^rm -rf "$new"$/p; /^systemctl stop xogta-orchestra-agent/,/^wait "$stops"/p' "$ROLE" | sed '/^for d in/{s/\[ ! -e "$A/files test ! -e "$A/; s/" \] ||/" ||/;}'
+} >"$T/swap.sh"
+[ "$(grep -c 'source-secrets\|^systemctl stop\|^wait' "$T/swap.sh")" -ge 3 ] || bad "the role's lines are not where the test looks"
+. "$T/swap.sh"; unset -f rm mv mkdir rmdir systemctl; wait $client || true
+[ "$(said | tr '\n' ' ')" = "ended old " ] && [ "$(files cat /a/source-secrets/key)" = new ] && ok "an install under a job: it has its credentials to the end, and the next has the new ones" || bad "the credentials of a job at work"
+
+# However the role ends once the Agent has stopped, one is started again. The same lines with stand-ins, to the start, by the shell that Debian has for "sh".
+sed -n "/^trap 'systemctl start/,/^trap - EXIT/p" "$ROLE" >"$T/part"
+[ "$(grep -c '^trap\|^systemctl restart' "$T/part")" = 3 ] || bad "the role's part from the stop to the start is not where the test looks"
+part() { # part <how the stop goes> <a line that comes after the exchange> <who reads what it says>: what was done, and with which credentials
+	{
+		echo "set -eu; A=/r/a new=/r/new L=/r/log STOP_LIMIT=600 IMAGE=i digest=d uid=1 gid=1 WORK=w OUT=o THIS_NAME=n ESTATE_NAME=e; say() { echo \"\$*\"; }; install_unit() { cat >/dev/null; }; agent_jobs() { echo slow; }"
+		echo "systemctl() { case \$1 in stop ) echo stop >>\$L; $1 ;; * ) echo \"\$1 \$(cat \$A/source-secrets/key)\" >>\$L ;; esac; }"
+		sed "s/^systemctl restart/$2systemctl restart/" "$T/part"
+	} | docker exec -i "$N-files" sh -c 'rm -rf /r; mkdir -p /r/a/source-secrets /r/a/tls /r/new/source-secrets /r/new/tls; echo old >/r/a/source-secrets/key; echo new >/r/new/source-secrets/key; cat >/r/run.sh'
+	files sh -c "{ sh /r/run.sh 2>&1; echo \$? >/r/rc; } | $3; until [ -e /r/rc ]; do sleep 0.2; done" >"$T/out" 2>&1 || true
+	did=$(files cat /r/log | tr '\n' ',')
+}
+part "sleep 1" "" cat; [ "$did" = "stop,restart new," ] && ok "  the role stops the Agent, puts the new credentials in place and starts it" || bad "the role's order: $did"
+part "sleep 1" "false; " cat; [ "$did" = "stop,start new," ] && ok "  when it fails after that, an Agent is started again" || bad "a step that fails: $did"
+part "sleep 12" "" true; [ "$did" = "stop,start old," ] && ok "  and when the operator's connection is lost during the wait, with the credentials that were there" || bad "a connection that is lost: $did"
+
+# Its tools are those of the release that it began with: the same release installed again leaves them alone, another build of it takes the place of their
+# directory, and another release that of "current".
+sed -n '/role" = source/,/^	fi$/p' "$HERE/../install.sh" >"$T/again.sh"
+mkdir -p "$T/i/versions/1" "$T/new-1"; echo first | tee "$T/new-1/tool" >"$T/i/versions/1/tool"; ln -s "$T/i/versions/1" "$T/i/current"
+grep -q 'readlink -f /opt/xogta/source/current):/opt/xogta/source/current:ro' "$HERE/../roles/agent/start.sh" || bad "the Agent has more than the release in use"
+# shellcheck disable=SC2034 # install.sh's own names
+again() { (cd "$(readlink "$T/i/current")" && role=source install_dir="$T/i" dest="$T/i/versions/1" unpacked="$T/new-1" && . "$T/again.sh" && [ "$(cat tool)" = first ]) >"$T/out" 2>&1; }
+was=$(ls -id "$T/i/versions/1"); again && again && [ "$(ls -id "$T/i/versions/1")" = "$was" ] && [ ! -e "$T/i/versions/.was" ] && ok "  and the tools that it began with: the same release again leaves them alone" || bad "the tools of a job at work"
+echo second >"$T/new-1/tool"; again && [ "$(cat "$T/i/current/tool")" = second ] && ok "  another build of it takes their place, and the job keeps its own" || bad "the tools of a job at work, and another build"
 
 # ---- an install over an earlier Agent
 { sed -n '/^agent_jobs() {$/,/^}$/p; /^agent_early() {$/,/^}$/p; /^agent_says() {$/,/^}$/p; /^agent_idle() {$/,/^}$/p' "$HERE/../lib.sh"; echo 'agent_idle && echo went on'; } >"$T/idle.sh"

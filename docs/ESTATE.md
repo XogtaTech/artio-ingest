@@ -2374,7 +2374,7 @@ and runs those. A job sees what the container does:
 
 | Path | |
 |---|---|
-| `/opt/xogta/source` | the tools, read-only |
+| `/opt/xogta/source/current` | the tools of the release that was in use when the Agent started, read-only |
 | the work area (`/srv/xogta`) | read-only, but for `results/orchestra`: run state, evidence and one log per run |
 | `/etc/xogta/contracts` | read-only |
 | `/etc/xogta/source-secrets`, `/etc/xogta/tls` | copies made for the Agent's user |
@@ -2386,7 +2386,7 @@ A host with no route to `ghcr.io` loads the image from
 
 **An Agent that is stopped lets its job end.** From Orchestra v1.7.0 on it takes no new one then, waits ten minutes at most for the one that runs, and reports
 it; what runs longer is ended, and Orchestra begins it again. So an install, `systemctl stop xogta-orchestra-agent` and a restart of the host can take
-eleven minutes, and an install says for which job it waits. After `estate.sh pause` there is none.
+eleven minutes, and an install says for which job it waits. After `estate.sh pause` there is none. The job keeps the tools and the credentials that it began with, to its end.
 
 **With an Agent before v1.7.0, run `estate.sh pause` before you upgrade, again until no job runs.** When Orchestra's host is upgraded, or such an Agent is stopped, while a job is at work,
 the job goes on to its end, and nobody hears of it: it is run a second time from its start. A load that appends then has its rows twice. So an install that includes Orchestra's
