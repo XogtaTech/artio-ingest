@@ -638,8 +638,19 @@ Who waits for whom, and for how long at most:
 | the same | a clean-up that began just before it | until that has ended |
 | the day | an install, or a `key-custody` command, on its own host | 2 hours; no dump that day, and `verify` fails |
 | the primary's part of the clean-up | the standby's part to be there; and a transaction from before it | 5 minutes, and 10; it says what is left, and the dump is made |
+| the same | rows that others are changing just then, on both hosts, and the standby to have replayed its log | 30 minutes each; it says what is left, and the dump is made |
 | the standby's part of the clean-up | the day on the primary's host | 2 hours; it ends |
 | the dump | the standby, to have its number; and a target | 1 minute, and 4 hours. It holds nothing in the database while it is sent |
+
+**While the two hosts have different releases of the keyring,** as when they are upgraded one after the other, the clean-up gives no evidence, and `verify` shows that
+as a warning. Nothing is lost by it: the next day with one release on both gives it for all who were erased meanwhile.
+
+**`/var/lib/artio-keyring-notes`** is on both hosts. The keyring's daemon notes there that it uses an index file that the vault does not know of yet, as it cannot tell
+the vault while no standby is in sync. The clean-up gives no evidence before that is settled. Remove nothing there by hand unless the keyring's message says so.
+**Before you go back to a release with keyring v1.8.1 or earlier,** whose clean-up reads no notes and could say that a key is gone which is still in such an index file, do this
+on each of the two hosts. See that `ls /var/lib/artio-keyring-notes/daemon` shows nothing. A note that is there goes by itself while the standby is in sync and the keyring runs; if one
+stays, `verify` and the clean-up's message say what to do. Then `rm -f /var/lib/artio-keyring-notes/clean/sign`, so that no daemon relies on notes that nobody reads,
+and install the earlier release.
 
 **An install at the hour of the day, and then a second one:** the day of the standby's host waits for the first install, and the primary's can be over by then. The
 clean-up there then waits for another run, for two hours at most, and an install in that time is refused with "the clean-up and the dump, is at work on" that host.
@@ -2027,7 +2038,7 @@ Vault without looking at the database: never set that on a vault that holds card
 
 A vault's units name the directory of the version they were installed with,
 `/opt/xogta/<vault>/versions/<version>`, and no longer `current`. So to go back to another
-release, install it; changing the link `current` moves no service.
+release, install it; changing the link `current` moves no service. For the keyring look at its notes first ("The keyring's day").
 
 ### From one KMS to another
 
