@@ -1,22 +1,35 @@
 # Changelog
 
-## v1.12.0 — 2026-12-27
+## v1.12.0 — 2026-12-28
 
-The estate installer has the keyring's day, and needs artio-keyring v1.8.1 and artio-custody v1.7.2. No Go module changed: artio-decode v1.3.4, artio-extract v1.8.5,
+The estate installer has the keyring's day, and needs artio-keyring v1.8.1, artio-custody v1.7.2 and artio-orchestra v1.7.1. No Go module changed: artio-decode v1.3.4, artio-extract v1.8.5,
 artio-load v1.6.3, artio-run v1.8.4, artio-ship v1.6.1, artio-secrets v1.6.0, artio-tokstage v1.4.0, artio-dq v1.1.3, artio-obs v1.3.1,
 artio-catalog v1.1.1 and the iceberg-go fork v0.8.0-artio.3.
 
 ### Before you upgrade
 1. **Have each vault's pair in order:** `estate.sh verify`. Where it does not pass, do first what it says.
-2. **Let no long read of your own be at work on a vault's database,** such as a `pg_dump`. artio-keyring v1.8.0 has new tables, and the install waits a minute
+2. **Let no long read of your own be at work on a vault's database,** such as a `pg_dump`. artio-keyring v1.8.1 has new tables, and the install waits a minute
    and a half for whoever holds the old ones. Then it stops, the vault goes on as it was, and you run the same install again.
-3. **Give the keyring's Postgres to the keyring alone.** Another database on it keeps erasures waiting, and the run names it.
+3. **Give the keyring's Postgres to the keyring alone.** Another database on it keeps erasures waiting, and the run names it. Whatever was
+   made in the keyring's own database with the vault's login, or by anybody in the vault's schema, a view for a report for example, stops the install before the
+   tables are changed. It prints what that is and how to take it out. The vault goes on meanwhile. A view of another login's, in a schema of its own, does not stop it.
 4. **With a vault's keys in a KMS, on an estate of 1.0.0.104 or earlier, or of 1.0.0.105 with a Google credential file for a workload identity federation:** an install compares where the vault logs in with your `estate-kms` directory, and stops before it changes anything when the
    two differ. It names the command that puts it right, `estate.sh key-custody <vault> identity <KMS>`. With a second KMS that is not retired, it says which
    login to give first.
-5. **Nothing starts by itself.** The keyring's day is off until the inventory names a certificate and one or two targets. Choose first who holds the private key
-   for the dumps: somebody else than whoever keeps the KEKs. Each target needs room for 31 dumps. docs/ESTATE.md, "The keyring's day".
-6. **Encrypt the disks of the vaults' hosts and of the targets.** The clean-up overwrites files. It does not reach what an SSD keeps aside.
+5. **With a vault's keys in a KMS, change no keys and no KMS with `key-custody` until this release is installed,** except for what point 4 names. Run
+   `estate.sh key-custody <vault> check` for each such vault first: it opens every key, and keeps a copy of the key set in `estate-state`. Keep that copy until the
+   vault has started again on this release and `check` is clean. Why is under "Security".
+6. **Nothing starts by itself.** The keyring's day is off until the inventory names a certificate and one or two targets. Choose first who holds the private key
+   for the dumps: somebody else than whoever keeps the KEKs. Each target needs room for 31 dumps. While a vault's standby is away there is no new dump, and `verify` says so. docs/ESTATE.md, "The keyring's day".
+7. **Encrypt the disks of the vaults' hosts and of the targets.** The clean-up overwrites files. It does not reach what an SSD keeps aside.
+8. **Pause the jobs of the Agents' hosts, and let those that run end:** `estate.sh pause`, again until none runs. An Agent from before artio-orchestra v1.7.0 that has a job at
+   work when Orchestra's host is upgraded does not report it any more, and runs it a second time from its start: a load that appends has its rows twice then. The install asks every
+   Agent's host first, and stops with the job's name when one is at work. It cannot see a job that a schedule starts after that; the pause prevents that one.
+9. **Look at your own jobs in Orchestra.** From v1.7.0 on a run of a governed job that may have loaded rows is not repeated by itself: it waits for a person. Say of a job
+   that can be repeated `"repeatable": true` in its `artio_orchestra_governance`; `estate.sh job` keeps that. Configure an alert channel, so that somebody hears of it.
+10. **Where a job watches a directory for files without a control file, move the files that have been loaded out of it.** An Agent that starts does not know which
+   of them were run for before, and runs the job again. Where it waits for control files, look for ones named `.used` whose data was not loaded: before
+   v1.7.1 one run could take several. More on 9 and 10 is in artio-orchestra's CHANGELOG, v1.7.0 and v1.7.1.
 
 The upgrade itself is as before: `pause`, `init`, `push`, `install`, `verify`, `resume` (docs/ESTATE.md, "Upgrading one"). It builds the keyring's index file
 anew, which takes a while in a large vault.
@@ -39,7 +52,8 @@ anew, which takes a while in a large vault.
 
 ### Changed
 - Estate installer: an Orchestra Agent that is replaced, stopped or started again lets the job that runs end first, for ten minutes at most, also in a container that
-  outlived its client. It needs artio-orchestra v1.7.0. An Agent from before is replaced only while no job of its host runs. An install says for which job it waits.
+  outlived its client. The job keeps the tools and the credentials that it began with; its container has them at `/opt/xogta/source/current` alone,
+  so a job of your own that names a directory below `/opt/xogta/source/versions` has to name that. It needs artio-orchestra v1.7.0 or later. An Agent from before is replaced only while no job of its host runs. An install says for which job it waits.
 - Estate installer: an install that includes Orchestra's host asks every Agent's host first, and once more just before Orchestra's. While an Agent from before artio-orchestra
   v1.7.0 has a job at work, or when a host does not answer, it stops and names it: such an Agent would run that job a second time from its start once Orchestra's host is upgraded.
 - Estate installer: `key-custody keyring forget`, and `verify` afterwards, say that an old copy of the KEKs still opens
@@ -56,34 +70,62 @@ anew, which takes a while in a large vault.
 - Estate installer: the gate of a standby writes to its journal when it begins to look at the primary, when it compares the two logs, and how many bytes it
   fetched for that. `journalctl -u 'xogta-standby-gate@*'` then shows what a standby waited for.
 
+### Security
+- **This release brings artio-keyring v1.8.1 and artio-custody v1.7.2.** For a vault whose keys are in a KMS they cure a fault by which a key set that was damaged on
+  the disk could go live, and the last good one be deleted after it. Nobody can use it from outside. A vault with its keys in files is not affected. Their CHANGELOGs have more.
+- Estate installer: when the keyring's metrics do not answer, no KEK is made and no hex file is destroyed. They say whether rows need a KEK that the vault
+  lacks, and an answer that did not come was taken for "none". v1.11.0 to v1.11.4 have this.
+- Estate installer: where an older primary stands beside a standby that has its address and has more, the printed steps begin with a command that cuts the
+  standby off. It is so for a healthy standby, for a paused one and for one with a recovery target. Without a gate an older primary writes over the log of the standby within 15 seconds, and the rows that only the standby has can be lost
+  while a person follows the steps. That can be an erasure too.
+- Estate installer: Google's credential file for a workload identity federation, which names the file with the token, belongs to root now. The vault's account
+  could change it before, and so say which file root reads. A service account's file, which holds its key, stays the vault's.
+  docs/ESTATE.md, "Files that a service's account cannot change".
+- Estate installer: the installer compares the copy that it installs. Before, a process that works as the vault's account could change where the vault logs in to
+  its KMS between the comparison and the copy, and nothing looked at it again. `key-custody`'s copy for the operator and `backup-keys` are of the files that
+  were looked at.
+- Estate installer: `key-custody forget` with nothing left to destroy says so, and writes no line that keys were destroyed. The operator's log could say that of
+  a run that destroyed nothing.
+- Estate installer: a key set, a hex KEK or a key in custody's Vault is deleted only when it is shown that the set in use opens and has the same key, and not by
+  its name. What came after the comparison stays, and is named.
+- Estate installer: during an install custody's login no longer gets back the right to write which vault this is, and that a key is retired. A login with the
+  rights of `postgres` that a killed `key-custody` command left is taken away by the next install.
+- Estate installer: a copy of a vault's keys that its host sends to the operator is taken when it has files with plain names below `etc/xogta`, and nothing else.
+
 ### Fixed
 - Estate installer: a primary that runs is asked for its timeline, and one that is stopped is read as PostgreSQL would start it. Before, files of
   a later timeline, which a power cut in the middle of a promotion can leave, could make a healthy pair look like one to decide about.
-- Estate installer: where an older primary stands beside a standby that has its address and has more, the printed steps begin with a command that cuts the
-  standby off. It is so for a healthy standby, for a paused one and for one with a recovery target. Without a gate an older primary writes over the standby's
-  log within 15 seconds.
 - Estate installer: `verify` no longer takes what a host prints at a login for the release of a role there.
 - Estate installer: `key-custody request` for a third KMS says how to retire the one before (`request-retire`, `retire`), and asks before anything is lent.
-- Estate installer: `key-custody forget` with nothing left to destroy says so, changes nothing, and writes no line that keys were destroyed.
 - Estate installer: the gate of a standby takes the primary's timeline only as a number, as the install does.
 - Estate installer, from a Mac: an install of a vault with its keys in a KMS no longer prints "Directory loop detected". The copies were
   compared correctly before too.
-- Estate installer: when the keyring's metrics do not answer, no KEK is made and no hex file destroyed. They say whether rows need a
-  KEK that the vault lacks, and an answer that did not come was taken for "none".
 - Estate installer: orchestra's install stops when the cluster does not say how often the Master's containers restarted.
 - Estate installer and docs/ESTATE.md: each command that runs as `postgres` names the database it goes to.
 - Estate installer: `key-custody <vault> identity` sets the rights in a key set of an earlier release before the vault's program is asked, as artio-keyring v1.8.0
   lets root work in no other. An install that stops at a login to another KMS asks for that command.
-- Estate installer: a copy of a vault's keys that its host sends is taken when it has files with plain names below `etc/xogta`, and nothing else.
 - Estate installer: an upgrade of custody whose database is on the other host since a failover stops before it changes anything when that database lacks tables
   that the new services need, and says to bring it back first. Before, the services did not start afterwards.
 - Estate installer: what an install adds to custody's database waits five seconds at a time for whoever holds a table, so that no reveal waits long behind it.
 - Estate installer: `rejoin` takes a host back on which Postgres analyzed a table by itself after the failover. Statistics are no rows of the vault.
 - Estate installer: `restore` sets a key set aside that is on the new host already, and does not remove it.
-- Estate installer: the installer compares the copy that it installs. `key-custody`'s copy for the operator and `backup-keys` are of the files that were looked at.
-- Estate installer: Google's credential file for a workload identity federation, which holds no key and names the file with the token, belongs to
-  root now, for the vault to read, like the KMS's address and its CA. A service account's file, which holds its key, stays the vault's.
-  docs/ESTATE.md, "Files that a service's account cannot change".
+
+### Known
+- A host that was lost and comes back starts its old database as a primary. Let nobody ask it for a reveal, and run `estate.sh rejoin <vault>` soon. A reveal that
+  is charged there keeps `rejoin` from taking the host back, and the grant's ceiling counts on both by itself.
+- Estate installer: after an install of the standby's host at the hour of the keyring's day, a second install can be refused for up to two hours, as "the clean-up and
+  the dump, is at work" there, though the primary's run is over. `estate.sh keyring-dumps run` ends that. docs/ESTATE.md, "The keyring's day".
+- Estate installer: just after a `rejoin` at the hour of the keyring's day, `verify` can fail with "is a primary, and no standby is connected to it", though the pair is in
+  order: the host that came back had begun its run before it was made the standby. `estate.sh keyring-dumps run` clears it. By itself
+  it can take two and a half hours, as the run that is begun again there waits for one on the other host.
+- Estate installer: when the network between a vault's two hosts goes away during an install, the standby's part can wait on for a long time, and the install does not end. The vault
+  goes on serving meanwhile, and takes nobody new. Press Ctrl-C, bring the network back, wait three minutes, in which what the first install left at work on the standby's host ends,
+  and run the same install again; it goes through then. The first one can leave a file with the password of the database's replication in `/tmp` on the standby's host, and a directory with
+  a piece of the database's log, which can have what was erased since. Only postgres and root can read them. Once the second install is through, `verify`
+  passes and no other `estate.sh` command is at work, delete what `find /tmp -maxdepth 1 -name 'tmp.*' -user postgres` lists there, as root and with `rm -r`, as one is a directory, but
+  for what a script of your own made as postgres.
+- Estate installer: a first install of Orchestra on a new host that is small or slow can end with `serviceaccount "default" not found` and "the cluster did not take the
+  pod": the installer's trial pod came before Kubernetes had made that account. Nothing is lost; run the same install again. 1.0.0.105 has it too.
 
 ## v1.11.4 — 2026-12-27
 

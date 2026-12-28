@@ -540,8 +540,8 @@ jobs:
       # ARTIO_ORCHESTRA_VERSION to the one before it.
       - name: an Agent's role reaches its own host's work and no other's
         env:
-          ARTIO_ORCHESTRA_VERSION: v1.6.6
-          ARTIO_ORCHESTRA_NEXT: v1.6.7
+          ARTIO_ORCHESTRA_VERSION: v1.6.7
+          ARTIO_ORCHESTRA_NEXT: v1.7.1
         run: |
           git clone -q --branch "$ARTIO_ORCHESTRA_VERSION" https://github.com/XogtaTech/artio-orchestra "$RUNNER_TEMP/artio-orchestra"
           git -C "$RUNNER_TEMP/artio-orchestra" worktree add -q "$RUNNER_TEMP/orchestra-next" "$ARTIO_ORCHESTRA_NEXT"
@@ -699,7 +699,7 @@ jobs:
     timeout-minutes: 60
     env:
       ARTIO_ETL_TAG: v1.7.5
-      ARTIO_KEYRING_TAG: v1.8.0
+      ARTIO_KEYRING_TAG: v1.8.1
       GOMAINFRAME_TAG: v1.5.0
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -911,11 +911,14 @@ jobs:
 
   # The check branch protection requires of this workflow (the six
   # security-scan checks are required too). It fails unless changes
-  # succeeded and every other job succeeded, or was skipped because the
+  # succeeded and every other job of its list succeeded, or was skipped because the
   # change was Markdown alone (code=false). Cancelled or failed always fails.
+  # estate-on-macos is not in the list: GitHub's Mac runners can be out of reach for
+  # hours, and the job is then ended without having run. Look at it by hand before a
+  # release, or run its tests on a Mac.
   ci-required:
     name: ci-required
-    needs: [changes, go-module, kafka-broker, cdp-compat, kafka-cdp, ship-s3, kerberos-cdp, contract-secrets, bus-renew, run-job, estate-pinned-downloads, estate-vault-data, estate-pair-states, estate-pair-systemd, estate-on-macos, estate-standby-gate, no-test-jars, release-channel, manifest-chain, extract-postgres, one-version, artio-ingest-api, artio-ingest-ui, windows]
+    needs: [changes, go-module, kafka-broker, cdp-compat, kafka-cdp, ship-s3, kerberos-cdp, contract-secrets, bus-renew, run-job, estate-pinned-downloads, estate-vault-data, estate-pair-states, estate-pair-systemd, estate-standby-gate, no-test-jars, release-channel, manifest-chain, extract-postgres, one-version, artio-ingest-api, artio-ingest-ui, windows]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5
