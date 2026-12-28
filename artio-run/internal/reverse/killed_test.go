@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -171,4 +173,94 @@ func TestNothingIsDeliveredWhenTheRecordCannotBeWritten(t *testing.T) {
 	if st := stateOf(t, c, o); st.Data != runstate.DataNotCommitted {
 		t.Fatalf("state %+v", st)
 	}
+}
+
+// panicsAt is a context that panics when it is asked, once when says so.
+type panicsAt struct {
+	context.Context
+	when func() bool
+}
+
+func (c panicsAt) Done() <-chan struct{} {
+	if c.when() {
+		panic("a fault")
+	}
+	return c.Context.Done()
+}
+
+// A run that panics has delivered nothing as far as it knows: never committed.
+func TestAReverseRunThatPanicsIsNotCommitted(t *testing.T) {
+	for step, want := range map[string]string{
+		"tokens": runstate.DataNotCommitted, "deliver": runstate.DataIncomplete,
+	} {
+		t.Run(step, func(t *testing.T) {
+			c, path, o := sealedRun(t, t.TempDir(), func() {})
+			begun := func() bool {
+				at, _ := filepath.Glob(filepath.Join(o.StateDir, "*", "runs", "*", step+".pipeline.json"))
+				return len(at) > 0
+			}
+			func() {
+				defer func() {
+					if recover() == nil {
+						t.Fatal("the run did not panic")
+					}
+				}()
+				_ = Run(panicsAt{context.Background(), begun}, c, path, o)
+			}()
+			if st := stateOf(t, c, o); st.Data != want {
+				t.Fatalf("state %+v, want %s", st, want)
+			}
+			if m := readRun(t, o.StateDir); m.Outcome != "failed" {
+				t.Fatalf("run.json says %q", m.Outcome)
+			}
+		})
+	}
+}
+
+// An unfinished sealed file that stays at the destination is named, and the
+// run is in doubt, though artio-etl was never asked to deliver.
+func TestASealedFileThatCannotBeRemovedIsNamed(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root removes the file in any case")
+	}
+	dir := t.TempDir()
+	out := filepath.Join(dir, "dest", "out")
+	c, path, o := sealedRun(t, dir, func() {})
+	t.Cleanup(func() { _ = os.Chmod(out, 0o700) }) // #nosec G302 -- the test's own directory
+	o.Log = slog.New(onRecord{slog.NewTextHandler(io.Discard, nil), "sealed export staged", func() {
+		if err := os.Chmod(out, 0o500); err != nil { // #nosec G302 -- as above
+			t.Fatal(err)
+		}
+		panic("a fault before the delivery")
+	}})
+	func() {
+		defer func() { _ = recover() }()
+		_ = Run(context.Background(), c, path, o)
+	}()
+	st := stateOf(t, c, o)
+	left, _ := filepath.Glob(filepath.Join(out, ".*artio-partial*"))
+	if len(left) != 1 {
+		t.Fatalf("left behind: %v", left)
+	}
+	if st.Data != runstate.DataIncomplete || len(st.FilesMayLieIn) != 1 || st.FilesMayLieIn[0] != left[0] ||
+		!strings.Contains(st.Guidance, left[0]) {
+		t.Fatalf("state %+v, want %v named", st, left)
+	}
+}
+
+// onRecord calls do when a message is logged.
+type onRecord struct {
+	slog.Handler
+	message string
+	do      func()
+}
+
+func (h onRecord) Handle(ctx context.Context, r slog.Record) error {
+	if r.Message == h.message {
+		h.do()
+	}
+	return h.Handler.Handle(ctx, r)
+}
+func (h onRecord) WithAttrs(a []slog.Attr) slog.Handler {
+	return onRecord{h.Handler.WithAttrs(a), h.message, h.do}
 }

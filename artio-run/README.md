@@ -71,19 +71,30 @@ A run does three things that settle separately, and records each in
 
 | Part | States |
 |---|---|
-| `data` | `not_committed` (no destination was asked), `incomplete` (a destination may hold rows: delivery started and did not finish everywhere, or the run was killed after it had begun to send), `committed`, `nothing_to_commit` |
+| `data` | `not_committed` (no destination was asked to commit; files that no table names may lie at the landed prefix or in a mirror), `incomplete` (a reader of a destination may see rows: delivery started and did not finish everywhere, or the run was killed in it), `committed`, `nothing_to_commit` |
 | `checkpoint` | `not_applicable`, `pending` (data committed, `latest` or the landing ledger not yet recorded), `published` |
 | `evidence` | `not_requested` (no Orchestra context), `pending`, `delivered`, `failed` |
 
 The file is there from the start: it is written, as `not_committed`, before
 anything that can refuse the run, and before the line on stdout that names the
-run and its directory. Before the first step that can send or commit rows it is
-changed to `incomplete`, and synced to the disk; a run that cannot write that
-sends nothing. It says `not_committed` again only when the run itself has seen
-that no destination was asked. So the record of a run that was killed holds
-too. A reverse run keeps the same file, with `data` alone in use. A contract
-that does not load, or a wrong argument, ends before there is a run, and leaves
-no file.
+run and its directory. Just before the first loader is started, for this run's
+batch or for one an earlier run left owed, it is changed to `incomplete`, and
+synced to the disk; a run that cannot write that starts no loader. So the
+record of a run that was killed holds too. A contract that does not load, or a
+wrong argument, ends before there is a run, and leaves no file.
+
+The record is about what a reader of the table sees. An extract to the landed
+prefix, a transfer, and a mirror that an entry of `catalogs_also` reads leave
+files there that no table names until a loader commits them: the run is
+`not_committed`, and may be run again. A mirror that no entry of
+`catalogs_also` reads is read by its files, so such a run is `incomplete` from
+the start of its extract, also when a later step fails; `files_may_lie_in`
+names the mirror.
+
+A reverse run keeps the same file, with `data` alone in use: `incomplete` from
+the first file it writes at the destination. Nothing guards a second delivery
+there. A sealed export's unfinished file that could not be removed is named in
+`files_may_lie_in`.
 
 `rows_must_not_be_resent` is true whenever a destination may hold the rows,
 and `guidance` says what to do next. `run.json` carries the same record as it
@@ -95,7 +106,7 @@ from those two files after they are written: `artio_run_last_data_committed`
 `artio_run_last_succeeded`, which is 1 only when nothing is left to do.
 
 Exit codes of `run`: `0` finished; `1` failed (the state file says whether
-any rows were sent); `2` usage; `3` the rows committed and something after
+a destination may show rows); `2` usage; `3` the rows committed and something after
 them is pending. **On 3, do not run the window again or resend the rows.**
 The message names what is pending:
 

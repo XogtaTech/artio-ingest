@@ -255,13 +255,12 @@ func Run(ctx context.Context, c *Contract, contractPath string, opts Options) (e
 	if opts.StateDir == "" {
 		opts.StateDir = "state"
 	}
-	started := time.Now().UTC()
-	runID, err := newRunID(started)
+	started, runDir, err := runstate.NewRunDir(filepath.Join(opts.StateDir, c.Name, "runs"), time.Now)
 	if err != nil {
 		return err
 	}
-	runDir := filepath.Join(opts.StateDir, c.Name, "runs", started.Format("20060102T150405.000000000Z"))
-	if err := os.MkdirAll(runDir, 0o700); err != nil {
+	runID, err := newRunID(started)
+	if err != nil {
 		return err
 	}
 	// The run's record comes before anything that can refuse it, and says that
@@ -278,24 +277,29 @@ func Run(ctx context.Context, c *Contract, contractPath string, opts Options) (e
 	fmt.Printf("artio-run: reverse run %s started — %s\n", runID, runDir)
 	// Before the first step that writes at the destination the record says
 	// that rows may be there. delivering: artio-etl was asked to deliver.
-	delivering, saidInDoubt := false, false
+	// delivered: everything the contract names is at the destination. It is
+	// not read off err, which is nil in a run that panics, too.
+	delivering, delivered, saidInDoubt := false, false, false
 	outward := func() error {
 		if saidInDoubt {
 			return nil
 		}
+		if err := inDoubt(runDir, *state); err != nil {
+			return err
+		}
 		saidInDoubt = true
-		return inDoubt(runDir, *state)
+		return nil
 	}
 	defer func() {
 		switch {
-		case err == nil:
+		case delivered:
 			state.Data = runstate.DataCommitted
-		case delivering:
+		case delivering || len(state.FilesMayLieIn) > 0:
 			state.Data = runstate.DataIncomplete
 		}
 		if serr := saveRunState(runDir, state); serr != nil {
 			opts.Log.Error("run state not recorded", "error", serr)
-			if err == nil {
+			if delivered && err == nil {
 				err = fmt.Errorf("the rows were delivered, and the run's state was not recorded: %w", serr)
 			}
 		}
@@ -369,19 +373,26 @@ func Run(ctx context.Context, c *Contract, contractPath string, opts Options) (e
 		m.Columns = append(m.Columns, r)
 	}
 
-	var sealedPartial string
+	var sealedPartial, sealedPath string
 	var sealedDir *os.Root
 	defer func() {
 		if sealedPartial != "" {
-			_ = sealedDir.Remove(sealedPartial)
+			if rerr := sealedDir.Remove(sealedPartial); rerr != nil && !errors.Is(rerr, os.ErrNotExist) {
+				left := filepath.Join(filepath.Dir(sealedPath), sealedPartial)
+				state.FilesMayLieIn = []string{left}
+				log.Error("the unfinished sealed file could not be removed", "file", left, "error", rerr)
+			}
 		}
 		if sealedDir != nil {
 			_ = sealedDir.Close()
 		}
 		m.CompletedAt = time.Now().UTC().Format(time.RFC3339Nano)
-		if err != nil {
-			m.Outcome, m.Failure = "failed", err.Error()
-			log.Error("reverse run failed", "error", err)
+		if !delivered {
+			m.Outcome, m.Failure = "failed", "the run broke off"
+			if err != nil {
+				m.Failure = err.Error()
+			}
+			log.Error("reverse run failed", "error", m.Failure)
 		} else {
 			m.Outcome = "succeeded"
 			log.Info("reverse run succeeded", "rows_delivered", m.Rows.Delivered)
@@ -438,7 +449,7 @@ func Run(ctx context.Context, c *Contract, contractPath string, opts Options) (e
 		if err != nil {
 			return err
 		}
-		sealedPartial = partial
+		sealedPartial, sealedPath = partial, final
 		ttl := 0
 		if c.Sealed.TTL != "" {
 			d, _ := parseTTL(c.Sealed.TTL)
@@ -532,10 +543,9 @@ func Run(ctx context.Context, c *Contract, contractPath string, opts Options) (e
 		if err := sealedDir.Link(sealedPartial, filepath.Base(m.Sealed.Path)); err != nil {
 			return fmt.Errorf("sealed_export: committing %s: %w (the data was delivered; the sealed file was not)", m.Sealed.Path, err)
 		}
-		_ = sealedDir.Remove(sealedPartial)
-		sealedPartial = ""
 		m.Sealed.Committed = true
 	}
+	delivered = true
 	return nil
 }
 

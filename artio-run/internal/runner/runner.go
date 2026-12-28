@@ -25,6 +25,7 @@ import (
 	"github.com/xogtatech/artio-ingest/artio-run/internal/contract"
 	"github.com/xogtatech/artio-ingest/artio-run/internal/governance"
 	"github.com/xogtatech/artio-ingest/artio-run/internal/reverse"
+	"github.com/xogtatech/artio-ingest/artio-run/internal/runstate"
 	"github.com/xogtatech/artio-ingest/artio-secrets"
 )
 
@@ -308,8 +309,11 @@ func Run(c *contract.Contract, contractPath string, opts Options) (err error) {
 	if opts.StateDir == "" {
 		opts.StateDir = "state"
 	}
-	started := time.Now().UTC()
-	ts := started.Format("20060102T150405.000000000Z")
+	started, runDir, err := runstate.NewRunDir(filepath.Join(opts.StateDir, c.Name, "runs"), time.Now)
+	if err != nil {
+		return err
+	}
+	ts := filepath.Base(runDir)
 	// One id for the run, and it is a UUIDv7.
 	//
 	// There were two here — a "artio-run-<sha>" of the contract name and the
@@ -329,10 +333,6 @@ func Run(c *contract.Contract, contractPath string, opts Options) (err error) {
 		return fmt.Errorf("generate run ID: %w", err)
 	}
 	openLineageRunID := runID
-	runDir := filepath.Join(opts.StateDir, c.Name, "runs", ts)
-	if err := os.MkdirAll(runDir, 0o700); err != nil {
-		return err
-	}
 	evidenceRequested := opts.Orchestra != nil
 	evidencePath := opts.EvidenceOut
 	if evidenceRequested && evidencePath == "" {
@@ -420,11 +420,13 @@ func Run(c *contract.Contract, contractPath string, opts Options) (err error) {
 	// Deferred so every path reports, including the ones that return early.
 	// A stream whose last word is STARTED cannot be told from a process that
 	// was killed, and those need telling apart.
+	// settled is set once every destination has the batch, or there was none:
+	// such a run succeeded as far as the data goes, whatever is left to
+	// record; its exit says what that is. It is not read off err, which is
+	// nil in a run that panics, too.
+	settled := false
 	defer func() {
-		// A run whose rows committed succeeded as far as the data goes,
-		// whatever is left to record; its exit says what that is.
-		var committed *CommittedError
-		if err != nil && !errors.As(err, &committed) {
+		if !settled {
 			stream.run("FAILED")
 			return
 		}
@@ -465,16 +467,24 @@ func Run(c *contract.Contract, contractPath string, opts Options) (err error) {
 	deliveryStarted := false
 	// replaying: what is being delivered is a batch an earlier run left owed.
 	replaying := false
-	// outward comes before each step that can send or commit rows: from then
-	// on the record on the disk says that a destination may hold some, until
-	// this run has written what it knows better.
+	// The record is about what a reader of a destination sees. outward comes
+	// before each step after which one may see rows of this run: a loader, or
+	// an extract that writes a mirror no catalog reads. From then on the record
+	// on the disk says so, until this run has written what it knows better.
+	// Files at the landed prefix, or in a mirror that a catalog reads, are
+	// seen by nobody until a loader has committed them.
 	saidInDoubt := false
 	outward := func() error {
 		if saidInDoubt {
 			return nil
 		}
+		known := *state
+		known.FilesMayLieIn = nil // what holds for the batch covers them from here on
+		if err := inDoubt(runDir, known); err != nil {
+			return err
+		}
 		saidInDoubt = true
-		return inDoubt(runDir, *state)
+		return nil
 	}
 
 	// deliverEvidence writes the bundle and records how that went. The
@@ -512,7 +522,7 @@ func Run(c *contract.Contract, contractPath string, opts Options) (err error) {
 		rm.Outcome = "failed"
 		runSpan.Error(err)
 		log.ErrorContext(ctx, "run failed", "error", err)
-		if deliveryStarted || replaying {
+		if deliveryStarted || replaying || len(state.FilesMayLieIn) > 0 {
 			state.Data = DataIncomplete
 		}
 		snapshot := *state
@@ -549,6 +559,7 @@ func Run(c *contract.Contract, contractPath string, opts Options) (err error) {
 	succeed := func(data string) error {
 		rm.Outcome = "succeeded"
 		runSpan.OK()
+		settled = true
 		state.Data = data
 		state.Checkpoint = CheckpointPending
 		// Recorded before anything else is attempted, so a process that dies
@@ -781,11 +792,15 @@ func Run(c *contract.Contract, contractPath string, opts Options) (err error) {
 				handed = func() { h.close(); f.Close() }
 			}
 		}
-		if len(c.Destination.Mirrors) > 0 || (flow == contract.FlowDirectIngest && !remotePrefix(c.Destination.LandedPrefix)) {
-			// It writes to the destination's own storage as it goes.
-			if err := outward(); err != nil {
+		if bare := mirrorsNoCatalogReads(c.Destination); len(bare) > 0 {
+			// Whoever reads such a mirror reads its files, and the extract
+			// writes them as it goes.
+			known := *state
+			known.FilesMayLieIn = bare
+			if err := inDoubt(runDir, known); err != nil {
 				return fail(err)
 			}
+			state.FilesMayLieIn = bare
 		}
 		err = execStep(ctx, opts, rm, stream, "extract", bin(opts, "artio-extract"), argv, env, prepare...)
 		if handed != nil {
@@ -846,9 +861,6 @@ func Run(c *contract.Contract, contractPath string, opts Options) (err error) {
 		if err != nil {
 			return fail(err)
 		}
-		if err := outward(); err != nil {
-			return fail(err)
-		}
 		if err := execStep(ctx, opts, rm, stream, "transfer", bin(opts, "artio-ship"), argv, env); err != nil {
 			_ = attachStepManifest(transferManifestPath, "transfer", rm)
 			return fail(err)
@@ -895,7 +907,7 @@ func Run(c *contract.Contract, contractPath string, opts Options) (err error) {
 	if err := markReadyForDelivery(runDir, inputManifest, extractM != nil); err != nil {
 		return fail(err)
 	}
-	deliveryStarted = true
+	deliveryStarted, state.FilesMayLieIn = true, nil
 	if err := execStep(ctx, opts, rm, stream, "ingest", bin(opts, "artio-load"), argv, env); err != nil {
 		_ = attachStepManifest(ingestManifestPath, "ingest", rm)
 		return fail(err)
@@ -927,6 +939,22 @@ func Run(c *contract.Contract, contractPath string, opts Options) (err error) {
 	}
 
 	return succeed(DataCommitted)
+}
+
+// mirrorsNoCatalogReads are the mirrors that no entry of catalogs_also reads.
+func mirrorsNoCatalogReads(d contract.Destination) []string {
+	key := func(m string) string { return strings.TrimSuffix(strings.TrimSpace(m), "/") }
+	read := map[string]bool{}
+	for _, a := range d.CatalogsAlso {
+		read[key(a.Mirror)] = true
+	}
+	var bare []string
+	for _, m := range d.Mirrors {
+		if !read[key(m)] {
+			bare = append(bare, m)
+		}
+	}
+	return bare
 }
 
 // ── argv builders ─────────────────────────────────────────────────────

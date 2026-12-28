@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -32,8 +33,8 @@ import (
 
 // Data states.
 const (
-	DataNotCommitted    = "not_committed"     // no destination was asked to commit
-	DataIncomplete      = "incomplete"        // a destination may hold rows: delivery began, or was about to
+	DataNotCommitted    = "not_committed"     // no destination was asked to commit; files may lie there that no table names
+	DataIncomplete      = "incomplete"        // whoever reads a destination may see rows: delivery began, or was about to
 	DataCommitted       = "committed"         // every destination committed the batch
 	DataNothingToCommit = "nothing_to_commit" // nothing had landed; nothing was sent
 )
@@ -74,7 +75,12 @@ type RunState struct {
 	Kind   string `json:"kind,omitempty"`
 	RunDir string `json:"run_dir"`
 
-	Data            string `json:"data"`
+	Data string `json:"data"`
+	// FilesMayLieIn names what may hold files of this run that the run cannot
+	// take back: a mirror that no catalog of the contract reads, whose readers
+	// see the files themselves, or a sealed export's unfinished file.
+	FilesMayLieIn []string `json:"files_may_lie_in,omitempty"`
+
 	Checkpoint      string `json:"checkpoint"`
 	CheckpointError string `json:"checkpoint_error,omitempty"`
 
@@ -135,11 +141,24 @@ func (s *RunState) Settle() {
 			g = append(g, "The destination may hold rows of this run. Look there before you run it again.")
 			break
 		}
+		if len(s.FilesMayLieIn) > 0 {
+			// No loader was asked yet, so there is no batch to offer again.
+			g = append(g, "No table names this run's rows. "+strings.Join(s.FilesMayLieIn, ", ")+" may hold files of it, and "+
+				"no catalog of the contract says which files there count: look there before you run it again.")
+			break
+		}
 		g = append(g, "Some destinations may hold this run's batch. Do not resend its rows by hand: "+
 			"the next incremental run re-offers the same batch to every destination, and the "+
 			"replay guard admits it once.")
 	case DataNotCommitted:
-		g = append(g, "No destination was asked to commit this run's rows; running it again is safe.")
+		g = append(g, "No destination was asked to commit this run's rows; running it again is safe. "+
+			"Files of it that no table names may lie at the landed prefix or a mirror.")
+		if s.Kind == KindReverse {
+			g = []string{"Nothing was delivered; running it again is safe."}
+		}
+	}
+	if s.Kind == KindReverse && len(s.FilesMayLieIn) > 0 {
+		g = append(g, "The unfinished file "+strings.Join(s.FilesMayLieIn, ", ")+" could not be removed: remove it.")
 	}
 	if s.Checkpoint == CheckpointPending {
 		g = append(g, "The checkpoint was not recorded ("+s.CheckpointError+"). Make the state "+
@@ -167,8 +186,29 @@ func Save(runDir string, s *RunState) error {
 	return WriteFileAtomic(filepath.Join(runDir, File), append(data, '\n'), 0o600)
 }
 
-// InDoubt says on the disk that a destination may hold rows of this run. It
-// comes before the first step that can send or commit any, so that a run that
+// NewRunDir makes the directory of a run that starts now, under dir, and
+// returns the time it is named for. No two runs ever share one: a run that
+// finds the name taken takes a later time.
+func NewRunDir(dir string, now func() time.Time) (time.Time, string, error) {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return time.Time{}, "", err
+	}
+	for try := 0; ; try++ {
+		at := now().UTC()
+		runDir := filepath.Join(dir, at.Format("20060102T150405.000000000Z"))
+		err := os.Mkdir(runDir, 0o700)
+		if err == nil {
+			return at, runDir, nil
+		}
+		if !errors.Is(err, fs.ErrExist) || try == 100 {
+			return time.Time{}, "", err
+		}
+		time.Sleep(time.Millisecond)
+	}
+}
+
+// InDoubt says on the disk that a reader of a destination may see rows of this
+// run. It comes before the first step that can make any visible, so that a run that
 // is killed from there on, or a machine that loses its power, leaves a record
 // that says so; and it is synced, the directory too, before it returns. What
 // the run itself knows stays in s: a run that lives on writes what it knows.

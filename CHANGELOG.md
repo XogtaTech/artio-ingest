@@ -6,12 +6,20 @@
 - artio-run writes `run-state.json` before anything that can refuse the run. A run that is refused before it begins, for a business date
   that is none, an egress policy, a proxy or a vault's refusal for example, left no such file, and Orchestra had to take it for one that may have loaded rows:
   it was not repeated, and waited for a person. It says `not_committed` now.
-- Before the first step that can send or commit rows the file changes to `incomplete`, synced to the disk. A run that cannot write that sends nothing.
-  A run that is killed from there on says that rows may be there; one that is killed earlier says that there are none.
-- A reverse run keeps the file too: `committed`, `not_committed`, or `incomplete` once the delivery was asked for.
+- Just before the first loader starts the file changes to `incomplete`, synced to the disk. A run that cannot write that starts none.
+  A run that is killed in its extract or its transfer is `not_committed`, as one that fails there: files may lie at the landed prefix that no table names.
+- **A contract with a mirror that no entry of `catalogs_also` reads:** its run is `incomplete` from the start of the extract, also when a step before the load fails. It said
+  `not_committed`. Readers of such a mirror see its files, so the run waits for a person; `files_may_lie_in` names the mirror.
+- A reverse run keeps the file too: `committed`, `not_committed`, or `incomplete` from the first file it writes at the destination. An unfinished sealed file that cannot be removed is named.
 - A run that fails while it delivers a batch that an earlier run left owed is `incomplete`. It said `not_committed`, though a destination had been asked. Orchestra
   does not repeat such a run by itself; the next run of the job offers the batch again, as before.
+- **A job whose script loads rows by its own means and then calls `artio-run`** can be repeated after a refusal now, if its `recovery_policy.restart` is on or its schedule has a `RERUN` action.
+  Turn that off, or make two jobs of it. docs/ESTATE.md, "A job that ends without evidence".
 - `artio-run status` counts a refused run as well, as it has a run directory now.
+
+### Fixed
+- A run that ends in a fault of the program itself reports `FAILED` in its events, and a reverse run in its `run.json`. Both said that it had succeeded.
+- Two runs of a contract that start at the same instant have a run directory each.
 
 ## v1.12.0 — 2026-12-28
 

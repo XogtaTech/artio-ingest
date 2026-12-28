@@ -2501,8 +2501,15 @@ Agent can tell:
 | The job | The run | Retried |
 |---|---|---|
 | exited 0, or its `run-state.json` says the data committed | `COMMITTED_PENDING` | never |
-| failed or was killed, and its `run-state.json` says `not_committed`; or never began a run | `FAILED` | once, if the job's `recovery_policy.restart` is on |
-| its `run-state.json` says `incomplete`, as after a kill or a time-out once it had begun to send; or it left none to read | `FAILED`, with `rows_must_not_be_resent` | never: it may have committed |
+| failed or was killed, and its `run-state.json` says `not_committed`; or the Agent could not start it | `FAILED` | once, if the job's `recovery_policy.restart` is on |
+| its `run-state.json` says `incomplete`, as after a kill or a time-out during the load; or it left none to read, as when its contract does not load or an argument is wrong | `FAILED`, with `rows_must_not_be_resent` | never: it may have committed |
+
+**A script that loads rows by its own means and then calls `artio-run`.** Orchestra reads
+`artio-run`'s record alone. When `artio-run` is refused or fails before its load, the whole job counts as
+"committed nothing", and the retry loads the script's own rows a second time. Leave
+the job's retry off: `recovery_policy.restart` (it is off unless you set it), and no `RERUN` action on its schedule. Leaving `repeatable` out is not
+enough, as it only decides about runs that may have committed; do not set it either. Or make two jobs of
+it, the second to wait for the first.
 
 The next run of the job is not held up. `run_state.evidence_error` on the run
 says what was wrong, and the job's log is in `results/orchestra/logs` on the
