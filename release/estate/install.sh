@@ -130,7 +130,9 @@ main() {
 	fi
 
 	tmp=$(mktemp -d)
-	trap 'rm -rf "$tmp"' EXIT INT TERM
+	op_here=no
+	trap 'rm -rf "$tmp"; [ "$op_here" = no ] || rm -f /run/xogta/vault-operator.env' EXIT
+	trap 'exit 1' HUP INT TERM PIPE
 
 	# A download is an archive plus the checksums that vouch for it. Both, or
 	# neither: an archive installed without its SHA256SUMS is an archive
@@ -169,6 +171,16 @@ main() {
 		[ -s expected.sums ] && sha256 -c expected.sums >/dev/null ) ||
 		fail "$name does not match SHA256SUMS; nothing was installed"
 	say "verified $name"
+
+	# One install at a time on this host. Of one that was ended from the operator's machine the role can be at work for some minutes more: it ends at
+	# the next thing it says. The role does not get the lock, or whatever it starts would keep it.
+	if ! (umask 077; mkdir -p /run/xogta && : >>/run/xogta/install.lock) || ! exec 9>>/run/xogta/install.lock; then fail "/run/xogta/install.lock could not be opened; nothing was installed"; fi
+	if ! flock -n 9; then
+		say "waiting for another install on this host: $(cat /run/xogta/install.lock)"
+		flock -w "${XOGTA_INSTALL_WAIT:-300}" 9 ||
+			fail "another install is still at work on this host: $(cat /run/xogta/install.lock). Nothing was installed. See what it does (ps -p <process>), and run this again when it is through"
+	fi
+	echo "$role $version, process $$, since $(date -u +%H:%M:%S) UTC" >/run/xogta/install.lock
 
 	( cd "$tmp" && gzip -dc "$name" | tar -xf - )
 	unpacked="$tmp/xogta-$role-$version-$os-$arch"
@@ -217,10 +229,12 @@ main() {
 	[ -r "$estate_conf" ] ||
 		fail "no estate description at $estate_conf; estate.sh writes it, or pass --estate-conf"
 
+	# What estate.sh sent of a Vault for this install, and not for the one before it. It goes when this ends, however.
+	[ -z "${XOGTA_OPERATOR_FROM:-}" ] || { op_here=yes; mv -f "$XOGTA_OPERATOR_FROM" /run/xogta/vault-operator.env; }
 	rc=0
 	XOGTA_ROLE=$role XOGTA_VERSION=$version XOGTA_INSTALL_DIR=$install_dir \
 		XOGTA_BIN_DIR=$bin_dir XOGTA_ESTATE_CONF=$estate_conf \
-		sh "$dest/role/setup.sh" || rc=$?
+		sh "$dest/role/setup.sh" 9>&- || rc=$?
 	if [ "$later" = yes ]; then
 		if [ "$rc" = 0 ] || grep -qsF "$dest/" /etc/systemd/system/xogta-*.service; then in_use
 		else say "$role $version is not in use: $install_dir/current is still $(readlink "$install_dir/current")"; fi

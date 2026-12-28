@@ -996,6 +996,22 @@ for r in custody keyring; do
 	earlier $r; release new "$both; kill -9 \$PPID \$\$; done"; [ "$(runs) $(x-prog)" = "103 103 103" ] && release new "$both; done; units_in xogta-x-a.service xogta-x-b.service; kill -9 \$PPID \$\$"; [ "$(runs) $(x-prog)" = "new new new" ] && [ -z "$(ls /etc/systemd/system/*.new $I/*.new 2>/dev/null)" ] && ok "  a power cut while the units are written leaves them all of one release, before and after" || bad "$r: a cut among the units: $(runs) $(x-prog)"
 	# As an install by an earlier installer left it, which moved the link first.
 	earlier $r; mkdir -p $I/versions/broken/bin; printf '#!/bin/sh\necho broken\n' >$I/versions/broken/bin/x-prog; ln -sfn $I/versions/broken $I/current; release new "${unit}a.service; ${unit}b.service"; [ "$(runs) $(x-prog)" = "new new new" ] && ok "  a host that an earlier installer left with the wrong programs is put right by the next install" || bad "$r: a host left with the wrong programs: $(runs) $(x-prog)"
+	# Two at once, as when the first was ended from the operator's machine and goes on here.
+	earlier $r; rm -f /tmp/steps; (release one "echo one >>/tmp/steps; sleep 900 & sleep 6; echo one >>/tmp/steps; ${unit}a.service; ${unit}b.service"; cp /tmp/out /tmp/first) & until [ -s /tmp/steps ]; do sleep 0.1; done
+	(export XOGTA_INSTALL_WAIT=1; release two "echo two >>/tmp/steps") && bad "$r: a second install beside the first" || { grep -q "another install is still at work on this host: $r one, process [0-9]*, since .*Nothing was installed" /tmp/out && ! grep -q two /tmp/steps && ok "  a second install beside the first is refused, and says what is at work" || bad "$r: a second install: $(xargs </tmp/steps)"; }
+	release three "echo three >>/tmp/steps; ${unit}a.service; ${unit}b.service"; wait; [ "$(xargs </tmp/steps) $(runs)" = "one one three three three" ] && grep -q "waiting for another install on this host: $r one" /tmp/out && ok "  or waits until it is through, also when that left something running" || bad "$r: a second install that waits: $(xargs </tmp/steps) $(runs)"
+	# What the operator's machine sent for the second is the second's, and the end of the first does not take it.
+	echo second >/run/xogta/op.2; earlier $r; rm -f /tmp/steps; (release one "echo one >>/tmp/steps; sleep 3; rm -f /run/xogta/vault-operator.env") & until [ -s /tmp/steps ]; do sleep 0.1; done
+	(export XOGTA_OPERATOR_FROM=/run/xogta/op.2; release two "cat /run/xogta/vault-operator.env >>/tmp/steps"); wait; [ "$(xargs </tmp/steps)" = "one second" ] && [ -z "$(ls /run/xogta/op.2 /run/xogta/vault-operator.env 2>/dev/null)" ] && ok "  with what the operator sent for it, which is gone afterwards" || bad "$r: what was sent for the second install: $(xargs </tmp/steps)"
+	# And however an install ends that was sent it: before its role, in it, and when nobody reads any more what it says.
+	export XOGTA_OPERATOR_FROM=/run/xogta/op.3; mv /etc/xogta/estate.conf /tmp/no-conf; left=""
+	echo k >/run/xogta/op.3; release five "exit 0"; [ ! -e /run/xogta/vault-operator.env ] || left="$left before its role,"; mv /tmp/no-conf /etc/xogta/estate.conf
+	echo k >/run/xogta/op.3; release five "exit 1"; [ ! -e /run/xogta/vault-operator.env ] || left="$left in a role that fails,"
+	echo k >/run/xogta/op.3; release five 'kill -TERM $PPID; sleep 1'; [ ! -e /run/xogta/vault-operator.env ] || left="$left ended in its role,"
+	echo k >/run/xogta/op.3; { /bin/sh $E/install.sh --role $R --archive /tmp/rel/$r_n.tar.gz --checksums /tmp/rel/SHA256SUMS 2>&1; echo $? >/tmp/ended; } | head -n 1 >/dev/null; until [ -s /tmp/ended ]; do sleep 0.1; done; rm /tmp/ended; [ ! -e /run/xogta/vault-operator.env ] || left="$left read by nobody,"
+	unset XOGTA_OPERATOR_FROM
+	[ -z "$left" ] && [ "$(stat -c %a /run/xogta/install.lock)" = 600 ] && ok "  nor does one that ends early leave it, and the lock is root's alone" || bad "$r: what the operator sent is left by an install that ends$left and the lock is $(stat -c %a /run/xogta/install.lock)"
+	pkill -f '^sleep 900'; release killed 'kill -9 $PPID $$'; release four "${unit}a.service; ${unit}b.service" && ! grep -q "waiting for another" /tmp/out && ok "  and one that was killed keeps nobody waiting" || bad "$r: after an install that was killed"
 	grep -q "INSTALL_DIR/current" $E/roles/$r/setup.sh && bad "$r: its role takes its own programs from current"
 done
 R=source; earlier source; release new 'exit 1'; [ "$(x-prog)" = new ] && ok "a role that is no vault's has its programs there from the start, as before" || bad "the role source: $(x-prog)"

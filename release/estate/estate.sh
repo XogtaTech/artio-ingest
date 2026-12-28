@@ -821,13 +821,15 @@ install_one() {
 		# The custody role needs what this machine keeps of its Vault — the
 		# installer's AppRole and the unseal key — for the length of the
 		# install and no longer. It goes over ssh's stdin into /run (memory,
-		# gone at reboot), and the remote command removes it however the
+		# gone at reboot), under a name of this command's own: install.sh puts it in its
+		# place when no other install is at work there, and it is removed however the
 		# install ends. Every other role gets nothing on stdin.
 		opfile=/dev/null
-		prelude="" collector=""
+		prelude="" collector="" op_own=""
 		if [ "$role" = custody ]; then
 			[ -r "$STATE/$name/vault-operator.env" ] && opfile="$STATE/$name/vault-operator.env"
-			prelude="install -d -m 0700 /run/xogta && (umask 077; cat >/run/xogta/vault-operator.env) &&"
+			prelude="install -d -m 0700 /run/xogta && (umask 077; cat >/run/xogta/vault-operator.env.\$\$) &&"
+			op_own="/run/xogta/vault-operator.env.\$\$"
 			# A Vault made in this install waits for its key to be taken before it is used.
 			(while :; do sleep 5; collect_vault_handoff "$name" "$public" quiet; done) &
 			collector=$!
@@ -844,10 +846,10 @@ install_one() {
 		{
 			rc=0
 			ssh -o StrictHostKeyChecking=accept-new "$SSH_USER@$public" \
-				"$beside $prelude sh /opt/xogta/release/install.sh --role $role \
+				"$beside $prelude ${op_own:+XOGTA_OPERATOR_FROM=$op_own} sh /opt/xogta/release/install.sh --role $role \
 				 --archive /opt/xogta/release/$archive \
 				 --checksums /opt/xogta/release/SHA256SUMS; rc=\$?; \
-				 rm -f /run/xogta/vault-operator.env; sync; exit \$rc" <"$opfile" 2>&1 || rc=$?
+				 ${op_own:+rm -f $op_own;} sync; exit \$rc" <"$opfile" 2>&1 || rc=$?
 			echo "$rc" >"$STATE/.install-rc.$name.$role"
 		} | tee "$STATE/.install-log.$name.$role" | sed "s/^/[$name $role] /"
 		# Collected even when the install failed: a Vault initialised by a
@@ -2188,7 +2190,7 @@ bad=""
 have=$(sed -n "s/^\([A-Za-z_][A-Za-z0-9_]*\)=.*/\1/p" /etc/xogta/secrets.env 2>/dev/null | sort -u | paste -sd" " -)
 [ "$have" = "$WANT" ] || bad="$bad secrets.env names [$have], its roles use [$WANT];"
 [ "$(stat -c %a /etc/xogta/secrets.env 2>/dev/null)" = 600 ] || bad="$bad secrets.env is not 0600;"
-for f in /run/xogta/vault-operator.env /run/xogta/vault-handoff.env /run/xogta/kv-reader /run/xogta/database-login; do
+for f in /run/xogta/vault-operator.env /run/xogta/vault-operator.env.* /run/xogta/vault-handoff.env /run/xogta/kv-reader /run/xogta/database-login; do
 	[ -e "$f" ] && bad="$bad $f exists;"
 done
 hit=$(grep -rlsE "^(VAULT_ROOT_TOKEN|VAULT_TOKEN|VAULT_UNSEAL_KEY|VAULT_INSTALLER_SECRET_ID|ROTATE_SID|GATEWAY_VAULT_CRED|TOKENIZE_STORE_CRED)=" /etc/xogta | paste -sd" " -)
