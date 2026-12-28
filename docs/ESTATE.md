@@ -167,7 +167,7 @@ An install keeps a standby that follows, and copies one again that does not.
 `install` upgrades the Master before the Agents, which Orchestra needs; keep
 that order if you go host by host with `ONLY`. It restarts the vaults, the
 object store, the Master and each Agent in turn, and a load that is under way
-when one of them restarts can fail, which is what the pause is for.
+when a vault, the store or the Master restarts can fail, which is what the pause is for.
 
 `pause` turns off, in Orchestra, every job of the Agents' hosts that is on, and
 writes down which on the orchestra host; `resume` turns those same jobs on
@@ -2377,6 +2377,11 @@ A command that needs a shell or a dynamically linked library cannot run there;
 that includes `run.sh` and `artio-extract-db2`. An Agent runs one job at a time.
 A host with no route to `ghcr.io` loads the image from
 `/opt/xogta/images/*.tar`.
+
+**An Agent that is stopped lets its job end.** From Orchestra v1.7.0 on it takes no new one then, waits ten minutes at most for the one that runs, and reports
+it; what runs longer is ended, and Orchestra begins it again. So an install, `systemctl stop xogta-orchestra-agent` and a restart of the host can take
+eleven minutes, and an install says for which job it waits. After `estate.sh pause` there is none. An Agent before v1.7.0 is not stopped
+while a job runs: the install waits ten minutes for it, and then ends with the job's name before it changes anything on that host.
 
 The archives name the image tag they were built with, for the Master and the
 Agents alike. `ARTIO_ORCHESTRA_IMAGE_TAG=<tag>` names another. At the top of the

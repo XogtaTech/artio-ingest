@@ -230,7 +230,9 @@ def opened(directory):
     plain = b""
     for piece in sorted(p for p in directory.iterdir() if p.name.startswith("piece.")):
         plain += subprocess.run([OPENSSL, "cms", "-decrypt", "-binary", "-inform", "DER", "-in", piece, "-inkey", o.key], check=True, capture_output=True).stdout
-    text = on(o.vault, "f=$(mktemp) && cat >$f && chmod 644 $f && su postgres -c \"$(ls -d /usr/lib/postgresql/*/bin | sort -V | tail -n 1)/pg_restore -f - $f\"; r=$?; rm -f $f; exit $r", plain, raw=True)
+    # On whichever of the two is there: on some nights one is not.
+    here = o.vault if on(o.vault, "true", limit=60) is not None else o.standby
+    text = on(here, "f=$(mktemp) && cat >$f && chmod 644 $f && su postgres -c \"$(ls -d /usr/lib/postgresql/*/bin | sort -V | tail -n 1)/pg_restore -f - $f\"; r=$?; rm -f $f; exit $r", plain, raw=True)
     if text is None:
         return None
     return {n for n, k in keys.items() if k.encode() in text}

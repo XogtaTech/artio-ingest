@@ -38,6 +38,8 @@ anew, which takes a while in a large vault.
   missing is written to `fence-audit.log`. `verify` prints the command where it applies.
 
 ### Changed
+- Estate installer: an Orchestra Agent that is replaced, stopped or started again lets the job that runs end first, for ten minutes at most, also in a container that
+  outlived its client. It needs artio-orchestra v1.7.0. An Agent from before is replaced only while no job of its host runs. An install says for which job it waits.
 - Estate installer: `key-custody keyring forget`, and `verify` afterwards, say that an old copy of the KEKs still opens
   the vault's dumps, those made later too, until the KEKs are rotated: a move into a KMS wraps the same ones.
 - Estate installer: an install does not begin while the keyring's day is at work on either host, and waits for its dump before it changes the vault's tables.
