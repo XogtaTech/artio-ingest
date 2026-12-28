@@ -55,7 +55,8 @@ with what follows it; `run`, `evidence retry` and `archive` still take a contrac
 - A run that ends in a fault of the program itself reports `FAILED` in its events, and a reverse run in its `run.json`. Both said that it had succeeded.
 - Two runs of a contract that start at the same instant have a run directory each.
 - Estate installer: when the network between a vault's two hosts goes away during an install, the standby's part no longer waits for as long as TCP does. Each look at the primary's
-  log ends after about a minute, also at the gate of a standby, and the install gives up after ten to fifteen.
+  log ends after about a minute, also at the gate of a standby, and the install gives up after about a quarter of an hour. On virtual machines it ended by itself after 15 and a half
+  minutes, left nothing at work, and the same install went through once the network was back. Custody serves nothing in that time if its database had to be started again just before.
 - Estate installer: a second install on a host waits up to five minutes for one that is still at work there, as after Ctrl-C, and then stops and names it. Two could run
   beside each other before.
 - Estate installer: custody pauses for less time in an upgrade. An install that sets nothing new for a vault's PostgreSQL no longer starts it again, on either host; custody's
@@ -190,8 +191,9 @@ anew, which takes a while in a large vault.
 - Estate installer: just after a `rejoin` at the hour of the keyring's day, `verify` can fail with "is a primary, and no standby is connected to it", though the pair is in
   order: the host that came back had begun its run before it was made the standby. `estate.sh keyring-dumps run` clears it. By itself
   it can take two and a half hours, as the run that is begun again there waits for one on the other host.
-- Estate installer: when the network between a vault's two hosts goes away during an install, the standby's part can wait on for a long time, and the install does not end. The vault
-  goes on serving meanwhile, and takes nobody new. Press Ctrl-C, bring the network back, wait three minutes, in which what the first install left at work on the standby's host ends,
+- Estate installer: when the network between a vault's two hosts goes away during an install, the standby's part can wait on for a long time, and the install does not end. The keyring
+  goes on serving meanwhile, and takes nobody new. Custody can stand still until the network is back, for lookups and reveals too: the install starts its database again early on, and its
+  tokenize service does not start without a standby in sync (corrected on 28 December 2026). Press Ctrl-C, bring the network back, wait three minutes, in which what the first install left at work on the standby's host ends,
   and run the same install again; it goes through then. The first one can leave a file with the password of the database's replication in `/tmp` on the standby's host, and a directory with
   a piece of the database's log, which can have what was erased since. Only postgres and root can read them. Once the second install is through, `verify`
   passes and no other `estate.sh` command is at work, delete what `find /tmp -maxdepth 1 -name 'tmp.*' -user postgres` lists there, as root and with `rm -r`, as one is a directory, but

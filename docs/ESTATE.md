@@ -167,7 +167,9 @@ An install keeps a standby that follows, and copies one again that does not.
 `install` upgrades the Master before the Agents, which Orchestra needs; keep
 that order if you go host by host with `ONLY`. It restarts the vaults, the
 object store, the Master and each Agent in turn, and a load that is under way
-when a vault, the store or the Master restarts can fail, which is what the pause is for.
+when a vault, the store or the Master restarts can fail, which is what the pause is for. A vault's PostgreSQL is started again only when it has to be, as for a new setting.
+When the network between a vault's two hosts goes away in the middle of an install, that ends by itself after about a quarter of an hour; run it again when the network is back. The
+keyring goes on serving meanwhile and takes nobody new. Custody does the same, unless its PostgreSQL was started again just before: then it serves nothing until the standby is back.
 
 `pause` turns off, in Orchestra, every job of the Agents' hosts that is on, and
 writes down which on the orchestra host; `resume` turns those same jobs on
@@ -1562,7 +1564,7 @@ last, run this release's `estate.sh init` and `push`. They restart nothing.
 
 Ubuntu and Debian can install package upgrades by themselves (`apt-daily-upgrade.timer`, `unattended-upgrades`), and restart
 Postgres for it, whenever that is: seconds after an install of the estate too, as they wait until that one is done with the
-packages. A vault then takes nobody new for some seconds. `estate.sh install` and `verify` say on which vault hosts that is so,
+packages. The keyring then takes nobody new for some seconds, and custody serves nothing for some seconds, lookups and reveals neither. `estate.sh install` and `verify` say on which vault hosts that is so,
 and `verify` asks again for up to a minute before it calls a standby missing. Artio does not change it.
 
 Set the hour yourself, and another one for each of the two hosts of a vault, so that they are never upgraded at the same
@@ -1648,7 +1650,8 @@ it off, or cut it from the network — and then state which:
 
 The statement, the time and the operator's user name are appended to
 `estate-state/fence-audit.log` before anything changes. The vault then has no standby and
-takes nobody new until the host is back and `rejoin` has run. The services and custody's
+takes nobody new until the host is back and `rejoin` has run. **Do not restart custody's services or their host in that time:** its tokenize service does not start without a
+standby in sync, and custody then serves nothing, lookups and reveals neither, until there is one. The services and custody's
 HashiCorp Vault live on the vault host, so while that one is down the vault does not
 answer at all ("Losing a vault host", below).
 
