@@ -149,16 +149,5 @@ prepare "$M/deep" stripe "$(names d1 d2)" && bad "a stripe over data further in"
 	dd if="$(dev d1)" bs=4096 skip=$((off / 8 + 48)) count=1 status=none | cmp -s - "$T/piece" && grep -q "where they would be the stripe" "$T/out" && ! grep -q "$(basename "$(dev d1)")" /proc/mdstat &&
 		! mdadm --examine "$(dev d1)" >/dev/null 2>&1 && good "data further in, where the stripe would begin: refused, and the array taken apart" || bad "data further in"; }
 
-# docs/ESTATE.md, "Disks": what to do before an install of 1.0.0.103, against its code.
-steps=$(awk '$0 == "<!-- steps: before-1.0.0.103 -->" { on = 1; next } on && /^    / { print substr($0, 5); n = 1; next } on && n && !/^    / { exit }' "$HERE/../../../docs/ESTATE.md" | sed "s#/srv/#$M/srv/#g")
-[ -n "$steps" ] || { bad "docs/ESTATE.md has no such steps"; exit 1; }
-for t in mkfs.xfs mdadm; do printf '#!/bin/sh\necho "%s $*" >>"%s/formatted"\n' $t "$T" >"$T/bin/$t"; chmod +x "$T/bin/$t"; done
-old() { rm -f "$T/formatted"; (PATH=$T/bin:$PATH; say() { :; }; warn() { :; }; pkg_install() { :; }; . "$HERE/storage-1.0.0.103.sh"; storage_prepare "$1" "$2") >"$T/out" 2>&1 || true; }
-# It looks for NVMe devices by name: here for one of the loop devices.
-sed -i.was "s#/dev/nvme?n1 /dev/nvme??n1#$(dev raw)#" "$HERE/storage-1.0.0.103.sh"
-old "$M/srv/pg" single; [ -s "$T/formatted" ] && good "1.0.0.103 formats a disk with raw data" || bad "1.0.0.103 no longer shows the fault: this test shows nothing"
-bash -euc "$steps"
-for d in pg xogta target; do old "$M/srv/$d" stripe; [ ! -s "$T/formatted" ] && good "after the steps in docs/ESTATE.md it formats nothing for /srv/$d" || bad "1.0.0.103 formats in spite of the steps: $(cat "$T/formatted")"; done
-mv "$HERE/storage-1.0.0.103.sh.was" "$HERE/storage-1.0.0.103.sh"
 "$HERE/disks-inventory-test.sh" || fails=1
 exit $fails

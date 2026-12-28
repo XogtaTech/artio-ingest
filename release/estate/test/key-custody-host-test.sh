@@ -52,29 +52,11 @@ forgotten keyring
 run keyring left; [ "$(cat /f/out)" = none ] && ok "  and then there is nothing left for it" || bad "left after forget: $(cat /f/out)"
 run keyring back && bad "went back to files that are gone" || { grep -q "nothing to go back to" /f/out && ok "and there is no way back to them" || bad "back after forget"; }
 
-# The part of 1.0.0.103's keyring role that makes KEKs, as it stands in it.
-rand_hex() { echo ab; }
-old_keyring() {
-	(
-		SECRETS=$K ENVFILE=/etc/xogta/keyring.env
-		fail() { echo "$*"; exit 1; }; say() { :; }; keyring_put() { echo "$2" >"$SECRETS/$1"; }
-		if [ ! -s "$SECRETS/kek" ] || [ ! -s "$SECRETS/kek-restricted" ]; then
-			[ ! -e "$SECRETS/kek" ] && [ ! -e "$SECRETS/kek-restricted" ] && [ ! -e "$ENVFILE" ] ||
-				fail "a KEK is missing from $SECRETS (and $ENVFILE does not hold it). Restore it from backup; generating a new one would make every wrapped key in the database unreadable."
-			keyring_put kek "$(rand_hex 32)"
-			keyring_put kek-restricted "$(rand_hex 32)"
-			say "generated the two KEKs in $SECRETS (back the directory up)"
-		fi
-	) >/f/out
-}
-old_keyring && bad "1.0.0.103 made KEKs after forget" || { [ -z "$(ls $K | grep '^kek')" ] && ok "an install of 1.0.0.103 makes no KEK after it, and stops" || bad "1.0.0.103 left $(ls $K)"; }
-
 # A forget that is killed after the first file.
 moved keyring; run keyring digest; d=$(cat /f/out); echo kek-restricted >/f/cut-at
 run keyring left; [ "$(cat /f/out)" = some ] || bad "left before forget: $(cat /f/out)"
 run keyring forget "$d"; rm /f/cut-at; run keyring left; [ "$(cat /f/out)" = some ] && ok "after one that was cut there is some left" || bad "left after a cut: $(cat /f/out)"
 [ ! -e $K/kek ] && [ -s $K/kek-restricted ] && [ ! -e $K/kms/forgotten ] && ok "a forget that is cut between two files is not recorded as done" || bad "a forget that is cut: $(ls $K)"
-old_keyring && bad "1.0.0.103 made KEKs after a forget that was cut" || ok "nor does 1.0.0.103 make a KEK then"
 run keyring back && bad "went back with a KEK gone" || ok "there is no way back"
 run keyring digest; run keyring forget "$(cat /f/out)" && [ -z "$(ls $K | grep '^kek')" ] && [ -e $K/kms/forgotten ] && [ ! -e $K/kms/forgetting ] && ok "and run again it ends" || bad "forget, run again"
 moved keyring; run keyring digest; d=$(cat /f/out); echo kek-restricted >/f/cut-at; run keyring forget "$d"; rm /f/cut-at; echo 999999aa >$K/kek-restricted
@@ -91,13 +73,7 @@ run custody forget "$(cat /f/out)" && bad "custody: deleted a k_index that is on
 forgotten custody
 [ -z "$(ls /f/kv)" ] && [ -e /etc/xogta/custody/kms/forgotten ] && ok "custody: forget destroys both keys, and records it" || bad "custody: forget"
 run custody left; [ "$(cat /f/out)" = none ] && ok "  and then there is nothing left for it" || bad "custody: left after forget: $(cat /f/out)"
-# The two lines of 1.0.0.103's custody role that make keys, as they stand in it.
-vault kv metadata get secret/tokenization/k_index >/dev/null 2>&1 ||
-	vault kv put secret/tokenization/k_index key="$(rand_hex 32)" >/dev/null
-vault kv metadata get secret/tokenization/dek >/dev/null 2>&1 ||
-	vault kv put secret/tokenization/dek key="$(rand_hex 32)" >/dev/null
-[ -z "$(ls /f/kv)" ] && ok "custody: an install of 1.0.0.103 makes no key after it" || bad "custody: 1.0.0.103 made $(ls /f/kv)"
-! vault kv put secret/tokenization/dek key=x >/dev/null 2>&1 && ok "custody: nor would it, had its question failed" || bad "custody: a key was written over a destroyed one"
+! vault kv put secret/tokenization/dek key=x >/dev/null 2>&1 && ok "custody: and nothing writes a key over it" || bad "custody: a key was written over a destroyed one"
 [ ! -e /run/xogta/kv-reader ] && ok "custody: the login that read both is gone" || bad "custody: the reader's login stayed"
 
 # What goes to the operator's machine.

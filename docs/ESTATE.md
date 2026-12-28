@@ -157,6 +157,8 @@ Change `VERSION` in the inventory, then:
     sh estate.sh verify
     sh estate.sh resume
 
+Each release is tested as an upgrade from the one before it.
+
 `install` and `up` ask both hosts of each vault what they hold before they touch any.
 A vault that failed over is installed as it is, with its database where the failover
 put it (a pair that shares one host has to be failed back first). They refuse when a
@@ -1176,19 +1178,6 @@ see. A shared disk that has neither is not recognised.
 Once a disk is in use it is in `/etc/fstab`, and no later install looks for one. If it is
 missing after a restart, the install stops: it takes no other in its place, and does not
 begin again on the boot disk.
-
-**On 1.0.0.103 and earlier**, an install formatted every NVMe device on which `lsblk` showed no
-file system. That includes a disk with raw data, with or without partitions, such as a
-database's own devices or an encrypted volume with its header elsewhere. Before you install
-one of those releases on a host that has such a disk, mount something at that host's
-directory, and it looks for none. Without a disk of its own, mount the directory on itself:
-
-<!-- steps: before-1.0.0.103 -->
-
-    mkdir -p /srv/pg /srv/xogta /srv/target
-    for d in /srv/pg /srv/xogta /srv/target; do mount --bind $d $d; done
-
-Do it again after a restart, before the next install of such a release.
 
 ## NUMA and DDR4
 

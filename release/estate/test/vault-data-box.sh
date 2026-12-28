@@ -580,10 +580,8 @@ logs /tmp/settings; for c in keyring keyring_standby; do log_of $c | grep -q "du
 cat /tmp/settings >>/etc/postgresql/$PG_VERSION/keyring/conf.d/10-xogta.conf; (. $E/lib.sh; pg_in_force keyring) >/tmp/out 2>&1 && ok "  the settings are asked for" || bad "settings in force"
 q 5432 "ALTER SYSTEM SET log_parameter_max_length = -1"; q 5432 'SELECT pg_reload_conf()' >/dev/null; sleep 1; (. $E/lib.sh; pg_in_force keyring) >/tmp/out 2>&1 && bad "a log with parameters is in order" || { grep -q "people's keys in its log" /tmp/out && ok "  and when something else sets them, it says so" || bad "settings that something else sets"; }
 
-clean_tmp; echo "-- hosts of an earlier release"
-fresh; echo 'fail() { echo "error: $*" >&2; exit 1; }' >/opt/xogta/keyring/current/role/lib.sh
-estate promote keyring && estate promote keyring && [ "$(rows 5432)/$(rows 5433)" = 100/100 ] && ok "promote and back, with this release's functions" || bad "promote on hosts of an earlier release"
-cp $E/lib.sh /opt/xogta/keyring/current/role/
+clean_tmp; echo "-- estate.sh without its functions"
+fresh
 mkdir -p /alone; cp $E/estate.sh /alone/
 if (cd /work && sh /alone/estate.sh promote keyring) >/tmp/out 2>&1; then bad "estate.sh without its functions reports success"; else [ "$(rows 5432)/$(rows 5433)" = 100/100 ] && grep -q "no lib.sh beside" /tmp/out && ok "estate.sh without them does nothing, and says so" || bad "estate.sh without its functions"; fi
 
@@ -783,7 +781,7 @@ early() { { echo 'set -eu; . /estate/lib.sh; PG_PORT=5432; kek_of_unit() { echo 
 as keyvault_app 5432 keyring "ALTER DATABASE keyring SET local_preload_libraries = 'x'; ALTER ROLE keyvault_app SET local_preload_libraries = 'x'"; early && grep -q "settings of its own" /tmp/out && ok "keyring: settings that let nobody connect are taken away before it is asked" || bad "keyring: local_preload_libraries"
 for x in 'ALTER ROLE keyvault_app SUPERUSER' 'GRANT postgres TO keyvault_app' 'ALTER ROLE keyvault_app BYPASSRLS'; do as postgres 5432 postgres "$x"; early && bad "keyring, $x: it went on" || grep -q "Take this host for lost" /tmp/out || bad "keyring, $x"; as postgres 5432 postgres 'ALTER ROLE keyvault_app NOSUPERUSER NOBYPASSRLS; REVOKE postgres FROM keyvault_app' 2>/dev/null; done; early && ok "keyring: a login that has become more than that stops the install" || bad "keyring: the logins in order"
 fresh; first keyring 5432 && first keyring_standby 5433 && ok "the rule is there after a first install, on both sides" || bad "the rule after a first install"
-no_rule keyring keyring_standby; estate promote keyring && su postgres -c "psql -X -p 5433 -U keyvault_app -d keyring -Atqc 'SELECT count(*) FROM subject'" | grep -qx 100 && ok "  and on the side that was promoted, on hosts of an earlier release" || bad "the rule after a promote"
+estate promote keyring && su postgres -c "psql -X -p 5433 -U keyvault_app -d keyring -Atqc 'SELECT count(*) FROM subject'" | grep -qx 100 && ok "  and on the side that was promoted" || bad "the rule after a promote"
 estate promote keyring; first keyring 5432 && first keyring_standby 5433 && ok "  and on both when it went back, with one that was copied anew" || bad "the rule after a promote back"
 [ "$(grep -c xogta-vault /etc/postgresql/$PG_VERSION/keyring/pg_hba.conf)" = 1 ] && [ "$(grep -c '^xogta-vault' /etc/postgresql/$PG_VERSION/keyring/pg_ident.conf)" = 3 ] && ok "  once" || bad "the rule is there more than once"
 
@@ -850,12 +848,9 @@ old_vault() {
 	cut_out $E/roles/custody/setup.sh '^elsewhere=$(db_elsewhere' '^fi$'; echo 'echo it goes on'; } >/tmp/elsewhere.sh
 sh /tmp/elsewhere.sh >/tmp/out 2>&1; grep -q "it goes on" /tmp/out && ok "custody, after a failover, with every table there: an install goes on" || bad "custody after a failover"
 MUTE=yes sh /tmp/elsewhere.sh >/tmp/out 2>&1; grep -q "does not say which tables it has. Nothing was changed" /tmp/out && ok "  a database that does not answer stops it" || bad "custody after a failover, no answer"
-old_vault; sh /tmp/elsewhere.sh >/tmp/out 2>&1; ! grep -q "it goes on" /tmp/out && grep -q "had no custody_vault index_key_check key_version. .* First bring the database back to this host, with the release that is here: estate.sh promote custody" /tmp/out && ok "  and one of 1.0.0.103 stops it before anything is changed, with what to do first" || bad "custody of 1.0.0.103 after a failover"
-db || bad "an upgrade of that"; { echo 'BEGIN; LOCK TABLE public.key_version IN ACCESS SHARE MODE;'; echo '\! sleep 9'; } | su postgres -c 'psql -X -d tokenization -q' >/dev/null 2>&1 & reaches 5432 "SELECT count(*) > 0 FROM pg_locks WHERE relation = to_regclass('public.key_version')" t
+{ echo 'BEGIN; LOCK TABLE public.key_version IN ACCESS SHARE MODE;'; echo '\! sleep 9'; } | su postgres -c 'psql -X -d tokenization -q' >/dev/null 2>&1 & reaches 5432 "SELECT count(*) > 0 FROM pg_locks WHERE relation = to_regclass('public.key_version')" t
 db && ok "  a reader of those tables holds no install up" || bad "a reader of custody's tables"; wait
-old_vault; db && [ "$(may)" = "$right" ] && [ "$(c tok_app 'SELECT count(*) FROM vault')" = 1 ] && ok "custody, made by 1.0.0.103: an install takes the same away, and every card stays" || bad "custody's rights, upgraded: $(may)"
-db && [ "$(may)" = "$right" ] && ok "  and a second one finds nothing to do" || bad "a second upgrade"
-old_vault; c tok_app "GRANT CREATE ON SCHEMA public TO PUBLIC; GRANT CREATE ON DATABASE tokenization TO PUBLIC; GRANT CREATE ON SCHEMA public TO pg_read_all_stats"; db && [ "$(may)" = "$right" ] && ok "  also what it gave to others, itself among them" || bad "rights given to others: $(may)"
+old_vault; c tok_app "GRANT CREATE ON SCHEMA public TO PUBLIC; GRANT CREATE ON DATABASE tokenization TO PUBLIC; GRANT CREATE ON SCHEMA public TO pg_read_all_stats"; db && [ "$(may)" = "$right" ] && ok "custody, made by 1.0.0.103: an install takes away what its login gave to others, itself among them" || bad "rights given to others: $(may)"
 # Somebody holds a lock on the cards for long.
 old_vault; { echo 'BEGIN; LOCK TABLE public.vault, public.delta_watermark IN ACCESS EXCLUSIVE MODE;'; echo '\! sleep 600'; } >/tmp/lock.sql; (su postgres -c 'psql -X -d tokenization -q' </tmp/lock.sql >/dev/null 2>&1) & reaches 5432 "SELECT count(*) > 0 FROM pg_locks WHERE mode = 'AccessExclusiveLock' AND locktype = 'relation'" t
 (. $E/lib.sh; set +e; timeout 20 sh -c '. /estate/lib.sh; custody_ours 5432 && custody_rights 5432') >/tmp/out 2>&1 && ok "a lock on the cards does not hold up the look, nor the rights" || bad "the look under a lock"; pkill -f "sleep 600"
@@ -869,7 +864,7 @@ all_rights() { c postgres "WITH a AS (
 	c postgres "SELECT DISTINCT 'owned by ' || pg_get_userbyid(relowner) FROM pg_class WHERE relnamespace = 'public'::regnamespace UNION SELECT 'the schema by ' || pg_get_userbyid(nspowner) FROM pg_namespace WHERE nspname = 'public' ORDER BY 1"; }
 # The next index and its partitions, whatever one is called, are to have the same as the one in use.
 listed() { all_rights | sed -e 's/pan_index_v2/pan_index/' -e 's/^table zz:/table pan_index_pNNN:/' | sort -u >/tmp/rights; sort -u /test/custody-rights.txt >/tmp/wanted; diff /tmp/wanted /tmp/rights >/tmp/out && ok "$1: nobody has a right that is not on the list" || bad "$1: other rights than those listed"; }
-old_vault; db; listed "a vault of 1.0.0.103 after its upgrade"
+drop custody; rm -rf /tmp/shards/shards/.initialised; db; listed "a new vault"
 V2=$(sed -n '/^CREATE TABLE pan_index (/,/^CREATE INDEX pan_index_token_id_idx/p' /tmp/schema.sql | sed 's/pan_index/pan_index_v2/g')
 for g in 'GRANT ALL ON pan_index_v2, pan_index_v2_p000, pan_index_v2_p001 TO PUBLIC' 'GRANT TRIGGER ON pan_index_v2, pan_index_v2_p001 TO pg_read_all_stats WITH GRANT OPTION' 'GRANT REFERENCES (token), UPDATE (token) ON pan_index_v2 TO PUBLIC, pg_read_all_stats' 'GRANT ALL ON SEQUENCE pan_index_v2_token_id_seq TO PUBLIC' 'GRANT SELECT ON pan_index_v2 TO pg_read_all_stats WITH GRANT OPTION' 'ALTER TABLE pan_index_v2_p001 RENAME TO zz'; do
 	old_vault; c tok_app "$V2 $g; ALTER DEFAULT PRIVILEGES GRANT ALL ON TABLES TO PUBLIC; GRANT ALL ON DATABASE tokenization TO pg_read_all_stats WITH GRANT OPTION" >/tmp/out 2>&1 || bad "the test gave nothing away: $g"
@@ -936,11 +931,6 @@ planted "another schema in the place of public" "ALTER SCHEMA public RENAME TO r
 planted "a default, an index and a rule on tables with Artio's names" "CREATE TABLE key_version (kind text DEFAULT planted()::text, version int, check_value bytea, used boolean); CREATE FUNCTION planted_i(text) RETURNS text LANGUAGE sql IMMUTABLE AS 'SELECT public.planted()::text'; CREATE INDEX i ON key_version (planted_i(kind)); CREATE TABLE vault_v2 (n int); CREATE RULE r AS ON INSERT TO vault_v2 DO ALSO SELECT planted()" 'ALTER TABLE public.key_version ALTER COLUMN kind DROP DEFAULT;'
 planted "a check with a function of Postgres's own that runs what it is given" "CREATE TABLE vault_v2 (x text CHECK (query_to_xml(x, true, true, '') IS NOT NULL))" 'ALTER TABLE public.vault_v2 DROP CONSTRAINT vault_v2_x_check;'
 planted "functions before those of Postgres" "$evil ALTER DATABASE tokenization SET search_path = evil, public, pg_catalog; ALTER ROLE tok_app SET search_path = evil, public, pg_catalog" 'DROP FUNCTION evil.upper(pg_catalog.text);'
-# An honest vault that was rotated on 1.0.0.103: the next index was made with the services' login.
-old_vault; c tok_app "$(sed -n '/^CREATE TABLE pan_index (/,/^CREATE INDEX pan_index_token_id_idx/p' /tmp/schema.sql | sed 's/pan_index/pan_index_v2/g')
-INSERT INTO pan_index_v2 (pan_hmac, token, batch_id) VALUES (decode(repeat('01', 12), 'hex'), decode(repeat('01', 8), 'hex'), 1)" >/tmp/out 2>&1; c postgres 'ALTER TABLE public.pan_index RENAME TO pan_index_v1; ALTER TABLE public.pan_index_v2 RENAME TO pan_index'
-[ "$(c postgres "SELECT count(*) FROM pg_class WHERE relowner = 'tok_app'::regrole AND relkind IN ('r', 'p')")" = 3 ] || bad "the test made no rotated vault"
-db && [ "$(may)" = "$right" ] && [ "$(c tok_app 'SELECT count(*) FROM pan_index')" = 1 ] && [ "$(c postgres "SELECT count(*) FROM pg_class WHERE relowner = 'tok_app'::regrole")" = 0 ] && ok "an honest vault that was rotated on 1.0.0.103: its index becomes the superuser's by itself, with every row" || bad "a vault rotated on 1.0.0.103"
 # A table that is nobody's here, with rows, and the schema public given to the login.
 old_vault; c tok_app "CREATE TABLE notes (x int); INSERT INTO notes VALUES (1); CREATE TABLE empty (x int); ALTER SCHEMA public OWNER TO tok_app"; db && bad "tables that are not Artio's: it went through"
 grep -q "^-- public.notes has rows" /tmp/out && ! grep -q "^DROP TABLE public.notes" /tmp/out && grep -q "^DROP TABLE public.empty;" /tmp/out && grep -q "^ALTER SCHEMA public OWNER TO pg_database_owner;" /tmp/out && ok "a table with rows is not to be dropped, and the schema public neither" || bad "a table with rows"

@@ -41,10 +41,10 @@ env:
   # The products the vault roles are built from. Moved with the release that needs them.
   KEYRING_REF: v1.8.1
   CUSTODY_REF: v1.7.2
-  # The release that the part "day" upgrades from.
-  EARLIER_ESTATE: v1.11.4
-  EARLIER_KEYRING: v1.7.1
-  EARLIER_CUSTODY: v1.7.1
+  # The release that the part "day" upgrades from: the platform's last one, 1.0.0.106. Moved with each release.
+  EARLIER_ESTATE: v1.12.0
+  EARLIER_KEYRING: v1.8.1
+  EARLIER_CUSTODY: v1.7.2
 
 jobs:
   estate-kms:
