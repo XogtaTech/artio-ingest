@@ -87,6 +87,9 @@ grep -q 'readlink -f /opt/xogta/source/current):/opt/xogta/source/current:ro' "$
 # shellcheck disable=SC2034 # install.sh's own names
 again() { (cd "$(readlink "$T/i/current")" && role=source install_dir="$T/i" dest="$T/i/versions/1" unpacked="$T/new-1" && . "$T/again.sh" && [ "$(cat tool)" = first ]) >"$T/out" 2>&1; }
 was=$(ls -id "$T/i/versions/1"); again && again && [ "$(ls -id "$T/i/versions/1")" = "$was" ] && [ ! -e "$T/i/versions/.was" ] && ok "  and the tools that it began with: the same release again leaves them alone" || bad "the tools of a job at work"
+chmod 700 "$T/new-1/tool"; chmod 600 "$T/i/versions/1/tool"
+# shellcheck disable=SC2034 # as above
+(cd "$T" && role=source install_dir="$T/i" dest="$T/i/versions/1" unpacked="$T/new-1" && . "$T/again.sh") && [ -x "$T/i/current/tool" ] && [ ! -e "$T/i/versions/.new" ] && ok "  one whose mode was changed is put right" || bad "a tool with another mode"
 echo second >"$T/new-1/tool"; again && [ "$(cat "$T/i/current/tool")" = second ] && ok "  another build of it takes their place, and the job keeps its own" || bad "the tools of a job at work, and another build"
 
 # ---- an install over an earlier Agent
