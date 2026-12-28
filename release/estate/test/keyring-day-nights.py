@@ -22,10 +22,13 @@ A line of the events' file is "<night> <event> [<argument>...] [! <words that ve
     failover                the vault goes to the other side, by "estate.sh promote"
     lost                    the primary's host loses its power before the run, the other side takes over by force, and
                             the lost one is taken back the next evening, by "estate.sh rejoin"
+    back                    the same, but the lost host comes back by itself before the hour of the run, with its database as the
+                            primary that it was. Its own run has to do nothing then
     cut-dump                the vault's host loses its power while the dump is made
     cut-dates               the same, right after the last target has the dump
     cut-target <host>       a target loses its power while it receives
-    off <host>              a host has no power at the hour of the run, and is back 40 minutes later
+    off <host>              a host has no power at the hour of the run, and is back 40 minutes later. The vault's primary makes no dump while its
+                            standby is away. What looks every half hour whether today's run has to begin again is started by this program then
     away <host>             a target has no power that night
     reboot <host>           a host restarts in the middle of the run
     update <host> <package>...  the packages are installed again during the run, as an automatic update does
@@ -68,7 +71,7 @@ KDS = "/var/lib/xogta/keyring-day"
 KEPT = "/srv/keyring-dumps"
 BED = f"nights-{int(time.time())}"  # a name of its own for each time, as nobody who was erased is taken in again
 # What a night's event is allowed to disturb: how many nights later the dates may still wait.
-LINGERS = {"lost": 2, "off": 1, "away": 1, "full": 1, "cut-dump": 1, "cut-dates": 1, "cut-target": 1, "reboot": 1, "update": 0,
+LINGERS = {"lost": 2, "back": 2, "off": 1, "away": 1, "full": 1, "cut-dump": 1, "cut-dates": 1, "cut-target": 1, "reboot": 1, "update": 0,
            "failover": 1, "do": 45}
 
 args = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -146,10 +149,12 @@ def wait_up(host, limit=600):
 
 
 def primary():
+    """The vault's. A host that was lost is a primary too when it is back, on an older timeline."""
     for _ in range(60):
-        for h in (o.vault, o.standby):
-            if on(h, "su postgres -c \"psql -XAtq -p $(pg_lsclusters -h | awk '$2 ~ /^keyring/ { print $3; exit }') -c 'SELECT pg_is_in_recovery()'\"", limit=30) == "f":
-                return h
+        said = {h: on(h, "su postgres -c \"psql -XAtq -p $(pg_lsclusters -h | awk '$2 ~ /^keyring/ { print $3; exit }') -c 'SELECT CASE WHEN pg_is_in_recovery() THEN NULL ELSE left(pg_walfile_name(pg_current_wal_lsn()), 8) END'\"", limit=30) for h in (o.vault, o.standby)}
+        leads = [h for h in said if said[h]]
+        if leads:
+            return max(leads, key=lambda h: said[h])
         time.sleep(3)
     return None
 
@@ -376,6 +381,16 @@ def during(night, event, a, at):
         set_clocks(at + 2400, {})
         power("on", a[0])
         after_boot(a[0], at + 2400)
+        if a[0] not in known:
+            again()
+
+
+def again():
+    """As the timer does that looks every half hour whether today's run has to begin again."""
+    lead = primary()
+    port = "$(pg_lsclusters -h | awk '$2 ~ /^keyring/ { print $3; exit }')"
+    until(lead, f"su postgres -c \"psql -XAtq -p {port} -c \\\"SELECT count(*) FROM pg_stat_replication WHERE state = 'streaming'\\\"\" | grep -qx 1", limit=300)
+    on(lead, "systemctl start xogta-keyring-day-again.service; until systemctl show xogta-keyring-day.service -p SubState --value | grep -qx \"dead\\|failed\"; do sleep 1; done", limit=o.wait)
 
 
 def people_of(night):
@@ -393,12 +408,15 @@ def run_night(night, at, drift):
             rc, said = estate("promote", "keyring")
             if rc != 0:
                 fault(f"night {night}: promote: {said.strip()[-300:]}")
-        elif event == "lost":
+        elif event in ("lost", "back"):
             power("off", lead)
             rc, said = estate("promote", "keyring", "--old-primary-is-down=powered-off")
             if rc != 0:
                 fault(f"night {night}: promote by force: {said.strip()[-300:]}")
             lost.append((night, lead))
+            if event == "back":
+                power("on", lead)
+                wait_up(lead)
         elif event in ("off", "away"):
             power("off", a[0])
         elif event == "full":
@@ -427,7 +445,7 @@ def run_night(night, at, drift):
         erase(name, night)
     # Some while the clean-up runs, some during the dump, and one whenever it comes. While the vault's own host is lost nobody can be erased:
     # then all of them after it is back.
-    nobody = lead == o.vault and any(e == "lost" for e, _, _ in events)
+    nobody = lead == o.vault and any(e in ("lost", "back") for e, _, _ in events)
     work += [threading.Thread(target=later, args=(n, chance.uniform(0, 120))) for n in names[2:] if not nobody]
     work += [threading.Thread(target=during, args=(night, e, a, at)) for e, a, _ in events if e in ("cut-dump", "cut-dates", "cut-target", "reboot", "update", "off")]
     for t in work:
@@ -453,6 +471,8 @@ def run_night(night, at, drift):
         t.join()
     if not nobody:
         erase(names[1], night)
+    if any(e == "back" for e, _, _ in events) and "no standby is connected to it" not in (on(lead, f"cat {KDS}/result") or ""):
+        fault(f"night {night}: {lead} was lost and came back, and its run did not leave its old database alone")
     calm = not events and all(night - n > LINGERS.get(e, 0) for n, es in plan.items() if n < night for e, _, _ in es)
     morning(night, events, calm, at)
     for event, a, _ in events:

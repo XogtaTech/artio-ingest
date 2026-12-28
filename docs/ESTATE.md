@@ -615,6 +615,12 @@ remove `/etc/xogta/keyring-day/login` on both hosts and install.
 **The dates are the database's own,** by the clock of the primary's host. Who was erased while that clock was ahead gets the date
 only once that day has come; the run says so, and nobody else waits for it.
 
+**A primary whose standby is not connected does nothing:** no clean-up, no dump, no date, and `verify` says so. A host that was lost starts its old
+database as the primary that it was, and what a run wrote there would keep `rejoin` from taking it back. So while the standby is away there is
+no new dump. None is missing: without a standby the vault takes nobody new and erases nobody, so all that can lack in the newest one is
+what came between it and the moment when the standby went. The day is begun again within half an hour after the standby is
+back, if that is on the same day by UTC. After `promote --old-primary-is-down` the new primary makes its dumps alone, until it has a standby.
+
 **An install does not begin while the day is at work** on one of the vault's hosts, and says so; run it again when the day has ended. When a dump
 or a clean-up begins later, on whichever host, the install waits for it before it changes the vault's tables, two hours at most. A target
 may take hours for a dump. For an install that cannot wait, as with a security update, stop the day on that host:

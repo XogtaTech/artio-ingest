@@ -2971,6 +2971,7 @@ serve )
 		n=$((n + 1)); [ $n -lt 2 ] || sleep 1
 	done
 	[ -z "$first" ] || echo "the replication slot took $n tries; the first answer was: $first; now: $(q "SELECT pg_is_in_recovery(), pg_current_wal_lsn(), now()")"
+	[ "${ALONE:-no}" != yes ] || pg_alone "$CL" "$PORT"
 	echo "serving: $CL on $THIS_BIND_IP:$PORT is the primary" ;;
 follow )
 	. /etc/xogta/secrets.env
@@ -3265,7 +3266,7 @@ holds() {
 			w_=$(printf '%s\n' "$h_names" | sed -n "s#^$f_ ##p"); echo "$n_ rows in $([ -n "$w_" ] && [ "$w_" != - ] && echo "$w_" || echo "a table that $(at "$h_up") does not name")"
 		done | paste -sd';' - | sed 's/;/, /g')
 	fi
-	echo "$(at "$1") has $h_n $([ "$h_n" = 1 ] && echo commit || echo commits) that $(at "$(other "$1")") lacks, from $(printf '%s\n' "$h_t" | sed -n 's/^first=//p') to $(printf '%s\n' "$h_t" | sed -n 's/^last=//p') UTC: ${h_in:-none of them wrote a row of the vault}"
+	echo "$(at "$1") has $h_n $([ "$h_n" = 1 ] && echo commit || echo commits) that $(at "$(other "$1")") lacks, from $(printf '%s\n' "$h_t" | sed -n 's/^first=//p') to $(printf '%s\n' "$h_t" | sed -n 's/^last=//p') UTC: ${h_in:-none of them wrote a row of the vault}$(printf '%s\n' "$h_t" | sed -n 's/^early=yes$/ in that time. Rows that one of them wrote before that are not counted here/p')"
 }
 
 # plain: what a host answers, without anything that could mean more than text on another
@@ -3637,7 +3638,7 @@ settle() {
 		promote_on "$A_PUB" ACT=fence CL="''" UNITS="'$UNITS'" || fail "$vault: the services on $A_NAME did not stop; run estate.sh rejoin $vault again"
 	fi
 	APP_FROM=""; [ "$N" = A ] || [ "$B_IP" = 127.0.0.1 ] || APP_FROM=$A_IP
-	side "$N" ACT=serve PEER="$(of "$O" PEER)" DB="$DB" APPROLE="$APPROLE" APP_FROM="'$APP_FROM'" || fail "$vault: $(at "$N") could not be set up as the primary; run estate.sh rejoin $vault again"
+	side "$N" ACT=serve ALONE="$O_GONE" PEER="$(of "$O" PEER)" DB="$DB" APPROLE="$APPROLE" APP_FROM="'$APP_FROM'" || fail "$vault: $(at "$N") could not be set up as the primary; run estate.sh rejoin $vault again"
 	if [ "$O_GONE" = yes ]; then
 		if [ "$(of "$O" PUB)" = "$A_PUB" ]; then
 			warn "$vault: the services are on $A_NAME, which is down. When it is back, run estate.sh rejoin $vault. When it is replaced: estate.sh push, estate.sh restore $vault, and ONLY=$A_NAME estate.sh install"

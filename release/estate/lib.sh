@@ -2024,10 +2024,31 @@ pg_tail() {
 	ta_t=$2 ta_at=$3 ta_end=$4
 	sf_size=$(pg_seg_size "$1") && ta_own=$(pg_control "$1") && ta_own=$(pg_timeline "$1" "$ta_own" "${5:-}") || { echo commits=unknown; return; }
 	ta_own=${ta_own%% *}
-	{ ta_records "$1" && echo whole; } | awk '
+	{ ta_before "$1"; ta_records "$1" && echo whole; } | awk '
+		function statistics(l, r, any, size) {
+			# A vacuum gives empty pages at the end of a table back; a number for a value in TOAST is taken.
+			if (l ~ /^rmgr: (Standby .*|Transaction .*desc: INVALIDATION|Storage .*desc: TRUNCATE|XLOG .*desc: NEXTOID)/) return 1
+			if (l !~ /^rmgr: (Heap|Heap2|Btree) /) return 0
+			size = l ~ /desc: INPLACE / # how large a table is, in pg_class, and how old its rows are, in pg_database
+			while (match(l, /rel [0-9]+\/[0-9]+\/[0-9]+/)) {
+				split(substr(l, RSTART + 4, RLENGTH - 4), r, "/"); l = substr(l, RSTART + RLENGTH); any = 1
+				if (r[3] !~ /^(2619|2696|2840|2841|3429|3430|3431|3433)$/ && !(size && r[3] ~ /^(1259|1262)$/)) return 0
+			}
+			return any
+		}
 		$0 == "whole" { whole = 1; next }
 		/^why=/ { why = $0; next }
-		/desc: COMMIT/ { n++; at = $0; sub(/.*desc: COMMIT(_PREPARED)? [^0-9]*/, "", at); at = substr(at, 1, 19); if (n == 1) first = at; last = at }
+		# What Postgres commits by itself: an autovacuum analyzes a table, and writes pg_statistic, or pg_statistic_ext_data, with their TOAST tables and
+		# indexes. Nobody has a row in those. A commit is only that when each record of its transaction is one of them, and none can be from before the first
+		# one here: when its number is not below the one that the log said was next, after a clean stop or among those that run.
+		{ tx = ""; if (match($0, /tx: +[0-9]+/)) { tx = substr($0, RSTART + 3, RLENGTH - 3) + 0 } }
+		next_tx == "" && /desc: RUNNING_XACTS nextXid [0-9]/ { next_tx = $0; sub(/.*nextXid /, "", next_tx); next_tx += 0 }
+		next_tx == "" && /desc: CHECKPOINT_SHUTDOWN .* xid [0-9]+:[0-9]/ { next_tx = $0; sub(/.* xid [0-9]+:/, "", next_tx); next_tx += 0 }
+		/^before: / { next }
+		tx && !/desc: (COMMIT|ABORT)/ { seen[tx] = 1; if (!statistics($0)) ours[tx] = 1 }
+		/desc: COMMIT/ && !/desc: COMMIT_PREPARED/ && !/subxacts/ && tx && next_tx != "" && tx >= next_tx && tx - next_tx < 2147483648 && (tx in seen) && !(tx in ours) { next }
+		/desc: COMMIT/ && (next_tx == "" || tx < next_tx) { early = 1 }
+		/desc: COMMIT/ { n++; at = $0; sub(/.*desc: COMMIT(_PREPARED [0-9]+:)? [^0-9]*/, "", at); at = substr(at, 1, 19); if (n == 1) first = at; last = at }
 		/^rmgr: Heap/ && /desc: (HOT_)?(INSERT|UPDATE|DELETE|MULTI_INSERT|HOT_UPDATE)/ && match($0, /rel [0-9]+\/[0-9]+\/[0-9]+/) {
 			split(substr($0, RSTART + 4, RLENGTH - 4), r, "/"); if (r[2] < 16384 || r[3] < 16384) next
 			many = 1; if (match($0, /ntuples: [0-9]+/)) many = substr($0, RSTART + 9, RLENGTH - 9)
@@ -2035,10 +2056,15 @@ pg_tail() {
 		}
 		END {
 			if (!whole) { print "commits=unknown"; if (why) print why; exit }
-			print "commits=" n + 0; if (n) { print "first=" first; print "last=" last }
+			print "commits=" n + 0; if (n) { print "first=" first; print "last=" last; if (early) print "early=yes" }
 			for (k in rows) out = out (out ? "," : "") k ":" rows[k]
 			if (out) print "wrote=" out
 		}'
+}
+# ta_before <data directory>: the record before the first of them, when it is the one of a clean stop.
+ta_before() {
+	tb_p=$(pg_wal_dump "$1" "$ta_t" "$ta_at" -n 1 2>/dev/null | sed -n 's/.* prev \([0-9A-F]*\/[0-9A-F]*\), desc:.*/\1/p') || tb_p=""
+	[ -z "$tb_p" ] || pg_wal_dump "$1" "$ta_t" "$tb_p" -n 1 2>/dev/null | sed -n '/desc: CHECKPOINT_SHUTDOWN /s/^/before: /p' || true
 }
 # ta_records <data directory>: the records that pg_tail counts. Nothing is written to a
 # file on the way: on a full disk pg_waldump loses what it prints, and does not say so.
@@ -3218,7 +3244,16 @@ pg_enable_sync() {
 	cluster=$1 port=$2
 	conf="/etc/postgresql/$PG_VERSION/$cluster/conf.d/30-xogta-sync.conf"
 	printf "synchronous_standby_names = 'standby1'\n" | put_file "$conf" 0644
+	rm -f "/etc/xogta/alone-$cluster" # see pg_alone
 	su postgres -c "psql -d postgres -p $port -qtAc 'SELECT pg_reload_conf()'" >/dev/null
+}
+
+# pg_alone <cluster> <port>: written by a promotion after which the vault has no standby, as the operator said that the other host is down. It has the
+# timeline that began then, and goes when a standby is there. A primary without a standby and without this may be the one that was lost: a host that comes
+# back starts its old database as the primary that it was.
+pg_alone() {
+	pa_t=$(su postgres -c "psql -d postgres -p $2 -Atqc 'SELECT left(pg_walfile_name(pg_current_wal_lsn()), 8)'") && [ "${#pa_t}" = 8 ] || fail "$1 does not say which timeline it is on, so that it leads the keyring's day alone could not be written down. Run this again"
+	echo "$pa_t" | put_file "/etc/xogta/alone-$1" 0600
 }
 
 # pg_wait_sync <primary port>: the pair is not up until the primary says the
@@ -3811,6 +3846,8 @@ kd_run() {
 	# clean-up is not let in, and the
 	# clean-up's own program on the standby's host ends when that follows nobody, so both sides wait here.
 	kr_n=0; until kd_attached || [ "$kr_n" -ge "${KD_ATTACH_WAIT:-120}" ]; do kr_n=$((kr_n + 2)); sleep 2; done
+	# All that a run writes is in the vault's database, and its dump takes the day's place at the targets.
+	[ -z "$kd_lead" ] || kd_leads || { kd_says run fail "$kd_lead is a primary, and no standby is connected to it. The vault can be on the other host by now, so nothing was written or dumped here. Nobody is taken in or erased without a standby: the newest dump lacks nothing from after that one went. It is begun again today once a standby is connected; estate.sh verify says whose vault it is and what to run"; kd_end; return 1; }
 	kr_s=$(kd_standby)
 	[ -z "$kd_lead" ] || if (kd_rules "$kd_lead" "$kr_s"); then kd_use="$kd_lead$kd_use"; else kd_says run fail "the login rules of $kd_lead could not be read or written, or this host's certificate does not say which estate it is of. So nothing was cleaned up, on the standby's host neither"; kd_use=""; fi
 	# Before the dump, so that nothing copied after it has the keys. The dump does not depend on it: it
@@ -3826,7 +3863,7 @@ kd_run() {
 # kd_again: starts today's run once more when this host's record of it is not one of a good end: it was cut, a step of it failed, or it left the dump to
 # a primary on the other host, and the primary is here now. Three times for a day, and only on that day, by UTC: the targets take one dump for each
 # day of theirs, so one after midnight would be the next day's. A dump that arrived whole is not made again, as the run asks the targets first.
-# A primary whose standby is not connected waits for it, for two hours at most.
+# A primary that does not lead, see kd_leads, begins nothing.
 kd_again() {
 	[ -s "$KD/targets" ] && [ -s "$KD/for.pem" ] || return 0
 	[ -e "$KDS/result" ] || [ -e "$KDS/result.new" ] || return 0 # it never ran here
@@ -3844,7 +3881,7 @@ kd_again() {
 	[ -n "$kg_why" ] || return 0
 	kg_n=$(sed -n "s/^$kg_due //p" "$KDS/tries" 2>/dev/null) || kg_n=""
 	[ "${kg_n:-0}" -lt 3 ] || { echo "today's run has no good end, as $kg_why, and was begun again three times"; return 0; }
-	[ -z "$kd_lead" ] || [ -n "$(kd_standby)" ] || [ "$kg_now" -ge $((kg_due + 7200)) ] || { echo "today's run has no good end, as $kg_why; it is begun again when the standby is connected"; return 0; }
+	[ -z "$kd_lead" ] || kd_leads || { echo "today's run has no good end, as $kg_why; it is begun again when the standby is connected"; return 0; }
 	echo "$kg_due $((${kg_n:-0} + 1))" >"$KDS/tries.new"; sync "$KDS/tries.new"; mv "$KDS/tries.new" "$KDS/tries"
 	echo "today's run is begun again, as $kg_why"
 	systemctl start --no-block xogta-keyring-day.service
@@ -3920,6 +3957,12 @@ kd_owner_dsn() {
 }
 # kd_standby: the address that the replication comes from; nothing when there is not one standby, which the
 # clean-up itself says. So it is right after a failover too.
+# kd_leads: whether the primary here is the vault's: its standby is connected, or it was promoted as the other host was down, and has had none since.
+# A standby that follows is proof enough, also one that is not synchronous yet: nobody promoted it.
+kd_leads() {
+	kd_l=$(echo "SELECT CASE WHEN EXISTS (SELECT 1 FROM pg_stat_replication WHERE application_name = 'standby1' AND state = 'streaming') THEN 'yes' ELSE left(pg_walfile_name(pg_current_wal_lsn()), 8) END" | kd_su "$(pg_port_of "$kd_lead")" 2>/dev/null) || return 1
+	[ "$kd_l" = yes ] || { [ -n "$kd_l" ] && [ "$(cat "/etc/xogta/alone-$kd_lead" 2>/dev/null)" = "$kd_l" ]; }
+}
 kd_standby() {
 	[ -n "$kd_lead" ] || return 0
 	kb_a=$(echo "SELECT DISTINCT client_addr FROM pg_stat_replication WHERE state = 'streaming' AND client_addr IS NOT NULL" | kd_su "$(pg_port_of "$kd_lead")") || kb_a=""
@@ -4081,12 +4124,16 @@ kd_all() { cat /dev/null "$KDS"/at/*@* 2>/dev/null || true; }
 kd_dump() {
 	kd_vault=$(echo 'SELECT vault_id FROM vault_state' | kd_q) && printf '%s\n' "$kd_vault" | grep -qxE '[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}' && [ "${#kd_vault}" = 36 ] || { kd_vault=""; kd_says dump fail "the vault's database does not say which vault it is; there is no dump of today"; return 1; }
 	kd_lists
+	# The clean-up and the targets' answers can take a while.
+	kd_leads || { kd_says dump fail "the standby is not connected any more, and the vault can be on the other host by now: there is no dump of today from here"; kd_vault=""; return 1; }
 	kd_known || { kd_says dump fail "which targets there are could not be written down in the vault, so there is no dump of today: $(kd_error)"; return 1; }
 	# Of the newest by its number: one of a day when the clock was ahead has the latest date for 30 days.
 	kd_before=$(kd_all | awk '$1 == "dump" && $3 == "ours" && $4 > n { n = $4; m = $5 } END { print m + 0 }')
 	kd_clocks
 	kd_to=""; while read -r ku_t _ <&4; do
 		if [ ! -e "$KDS/at/$ku_t" ]; then kd_says dump fail "$(grep -hF " $ku_t does not answer" "$KDS/at/.silent" | cut -d' ' -f2-)"
+		elif kd_of "$ku_t" | grep -qx 'today yes' && grep -qs "^[^ ]* $(kd_of "$ku_t" | awk '$1 == "dump" { n = $4 } END { print n + 0 }') [^ ]* $ku_t\$" "$KDS/other"; then
+			kd_says dump warn "$ku_t has today's dump already, and this database did not record that one, as after a restore, or a failover that lost the last row. The first dump of this database gets there tomorrow"
 		elif kd_of "$ku_t" | grep -qx 'today yes'; then kd_says dump ok "$ku_t has today's dump already"
 		else kd_to="$kd_to $ku_t"; fi
 	done 4<"$KD/targets"
@@ -4171,6 +4218,7 @@ kd_dates() {
 	kt_not=$(kd_all | awk '$1 == "dump" && $3 != "ours" { n++ } END { print n + 0 }')
 	{ while read -r ku_t _ <&4; do [ ! -e "$KDS/at/$ku_t" ] || kd_of "$ku_t" | awk -v t="$ku_t" '$1 == "dump" { n++; if ($3 == "ours") { if (!old) old = $5; new = $5; low = low ? low : $4; last = "ours" } else last = "no" } END { print "target", t, n + 0, old + 0, new + 0, last ? last : "none" }'; done 4<"$KD/targets"; } >>"$KDS/result.new"
 	if [ "$kt_not" != 0 ]; then kd_says dates fail "$kt_not dumps at the targets are not ours: their signature is not of this vault's hosts. No date is stated"; return 1; fi
+	kd_leads || { kd_says dates warn "no date is stated: the standby is not connected any more, and the vault can be on the other host by now"; return 1; }
 	kd_known || { kd_says dates fail "which targets there are could not be written down in the vault: $(kd_error)"; return 1; }
 	if ! kd_place; then kd_says dates warn "on which day an erased person's key is in no dump any more is not written down: this release of the keyring has no place for it"; return 0; fi
 	if [ -s "$KDS/at/.silent" ]; then kd_says dates warn "a target does not answer, so nobody's date is stated today: $(cut -d' ' -f2 "$KDS/at/.silent" | paste -sd' ' -). Bring it back. If it is gone for good: take it out of the inventory, run estate.sh push, and then estate.sh keyring-dumps gone <id>, with the id that the next run names"; return 1; fi

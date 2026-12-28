@@ -86,6 +86,7 @@ fi
 # another one after a failover. So then they have to be there already.
 elsewhere=$(db_elsewhere "$CONF/vaultsvc-dsn")
 if [ -n "$elsewhere" ]; then
+	command -v psql >/dev/null 2>&1 || pg_install >/dev/null # a host that replaces a lost one has no client yet
 	wants=$("$BIN/tok-schemagen" -key-custody | sed -nE 's/^CREATE TABLE (IF NOT EXISTS )?([a-z0-9_]+)[ (].*/\2/p' | sort -u) && [ -n "$wants" ] || fail "tok-schemagen does not say which tables this release has. Nothing was changed"
 	has=$(vault_db "$CONF/vaultsvc-dsn" "SELECT 'has ' || tablename FROM pg_tables WHERE schemaname = 'public' UNION ALL SELECT 'end'") && printf '%s\n' "$has" | grep -qx end || fail "custody's database on $elsewhere does not say which tables it has. Nothing was changed. Run this again when it answers"
 	lacks=$(for t in $wants; do printf '%s\n' "$has" | grep -qx "has $t" || echo "$t"; done | paste -sd' ' -)

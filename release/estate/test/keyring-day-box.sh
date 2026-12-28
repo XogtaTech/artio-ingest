@@ -154,7 +154,11 @@ wrong )
 			;;
 		12 ) # the primary's host is lost before the run; it is back the next day
 			pg_ctlcluster $PG_VERSION keyring stop -m immediate; echo 127.0.0.2 >/tmp/unreachable; estate promote keyring --old-primary-is-down=powered-off || bad "the failover"; rm -f /tmp/unreachable; PORT=5433; up 5433
-			day B; says "erasures are not proved to be gone from the live store" && [ "$(kept_at t1)" = "$((was1 + 1))" ] && ok "day 12, after a failover: the other host makes the dump, and the clean-up waits for the lost server" || { bad "after a failover"; cat /tmp/ran-B; } ;;
+			# The lost host comes back by itself, with its database as the primary that it was, before the other one has made its dump.
+			pg_ctlcluster $PG_VERSION keyring start; n=0; until [ -n "$(q 5432 'SELECT 1')" ] || [ $n -gt 60 ]; do n=$((n + 1)); sleep 0.5; done
+			at() { q 5432 "SELECT pg_current_xact_id_if_assigned() IS NULL, pg_snapshot_xmax(pg_current_snapshot())"; }; was=$(at); day A; [ -n "$was" ] && [ "$(at)" = "$was" ] && [ "$(kept_at t1)" = "$was1" ] && says "no standby is connected to it. The vault can be on the other host" &&
+				ok "day 12, the lost host comes back with its old database: it writes nothing there, and does not take the day's place at the targets" || { bad "the day of a host that was lost: $was, $(at), $(kept_at t1), $was1 before"; cat /tmp/ran-A; }
+			pg_ctlcluster $PG_VERSION keyring stop -m immediate; day B; says "erasures are not proved to be gone from the live store" && [ "$(kept_at t1)" = "$((was1 + 1))" ] && ok "day 12, after a failover: the other host makes the dump, and the clean-up waits for the lost server" || { bad "after a failover"; cat /tmp/ran-B; } ;;
 		13 ) estate rejoin keyring || bad "rejoin"; up 5433
 			day; says "are not proved to be gone from the live store" && ok "day 13, the old primary was copied anew: the clean-up still waits, as its old directory is there" || { bad "with a directory that was set aside"; cat /tmp/ran-?; }
 			old=$(find /srv/pg/postgresql/$PG_VERSION -maxdepth 1 -name 'keyring.stale-*'); [ -n "$old" ] || bad "no directory was set aside"
@@ -450,7 +454,7 @@ dump fail t1 does not answer" >$D/result; n=""; n=$n$(again A); n=$n$(again A); 
 	clock 9 "" -8400; [ "$(again A)" = 0 ] && ok "  and not after midnight" || bad "after midnight"; clock 8 "" 600
 	rm -f $D/tries; echo "at $(cat /tmp/clock-A)
 run ok the primary is on the other host, which makes the dump" >$D/result; [ "$(again A)" = 1 ] && grep -q "the primary is here since" /tmp/out && ok "  after a failover the host that has the primary now begins it" || bad "after a failover"
-	here "ALTER ROLE replicator NOLOGIN"; q 5432 "SELECT pg_terminate_backend(pid) FROM pg_stat_replication" >/dev/null; sleep 1; n=$(again A); grep -q "begun again when the standby is connected" /tmp/out || n=x; clock 8 "" 7300; n="$n$(again A)"; here "ALTER ROLE replicator LOGIN"
-	[ "$n" = 01 ] && ok "  without its standby it waits for that, and after two hours no longer" || bad "without a standby: $n"; clock 8 "" 600; reaches_sync() { n=0; until [ "$(q 5432 "SELECT count(*) FROM pg_stat_replication WHERE state = 'streaming'")" = 1 ] || [ $n -gt 60 ]; do n=$((n + 1)); sleep 0.5; done; }; reaches_sync; rm -f $D/tries; day A ;;
+	here "ALTER ROLE replicator NOLOGIN"; q 5432 "SELECT pg_terminate_backend(pid) FROM pg_stat_replication" >/dev/null; sleep 1; n=$(again A); grep -q "begun again when the standby is connected" /tmp/out || n=x; clock 8 "" 7300; n="$n$(again A)"; clock 8 "" 7400; day A; ! grep -q "^dump\|^clean" /tmp/ran-A && says "no standby is connected to it" || n=y; here "ALTER ROLE replicator LOGIN"
+	[ "$n" = 00 ] && ok "  without its standby a primary begins none, and one that is begun does nothing" || bad "without a standby: $n"; clock 8 "" 600; reaches_sync() { n=0; until [ "$(q 5432 "SELECT count(*) FROM pg_stat_replication WHERE state = 'streaming'")" = 1 ] || [ $n -gt 60 ]; do n=$((n + 1)); sleep 0.5; done; }; reaches_sync; rm -f $D/tries; day A ;;
 esac
 exit "$fails"

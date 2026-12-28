@@ -30,7 +30,7 @@ anew, which takes a while in a large vault.
   hosts can neither read a dump back nor delete one. It has an id on its disk, so that a disk that is not mounted
   or was replaced does not count as one with no dumps. `estate.sh keyring-dumps` is for the target, the operator and
   whoever can open the dumps, and `verify` says how the last day went. docs/ESTATE.md, "The keyring's day". It needs
-  artio-keyring v1.8.1.
+  artio-keyring v1.8.1. A primary whose standby is not connected does none of it, as the vault can be on the other host by then.
 - `estate.sh discard-copies keyring --lost-server <name>` and `--before-restore`: what only a person can tell the clean-up.
 - Estate installer: `key-custody <vault> tidy` tries again to remove the key sets that earlier changes left on a vault's host, and says why one stays;
   `--kms-lost=<set>` passes on that the KMS of one is lost for good. `verify`, `status` and each install name such a set.
@@ -76,6 +76,7 @@ anew, which takes a while in a large vault.
 - Estate installer: an upgrade of custody whose database is on the other host since a failover stops before it changes anything when that database lacks tables
   that the new services need, and says to bring it back first. Before, the services did not start afterwards.
 - Estate installer: what an install adds to custody's database waits five seconds at a time for whoever holds a table, so that no reveal waits long behind it.
+- Estate installer: `rejoin` takes a host back on which Postgres analyzed a table by itself after the failover. Statistics are no rows of the vault.
 - Estate installer: `restore` sets a key set aside that is on the new host already, and does not remove it.
 - Estate installer: the installer compares the copy that it installs. `key-custody`'s copy for the operator and `backup-keys` are of the files that were looked at.
 - Estate installer: Google's credential file for a workload identity federation, which holds no key and names the file with the token, belongs to
