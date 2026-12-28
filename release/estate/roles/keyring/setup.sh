@@ -364,7 +364,19 @@ kd_migrated "$SECRETS/dsn" keyringd_once -migrate || {
 }
 # What an install that was killed left of it can be root's, and is in the way.
 as_owner_of "$STATE" rm -rf "$STATE/resolve.idx.building"
-keyringd_once -index "$STATE/resolve.idx" -build-index
+# A file that the vault does not know of yet it writes down first, with a standby in sync, and otherwise there is no file. The standby's host is being installed
+# just now, and that cuts its connection for a moment. So on this answer alone it is waited for, two minutes at most, and asked again. Nothing is left of a
+# try that was refused but the file's own name, which the next one takes.
+index_log=$(mktemp) index_n=0
+until keyringd_once -index "$STATE/resolve.idx" -build-index >"$index_log" 2>&1; do
+	cat "$index_log" >&2
+	[ "$index_n" -lt 5 ] && grep -q "synchronous replication is not being enforced" "$index_log" || { rm -f "$index_log"; exit 1; }
+	index_n=$((index_n + 1))
+	until_in_sync keyring "$PG_PORT" "$SECRETS/dsn" "the keyring's index file"
+	say "the index file once more, as the standby is there"
+	sleep 2
+done
+cat "$index_log"; rm -f "$index_log"
 
 step "reveal"
 # Authorised reads (artio-ingest ADR 0004): POST /v1/reveal/decrypt, routed

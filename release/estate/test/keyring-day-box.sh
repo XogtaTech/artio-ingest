@@ -3,6 +3,7 @@
 # shellcheck disable=SC2154 # what vault-box.sh sets
 [ -z "${BREAK_ESTATE:-}" ] || sed -i "$BREAK_ESTATE" /estate/lib.sh
 . /test/vault-box.sh
+. /test/cut.sh
 K=/etc/xogta/keyring
 apt-get install -yq --no-install-recommends openssh-server openssh-client >>/tmp/apt.log 2>&1 || { tail -3 /tmp/apt.log; exit 1; }
 here() { su postgres -c "PGOPTIONS='-c synchronous_commit=local' psql -p ${2:-5432} -d keyring -qtAc \"$1\"" 2>/dev/null; }
@@ -455,6 +456,26 @@ dump fail t1 does not answer" >$D/result; n=""; n=$n$(again A); n=$n$(again A); 
 	rm -f $D/tries; echo "at $(cat /tmp/clock-A)
 run ok the primary is on the other host, which makes the dump" >$D/result; [ "$(again A)" = 1 ] && grep -q "the primary is here since" /tmp/out && ok "  after a failover the host that has the primary now begins it" || bad "after a failover"
 	here "ALTER ROLE replicator NOLOGIN"; q 5432 "SELECT pg_terminate_backend(pid) FROM pg_stat_replication" >/dev/null; sleep 1; n=$(again A); grep -q "begun again when the standby is connected" /tmp/out || n=x; clock 8 "" 7300; n="$n$(again A)"; clock 8 "" 7400; day A; ! grep -q "^dump\|^clean" /tmp/ran-A && says "no standby is connected to it" || n=y; here "ALTER ROLE replicator LOGIN"
-	[ "$n" = 00 ] && ok "  without its standby a primary begins none, and one that is begun does nothing" || bad "without a standby: $n"; clock 8 "" 600; reaches_sync() { n=0; until [ "$(q 5432 "SELECT count(*) FROM pg_stat_replication WHERE state = 'streaming'")" = 1 ] || [ $n -gt 60 ]; do n=$((n + 1)); sleep 0.5; done; }; reaches_sync; rm -f $D/tries; day A ;;
+	[ "$n" = 00 ] && ok "  without its standby a primary begins none, and one that is begun does nothing" || bad "without a standby: $n"; clock 8 "" 600; reaches_sync() { n=0; until [ "$(q 5432 "SELECT count(*) FROM pg_stat_replication WHERE state = 'streaming'")" = 1 ] || [ $n -gt 60 ]; do n=$((n + 1)); sleep 0.5; done; }; reaches_sync; rm -f $D/tries; day A
+	# An install builds the index file, which the vault writes down first, with its standby. That one is away for a moment, as its host is installed as well.
+	# The lines are the role's own, with the real program.
+	cut_out $E/roles/keyring/setup.sh '^index_log=\|^keyringd_once -index' '^cat "$index_log"; rm\|^step "reveal"' | sed '/^step "reveal"/d' >/tmp/index-step.sh
+	builds() { # builds <directory for a new index file> [<seconds to wait for the standby>]
+		install -d -o keyvault -g keyvault -m 0700 "$1"
+		# shellcheck disable=SC2034 # the role's own names
+		(set -eu; . $E/lib.sh; . /etc/xogta/estate.conf; export SYNC_WAIT=${2:-60}; primary_at="" PG_PORT=5432 SECRETS=$K STATE=$1; keyringd_once() { echo try >>/tmp/index-tries; run "$@"; }
+		# Just before it is tried again, when it has been seen in sync.
+		say() { echo "$*"; case $* in *"once more"* ) [ ! -e /tmp/goes-again ] || { rm /tmp/goes-again; standby_goes; (sleep 6; here "ALTER ROLE replicator LOGIN") & } ;; esac; }
+		. /tmp/index-step.sh; echo built) >/tmp/out 2>&1
+	}
+	standby_goes() { here "ALTER ROLE replicator NOLOGIN"; q 5432 "SELECT pg_terminate_backend(pid) FROM pg_stat_replication" >/dev/null; n=0; until [ "$(q 5432 'SELECT count(*) FROM pg_stat_replication')" = 0 ] || [ $n -gt 40 ]; do n=$((n + 1)); sleep 0.25; done; }
+	known() { here "SELECT count(*) FROM clean_place WHERE kind = 'index' AND about LIKE '$1/%'"; }
+	I=/tmp/index-1; : >/tmp/index-tries; standby_goes; (sleep 6; here "ALTER ROLE replicator LOGIN") & comes=$!
+	builds $I && [ -s $I/resolve.idx ] && [ "$(known $I)" = 1 ] && [ "$(grep -c try /tmp/index-tries)" -ge 2 ] && grep -q "waiting for the standby of keyring" /tmp/out && ok "an install's index file, with the standby away for some seconds: it is waited for, and the file is built" || bad "the index file, and a standby that is away for a moment"; wait $comes; reaches_sync
+	I=/tmp/index-4; : >/tmp/index-tries; : >/tmp/goes-again; standby_goes; (sleep 4; here "ALTER ROLE replicator LOGIN") & comes=$!
+	builds $I && [ -s $I/resolve.idx ] && [ "$(known $I)" = 1 ] && [ ! -e /tmp/goes-again ] && [ "$(grep -c try /tmp/index-tries)" -ge 3 ] && ok "  also when it goes once more, for six seconds, between the wait and the next try" || bad "the index file, and a standby that goes twice"; wait $comes; reaches_sync
+	I=/tmp/index-2; : >/tmp/index-tries; standby_goes; builds $I 5 && bad "an index file without a standby" || { [ ! -e $I/resolve.idx ] && [ "$(known $I)" = 0 ] && [ "$(grep -c try /tmp/index-tries)" = 1 ] && grep -q "Try again when the standby is there" /tmp/out && ! grep -q "^built" /tmp/out && ok "  with one that stays away it ends, says so, and nothing is written" || bad "the index file, and a standby that stays away"; }
+	was=$(cat $I/resolve.idx.name); here "ALTER ROLE replicator LOGIN"; reaches_sync; : >/tmp/index-tries; builds $I && [ -s $I/resolve.idx ] && [ "$(cat $I/resolve.idx.name)" = "$was" ] && [ "$(known $I)" = 1 ] && ok "  and the same install afterwards builds it, under the name that the first try gave it" || bad "the index file after a try that was refused"
+	I=/tmp/index-3; : >/tmp/index-tries; install -d -o keyvault -g keyvault $I; mkdir $I/resolve.idx; builds $I && bad "an index file that is a directory" || { [ "$(grep -c try /tmp/index-tries)" = 1 ] && ! grep -q "waiting for the standby" /tmp/out && ok "  any other error ends it at once" || bad "another error at the index file"; } ;;
 esac
 exit "$fails"
