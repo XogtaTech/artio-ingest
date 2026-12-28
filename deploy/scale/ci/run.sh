@@ -63,6 +63,8 @@ CUSTODY_BATCH_PORT=18081; CUSTODY_GATEWAY_PORT=18500
 NET=scale-ci
 LAKE=scale-ci-lake; CATALOG=scale-ci-catalog; SOURCE=scale-ci-source
 KEYRINGD=scale-ci-keyringd; FWD=scale-ci-custody-batch
+# By its digest: the forwarder is part of what is measured here, and changes with the rest of it alone.
+SOCAT_IMAGE=alpine/socat@sha256:c20bdf9720e300a0bf4995b28f795e45ff76ad1ad154a659e8e5f4e8e91e9ef6
 KEYRING_NET=scale-ci-keyring
 
 # SCALE_CI_TMPFS=1 keeps the lake's and the source's data in memory: for a
@@ -138,7 +140,7 @@ up_lake() {
   docker network inspect "$NET" >/dev/null 2>&1 || docker network create "$NET" >/dev/null
   # The same gateway and catalog the platform demo runs (deploy/blogstack).
   docker run -d --name "$LAKE" --network "$NET" -p "127.0.0.1:$LAKE_PORT:9000" \
-    --env-file "$SECRETS/lake.env" "${TMPFS_LAKE[@]}" --entrypoint /bin/sh \
+    --env-file "$SECRETS/lake.env" ${TMPFS_LAKE[@]+"${TMPFS_LAKE[@]}"} --entrypoint /bin/sh \
     versity/versitygw:v1.11.0 -c 'mkdir -p /data && exec versitygw --port :9000 posix /data' >/dev/null
   # As deploy/blogstack runs it: the gateway will not serve a directory that
   # is missing. Its root credential comes from the env file
@@ -160,7 +162,7 @@ up_source() {
   say "source Postgres"
   docker run -d --name "$SOURCE" -p "127.0.0.1:$SOURCE_PORT:5432" \
     --env-file "$SECRETS/source.env" -e POSTGRES_USER=scaleci -e POSTGRES_DB=source \
-    "${TMPFS_SOURCE[@]}" --shm-size 1g \
+    ${TMPFS_SOURCE[@]+"${TMPFS_SOURCE[@]}"} --shm-size 1g \
     postgres:17-alpine -c fsync=off -c synchronous_commit=off -c full_page_writes=off >/dev/null
   # Over TCP: the image's temporary init server answers on the socket only,
   # and a check there passes before the real server has started.
@@ -292,7 +294,7 @@ SHIM
     link="$link,cert=/etc/tok-client/client.pem,key=/etc/tok-client/client.key"
   fi
   docker run -d --name "$FWD" --network tok-app "${mounts[@]}" -p "127.0.0.1:$CUSTODY_BATCH_PORT:8081" \
-    alpine/socat tcp-listen:8081,fork,reuseaddr "$link" >/dev/null
+    "$SOCAT_IMAGE" tcp-listen:8081,fork,reuseaddr "$link" >/dev/null
   wait_http "http://127.0.0.1:$CUSTODY_GATEWAY_PORT/health" "Artio Custody's gateway"
   wait_http "http://127.0.0.1:$CUSTODY_BATCH_PORT/health" "Artio Custody's batch door"
   ok "gateway on :$CUSTODY_GATEWAY_PORT, batch door on :$CUSTODY_BATCH_PORT"
@@ -356,7 +358,7 @@ ingest() {
       t0=$(now)
       rc=0
       "$BIN/artio-run" run "$HERE/contracts/$p.yaml" -state "$WORK/state" -bin-dir "$BIN" \
-        -business-date "$BUSINESS_DATE" "${args[@]}" > "$WORK/results/$p.log" 2>&1 || rc=$?
+        -business-date "$BUSINESS_DATE" ${args[@]+"${args[@]}"} > "$WORK/results/$p.log" 2>&1 || rc=$?
       t1=$(now); secs=$(awk "BEGIN { printf \"%.3f\", $t1 - $t0 }")
       printf '{"pipeline": "%s", "exit_code": %s, "seconds": %s}\n' "$p" "$rc" "$secs" >> "$WORK/results/timings.jsonl"
       if [ "$rc" -ne 0 ]; then tail -40 "$WORK/results/$p.log" >&2; die "artio-run $p exited $rc"; fi

@@ -1,13 +1,15 @@
 # The estate's vaults with their keys in a KMS, installed for real: containers that run
 # systemd, two HashiCorp Vaults as KMSs, and the steps of docs/ESTATE.md run as they stand
 # there (release/estate/test/key-custody-estate.sh). About an hour. So it runs when what it
-# tests changes, weekly, and by hand; a release needs it green on the commit it is made of.
+# tests changes (for a draft only once it is marked ready), weekly, and by hand; a release needs it green on the commit it is made of.
 name: estate-kms
 
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - .github/workflows/estate-kms.yml
+      - ci/sibling.sh
       - docs/ESTATE.md
       - release/estate/estate.sh
       - release/estate/lib.sh
@@ -42,6 +44,7 @@ env:
 
 jobs:
   estate-kms:
+    if: github.event.pull_request.draft != true
     name: the vaults' keys in a KMS, on installed hosts (${{ matrix.part }})
     runs-on: ubuntu-24.04
     timeout-minutes: 60
@@ -55,18 +58,10 @@ jobs:
         with:
           path: artio-ingest
           persist-credentials: false
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          repository: XogtaTech/artio-keyring
-          ref: ${{ env.KEYRING_REF }}
-          path: artio-keyring
-          persist-credentials: false
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          repository: XogtaTech/artio-custody
-          ref: ${{ env.CUSTODY_REF }}
-          path: artio-custody
-          persist-credentials: false
+      - name: the products, at their release tags
+        run: |
+          artio-ingest/ci/sibling.sh https://github.com/XogtaTech/artio-keyring "$KEYRING_REF" artio-keyring
+          artio-ingest/ci/sibling.sh https://github.com/XogtaTech/artio-custody "$CUSTODY_REF" artio-custody
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: artio-custody/keycustody/go.mod
@@ -78,26 +73,13 @@ jobs:
           XOGTA_VERSION=0.0.1 XOGTA_ROLES="keyring custody standby" XOGTA_APPROVER_TARGETS=linux/amd64 \
             sh artio-ingest/release/estate/package-estate.sh "$RUNNER_TEMP/dist"
       # The earlier release, with its own estate.sh.
-      - if: matrix.part == 'day'
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ env.EARLIER_ESTATE }}
-          path: earlier/artio-ingest
-          persist-credentials: false
-      - if: matrix.part == 'day'
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          repository: XogtaTech/artio-keyring
-          ref: ${{ env.EARLIER_KEYRING }}
-          path: earlier/artio-keyring
-          persist-credentials: false
-      - if: matrix.part == 'day'
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          repository: XogtaTech/artio-custody
-          ref: ${{ env.EARLIER_CUSTODY }}
-          path: earlier/artio-custody
-          persist-credentials: false
+      - name: the earlier release and its products, at their tags
+        if: matrix.part == 'day'
+        run: |
+          mkdir earlier
+          artio-ingest/ci/sibling.sh https://github.com/XogtaTech/artio-ingest "$EARLIER_ESTATE" earlier/artio-ingest
+          artio-ingest/ci/sibling.sh https://github.com/XogtaTech/artio-keyring "$EARLIER_KEYRING" earlier/artio-keyring
+          artio-ingest/ci/sibling.sh https://github.com/XogtaTech/artio-custody "$EARLIER_CUSTODY" earlier/artio-custody
       - name: build the earlier vault roles
         if: matrix.part == 'day'
         run: |
@@ -119,6 +101,7 @@ jobs:
   # restores, a failover and tables that somebody else wrote, each in some minutes, as the clocks are files (release/estate/test/keyring-day-test.sh). It needs a
   # KEYRING_REF with "artio-keyringd clean" and with vault_dump and dump_target in its schema.
   keyring-day:
+    if: github.event.pull_request.draft != true
     name: the keyring's day, 65 times (${{ matrix.plan }})
     runs-on: ubuntu-24.04
     timeout-minutes: 45
@@ -131,12 +114,7 @@ jobs:
         with:
           path: artio-ingest
           persist-credentials: false
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          repository: XogtaTech/artio-keyring
-          ref: ${{ env.KEYRING_REF }}
-          path: artio-keyring
-          persist-credentials: false
+      - run: artio-ingest/ci/sibling.sh https://github.com/XogtaTech/artio-keyring "$KEYRING_REF" artio-keyring
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: artio-keyring/keyvault/go.mod

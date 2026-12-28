@@ -317,7 +317,8 @@ air-gapped run, fill the module cache first and run it with `GOPROXY=off`.
 There are 16 Go modules: ten under `artio-*`, the iceberg-go fork in
 `third_party/`, and 5 test tools under `deploy/` (the platform demo and four
 blogstack benchmarks). GitHub CI
-(`.github/workflows/ci.yml`) runs the ten on every push (`go mod verify`,
+(`.github/workflows/ci.yml`) runs the ten on every pull request, and on main after a merge
+unless that request was green on the very same files (`go mod verify`,
 gofmt, vet, govulncheck, race-detected tests, AIX and other cross-compiles for
 `artio-ship`), plus the contract secret scan, `artio-ingest-api`'s pytest
 suite and `artio-ingest-ui`'s build. `ci/check.sh` covers all 16. The nightly
