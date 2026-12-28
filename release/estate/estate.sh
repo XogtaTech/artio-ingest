@@ -1069,12 +1069,32 @@ no_key_command() {
 	done
 }
 
+# agents_free <what is so by now>: ends an install that would upgrade Orchestra's host while an Agent from before v1.7.0 has a job at work, on whichever
+# host, also one that is not in ONLY. The upgrade takes its way to the bus, and it would run that job a second time (lib.sh, "an Orchestra Agent").
+agents_free() {
+	[ -n "$(install_lines | awk '$2 ~ /(^|,)orchestra(,|$)/')" ] || return 0
+	[ -n "$RELEASE_LIB" ] || RELEASE_LIB=$(release_lib) || exit 1
+	af_busy="" af_early=""
+	for af_a in $(agent_names); do
+		af_said=$(printf 'set -eu\n%s\nagent_says\n' "$RELEASE_LIB" | ssh -o StrictHostKeyChecking=accept-new -o ConnectTimeout=10 "$SSH_USER@$(hosts_lines | awk -v a="$af_a" '$1 == a { print $3 }')" "sh -s" 2>"$STATE/.asked") &&
+			[ "$(printf '%s\n' "$af_said" | tail -n 1)" = end ] ||
+			fail "$af_a, which has an Agent, does not say whether a job runs there: $(grep -v '^$' "$STATE/.asked" | tail -n 1 | plain). $1. Bring it up, or take it out of the inventory, and run this again"
+		# By the line, and never by the name: that can be of signs which are not shown.
+		af_j=$(printf '%s\n' "$af_said" | sed -n 's/^job //p' | plain | sed 's/^[ .]*$/one whose name cannot be shown/' | paste -sd, - | sed 's/,/, /g')
+		! printf '%s\n' "$af_said" | grep -q '^job ' || af_busy="${af_busy:+$af_busy; }$af_j on $af_a"
+		! printf '%s\n' "$af_said" | grep -qx early || af_early="$af_early $af_a"
+	done
+	[ -z "$af_busy" ] || fail "a job is at work: $af_busy. The Agent there is from before v1.7.0, and would run it a second time from its start once Orchestra's host is upgraded, so that a load that appends has its rows twice. $1. Run sh estate.sh pause, again until none runs, and then this again: without the pause a schedule can start one at any moment"
+	[ -z "$af_early" ] || say "no job is at work on$af_early. The Agent there is from before v1.7.0: one that a schedule starts from now on, until Orchestra's host is upgraded, is run twice. estate.sh pause prevents that"
+}
+
 cmd_install() {
 	load_inventory
 	known_hosts_prime
 	disks_apart
 	vaults_in_place
 	no_key_command
+	agents_free "Nothing has been installed"
 	began=$(date -u +%Y%m%dT%H%M%SZ)
 	gates_renew
 	vaults_begin
@@ -1133,6 +1153,8 @@ cmd_install() {
 		done
 
 	step "control plane"
+	# Once more, as the hosts before this one can take a while, and one can have begun since.
+	agents_free "Orchestra and the Agents are as they were; the hosts that came before them are installed"
 	install_lines | awk '$2 ~ /(^|,)orchestra(,|$)/' |
 		while read -r name roles public private extras; do
 			[ -n "${name:-}" ] || continue

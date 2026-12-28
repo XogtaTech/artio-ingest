@@ -40,6 +40,8 @@ anew, which takes a while in a large vault.
 ### Changed
 - Estate installer: an Orchestra Agent that is replaced, stopped or started again lets the job that runs end first, for ten minutes at most, also in a container that
   outlived its client. It needs artio-orchestra v1.7.0. An Agent from before is replaced only while no job of its host runs. An install says for which job it waits.
+- Estate installer: an install that includes Orchestra's host asks every Agent's host first, and once more just before Orchestra's. While an Agent from before artio-orchestra
+  v1.7.0 has a job at work, or when a host does not answer, it stops and names it: such an Agent would run that job a second time from its start once Orchestra's host is upgraded.
 - Estate installer: `key-custody keyring forget`, and `verify` afterwards, say that an old copy of the KEKs still opens
   the vault's dumps, those made later too, until the KEKs are rotated: a move into a KMS wraps the same ones.
 - Estate installer: an install does not begin while the keyring's day is at work on either host, and waits for its dump before it changes the vault's tables.

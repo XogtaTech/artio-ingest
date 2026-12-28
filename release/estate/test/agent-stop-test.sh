@@ -49,13 +49,13 @@ lines ExecStartPre >"$T/pre"; sh "$T/pre" >"$T/out" 2>&1 || true; [ "$(said)" = 
 LASTS=1; gone; begins; here && ok "  and then a new one starts" || bad "a new one"; sh -c "$(lines ExecStop)" >/dev/null 2>&1; wait $client || true; said >/dev/null; LASTS=6
 
 # ---- an install over an earlier Agent
-{ sed -n '/^jobs_here() {$/,/^}$/p; /^until_idle() {$/,/^}$/p' "$ROLE"; echo 'until_idle "$@" && echo went on'; } >"$T/idle.sh"
-idle() { { echo "UNIT=$N STOP_LIMIT=$1; say() { echo \"\$*\"; }; fail() { echo \"error: \$*\"; exit 1; }"; cat "$T/idle.sh"; } >"$T/run.sh"; shift; sh "$T/run.sh" "$@" >"$T/out" 2>&1; }
+{ sed -n '/^agent_jobs() {$/,/^}$/p; /^agent_early() {$/,/^}$/p; /^agent_says() {$/,/^}$/p; /^agent_idle() {$/,/^}$/p' "$HERE/../lib.sh"; echo 'agent_idle && echo went on'; } >"$T/idle.sh"
+idle() { { echo "AGENT=$N STOP_LIMIT=$1; say() { echo \"\$*\"; }; fail() { echo \"error: \$*\"; exit 1; }"; cat "$T/idle.sh"; } >"$T/run.sh"; shift; sh "$T/run.sh" "$@" >"$T/out" 2>&1; }
 idle 600 && ok "no Agent runs: an install goes on" || bad "no Agent"
 OLD=yes; begins; docker exec -d "$N" sleep 30
 idle 600 && [ "$(grep -c "waiting for a job to end before its Agent is replaced: orders$" "$T/out")" -ge 1 ] && [ "$(said)" = ended ] && ok "over an Agent before v1.7.0 it waits for the job, and names it" || bad "over an earlier Agent"
 docker rm -f "$N" >/dev/null 2>&1 || true; wait $client || true
-LASTS=60; begins; idle 5 && bad "it stopped an earlier Agent with a job at work" || { grep -q "still running, or a new one began: orders. .*Nothing was changed. .*estate.sh pause" "$T/out" && here && [ -z "$(said)" ] && ok "  not for ever: then it refuses, and says to pause" || bad "a refusal over an earlier Agent"; }
+LASTS=60; begins; idle 5 && bad "it stopped an earlier Agent with a job at work" || { grep -q "still running, or a new one began: orders. .*It goes on. .*estate.sh pause" "$T/out" && here && [ -z "$(said)" ] && ok "  not for ever: then it refuses, and says to pause" || bad "a refusal over an earlier Agent"; }
 docker rm -f "$N" >/dev/null 2>&1 || true; wait $client || true
 OLD=""; gone; begins; idle 5 && ok "  one from v1.7.0 on waits for its jobs itself" || bad "over a newer Agent"
 docker rm -f "$N" >/dev/null 2>&1 || true; wait $client || true

@@ -507,6 +507,8 @@ jobs:
         run: release/estate/test/agent-job-test.sh
       - name: an Agent that is replaced or stopped lets the job that runs end first
         run: release/estate/test/agent-stop-test.sh
+      - name: an install leaves Orchestra's host alone while an earlier Agent has a job at work
+        run: release/estate/test/agent-upgrade-test.sh
       - name: what rejoin counts as a commit that the other side lacks, in the log of a real Postgres
         run: release/estate/test/log-tail-test.sh
       - name: alert channels, checked and pushed; pause and resume

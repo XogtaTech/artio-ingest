@@ -2386,8 +2386,12 @@ A host with no route to `ghcr.io` loads the image from
 
 **An Agent that is stopped lets its job end.** From Orchestra v1.7.0 on it takes no new one then, waits ten minutes at most for the one that runs, and reports
 it; what runs longer is ended, and Orchestra begins it again. So an install, `systemctl stop xogta-orchestra-agent` and a restart of the host can take
-eleven minutes, and an install says for which job it waits. After `estate.sh pause` there is none. An Agent before v1.7.0 is not stopped
-while a job runs: the install waits ten minutes for it, and then ends with the job's name before it changes anything on that host.
+eleven minutes, and an install says for which job it waits. After `estate.sh pause` there is none.
+
+**With an Agent before v1.7.0, run `estate.sh pause` before you upgrade, again until no job runs.** When Orchestra's host is upgraded, or such an Agent is stopped, while a job is at work,
+the job goes on to its end, and nobody hears of it: it is run a second time from its start. A load that appends then has its rows twice. So an install that includes Orchestra's
+host asks every Agent's host first, and once more just before Orchestra's: with a job at work, or a host that does not answer, it stops and says so. A job that begins in the
+minutes after that is not seen. That is what the pause is for.
 
 The archives name the image tag they were built with, for the Master and the
 Agents alike. `ARTIO_ORCHESTRA_IMAGE_TAG=<tag>` names another. At the top of the

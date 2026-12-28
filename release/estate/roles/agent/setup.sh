@@ -48,35 +48,9 @@ tag=${ARTIO_ORCHESTRA_IMAGE_TAG:-$(cat "$here/orchestra-image-tag" 2>/dev/null |
 [ -n "$tag" ] || fail "no image tag: the archive has no orchestra-image-tag and ARTIO_ORCHESTRA_IMAGE_TAG is not set"
 IMAGE=ghcr.io/xogtatech/artio-orchestra-agent:$tag
 
-# jobs_here: the jobs that run in the Agent's container now, one to a line: the contract that a load is of, or the program's name. The Agent starts
-# each as a child of its own; what "docker exec" starts is none. 1 when Docker does not say, or no Agent is among them.
-UNIT=xogta-orchestra-agent
-jobs_here() {
-	jh_top=$(docker top "$UNIT" -eo pid,ppid,args) || return 1
-	jh_f=$(mktemp)
-	printf '%s\n' "$jh_top" | awk 'NR > 1 { p[NR] = $1; of[NR] = $2; there[$1] = 1; $1 = $2 = ""; sub(/^ +/, ""); is[NR] = $0 }
-		END { for (i in p) if (!(of[i] in there) && is[i] ~ /artio_orchestra_agent|artio-orchestra-agent/) agent = p[i]; for (i in p) if (of[i] == agent) print is[i]; exit agent == "" }' >"$jh_f" || { rm -f "$jh_f"; return 1; }
-	sed -E -e 's#^.*/artio-run run ([^ ]*/)?([^ /]+)[.]yaml( .*)?$#\2#' -e t -e 's#^([^ ]*/)?([^ /]+)( .*)?$#\2#' "$jh_f" | sort; rm -f "$jh_f"
-}
-# until_idle: an Agent before v1.7.0 does not let its jobs end when it is stopped. A job that is cut is begun again from its start, and what it had loaded can be
-# there twice. So it is stopped only while none runs. One from v1.7.0 on waits for them itself (ARTIO_ORCHESTRA_STOP_LIMIT_SECONDS, below).
+# The Agent that is here may be from before v1.7.0, with a job at work. A stop would cut it (agent_idle in lib.sh).
 STOP_LIMIT=600
-until_idle() {
-	[ "$(docker container inspect -f '{{.State.Running}}' "$UNIT" 2>/dev/null)" = true ] || return 0
-	# The one that runs is asked: the file has the new one's settings already after an install that was cut.
-	ui_env=$(docker container inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$UNIT") || fail "the Agent of this host could not be looked at (docker container inspect $UNIT). Nothing was changed"
-	! printf '%s\n' "$ui_env" | grep -q '^ARTIO_ORCHESTRA_STOP_LIMIT_SECONDS=' || return 0
-	ui_n=0
-	while :; do
-		ui_j=$(jobs_here) || fail "whether a job of this host's Agent runs could not be told (docker top $UNIT). Nothing was changed"
-		[ -n "$ui_j" ] || return 0
-		ui_j=$(printf '%s\n' "$ui_j" | paste -sd, - | sed 's/,/, /g')
-		[ "$ui_n" -lt "$STOP_LIMIT" ] || fail "a job of this host is still running, or a new one began: $ui_j. The Agent that is here is from before v1.7.0, and would be stopped in the middle of it. ${1:-Nothing was changed}. On the machine that you run the estate from: sh estate.sh pause, again until none runs, and then install again"
-		[ $((ui_n % 30)) != 0 ] || say "waiting for a job to end before its Agent is replaced: $ui_j"
-		sleep 5; ui_n=$((ui_n + 5))
-	done
-}
-command -v docker >/dev/null 2>&1 && until_idle
+agent_idle
 
 step "packages"
 pkg_install ca-certificates openssl python3
@@ -180,7 +154,7 @@ CATALOGS
 fi
 
 step "agent"
-until_idle "The Agent that was here goes on" # one can have begun since
+agent_idle # one can have begun since
 # No value here is a secret; the two that are reach the container as files.
 cat >"$A/container.env" <<ENV
 ARTIO_ORCHESTRA_AGENT_ID=$THIS_NAME
@@ -227,7 +201,7 @@ WantedBy=multi-user.target
 UNIT
 systemctl stop xogta-orchestra-agent.service >/dev/null 2>&1 & stops=$! stop_n=0
 while kill -0 "$stops" 2>/dev/null; do
-	[ $((stop_n % 30)) != 5 ] || { stop_j=$(jobs_here 2>/dev/null | paste -sd, - | sed 's/,/, /g'); [ -z "$stop_j" ] || say "the Agent takes no new job, and lets this one end, which can take $((STOP_LIMIT / 60)) minutes: $stop_j"; }
+	[ $((stop_n % 30)) != 5 ] || { stop_j=$(agent_jobs 2>/dev/null | paste -sd, - | sed 's/,/, /g'); [ -z "$stop_j" ] || say "the Agent takes no new job, and lets this one end, which can take $((STOP_LIMIT / 60)) minutes: $stop_j"; }
 	sleep 1; stop_n=$((stop_n + 1))
 done
 wait "$stops" || true
