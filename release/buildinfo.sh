@@ -52,6 +52,11 @@ fi
 		fi
 	done
 } >BUILDINFO.txt
+# artio-keyring's tests build programs with this tag, which leave a check out.
+if grep -E '^[[:space:]]+build[[:space:]]+-tags=(.*,)?leaveout(,|$)' BUILDINFO.txt >/dev/null; then
+	echo "BUILDINFO: a program here was built with the tag leaveout, which is for tests alone" >&2
+	exit 1
+fi
 
 # The version each tool reports (release/package.sh writes it), covered too
 # when the archive has one.
