@@ -9,6 +9,15 @@ Customers get binaries, never source. This directory is how they get them.
 
 ## Cutting a release
 
+Before the tag, on the commit that gets it:
+
+- `ci-required` and the security checks are green, and so is `estate-kms`.
+- **`ci/mac.sh` is green on a Mac.** This is required, and no workflow runs it:
+  it tries what an operator runs on a Mac with the tools macOS has. It takes
+  some minutes and changes nothing there. No tag while it is red.
+
+Then:
+
     ARTIO_VERSION=1.4.0 sh release/package.sh dist
 
 It refuses to run if any of the four repositories has uncommitted changes, or
