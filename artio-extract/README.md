@@ -177,8 +177,9 @@ column-scoped DQ rules (`-dq`, evaluated in the stream) and tokenization
   in it wait for the first run after it is over.
 
   **Parallel reads** (`-parallel N -partition-column COL`): N workers, each
-  on its own connection, each writing `part-NNNNN.parquet` under `-out` (a
-  directory in this mode). The split is chosen from what the column looks
+  on its own connection, each writing `<name>-part-NNNNN.parquet` under
+  `-out`, a directory in this mode whose name is `<name>`: a mirror or a
+  transfer puts the parts of several extracts side by side. The split is chosen from what the column looks
   like, or forced with `-split-strategy`: `range` (equal-width bounds, for
   a dense numeric key), `ntile` (percentile bounds, for a skewed one) or
   `pagination` (row-number windows, for a key that is not numeric at all,

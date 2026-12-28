@@ -21,6 +21,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/xogtatech/artio-ingest/artio-run/internal/runstate"
 )
 
 // Options for a reverse run.
@@ -216,6 +218,30 @@ type AuditJoin struct {
 	TokenRunID      string   `json:"token_run_id,omitempty"`
 }
 
+// saveRunState and inDoubt are how a run writes its record; replaceable so a
+// test can end the process right before or after any of them.
+var (
+	saveRunState = runstate.Save
+	inDoubt      = runstate.InDoubt
+)
+
+// orchestraIDs reads the dispatch attempt out of the Artio Orchestra context;
+// none of a run that has no context, or one that cannot be read, which run.json
+// leaves out as well.
+func orchestraIDs(path string) (correlationID, attemptID, scheduleInstanceID string) {
+	var ids struct {
+		CorrelationID      string `json:"correlation_id"`
+		AttemptID          string `json:"attempt_id"`
+		ScheduleInstanceID string `json:"schedule_instance_id"`
+	}
+	if path != "" {
+		if b, err := os.ReadFile(path); err == nil { // #nosec G304 -- the context file the operator or Orchestra named
+			_ = json.Unmarshal(b, &ids)
+		}
+	}
+	return ids.CorrelationID, ids.AttemptID, ids.ScheduleInstanceID
+}
+
 // Run executes a reverse pipeline. Everything that can refuse it refuses it
 // before a row is read: egress, the grants, the recipient key. Then the
 // sealed export (when there is one) is staged beside its final name, the
@@ -229,6 +255,56 @@ func Run(ctx context.Context, c *Contract, contractPath string, opts Options) (e
 	if opts.StateDir == "" {
 		opts.StateDir = "state"
 	}
+	started, runDir, err := runstate.NewRunDir(filepath.Join(opts.StateDir, c.Name, "runs"), time.Now)
+	if err != nil {
+		return err
+	}
+	runID, err := newRunID(started)
+	if err != nil {
+		return err
+	}
+	// The run's record comes before anything that can refuse it, and says that
+	// nothing was delivered; whoever started the run finds it by the line below
+	// (internal/runner has the same).
+	state := &runstate.RunState{
+		RunID: runID, Contract: c.Name, Kind: runstate.KindReverse, RunDir: runDir, Data: runstate.DataNotCommitted,
+		Checkpoint: runstate.CheckpointNotApplicable, Evidence: runstate.EvidenceNotRequested,
+	}
+	state.OrchestraIDs(orchestraIDs(opts.OrchestraContext))
+	if err := saveRunState(runDir, state); err != nil {
+		return fmt.Errorf("record the run's state: %w", err)
+	}
+	fmt.Printf("artio-run: reverse run %s started — %s\n", runID, runDir)
+	// Before the first step that writes at the destination the record says
+	// that rows may be there. delivering: artio-etl was asked to deliver.
+	// delivered: everything the contract names is at the destination. It is
+	// not read off err, which is nil in a run that panics, too.
+	delivering, delivered, saidInDoubt := false, false, false
+	outward := func() error {
+		if saidInDoubt {
+			return nil
+		}
+		if err := inDoubt(runDir, *state); err != nil {
+			return err
+		}
+		saidInDoubt = true
+		return nil
+	}
+	defer func() {
+		switch {
+		case delivered:
+			state.Data = runstate.DataCommitted
+		case delivering || len(state.FilesMayLieIn) > 0:
+			state.Data = runstate.DataIncomplete
+		}
+		if serr := saveRunState(runDir, state); serr != nil {
+			opts.Log.Error("run state not recorded", "error", serr)
+			if delivered && err == nil {
+				err = fmt.Errorf("the rows were delivered, and the run's state was not recorded: %w", serr)
+			}
+		}
+	}()
+
 	if c.UsesBusinessDate() && opts.BusinessDate == "" {
 		return errors.New("this contract uses ${business_date}; give -business-date (Artio Orchestra passes ARTIO_ORCHESTRA_PARAM_BUSINESS_DATE)")
 	}
@@ -248,22 +324,12 @@ func Run(ctx context.Context, c *Contract, contractPath string, opts Options) (e
 	if err != nil {
 		return err
 	}
-	started := time.Now().UTC()
-	runID, err := newRunID(started)
-	if err != nil {
-		return err
-	}
-	runDir := filepath.Join(opts.StateDir, c.Name, "runs", started.Format("20060102T150405.000000000Z"))
-	if err := os.MkdirAll(runDir, 0o700); err != nil {
-		return err
-	}
 	log := opts.Log.With("pipeline", c.Name, "run_id", runID)
 	if note := checked.Egress.TransportNote; note != "" {
 		// Said, not refused: the broker's transport is its owner's policy.
 		log.Warn("transport", "transport", checked.Egress.Transport, "note", note)
 		fmt.Fprintf(os.Stderr, "artio-run: warning: %s\n", note)
 	}
-	fmt.Printf("artio-run: reverse run %s started — %s\n", runID, runDir)
 	cSHA, err := fileSHA256(contractPath)
 	if err != nil {
 		return err
@@ -307,19 +373,26 @@ func Run(ctx context.Context, c *Contract, contractPath string, opts Options) (e
 		m.Columns = append(m.Columns, r)
 	}
 
-	var sealedPartial string
+	var sealedPartial, sealedPath string
 	var sealedDir *os.Root
 	defer func() {
 		if sealedPartial != "" {
-			_ = sealedDir.Remove(sealedPartial)
+			if rerr := sealedDir.Remove(sealedPartial); rerr != nil && !errors.Is(rerr, os.ErrNotExist) {
+				left := filepath.Join(filepath.Dir(sealedPath), sealedPartial)
+				state.FilesMayLieIn = []string{left}
+				log.Error("the unfinished sealed file could not be removed", "file", left, "error", rerr)
+			}
 		}
 		if sealedDir != nil {
 			_ = sealedDir.Close()
 		}
 		m.CompletedAt = time.Now().UTC().Format(time.RFC3339Nano)
-		if err != nil {
-			m.Outcome, m.Failure = "failed", err.Error()
-			log.Error("reverse run failed", "error", err)
+		if !delivered {
+			m.Outcome, m.Failure = "failed", "the run broke off"
+			if err != nil {
+				m.Failure = err.Error()
+			}
+			log.Error("reverse run failed", "error", m.Failure)
 		} else {
 			m.Outcome = "succeeded"
 			log.Info("reverse run succeeded", "rows_delivered", m.Rows.Delivered)
@@ -358,6 +431,9 @@ func Run(ctx context.Context, c *Contract, contractPath string, opts Options) (e
 		if err != nil {
 			return err
 		}
+		if err := outward(); err != nil {
+			return err
+		}
 		rel := filepath.FromSlash(expand(c.Sealed.Path, params))
 		final := filepath.Join(checked.Egress.BaseDir, rel)
 		var name string
@@ -373,7 +449,7 @@ func Run(ctx context.Context, c *Contract, contractPath string, opts Options) (e
 		if err != nil {
 			return err
 		}
-		sealedPartial = partial
+		sealedPartial, sealedPath = partial, final
 		ttl := 0
 		if c.Sealed.TTL != "" {
 			d, _ := parseTTL(c.Sealed.TTL)
@@ -408,6 +484,10 @@ func Run(ctx context.Context, c *Contract, contractPath string, opts Options) (e
 
 	// The delivery: artio-etl reads, reveals and writes to the destination's
 	// staging, and commits only when every row is there.
+	if err := outward(); err != nil {
+		return err
+	}
+	delivering = true
 	res, step, err := runETL(ctx, opts, runDir, "deliver", c.DeliveryDocument(), params, nil)
 	m.Steps = append(m.Steps, step)
 	if res != nil {
@@ -463,10 +543,9 @@ func Run(ctx context.Context, c *Contract, contractPath string, opts Options) (e
 		if err := sealedDir.Link(sealedPartial, filepath.Base(m.Sealed.Path)); err != nil {
 			return fmt.Errorf("sealed_export: committing %s: %w (the data was delivered; the sealed file was not)", m.Sealed.Path, err)
 		}
-		_ = sealedDir.Remove(sealedPartial)
-		sealedPartial = ""
 		m.Sealed.Committed = true
 	}
+	delivered = true
 	return nil
 }
 

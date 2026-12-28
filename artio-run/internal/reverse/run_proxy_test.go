@@ -56,8 +56,8 @@ func TestRunRecordsTheProxy(t *testing.T) {
 	if err := run(state); err == nil || !strings.Contains(err.Error(), "HTTPS_PROXY") {
 		t.Fatalf("malformed HTTPS_PROXY: err = %v", err)
 	}
-	if _, err := os.Stat(state); !os.IsNotExist(err) {
-		t.Fatalf("the refused run created state (%v)", err)
+	if runs, _ := filepath.Glob(filepath.Join(state, "*", "runs", "*", "run.json")); len(runs) != 0 {
+		t.Fatalf("the refused run went on: %v", runs)
 	}
 }
 

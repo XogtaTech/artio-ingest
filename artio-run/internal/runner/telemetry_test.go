@@ -108,9 +108,7 @@ func TestAMalformedTelemetryAddressRefusesTheRun(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), tc.name) || strings.Contains(err.Error(), "s3cret") {
 			t.Fatalf("%+v: err = %v", tc, err)
 		}
-		if _, statErr := os.Stat(stateDir); !os.IsNotExist(statErr) {
-			t.Fatalf("%+v: the refused run created state (%v)", tc, statErr)
-		}
+		onlyItsRecord(t, stateDir)
 	}
 }
 

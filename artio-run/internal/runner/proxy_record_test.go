@@ -55,7 +55,5 @@ func TestMalformedProxyRefusesTheRun(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "HTTPS_PROXY") || strings.Contains(err.Error(), "s3cret") {
 		t.Fatalf("malformed HTTPS_PROXY: err = %v", err)
 	}
-	if _, statErr := os.Stat(stateDir); !os.IsNotExist(statErr) {
-		t.Fatalf("the refused run created state (%v)", statErr)
-	}
+	onlyItsRecord(t, stateDir)
 }

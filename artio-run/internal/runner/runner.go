@@ -25,6 +25,7 @@ import (
 	"github.com/xogtatech/artio-ingest/artio-run/internal/contract"
 	"github.com/xogtatech/artio-ingest/artio-run/internal/governance"
 	"github.com/xogtatech/artio-ingest/artio-run/internal/reverse"
+	"github.com/xogtatech/artio-ingest/artio-run/internal/runstate"
 	"github.com/xogtatech/artio-ingest/artio-secrets"
 )
 
@@ -305,7 +306,61 @@ type extractManifest struct {
 
 // Run executes a contract.
 func Run(c *contract.Contract, contractPath string, opts Options) (err error) {
-	// First, before a run directory exists or a source is opened: a column the
+	if opts.StateDir == "" {
+		opts.StateDir = "state"
+	}
+	started, runDir, err := runstate.NewRunDir(filepath.Join(opts.StateDir, c.Name, "runs"), time.Now)
+	if err != nil {
+		return err
+	}
+	ts := filepath.Base(runDir)
+	// One id for the run, and it is a UUIDv7.
+	//
+	// There were two here — a "artio-run-<sha>" of the contract name and the
+	// start time, and a separate UUID for OpenLineage — so one execution had
+	// two names and neither was the one artio-etl or Artio Orchestra used. A UUIDv7 is
+	// what those mint, it is a valid OpenLineage runId, and it sorts by
+	// creation time as a string, so runs page in order without a second key.
+	//
+	// This is the run's identity: it names an execution, not the work the
+	// execution did. What names the work is the batch key, derived from the
+	// window rather than from the run (see artio-load's inmanifest.BatchKey),
+	// and the two are never used for each other's job — an idempotence guard
+	// keyed on a run id would never match a retry, and a log line keyed on a
+	// batch key could not tell two attempts apart.
+	runID, err := newRunID(started)
+	if err != nil {
+		return fmt.Errorf("generate run ID: %w", err)
+	}
+	openLineageRunID := runID
+	evidenceRequested := opts.Orchestra != nil
+	evidencePath := opts.EvidenceOut
+	if evidenceRequested && evidencePath == "" {
+		evidencePath = filepath.Join(runDir, "artio-orchestra-evidence.json")
+	}
+	state := &RunState{
+		RunID: runID, Contract: c.Name, RunDir: runDir,
+		Data: DataNotCommitted, Checkpoint: CheckpointNotApplicable,
+		Evidence: EvidenceNotRequested,
+	}
+	if o := opts.Orchestra; o != nil {
+		state.OrchestraIDs(o.CorrelationID, o.AttemptID, o.ScheduleInstanceID)
+	}
+	if evidenceRequested {
+		state.Evidence, state.EvidencePath = EvidencePending, evidencePath
+	}
+	// The run's record comes before anything that can refuse the run, and says
+	// that nothing was committed. Whoever started it finds the record by the
+	// line below, and may start it again: without one, a refusal could not be
+	// told from a run that was killed while it was sending.
+	if err := saveRunState(runDir, state); err != nil {
+		return fmt.Errorf("record the run's state: %w", err)
+	}
+	// On stdout, which an orchestrator keeps with its own run: the id that
+	// run.json records, so the two can be matched without guessing by time.
+	fmt.Printf("artio-run: run %s started — %s\n", runID, runDir)
+
+	// First of the refusals, before a source is opened: a column the
 	// destination's egress policy refuses must never be read, let alone
 	// written or mirrored. The refusal names columns and the policy; no value
 	// has been read to appear in it.
@@ -315,9 +370,6 @@ func Run(c *contract.Contract, contractPath string, opts Options) (err error) {
 	}
 	if err := c.CheckEgress(); err != nil {
 		return err
-	}
-	if opts.StateDir == "" {
-		opts.StateDir = "state"
 	}
 	if opts.Log == nil {
 		opts.Log = slog.Default()
@@ -340,32 +392,6 @@ func Run(c *contract.Contract, contractPath string, opts Options) (err error) {
 	if err != nil {
 		return err
 	}
-	started := time.Now().UTC()
-	ts := started.Format("20060102T150405.000000000Z")
-	// One id for the run, and it is a UUIDv7.
-	//
-	// There were two here — a "artio-run-<sha>" of the contract name and the
-	// start time, and a separate UUID for OpenLineage — so one execution had
-	// two names and neither was the one artio-etl or Artio Orchestra used. A UUIDv7 is
-	// what those mint, it is a valid OpenLineage runId, and it sorts by
-	// creation time as a string, so runs page in order without a second key.
-	//
-	// This is the run's identity: it names an execution, not the work the
-	// execution did. What names the work is the batch key, derived from the
-	// window rather than from the run (see artio-load's inmanifest.BatchKey),
-	// and the two are never used for each other's job — an idempotence guard
-	// keyed on a run id would never match a retry, and a log line keyed on a
-	// batch key could not tell two attempts apart.
-	runID, err := newRunID(started)
-	if err != nil {
-		return fmt.Errorf("generate run ID: %w", err)
-	}
-	openLineageRunID := runID
-	runDir := filepath.Join(opts.StateDir, c.Name, "runs", ts)
-	if err := os.MkdirAll(runDir, 0o700); err != nil {
-		return err
-	}
-
 	// One span for the run, continuing a caller's trace when TRACEPARENT is
 	// set, and a logger that names the run on every line.
 	ctx, runSpan := opts.Tracer.Start(parentFromEnv(context.Background()), "artio-run "+c.Name, trace.KindInternal,
@@ -379,9 +405,6 @@ func Run(c *contract.Contract, contractPath string, opts Options) (err error) {
 	gauges := newRunGauges(opts.Metrics)
 	var extractM *extractManifest
 	log.InfoContext(ctx, "run started", "flow", c.Flow(), "run_dir", runDir)
-	// On stdout, which an orchestrator keeps with its own run: the id that
-	// run.json records, so the two can be matched without guessing by time.
-	fmt.Printf("artio-run: run %s started — %s\n", runID, runDir)
 
 	cSHA, err := fileSHA256(contractPath)
 	if err != nil {
@@ -397,11 +420,13 @@ func Run(c *contract.Contract, contractPath string, opts Options) (err error) {
 	// Deferred so every path reports, including the ones that return early.
 	// A stream whose last word is STARTED cannot be told from a process that
 	// was killed, and those need telling apart.
+	// settled is set once every destination has the batch, or there was none:
+	// such a run succeeded as far as the data goes, whatever is left to
+	// record; its exit says what that is. It is not read off err, which is
+	// nil in a run that panics, too.
+	settled := false
 	defer func() {
-		// A run whose rows committed succeeded as far as the data goes,
-		// whatever is left to record; its exit says what that is.
-		var committed *CommittedError
-		if err != nil && !errors.As(err, &committed) {
+		if !settled {
 			stream.run("FAILED")
 			return
 		}
@@ -437,25 +462,30 @@ func Run(c *contract.Contract, contractPath string, opts Options) (err error) {
 	// flow is known, read by the success tail below.
 	var marker *Marker
 	contractStateDir := filepath.Join(opts.StateDir, c.Name)
-	evidenceRequested := opts.Orchestra != nil
-	evidencePath := opts.EvidenceOut
-	if evidenceRequested && evidencePath == "" {
-		evidencePath = filepath.Join(runDir, "artio-orchestra-evidence.json")
-	}
-	state := &RunState{
-		RunID: runID, Contract: c.Name, RunDir: runDir,
-		Data: DataNotCommitted, Checkpoint: CheckpointNotApplicable,
-		Evidence: EvidenceNotRequested,
-	}
-	if o := opts.Orchestra; o != nil {
-		state.orchestraIDs(o.CorrelationID, o.AttemptID, o.ScheduleInstanceID)
-	}
-	if evidenceRequested {
-		state.Evidence, state.EvidencePath = EvidencePending, evidencePath
-	}
 	// deliveryStarted is set once a destination has been asked to commit this
 	// run's batch: from there on a failure may have left rows behind.
 	deliveryStarted := false
+	// replaying: what is being delivered is a batch an earlier run left owed.
+	replaying := false
+	// The record is about what a reader of a destination sees. outward comes
+	// before each step after which one may see rows of this run: a loader, or
+	// an extract that writes a mirror no catalog reads. From then on the record
+	// on the disk says so, until this run has written what it knows better.
+	// Files at the landed prefix, or in a mirror that a catalog reads, are
+	// seen by nobody until a loader has committed them.
+	saidInDoubt := false
+	outward := func() error {
+		if saidInDoubt {
+			return nil
+		}
+		known := *state
+		known.FilesMayLieIn = nil // what holds for the batch covers them from here on
+		if err := inDoubt(runDir, known); err != nil {
+			return err
+		}
+		saidInDoubt = true
+		return nil
+	}
 
 	// deliverEvidence writes the bundle and records how that went. The
 	// bundle attests to run.json, so it comes after it.
@@ -492,11 +522,11 @@ func Run(c *contract.Contract, contractPath string, opts Options) (err error) {
 		rm.Outcome = "failed"
 		runSpan.Error(err)
 		log.ErrorContext(ctx, "run failed", "error", err)
-		if deliveryStarted {
+		if deliveryStarted || replaying || len(state.FilesMayLieIn) > 0 {
 			state.Data = DataIncomplete
 		}
 		snapshot := *state
-		snapshot.settle()
+		snapshot.Settle()
 		rm.Delivery = &snapshot
 		writeErr := writeRunManifest(rm, runDir)
 		if lineageErr := emitLineage(c, rm, opts, runDir); lineageErr != nil {
@@ -529,6 +559,7 @@ func Run(c *contract.Contract, contractPath string, opts Options) (err error) {
 	succeed := func(data string) error {
 		rm.Outcome = "succeeded"
 		runSpan.OK()
+		settled = true
 		state.Data = data
 		state.Checkpoint = CheckpointPending
 		// Recorded before anything else is attempted, so a process that dies
@@ -582,7 +613,7 @@ func Run(c *contract.Contract, contractPath string, opts Options) (err error) {
 
 		// ── the record: run.json, lineage, evidence ──────────────────
 		snapshot := *state
-		snapshot.settle()
+		snapshot.Settle()
 		rm.Delivery = &snapshot
 		if err := writeRunManifest(rm, runDir); err != nil {
 			if evidenceRequested {
@@ -704,8 +735,23 @@ func Run(c *contract.Contract, contractPath string, opts Options) (err error) {
 	replayed := ""
 	if opts.Incremental {
 		if replayed, err = finishPreviousDeliveries(ctx, opts, c, rm, stream,
-			filepath.Join(opts.StateDir, c.Name)); err != nil {
+			filepath.Join(opts.StateDir, c.Name), func() error {
+				if err := outward(); err != nil {
+					return err
+				}
+				replaying = true
+				return nil
+			}); err != nil {
 			return fail(err)
+		}
+		if replaying {
+			// Every destination has the earlier batch, and none was asked for
+			// this run's: again nothing to be in doubt about.
+			replaying = false
+			if err := saveRunState(runDir, state); err != nil {
+				return fail(fmt.Errorf("record the run's state: %w", err))
+			}
+			saidInDoubt = false
 		}
 	}
 
@@ -745,6 +791,16 @@ func Run(c *contract.Contract, contractPath string, opts Options) (err error) {
 				prepare = append(prepare, h.attach)
 				handed = func() { h.close(); f.Close() }
 			}
+		}
+		if bare := mirrorsNoCatalogReads(c.Destination); len(bare) > 0 {
+			// Whoever reads such a mirror reads its files, and the extract
+			// writes them as it goes.
+			known := *state
+			known.FilesMayLieIn = bare
+			if err := inDoubt(runDir, known); err != nil {
+				return fail(err)
+			}
+			state.FilesMayLieIn = bare
 		}
 		err = execStep(ctx, opts, rm, stream, "extract", bin(opts, "artio-extract"), argv, env, prepare...)
 		if handed != nil {
@@ -841,14 +897,18 @@ func Run(c *contract.Contract, contractPath string, opts Options) (err error) {
 	// "there is a manifest" would hand that batch to the loader on the next
 	// run, carrying it past the check that refused it. What is owed is not
 	// what was extracted — it is what was extracted and then cleared.
-	argv, env, err := ingestArgv(c, opts.RunValues, inputManifest, ingestManifestPath, extractM != nil)
+	argv, env, err := ingestArgvFor(c, opts.RunValues, inputManifest, ingestManifestPath, extractM != nil,
+		c.Destination.Catalog, landedBy(c, runDir, c.Destination.LandedPrefix))
 	if err != nil {
+		return fail(err)
+	}
+	if err := outward(); err != nil {
 		return fail(err)
 	}
 	if err := markReadyForDelivery(runDir, inputManifest, extractM != nil); err != nil {
 		return fail(err)
 	}
-	deliveryStarted = true
+	deliveryStarted, state.FilesMayLieIn = true, nil
 	if err := execStep(ctx, opts, rm, stream, "ingest", bin(opts, "artio-load"), argv, env); err != nil {
 		_ = attachStepManifest(ingestManifestPath, "ingest", rm)
 		return fail(err)
@@ -882,6 +942,22 @@ func Run(c *contract.Contract, contractPath string, opts Options) (err error) {
 	return succeed(DataCommitted)
 }
 
+// mirrorsNoCatalogReads are the mirrors that no entry of catalogs_also reads.
+func mirrorsNoCatalogReads(d contract.Destination) []string {
+	key := func(m string) string { return strings.TrimSuffix(strings.TrimSpace(m), "/") }
+	read := map[string]bool{}
+	for _, a := range d.CatalogsAlso {
+		read[key(a.Mirror)] = true
+	}
+	var bare []string
+	for _, m := range d.Mirrors {
+		if !read[key(m)] {
+			bare = append(bare, m)
+		}
+	}
+	return bare
+}
+
 // ── argv builders ─────────────────────────────────────────────────────
 
 func extractArgv(c *contract.Contract, manifestOut, runDir string, opts Options) ([]string, []string, error) {
@@ -897,15 +973,17 @@ func extractArgv(c *contract.Contract, manifestOut, runDir string, opts Options)
 	if dsn.Previous != "" {
 		env = append(env, "PARQ_DSN_PREVIOUS="+dsn.Previous)
 	}
-	out := filepath.Join(runDir, "extract.parquet")
+	// The run is in the name, in every flow. A transfer and a mirror put the
+	// file at the destination under this name, and a table there can name it:
+	// with one name for every run, each would replace the file, and the rows,
+	// of the run before it. And a committed file can be traced back to the run
+	// that produced it.
+	base := fmt.Sprintf("%s-%s", c.Name, filepath.Base(runDir))
+	out := filepath.Join(runDir, base+".parquet")
 	if c.Extract.Parallel > 1 {
-		out = filepath.Join(runDir, "extract") // directory in parallel mode
+		out = filepath.Join(runDir, base) // a directory, whose name artio-extract puts into its files'
 	}
 	if c.Flow() == contract.FlowDirectIngest {
-		// The run id is in the name so two runs of the same contract cannot
-		// collide, and so a committed file can be traced back to the run that
-		// produced it.
-		base := fmt.Sprintf("%s-%s", c.Name, filepath.Base(runDir))
 		// Straight to the destination when it is a path this machine can
 		// write. When it is object storage it is not: the extract writes here
 		// and artio-load pushes it outbound through the table's own FileIO,
@@ -1377,12 +1455,37 @@ func targetKeys(c *contract.Contract) []string {
 // transferArgv builds the artio-ship invocation.
 // SEAM: artio-ship flag spellings — true these up against `artio-ship
 // --help`; kept in one place deliberately.
+// landedBy is where a run's files lie at the destination, below prefix: the
+// contract's landed prefix, or the path of its transfer to the same place. In
+// transfer-ingest the files have the names that their sender gave them, often
+// the same ones each day, so each run gets a directory of its own there: a
+// table that names yesterday's file must not find today's in its place.
+func landedBy(c *contract.Contract, runDir, prefix string) string {
+	if c.Flow() != contract.FlowTransferIngest || prefix == "" || contract.TableRelativeMirror(prefix) {
+		return prefix
+	}
+	return joinPrefix(prefix, filepath.Base(runDir))
+}
+
+// joinPrefix places name inside prefix. An object-store URL can carry its
+// endpoint and region in a query, which stays behind the path; both are left as
+// they are written, as artio-ship and artio-load take them.
+func joinPrefix(prefix, name string) string {
+	query := ""
+	if strings.Contains(prefix, "://") && !strings.HasPrefix(prefix, "file://") {
+		if i := strings.IndexByte(prefix, '?'); i >= 0 {
+			prefix, query = prefix[:i], prefix[i:]
+		}
+	}
+	return strings.TrimRight(prefix, "/") + "/" + name + query
+}
+
 func transferArgv(c *contract.Contract, src, runDir, runID string) ([]string, []string, error) {
 	t := c.Transfer
 	argv := []string{
 		"--provider", t.Provider,
 		"--bucket", t.Bucket,
-		"--dest-path", t.DestPath,
+		"--dest-path", landedBy(c, runDir, t.DestPath),
 		"--source", src,
 		"--log-dir", runDir,
 		"--job-id", runID,
@@ -1971,7 +2074,7 @@ const (
 // The run directory of a batch that was replayed is returned: its rows are now
 // in every destination, so its manifest is the one the next is linked to.
 func finishPreviousDeliveries(ctx context.Context, opts Options, c *contract.Contract,
-	rm *runManifest, stream *liveStream, contractStateDir string) (replayedRunDir string, err error) {
+	rm *runManifest, stream *liveStream, contractStateDir string, outward func() error) (replayedRunDir string, err error) {
 	ready, dir, ok := unfinishedBatch(contractStateDir)
 	if !ok {
 		return "", nil
@@ -1981,7 +2084,7 @@ func finishPreviousDeliveries(ctx context.Context, opts Options, c *contract.Con
 		"to every destination before extracting\n", manifest)
 
 	for i, catalog := range destinationCatalogs(c) {
-		step, prefix := "replay:destination", c.Destination.LandedPrefix
+		step, prefix := "replay:destination", landedBy(c, dir, c.Destination.LandedPrefix)
 		if i > 0 {
 			also := c.Destination.CatalogsAlso[i-1]
 			step, prefix = "replay:"+also.Name, also.Mirror
@@ -1990,6 +2093,9 @@ func finishPreviousDeliveries(ctx context.Context, opts Options, c *contract.Con
 		argv, env, err := ingestArgvFor(c, opts.RunValues, manifest, out, ready.Extracted, catalog, prefix)
 		if err != nil {
 			return "", fmt.Errorf("%s: %w", step, err)
+		}
+		if err := outward(); err != nil {
+			return "", err
 		}
 		if err := execStep(ctx, opts, rm, stream, step, bin(opts, "artio-load"), argv, env); err != nil {
 			return "", fmt.Errorf("%s: %w", step, err)

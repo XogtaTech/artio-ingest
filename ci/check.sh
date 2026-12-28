@@ -78,6 +78,8 @@ echo "== memory (no -race)"
 # half; this is the two halves meeting, with the rows counted.
 echo "== manifest chain"
 tests/manifest-chain/run.sh
+# On S3 too where Go reads SSL_CERT_FILE, which is Linux.
+if [ "$(uname)" = Linux ]; then tests/no-overwrite/run.sh; else LOCAL_ONLY=1 tests/no-overwrite/run.sh; fi
 
 # The guide's evidence. Every screenshot it shows is a file in the repository,
 # and a guide that points at one which is no longer there is broken for the
