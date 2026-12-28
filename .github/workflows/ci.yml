@@ -17,36 +17,53 @@ name: platform-ci
 # requires, with the six security-scan checks (semgrep; gosec, govulncheck;
 # bandit, pip-audit; trivy, osv-scanner; checkov, hadolint, shellcheck,
 # actionlint; gitleaks): it passes only when each job succeeded, or was
-# skipped because the change was Markdown alone. A branch is checked by its pull request, so a push runs CI
-# only on main.
+# skipped because the change was Markdown, or comments in a workflow, alone. A branch is checked by its pull request, so a push runs CI
+# only on main, and there no check when the merged pull request was green on the very same files
+# (ci/proved.sh); whatever is not clear runs all of them. Once a week, and by hand, all run on main whatever was
+# proved. A draft's long jobs do not run, and ci-required fails for it: they run once it is marked ready.
 on:
   push:
     branches: [main]
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+  schedule:
+    - cron: "17 5 * * 0"
+  workflow_dispatch:
 
 permissions:
   contents: read
 
+# A newer push to a pull request ends the run before it. Each run on main is a group of its own: in one group a
+# third push would end the waiting run of the second, whose files were then never tested.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: true
 
 jobs:
   # Which files changed: code=false only when every changed file is one the
-  # old workflow-level paths filter left out (Markdown). Anything else,
-  # including a push with no usable base, gives code=true.
+  # old workflow-level paths filter left out (Markdown), or a workflow that
+  # differs in its comments alone, or when a merge was proved by its pull
+  # request. Anything else, including a push with no usable base, gives
+  # code=true. long is code, but false for a draft.
   changes:
     name: changes
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     outputs:
-      code: ${{ steps.filter.outputs.code }}
+      code: ${{ steps.proved.outputs.proved == 'true' && 'false' || steps.filter.outputs.code }}
+      long: ${{ steps.proved.outputs.proved != 'true' && steps.filter.outputs.code == 'true' && github.event.pull_request.draft != true }}
+    permissions:
+      contents: read
+      checks: read
+      pull-requests: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           filter: blob:none
-          sparse-checkout: .github
+          sparse-checkout: |
+            .github
+            ci
           persist-credentials: false
 
       - name: Classify the changed files
@@ -59,15 +76,22 @@ jobs:
           PUSH_AFTER: ${{ github.sha }}
         run: |
           set -euo pipefail
-          range=""
+          range="" from="" to=""
           case "$EVENT" in
-            pull_request) range="$PR_BASE...$PR_HEAD" ;;
+            pull_request) range="$PR_BASE...$PR_HEAD" to=$PR_HEAD; from=$(git merge-base "$PR_BASE" "$PR_HEAD") || from="" ;;
             push)
               if [ -n "$PUSH_BEFORE" ] && [ "$PUSH_BEFORE" != 0000000000000000000000000000000000000000 ]; then
-                range="$PUSH_BEFORE..$PUSH_AFTER"
+                range="$PUSH_BEFORE..$PUSH_AFTER" from=$PUSH_BEFORE to=$PUSH_AFTER
               fi
               ;;
           esac
+          # The same to a YAML parser before and after: only comments differ. A comment inside "run:" is part of its text.
+          # The comment "vault-data-parts.txt" is one that a test reads (vault-data-test.sh).
+          comments_only() {
+            local before after differs
+            differs=$(git diff "$from" "$to" -- "$1") && [[ "$differs" != *vault-data-parts.txt* ]] || return 1
+            before=$(git show "$from:$1" | yq -o=json) && after=$(git show "$to:$1" | yq -o=json) && [ -n "$before" ] && [ "$before" = "$after" ]
+          }
           code=true
           list="$RUNNER_TEMP/changed"
           if [ -n "$range" ] && git diff --name-only --no-renames -z "$range" > "$list" && [ -s "$list" ]; then
@@ -77,6 +101,7 @@ jobs:
               case "$f" in
                 GUIDE.md|*/GUIDE.md) code=true ;;
                 *.md) ;;
+                .github/workflows/*.yml) comments_only "$f" || code=true ;;
                 *) code=true ;;
               esac
             done < "$list"
@@ -85,6 +110,18 @@ jobs:
           fi
           echo "code=$code"
           echo "code=$code" >> "$GITHUB_OUTPUT"
+
+      - name: The scripts that decide what is tested, themselves
+        run: |
+          ci/proved-test.sh
+          ci/sibling.sh --self-test
+
+      - name: Whether the merged pull request was green on these very files
+        id: proved
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: ci/proved.sh "$GITHUB_SHA" ci-required || echo "it ended with $?, so every job runs"
 
   go-module:
     needs: changes
@@ -543,8 +580,8 @@ jobs:
           ARTIO_ORCHESTRA_VERSION: v1.6.7
           ARTIO_ORCHESTRA_NEXT: v1.7.1
         run: |
-          git clone -q --branch "$ARTIO_ORCHESTRA_VERSION" https://github.com/XogtaTech/artio-orchestra "$RUNNER_TEMP/artio-orchestra"
-          git -C "$RUNNER_TEMP/artio-orchestra" worktree add -q "$RUNNER_TEMP/orchestra-next" "$ARTIO_ORCHESTRA_NEXT"
+          ci/sibling.sh https://github.com/XogtaTech/artio-orchestra "$ARTIO_ORCHESTRA_VERSION" "$RUNNER_TEMP/artio-orchestra"
+          ci/sibling.sh https://github.com/XogtaTech/artio-orchestra "$ARTIO_ORCHESTRA_NEXT" "$RUNNER_TEMP/orchestra-next"
           python3 -m venv "$RUNNER_TEMP/orchestra-venv"
           "$RUNNER_TEMP/orchestra-venv/bin/pip" install -q -c "$RUNNER_TEMP/artio-orchestra/constraints.txt" "$RUNNER_TEMP/artio-orchestra[kafka]"
           export PYTHON="$RUNNER_TEMP/orchestra-venv/bin/python"
@@ -586,7 +623,7 @@ jobs:
   # all, so in parts; the test itself sees that every section is in one, and that every part is here.
   estate-vault-data:
     needs: changes
-    if: needs.changes.outputs.code == 'true'
+    if: needs.changes.outputs.long == 'true'
     name: a vault keeps its rows and its keys (${{ matrix.part }})
     runs-on: ubuntu-24.04
     timeout-minutes: 45
@@ -606,7 +643,7 @@ jobs:
   # install, promote and rejoin do and print. In four parts, as it takes half an hour.
   estate-pair-states:
     needs: changes
-    if: needs.changes.outputs.code == 'true'
+    if: needs.changes.outputs.long == 'true'
     name: a vault's two sides, every state (${{ matrix.part }})
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -626,7 +663,7 @@ jobs:
   # The states where that matters, in a box that has one.
   estate-pair-systemd:
     needs: changes
-    if: needs.changes.outputs.code == 'true'
+    if: needs.changes.outputs.long == 'true'
     name: a vault's two sides, under systemd
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -640,29 +677,10 @@ jobs:
           # And the operator's side with the awk that macOS has.
           BWK_AWK: "yes"
 
-  # estate.sh runs on the operator's machine, which is often a Mac: another sh, awk, sed and
-  # date than Linux's. Every estate test that needs no container.
-  estate-on-macos:
-    needs: changes
-    if: needs.changes.outputs.code == 'true'
-    name: the operator's side, on macOS
-    runs-on: macos-15
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - run: |
-          awk --version; /bin/sh --version | head -n 1
-          for t in compare pair-check key-custody disks-inventory custody-key-versions safe-writes secrets-off-argv until-ready \
-            bucket-ready agent-estate alerts custody-principals pinned-downloads units-ready outbound; do
-            echo "::group::$t"; /bin/sh "release/estate/test/$t-test.sh"; echo "::endgroup::"
-          done
-
   # A standby reaches its primary only when that has all it has.
   estate-standby-gate:
     needs: changes
-    if: needs.changes.outputs.code == 'true'
+    if: needs.changes.outputs.long == 'true'
     name: the gate of a vault's standby, under systemd
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -693,7 +711,7 @@ jobs:
   # Bump ARTIO_ETL_TAG with the platform's pin.
   release-channel:
     needs: changes
-    if: needs.changes.outputs.code == 'true'
+    if: needs.changes.outputs.long == 'true'
     name: release channel
     runs-on: ubuntu-24.04
     timeout-minutes: 60
@@ -717,10 +735,9 @@ jobs:
       - name: Siblings at release tags, beside this checkout
         run: |
           set -euo pipefail
-          cd ..
-          git -c advice.detachedHead=false clone -q --depth 1 --branch "$ARTIO_ETL_TAG" https://github.com/xogtatech/artio-etl.git artio-etl
-          git -c advice.detachedHead=false clone -q --depth 1 --branch "$ARTIO_KEYRING_TAG" https://github.com/xogtatech/artio-keyring.git artio-keyring
-          git -c advice.detachedHead=false clone -q --depth 1 --branch "$GOMAINFRAME_TAG" https://github.com/xogtatech/gomainframe.git mainframego
+          ci/sibling.sh https://github.com/xogtatech/artio-etl.git "$ARTIO_ETL_TAG" ../artio-etl
+          ci/sibling.sh https://github.com/xogtatech/artio-keyring.git "$ARTIO_KEYRING_TAG" ../artio-keyring
+          ci/sibling.sh https://github.com/xogtatech/gomainframe.git "$GOMAINFRAME_TAG" ../mainframego
       - name: every default target built, readable, stamped and installed
         env:
           EXPECT_ETL_VERSION: ${{ env.ARTIO_ETL_TAG }}
@@ -912,10 +929,10 @@ jobs:
   # The check branch protection requires of this workflow (the six
   # security-scan checks are required too). It fails unless changes
   # succeeded and every other job of its list succeeded, or was skipped because the
-  # change was Markdown alone (code=false). Cancelled or failed always fails.
-  # estate-on-macos is not in the list: GitHub's Mac runners can be out of reach for
-  # hours, and the job is then ended without having run. Look at it by hand before a
-  # release, or run its tests on a Mac.
+  # change was Markdown or comments alone, or was proved by its pull request
+  # (code=false). Cancelled or failed always fails, and so does a draft, whose
+  # long jobs are skipped with code=true.
+  # What an operator's Mac has of its own is not in here: ci/mac.sh, by hand before a release.
   ci-required:
     name: ci-required
     needs: [changes, go-module, kafka-broker, cdp-compat, kafka-cdp, ship-s3, kerberos-cdp, contract-secrets, bus-renew, run-job, estate-pinned-downloads, estate-vault-data, estate-pair-states, estate-pair-systemd, estate-standby-gate, no-test-jars, release-channel, manifest-chain, extract-postgres, one-version, artio-ingest-api, artio-ingest-ui, windows]
@@ -923,11 +940,13 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
-      - name: Every job passed, or skipped for a Markdown-only change
+      - name: Every job passed, or none had anything to test
         env:
           NEEDS: ${{ toJSON(needs) }}
+          DRAFT: ${{ github.event.pull_request.draft }}
         run: |
           set -euo pipefail
+          [ "$DRAFT" != true ] || echo "A draft: the long jobs run once it is marked ready, and this check fails until then."
           printf '%s\n' "$NEEDS" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
           printf '%s\n' "$NEEDS" | jq -e '
             (.changes.outputs.code // "") as $code

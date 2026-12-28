@@ -40,8 +40,8 @@ permissions:
 env:
   # The releases the test runs against. Raised deliberately, with the
   # baseline looked at again when either changes.
-  CUSTODY_TAG: v1.2.0
-  KEYRING_TAG: v1.3.0
+  CUSTODY_TAG: v1.7.2
+  KEYRING_TAG: v1.8.1
 
 jobs:
   scale:
@@ -60,22 +60,11 @@ jobs:
           persist-credentials: false
 
       # The two services at their release tags, as a customer installs them.
-      # fetch-depth 0 so run.sh can name the tag it built from.
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          repository: XogtaTech/artio-custody
-          ref: ${{ env.CUSTODY_TAG }}
-          path: deps/artio-custody
-          fetch-depth: 0
-          persist-credentials: false
-
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          repository: XogtaTech/artio-keyring
-          ref: ${{ env.KEYRING_TAG }}
-          path: deps/artio-keyring
-          fetch-depth: 0
-          persist-credentials: false
+      - name: Artio Custody and Artio Keyring
+        run: |
+          mkdir deps
+          ci/sibling.sh https://github.com/XogtaTech/artio-custody "$CUSTODY_TAG" "$CUSTODY_SRC"
+          ci/sibling.sh https://github.com/XogtaTech/artio-keyring "$KEYRING_TAG" "$KEYRING_SRC"
 
       # The newest Go 1.26 patch release, as ci.yml builds with. Custody's test
       # environment runs its schema generator with it too.
