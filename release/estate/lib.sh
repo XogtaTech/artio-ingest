@@ -1599,7 +1599,7 @@ vault_opens() {
 pg_stop_now() {
 	pg_ctlcluster --skip-systemctl-redirect "$PG_VERSION" "$1" stop -m immediate >/dev/null 2>&1 || true
 	if [ -d /run/systemd/system ]; then
-		systemctl stop "postgresql@$PG_VERSION-$1" >/dev/null 2>&1 || true
+		timeout -k 5 90 systemctl stop "postgresql@$PG_VERSION-$1" >/dev/null 2>&1 || true # its unit has an hour for that
 		systemctl reset-failed "postgresql@$PG_VERSION-$1" >/dev/null 2>&1 || true
 	fi
 }
@@ -2288,7 +2288,11 @@ pg_may_replace() {
 	if mr_is kind=primary && [ "${PG_REPLACE_PRIMARY:-no}" != yes ]; then
 		mr_stop "$1 on this host is a primary, not a standby: the vault failed over to it."
 	fi
-	if mr_is kind=damaged; then return 0; fi # it is kept beside the copy
+	if mr_is kind=damaged; then # it is kept beside the copy
+		[ "${PG_REPLACE_PRIMARY:-no}" = yes ] || [ -e "$(pg_data_of "$1")/standby.signal" ] ||
+			mr_stop "$1 on this host is a primary, not a standby, and is damaged: $(printf '%s\n' "$mr_facts" | sed -n 's/^why=//p')."
+		return 0
+	fi
 	! mr_is log=unknown || mr_stop "Whether $1 on this host still has the log of all its rows could not be read."
 	pg_look "$1" "$2" "$3" "$4"
 	[ "$lk_there" = "$lk_own" ] || mr_stop "$1 on this host is a copy of database $lk_own, and the primary at $2:$3 is another, $lk_there."
@@ -2331,14 +2335,33 @@ pg_keeps() {
 	done
 }
 
+# pg_at_work <data directory>: a process of Postgres's that works there. A postmaster that was killed leaves its others, and each has the directory as its own.
+pg_at_work() {
+	aw_rc=0; aw_all=$(pgrep -u postgres 2>/dev/null) || aw_rc=$?
+	[ "$aw_rc" -le 1 ] || { echo unknown; return 0; }
+	for aw_p in $aw_all; do [ "$(readlink -f "/proc/$aw_p/cwd" 2>/dev/null)" != "$1" ] || { echo "$aw_p"; return 0; }; done
+	return 1
+}
+
 # pg_set_aside <cluster>: stops it and takes it out of the list. Its files stay beside where
-# they were, as <place>.stale-<time>.
+# they were, as <place>.stale-<time>. One that still ran would go on from there: a standby could confirm what then is in no other place but the
+# primary. So a standby that does not stop is ended at once, and anything else is left as it is.
 pg_set_aside() {
 	sa_data=$(pg_lsclusters -h) || fail "$(list_fails). So where the files of $1 are is not known; nothing was removed"
 	sa_data=$(printf '%s\n' "$sa_data" | awk -v v="$PG_VERSION" -v c="$1" '$1 == v && $2 == c { print $6 }')
 	# One that is not listed, having lost its settings, can still have its files.
 	sa_data=$(readlink -m "${sa_data:-/var/lib/postgresql/$PG_VERSION/$1}")
-	pg_ctlcluster "$PG_VERSION" "$1" stop >/dev/null 2>&1 || true
+	sa_t=300; [ ! -e "$sa_data/standby.signal" ] || sa_t=60 # it is thrown away, and the vault may be waiting
+	timeout -k 5 $sa_t pg_ctlcluster "$PG_VERSION" "$1" stop >/dev/null 2>&1 || true
+	if sa_p=$(pg_at_work "$sa_data"); then
+		[ -e "$sa_data/standby.signal" ] || fail "$1 does not stop, and is no standby: process $sa_p still works in $sa_data ($(ps -o args= -p "$sa_p" 2>/dev/null | cut -c1-120)). Nothing was changed. See its log in /var/log/postgresql, stop it by hand (pg_ctlcluster $PG_VERSION $1 stop), and run this again"
+		say "$1 does not stop; it is ended at once, as it is replaced"
+		pg_stop_now "$1"; sa_n=0
+		while sa_p=$(pg_at_work "$sa_data"); do
+			sa_n=$((sa_n + 1)); [ "$sa_n" -lt 15 ] || fail "$1 does not stop, at once neither: process $sa_p still works in $sa_data ($(ps -o args= -p "$sa_p" 2>/dev/null | cut -c1-120)). Nothing was changed. If that is a shell or a program of somebody's, end it; if it is PostgreSQL's own, restart this host. Then run this again"
+			sleep 1
+		done
+	fi
 	sa_has=""; [ ! -d "$sa_data" ] || sa_has=$(ls -A "$sa_data") || fail "$sa_data could not be read; nothing was removed"
 	if [ -n "$sa_has" ]; then
 		as_owner_of "$(dirname "$sa_data")" mv -T "$sa_data" "$sa_data.stale-$(date -u +%Y%m%dT%H%M%SZ)"

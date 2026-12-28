@@ -187,6 +187,25 @@ since=$(date '+%Y-%m-%d %H:%M:%S'); q 5432 'SELECT pg_terminate_backend(pid) FRO
 within 85 says "closed: its WAL could not be fetched" && ok "the look ends (after $took ms), and the gate stays closed" || bad "a look that does not end: $(state), $(ps ax -o etime,args | grep '[p]g_receivewal')"
 mv $X.real $X; within 85 synced && ok "  and opens once the primary answers again" || bad "after the primary said nothing: $(state)"
 
+echo "-- a standby that is to be replaced, and does not stop"
+# pg_ctlcluster's ordinary stop does nothing for the cluster that /tmp/no-stop names.
+mv $B/pg_ctlcluster $B/pg_ctlcluster.stops; printf '#!/bin/sh\n[ "$2 $3 $4" != "$(cat /tmp/no-stop 2>/dev/null) stop " ] || exit 1\nexec %s/pg_ctlcluster.stops "$@"\n' $B >$B/pg_ctlcluster; chmod 755 $B/pg_ctlcluster
+aside() { find $P -maxdepth 1 -name 'keyring_standby.stale-*' | grep -c .; }
+in_aside() { for p in $(pgrep -u postgres); do readlink "/proc/$p/cwd"; done 2>/dev/null | grep -c stale; }
+# It follows, and takes nothing in: so it is copied again, and until it ends it would go on confirming.
+echo keyring_standby >/tmp/no-stop; n=$(aside); q 5433 'SELECT pg_wal_replay_pause()' >/dev/null; old=$(sed -n 1p $P/keyring_standby/postmaster.pid)
+ONLY=kr-sb estate install && [ "$(aside)" = $((n + 1)) ] && [ "$(in_aside)" = 0 ] && ! kill -0 "$old" 2>/dev/null && grep -q "keyring_standby does not stop; it is ended at once" /tmp/out && within 30 synced && [ "$(rows 5433)" = 100 ] && ok "it is ended at once, before its directory is set aside, and the new copy follows" || bad "a standby that does not stop: $(in_aside) processes where it was set aside, postmaster $old"
+# What is no standby is not ended, and stays where it is.
+old=$(sed -n 1p $P/keyring_standby/postmaster.pid); mv $P/keyring_standby/standby.signal /tmp/signal
+(. $E/lib.sh; . /etc/xogta/estate.conf; pg_set_aside keyring_standby) >/tmp/out 2>&1 && bad "what is no standby was set aside while it runs" || { grep -q "keyring_standby does not stop, and is no standby: process [0-9]* still works in $P/keyring_standby (.*postgres.*)[.] Nothing was changed" /tmp/out && kill -0 "$old" && [ "$(sed -n 1p $P/keyring_standby/postmaster.pid)" = "$old" ] && ok "  what is no standby is left as it is, and the install stops" || bad "what is no standby: $(cat /tmp/out)"; }
+mv /tmp/signal $P/keyring_standby/standby.signal; rm /tmp/no-stop; within 30 synced || bad "the pair after that: $(state)"
+# The other side runs as a primary of its own, and is damaged. An install goes as far as its role, as the services use the vault's.
+real stop $UNIT; pg_ctlcluster $PG_VERSION keyring_standby promote; sleep 2; f=$(find $P/keyring_standby/base -mindepth 2 -maxdepth 2 -name PG_VERSION | head -n 1); cp -p "$f" /tmp/pg-version; : >"$f"; n=$(aside); old=$(sed -n 1p $P/keyring_standby/postmaster.pid)
+ONLY=kr-sb estate install && bad "a damaged primary that runs was replaced by an install" || { grep -q "keyring_standby on this host is a primary, not a standby, and is damaged" /tmp/out && [ "$(aside)" = "$n" ] && kill -0 "$old" && ok "  a damaged primary that runs is not taken for a standby" || bad "a damaged primary that runs: $(aside) set aside, $n before"; }
+crash keyring_standby; ONLY=kr-sb estate install && bad "a damaged primary that is down was replaced by an install" || { grep -q "is a primary, not a standby, and is damaged" /tmp/out && [ "$(aside)" = "$n" ] && ok "  nor is one that is down" || bad "a damaged primary that is down"; }
+estate verify; grep -q "Run estate.sh rejoin keyring" /tmp/out && estate rejoin keyring && within 30 synced && [ "$(rows 5433)" = 100 ] && ok "  and verify names the way, which goes through" || bad "a damaged primary, and rejoin"
+mv $B/pg_ctlcluster.stops $B/pg_ctlcluster; rm -rf $P/keyring_standby.stale-*
+
 echo "-- promote and back, with a gate on both sides"
 if estate promote keyring && [ "$(rows 5432)/$(rows 5433)" = 100/100 ] && grep -q "passfile=$RUN/keyring/pass" $P/keyring/postgresql.auto.conf && within 20 synced 5433; then ok "promoted, and the other side is behind its own gate"; else bad "promote: $(cat $RUN/keyring.state)"; fi
 q 5433 'SELECT pg_terminate_backend(pid) FROM pg_stat_replication' >/dev/null; sleep 0.3; within 20 synced 5433 && ok "  which opens for it (after $took ms)" || bad "the gate of the vault's host: $(cat $RUN/keyring.state)"
