@@ -51,6 +51,12 @@ landed prefix, in a transfer and in every mirror. The files of a
 `transfer-ingest` keep the names that their sender gave them, in a directory
 for each run: `<dest_path>/<run>/` and `<landed_prefix>/<run>/`.
 
+Leave the sender's file and its manifest in place until its `transfer-ingest`
+has succeeded. When a run fails with some destinations loaded and others not,
+the next `-incremental` run offers the batch again from that file. If the
+sender has replaced it by then, the new file is offered in its place, and the
+destinations that lacked the earlier one do not get it.
+
 ## Run flags
 
 `run` takes `-incremental` (watermark continuation from the latest run),

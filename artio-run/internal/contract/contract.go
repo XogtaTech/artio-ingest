@@ -752,6 +752,11 @@ func (c *Contract) applyDefaults() {
 	}
 }
 
+// maxNameBytes leaves room behind the contract's name for what a data file's
+// name goes on with: -20261228T055400.000000000Z-part-00000-00000-<16 of a
+// digest>.parquet, and for a temporary file's own letters.
+const maxNameBytes = 150
+
 var validChecks = map[string]bool{
 	"not_null": true, "accepted_range": true, "accepted_values": true,
 	"matches_pattern": true, "max_length": true,
@@ -817,6 +822,10 @@ func (c *Contract) validate(caps Capabilities) error {
 	}
 	if c.Name == "" {
 		return fmt.Errorf("name is required")
+	}
+	if n := len(c.Name); n > maxNameBytes {
+		return fmt.Errorf("name has %d bytes, and at most %d fit: it is the first part of every file that a run "+
+			"writes, before the run's time, the part's number and a digest, and a file's name ends at 255", n, maxNameBytes)
 	}
 	if err := validateLineageRef("source.lineage", c.Source.Lineage); err != nil {
 		return err
