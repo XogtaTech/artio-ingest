@@ -2501,8 +2501,8 @@ Agent can tell:
 | The job | The run | Retried |
 |---|---|---|
 | exited 0, or its `run-state.json` says the data committed | `COMMITTED_PENDING` | never |
-| failed and committed nothing, or never began a run | `FAILED` | once, if the job's `recovery_policy.restart` is on |
-| was killed or timed out, or left no state to read | `FAILED`, with `rows_must_not_be_resent` | never: it may have committed |
+| failed or was killed, and its `run-state.json` says `not_committed`; or never began a run | `FAILED` | once, if the job's `recovery_policy.restart` is on |
+| its `run-state.json` says `incomplete`, as after a kill or a time-out once it had begun to send; or it left none to read | `FAILED`, with `rows_must_not_be_resent` | never: it may have committed |
 
 The next run of the job is not held up. `run_state.evidence_error` on the run
 says what was wrong, and the job's log is in `results/orchestra/logs` on the

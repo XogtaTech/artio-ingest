@@ -71,9 +71,19 @@ A run does three things that settle separately, and records each in
 
 | Part | States |
 |---|---|
-| `data` | `not_committed` (no destination was asked), `incomplete` (delivery started and did not finish everywhere), `committed`, `nothing_to_commit` |
+| `data` | `not_committed` (no destination was asked), `incomplete` (a destination may hold rows: delivery started and did not finish everywhere, or the run was killed after it had begun to send), `committed`, `nothing_to_commit` |
 | `checkpoint` | `not_applicable`, `pending` (data committed, `latest` or the landing ledger not yet recorded), `published` |
 | `evidence` | `not_requested` (no Orchestra context), `pending`, `delivered`, `failed` |
+
+The file is there from the start: it is written, as `not_committed`, before
+anything that can refuse the run, and before the line on stdout that names the
+run and its directory. Before the first step that can send or commit rows it is
+changed to `incomplete`, and synced to the disk; a run that cannot write that
+sends nothing. It says `not_committed` again only when the run itself has seen
+that no destination was asked. So the record of a run that was killed holds
+too. A reverse run keeps the same file, with `data` alone in use. A contract
+that does not load, or a wrong argument, ends before there is a run, and leaves
+no file.
 
 `rows_must_not_be_resent` is true whenever a destination may hold the rows,
 and `guidance` says what to do next. `run.json` carries the same record as it
@@ -474,7 +484,8 @@ its window; a refusal names the column and the vault's reason code
 (`no-grant`, `purpose`, `column`, `class`, `expired`, `identity`). Without a
 token (`-reveal-token-file` or `ARTIO_REVEAL_TOKEN_FILE`) `validate` says the
 grants were not checked; `run` always checks them, first, and a run with no
-token, an unreachable vault or a refusal stops before a run directory exists.
+token, an unreachable vault or a refusal stops before anything is read. Its
+`run-state.json` says `not_committed`; there is no `run.json`.
 
 ### Card numbers in bulk: the sealed export
 

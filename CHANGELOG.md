@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+### Changed: a run says from its start whether rows may be at a destination
+- artio-run writes `run-state.json` before anything that can refuse the run. A run that is refused before it begins, for a business date
+  that is none, an egress policy, a proxy or a vault's refusal for example, left no such file, and Orchestra had to take it for one that may have loaded rows:
+  it was not repeated, and waited for a person. It says `not_committed` now.
+- Before the first step that can send or commit rows the file changes to `incomplete`, synced to the disk. A run that cannot write that sends nothing.
+  A run that is killed from there on says that rows may be there; one that is killed earlier says that there are none.
+- A reverse run keeps the file too: `committed`, `not_committed`, or `incomplete` once the delivery was asked for.
+- A run that fails while it delivers a batch that an earlier run left owed is `incomplete`. It said `not_committed`, though a destination had been asked. Orchestra
+  does not repeat such a run by itself; the next run of the job offers the batch again, as before.
+- `artio-run status` counts a refused run as well, as it has a run directory now.
+
 ## v1.12.0 — 2026-12-28
 
 The estate installer has the keyring's day, and needs artio-keyring v1.8.1, artio-custody v1.7.2 and artio-orchestra v1.7.1. No Go module changed: artio-decode v1.3.4, artio-extract v1.8.5,

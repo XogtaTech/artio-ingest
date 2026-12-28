@@ -305,40 +305,8 @@ type extractManifest struct {
 
 // Run executes a contract.
 func Run(c *contract.Contract, contractPath string, opts Options) (err error) {
-	// First, before a run directory exists or a source is opened: a column the
-	// destination's egress policy refuses must never be read, let alone
-	// written or mirrored. The refusal names columns and the policy; no value
-	// has been read to appear in it.
-	egress, err := c.Egress()
-	if err != nil {
-		return err
-	}
-	if err := c.CheckEgress(); err != nil {
-		return err
-	}
 	if opts.StateDir == "" {
 		opts.StateDir = "state"
-	}
-	if opts.Log == nil {
-		opts.Log = slog.Default()
-	}
-	if opts.Metrics == nil {
-		opts.Metrics = metrics.Default
-	}
-	if opts.Secrets != nil {
-		contract.SetResolver(opts.Secrets)
-	}
-	// Before any connection: a malformed proxy variable is refused, a proxy
-	// in use is announced, and run.json records it.
-	proxy, err := reverse.ProxyStartup()
-	if err != nil {
-		return err
-	}
-	// And the telemetry destinations: a malformed one refuses the run, plain
-	// http to another host is warned, and run.json records each.
-	telemetry, err := checkTelemetry(opts)
-	if err != nil {
-		return err
 	}
 	started := time.Now().UTC()
 	ts := started.Format("20060102T150405.000000000Z")
@@ -365,7 +333,65 @@ func Run(c *contract.Contract, contractPath string, opts Options) (err error) {
 	if err := os.MkdirAll(runDir, 0o700); err != nil {
 		return err
 	}
+	evidenceRequested := opts.Orchestra != nil
+	evidencePath := opts.EvidenceOut
+	if evidenceRequested && evidencePath == "" {
+		evidencePath = filepath.Join(runDir, "artio-orchestra-evidence.json")
+	}
+	state := &RunState{
+		RunID: runID, Contract: c.Name, RunDir: runDir,
+		Data: DataNotCommitted, Checkpoint: CheckpointNotApplicable,
+		Evidence: EvidenceNotRequested,
+	}
+	if o := opts.Orchestra; o != nil {
+		state.OrchestraIDs(o.CorrelationID, o.AttemptID, o.ScheduleInstanceID)
+	}
+	if evidenceRequested {
+		state.Evidence, state.EvidencePath = EvidencePending, evidencePath
+	}
+	// The run's record comes before anything that can refuse the run, and says
+	// that nothing was committed. Whoever started it finds the record by the
+	// line below, and may start it again: without one, a refusal could not be
+	// told from a run that was killed while it was sending.
+	if err := saveRunState(runDir, state); err != nil {
+		return fmt.Errorf("record the run's state: %w", err)
+	}
+	// On stdout, which an orchestrator keeps with its own run: the id that
+	// run.json records, so the two can be matched without guessing by time.
+	fmt.Printf("artio-run: run %s started — %s\n", runID, runDir)
 
+	// First of the refusals, before a source is opened: a column the
+	// destination's egress policy refuses must never be read, let alone
+	// written or mirrored. The refusal names columns and the policy; no value
+	// has been read to appear in it.
+	egress, err := c.Egress()
+	if err != nil {
+		return err
+	}
+	if err := c.CheckEgress(); err != nil {
+		return err
+	}
+	if opts.Log == nil {
+		opts.Log = slog.Default()
+	}
+	if opts.Metrics == nil {
+		opts.Metrics = metrics.Default
+	}
+	if opts.Secrets != nil {
+		contract.SetResolver(opts.Secrets)
+	}
+	// Before any connection: a malformed proxy variable is refused, a proxy
+	// in use is announced, and run.json records it.
+	proxy, err := reverse.ProxyStartup()
+	if err != nil {
+		return err
+	}
+	// And the telemetry destinations: a malformed one refuses the run, plain
+	// http to another host is warned, and run.json records each.
+	telemetry, err := checkTelemetry(opts)
+	if err != nil {
+		return err
+	}
 	// One span for the run, continuing a caller's trace when TRACEPARENT is
 	// set, and a logger that names the run on every line.
 	ctx, runSpan := opts.Tracer.Start(parentFromEnv(context.Background()), "artio-run "+c.Name, trace.KindInternal,
@@ -379,9 +405,6 @@ func Run(c *contract.Contract, contractPath string, opts Options) (err error) {
 	gauges := newRunGauges(opts.Metrics)
 	var extractM *extractManifest
 	log.InfoContext(ctx, "run started", "flow", c.Flow(), "run_dir", runDir)
-	// On stdout, which an orchestrator keeps with its own run: the id that
-	// run.json records, so the two can be matched without guessing by time.
-	fmt.Printf("artio-run: run %s started — %s\n", runID, runDir)
 
 	cSHA, err := fileSHA256(contractPath)
 	if err != nil {
@@ -437,25 +460,22 @@ func Run(c *contract.Contract, contractPath string, opts Options) (err error) {
 	// flow is known, read by the success tail below.
 	var marker *Marker
 	contractStateDir := filepath.Join(opts.StateDir, c.Name)
-	evidenceRequested := opts.Orchestra != nil
-	evidencePath := opts.EvidenceOut
-	if evidenceRequested && evidencePath == "" {
-		evidencePath = filepath.Join(runDir, "artio-orchestra-evidence.json")
-	}
-	state := &RunState{
-		RunID: runID, Contract: c.Name, RunDir: runDir,
-		Data: DataNotCommitted, Checkpoint: CheckpointNotApplicable,
-		Evidence: EvidenceNotRequested,
-	}
-	if o := opts.Orchestra; o != nil {
-		state.orchestraIDs(o.CorrelationID, o.AttemptID, o.ScheduleInstanceID)
-	}
-	if evidenceRequested {
-		state.Evidence, state.EvidencePath = EvidencePending, evidencePath
-	}
 	// deliveryStarted is set once a destination has been asked to commit this
 	// run's batch: from there on a failure may have left rows behind.
 	deliveryStarted := false
+	// replaying: what is being delivered is a batch an earlier run left owed.
+	replaying := false
+	// outward comes before each step that can send or commit rows: from then
+	// on the record on the disk says that a destination may hold some, until
+	// this run has written what it knows better.
+	saidInDoubt := false
+	outward := func() error {
+		if saidInDoubt {
+			return nil
+		}
+		saidInDoubt = true
+		return inDoubt(runDir, *state)
+	}
 
 	// deliverEvidence writes the bundle and records how that went. The
 	// bundle attests to run.json, so it comes after it.
@@ -492,11 +512,11 @@ func Run(c *contract.Contract, contractPath string, opts Options) (err error) {
 		rm.Outcome = "failed"
 		runSpan.Error(err)
 		log.ErrorContext(ctx, "run failed", "error", err)
-		if deliveryStarted {
+		if deliveryStarted || replaying {
 			state.Data = DataIncomplete
 		}
 		snapshot := *state
-		snapshot.settle()
+		snapshot.Settle()
 		rm.Delivery = &snapshot
 		writeErr := writeRunManifest(rm, runDir)
 		if lineageErr := emitLineage(c, rm, opts, runDir); lineageErr != nil {
@@ -582,7 +602,7 @@ func Run(c *contract.Contract, contractPath string, opts Options) (err error) {
 
 		// ── the record: run.json, lineage, evidence ──────────────────
 		snapshot := *state
-		snapshot.settle()
+		snapshot.Settle()
 		rm.Delivery = &snapshot
 		if err := writeRunManifest(rm, runDir); err != nil {
 			if evidenceRequested {
@@ -704,8 +724,23 @@ func Run(c *contract.Contract, contractPath string, opts Options) (err error) {
 	replayed := ""
 	if opts.Incremental {
 		if replayed, err = finishPreviousDeliveries(ctx, opts, c, rm, stream,
-			filepath.Join(opts.StateDir, c.Name)); err != nil {
+			filepath.Join(opts.StateDir, c.Name), func() error {
+				if err := outward(); err != nil {
+					return err
+				}
+				replaying = true
+				return nil
+			}); err != nil {
 			return fail(err)
+		}
+		if replaying {
+			// Every destination has the earlier batch, and none was asked for
+			// this run's: again nothing to be in doubt about.
+			replaying = false
+			if err := saveRunState(runDir, state); err != nil {
+				return fail(fmt.Errorf("record the run's state: %w", err))
+			}
+			saidInDoubt = false
 		}
 	}
 
@@ -744,6 +779,12 @@ func Run(c *contract.Contract, contractPath string, opts Options) (err error) {
 				argv = withDataFD(argv, h)
 				prepare = append(prepare, h.attach)
 				handed = func() { h.close(); f.Close() }
+			}
+		}
+		if len(c.Destination.Mirrors) > 0 || (flow == contract.FlowDirectIngest && !remotePrefix(c.Destination.LandedPrefix)) {
+			// It writes to the destination's own storage as it goes.
+			if err := outward(); err != nil {
+				return fail(err)
 			}
 		}
 		err = execStep(ctx, opts, rm, stream, "extract", bin(opts, "artio-extract"), argv, env, prepare...)
@@ -805,6 +846,9 @@ func Run(c *contract.Contract, contractPath string, opts Options) (err error) {
 		if err != nil {
 			return fail(err)
 		}
+		if err := outward(); err != nil {
+			return fail(err)
+		}
 		if err := execStep(ctx, opts, rm, stream, "transfer", bin(opts, "artio-ship"), argv, env); err != nil {
 			_ = attachStepManifest(transferManifestPath, "transfer", rm)
 			return fail(err)
@@ -843,6 +887,9 @@ func Run(c *contract.Contract, contractPath string, opts Options) (err error) {
 	// what was extracted — it is what was extracted and then cleared.
 	argv, env, err := ingestArgv(c, opts.RunValues, inputManifest, ingestManifestPath, extractM != nil)
 	if err != nil {
+		return fail(err)
+	}
+	if err := outward(); err != nil {
 		return fail(err)
 	}
 	if err := markReadyForDelivery(runDir, inputManifest, extractM != nil); err != nil {
@@ -1971,7 +2018,7 @@ const (
 // The run directory of a batch that was replayed is returned: its rows are now
 // in every destination, so its manifest is the one the next is linked to.
 func finishPreviousDeliveries(ctx context.Context, opts Options, c *contract.Contract,
-	rm *runManifest, stream *liveStream, contractStateDir string) (replayedRunDir string, err error) {
+	rm *runManifest, stream *liveStream, contractStateDir string, outward func() error) (replayedRunDir string, err error) {
 	ready, dir, ok := unfinishedBatch(contractStateDir)
 	if !ok {
 		return "", nil
@@ -1990,6 +2037,9 @@ func finishPreviousDeliveries(ctx context.Context, opts Options, c *contract.Con
 		argv, env, err := ingestArgvFor(c, opts.RunValues, manifest, out, ready.Extracted, catalog, prefix)
 		if err != nil {
 			return "", fmt.Errorf("%s: %w", step, err)
+		}
+		if err := outward(); err != nil {
+			return "", err
 		}
 		if err := execStep(ctx, opts, rm, stream, step, bin(opts, "artio-load"), argv, env); err != nil {
 			return "", fmt.Errorf("%s: %w", step, err)
