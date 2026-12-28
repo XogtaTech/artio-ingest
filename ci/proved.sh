@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Whether what a commit on main has to pass was already run on the same files, by the pull request that was merged
-# with it. Then it need not run again. The same script as artio-keyring's.
+# with it. Then it need not run again. artio-ingest and artio-keyring have the same script.
 #
 #   ci/proved.sh <commit> <name of a check>...      GITHUB_REPOSITORY, and gh with a token that can read
 #
