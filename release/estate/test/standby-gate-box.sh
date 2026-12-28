@@ -137,6 +137,14 @@ q 5432 'SELECT pg_terminate_backend(pid) FROM pg_stat_replication' >/dev/null
 within 15 says "NOT IN EFFECT: $env sets PGPASSWORD" && estate verify; grep -q "Its gate is NOT IN EFFECT" /tmp/out && ok "a PGPASSWORD in the cluster's environment: it does not open, and verify says why" || bad "PGPASSWORD in the environment: $(state)"
 cat /tmp/env >$env; within 30 synced || bad "without PGPASSWORD: $(state)"
 
+echo "-- a primary that says no more, as when the network goes during the look at its log"
+X=/usr/lib/postgresql/$PG_VERSION/bin/pg_receivewal; mv $X $X.real
+# As pg_receivewal does then: it takes the signal to end, and waits for the primary.
+printf '#!/bin/sh\ntrap "echo told to end" TERM\nn=0; while [ $n -lt 300 ]; do sleep 1; n=$((n + 1)); done\n' >$X; chmod 755 $X
+since=$(date '+%Y-%m-%d %H:%M:%S'); q 5432 'SELECT pg_terminate_backend(pid) FROM pg_stat_replication' >/dev/null
+within 85 says "closed: its WAL could not be fetched" && ok "the look ends (after $took ms), and the gate stays closed" || bad "a look that does not end: $(state), $(ps ax -o etime,args | grep '[p]g_receivewal')"
+mv $X.real $X; within 85 synced && ok "  and opens once the primary answers again" || bad "after the primary said nothing: $(state)"
+
 echo "-- promote and back, with a gate on both sides"
 if estate promote keyring && [ "$(rows 5432)/$(rows 5433)" = 100/100 ] && grep -q "passfile=$RUN/keyring/pass" $P/keyring/postgresql.auto.conf && within 20 synced 5433; then ok "promoted, and the other side is behind its own gate"; else bad "promote: $(cat $RUN/keyring.state)"; fi
 q 5433 'SELECT pg_terminate_backend(pid) FROM pg_stat_replication' >/dev/null; sleep 0.3; within 20 synced 5433 && ok "  which opens for it (after $took ms)" || bad "the gate of the vault's host: $(cat $RUN/keyring.state)"

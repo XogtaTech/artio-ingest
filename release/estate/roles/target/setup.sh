@@ -333,7 +333,7 @@ step "firewall"
 fw_apply "$TRANSPORT" "$PRIVATE_CIDR" "${SSH_PORT:-22}" "${MESH_PORT:-51820}"
 
 step "ready"
-if buckets=$(printf 's3.bucket.list\n' | timeout 60 weed shell -master "127.0.0.1:$MASTER_PORT" 2>/dev/null); then
+if buckets=$(printf 's3.bucket.list\n' | timeout -k 5 60 weed shell -master "127.0.0.1:$MASTER_PORT" 2>/dev/null); then
 	say "target ready: https://$THIS_BIND_IP:$S3_PORT holds: $(printf '%s' "$buckets" | tr '\n' ' ')"
 else
 	journalctl -u xogta-seaweedfs.service -n 20 --no-pager || true

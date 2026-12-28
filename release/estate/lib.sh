@@ -2164,16 +2164,18 @@ pg_same_wal() {
 	# The last two: the last can have begun a moment ago, and be the same in two histories.
 	sw_n=$((sw_last / sw_size)) sw_back=2; [ "$sw_n" -ge 3 ] || sw_back=1 # it takes no segment 0 for one
 	# pg_receivewal goes on after the last segment it finds, and ends when it has more
-	# than it was asked for.
+	# than it was asked for. Told to end, it asks the server for that first and waits for the
+	# answer, which does not come when the network is gone: so it is killed then.
 	truncate -s "$sw_size" "$sw_dir/$(sw_name "$2" $((sw_n - sw_back)))"
 	sw_err=$(mktemp) || { sw_why="its WAL could not be compared: no file could be made in ${TMPDIR:-/tmp}"; rm -rf "$sw_dir"; return 1; }
 	[ -n "${SW_RUN:-}" ] || chown -R postgres "$sw_dir"
 	sw_tries=${PG_BASEBACKUP_TRIES:-60} sw_all=yes
 	until
-		${SW_RUN:-su postgres -c} "PGPASSFILE=$6 PGCONNECT_TIMEOUT=5 timeout 60 /usr/lib/postgresql/$PG_VERSION/bin/pg_receivewal -D $sw_dir -n --no-sync \
+		${SW_RUN:-su postgres -c} "PGPASSFILE=$6 PGCONNECT_TIMEOUT=5 timeout -k 5 60 /usr/lib/postgresql/$PG_VERSION/bin/pg_receivewal -D $sw_dir -n --no-sync \
 			-E $(printf '%X/%X' $((sw_last / 4294967296)) $((sw_last % 4294967296))) \
 			-d 'host=$4 port=$5 user=replicator sslmode=verify-full sslrootcert=/etc/xogta/tls/ca.pem'" >"$sw_err" 2>&1
 	do
+		case $? in 124 | 137 ) sw_tries=$((sw_tries - 6)) ;; esac # that was a minute
 		# An install restarts the primary at this moment. WAL that is gone stays gone.
 		if [ "$sw_back" = 2 ] && grep -q 'already been removed' "$sw_err"; then
 			sw_back=1; ${SW_RUN:-su postgres -c} "rm -f $sw_dir/0*; truncate -s $sw_size $sw_dir/$(sw_name "$2" $((sw_n - 1)))"; continue
@@ -2181,7 +2183,7 @@ pg_same_wal() {
 		sw_tries=$((sw_tries - 1))
 		if [ "$sw_tries" -le 0 ] || grep -q 'already been removed' "$sw_err"; then sw_all=no; break; fi
 		say "  waiting for $4:$5 to send WAL to compare ($(tail -n 1 "$sw_err" | cut -c1-90))"
-		sleep 5
+		given_up 5
 	done
 	sw_bytes=$((sw_last + 1 - (sw_n - sw_back + 1) * sw_size))
 	sw_got=$sw_dir/$sw_file
@@ -2224,11 +2226,12 @@ pg_look() {
 	lk_ask() { # retried while it does not answer, as an install restarts it
 		while :; do
 			lk_rc=0
-			su postgres -c "PGPASSFILE=$lk_pass PGCONNECT_TIMEOUT=5 psql -Atqc '$1' \"host=$lk_host port=$lk_port user=replicator dbname=replication replication=true sslmode=verify-full sslrootcert=/etc/xogta/tls/ca.pem\"" 2>"$lk_pass.err" || lk_rc=$?
-			lk_tries=$((lk_tries - 1))
-			[ "$lk_rc" = 2 ] && [ "$lk_tries" -gt 0 ] || return "$lk_rc"
+			su postgres -c "PGPASSFILE=$lk_pass PGCONNECT_TIMEOUT=5 timeout -k 5 60 psql -Atqc '$1' \"host=$lk_host port=$lk_port user=replicator dbname=replication replication=true sslmode=verify-full sslrootcert=/etc/xogta/tls/ca.pem\"" 2>"$lk_pass.err" || lk_rc=$?
+			lk_tries=$((lk_tries - 1)); case $lk_rc in 124 | 137 ) lk_tries=$((lk_tries - 5)) ;; esac # that was a minute
+			case $lk_rc in 2 ) ;; 124 | 137 ) echo "it did not answer within a minute" >"$lk_pass.err" ;; * ) return "$lk_rc" ;; esac
+			[ "$lk_tries" -gt 0 ] || return "$lk_rc"
 			say "  waiting for $lk_host:$lk_port to answer ($(tail -n 1 "$lk_pass.err" | cut -c1-90))" >&2
-			sleep 10
+			given_up 10
 		done
 	}
 	lk_is=$(lk_ask IDENTIFY_SYSTEM) || {
@@ -2670,7 +2673,7 @@ gate_says() {
 
 # gate_ask <command>: of the primary, as the standby would.
 gate_ask() {
-	PGPASSFILE="$ga_conf.pass" PGCONNECT_TIMEOUT=3 psql -Atqc "$1" "host=$GATE_HOST port=$GATE_PORT user=replicator dbname=replication replication=true sslmode=verify-full sslrootcert=/etc/xogta/tls/ca.pem" 2>&1
+	PGPASSFILE="$ga_conf.pass" PGCONNECT_TIMEOUT=3 timeout -k 5 30 psql -Atqc "$1" "host=$GATE_HOST port=$GATE_PORT user=replicator dbname=replication replication=true sslmode=verify-full sslrootcert=/etc/xogta/tls/ca.pem" 2>&1
 }
 # gate_where <cluster>: ga_tl and ga_end, how far this standby's own log goes. A standby that
 # answers is asked: what it has received and what it has replayed, the later of the two. Its
@@ -3727,11 +3730,11 @@ EOF
 bucket_ready() {
 	_br_said=""
 	for _br_try in 1 2 3 4 5 last; do
-		printf 's3.bucket.list\n' | timeout 60 weed shell -master "$1" 2>/dev/null |
+		printf 's3.bucket.list\n' | timeout -k 5 60 weed shell -master "$1" 2>/dev/null |
 			awk -v want="$2" '$1 == want { found = 1 } END { exit !found }' && return 0
 		[ "$_br_try" != last ] || break
 		[ "$_br_try" = 1 ] || sleep "${BUCKET_READY_PAUSE:-3}"
-		_br_said=$(printf 's3.bucket.create -name %s\n' "$2" | timeout 60 weed shell -master "$1" 2>&1) || true
+		_br_said=$(printf 's3.bucket.create -name %s\n' "$2" | timeout -k 5 60 weed shell -master "$1" 2>&1) || true
 	done
 	warn "$_br_said"
 	return 1

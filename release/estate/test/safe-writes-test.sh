@@ -53,6 +53,7 @@ lib.sh: >"$conf.strip"
 lib.sh: /etc/apt/sources.list.d/
 lib.sh: >"$passfile"
 lib.sh: >"$lk_pass"
+lib.sh: >"$lk_pass.err"
 lib.sh: /tmp/basebackup.err
 lib.sh: >"$sw_dir/err"
 lib.sh: /etc/prometheus/prometheus.yml

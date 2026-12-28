@@ -11,7 +11,7 @@ HERE=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 # shellcheck disable=SC2034 # bucket_ready, in lib.sh, reads it
 BUCKET_READY_PAUSE=0
-timeout() { shift; "$@"; }
+timeout() { [ "$1" != -k ] || shift 2; shift; "$@"; }
 # STORE holds the buckets, one a line; REFUSE makes that many creates fail first.
 weed() {
 	read -r cmd _ name || true
