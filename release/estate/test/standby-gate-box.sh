@@ -231,10 +231,17 @@ cut_off() { : >/tmp/openings; q 5432 'SELECT pg_terminate_backend(pid) FROM pg_s
 old_gate() { # as v1.11.1 leaves it: its program and unit, and it runs
 	(. $E/lib.sh; gate_program /tmp/lib-1.11.1.sh) >$G; real daemon-reload; real restart $UNIT; sleep 1; cut_off; [ "$(opened)" = old ] || bad "the test: the old gate does not open ($(opened))"
 }
-old_gate; : >/tmp/openings; : >/tmp/gaps; rm -f /tmp/enough
-(gap=0; while [ ! -e /tmp/enough ]; do if synced; then [ $gap = 0 ] || echo $gap >>/tmp/gaps; gap=0; else gap=$((gap + 1)); fi; sleep 0.1; done) & watcher=$!
+# With nothing new for Postgres the stream goes on, so no gate opens. The new one runs all the same, and it opens at the next cut.
+old_gate; : >/tmp/openings; pid=$(q 5433 'SELECT pid FROM pg_stat_wal_receiver'); of_gate=$(real show -p MainPID --value $UNIT)
 estate install && within 30 synced || bad "an install over the gate of v1.11.1: $(state)"
-sleep 3; : >/tmp/enough; wait $watcher; rm /tmp/enough; [ "$(opened)" = new ] && ok "both hosts installed at once: the gate opened $(grep -c . /tmp/openings) times, and never as the old one (without a synchronous standby, in tenths of a second: $(xargs </tmp/gaps))" || bad "openings: $(sort /tmp/openings | uniq -c | xargs)"
+[ -z "$(opened)" ] && [ "$(q 5433 'SELECT pid FROM pg_stat_wal_receiver')" = "$pid" ] && [ "$(real show -p MainPID --value $UNIT)" != "$of_gate" ] && ok "both hosts installed at once: the stream goes on, and another gate stands behind it" || bad "openings with nothing cut: $(opened); stream $pid, now $(q 5433 'SELECT pid FROM pg_stat_wal_receiver'); gate $of_gate, now $(real show -p MainPID --value $UNIT)"
+cut_off && [ "$(opened)" = new ] && ok "  which is the new one, at the first cut after that" || bad "the first cut after the install: $(opened)"
+# And with one that starts Postgres again, on both hosts, in the middle of the install.
+old_gate; for c in keyring keyring_standby; do echo 'track_activity_query_size = 2048' >/etc/postgresql/$PG_VERSION/$c/conf.d/90-later.conf; done; : >/tmp/openings; : >/tmp/gaps; rm -f /tmp/enough
+(gap=0; while [ ! -e /tmp/enough ]; do if synced; then [ $gap = 0 ] || echo $gap >>/tmp/gaps; gap=0; else gap=$((gap + 1)); fi; sleep 0.1; done) & watcher=$!
+estate install && within 30 synced || bad "an install over the gate of v1.11.1 that starts Postgres again: $(state)"
+sleep 3; : >/tmp/enough; wait $watcher; rm /tmp/enough; [ "$(opened)" = new ] && ok "  the same when it starts Postgres again: the gate opened $(grep -c . /tmp/openings) times, and never as the old one (without a synchronous standby, in tenths of a second: $(xargs </tmp/gaps))" || bad "openings: $(sort /tmp/openings | uniq -c | xargs)"
+rm /etc/postgresql/$PG_VERSION/keyring/conf.d/90-later.conf /etc/postgresql/$PG_VERSION/keyring_standby/conf.d/90-later.conf; estate install && within 30 synced || bad "the pair after that: $(state)"
 # What it takes from a stream that is up, and one that is cut at just that moment.
 old_gate; pid=$(q 5433 'SELECT pid FROM pg_stat_wal_receiver'); (. $E/lib.sh; gate_renew $E/lib.sh); [ "$(q 5433 'SELECT pid FROM pg_stat_wal_receiver')" = "$pid" ] && ok "a stream that is up goes on while the gate is changed" || bad "the gate was changed, and the stream ended"
 from_cut() { fc_t=$(date +%s%N); q 5432 'SELECT pg_terminate_backend(pid) FROM pg_stat_replication' >/dev/null; [ -z "${1:-}" ] || (. $E/lib.sh; gate_renew $E/lib.sh); within 20 synced && [ "$(q 5433 'SELECT pid FROM pg_stat_wal_receiver')" != "$fc_p" ] || bad "cut: $(state)"; all="$all $((($(date +%s%N) - fc_t) / 1000000))"; }
