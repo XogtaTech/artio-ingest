@@ -33,9 +33,8 @@ concurrency:
 
 env:
   # The products the vault roles are built from. Moved with the release that needs them.
-  # These two are to be v1.8.1 and v1.7.2.
-  KEYRING_REF: 84e100db760de9a0fa607cdd50d3479b97bdf26c
-  CUSTODY_REF: f0b86696a2f0e262d50ee0d245346a962ce0cb25
+  KEYRING_REF: v1.8.1
+  CUSTODY_REF: v1.7.2
   # The release that the part "day" upgrades from.
   EARLIER_ESTATE: v1.11.4
   EARLIER_KEYRING: v1.7.1
