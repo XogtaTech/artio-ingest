@@ -1,6 +1,25 @@
 # Changelog
 
-## Unreleased
+## v1.12.0 — 2026-12-27
+
+The estate installer has the keyring's day, and needs artio-keyring v1.8.0. No Go module changed: artio-decode v1.3.4, artio-extract v1.8.5,
+artio-load v1.6.3, artio-run v1.8.4, artio-ship v1.6.1, artio-secrets v1.6.0, artio-tokstage v1.4.0, artio-dq v1.1.3, artio-obs v1.3.1,
+artio-catalog v1.1.1 and the iceberg-go fork v0.8.0-artio.3.
+
+### Before you upgrade
+1. **Have each vault's pair in order:** `estate.sh verify`. Where it does not pass, do first what it says.
+2. **Let no long read of your own be at work on a vault's database,** such as a `pg_dump`. artio-keyring v1.8.0 has new tables, and the install waits a minute
+   and a half for whoever holds the old ones. Then it stops, the vault goes on as it was, and you run the same install again.
+3. **Give the keyring's Postgres to the keyring alone.** Another database on it keeps erasures waiting, and the run names it.
+4. **With a vault's keys in a KMS, on an estate of 1.0.0.104 or earlier, or of 1.0.0.105 with a Google credential file for a workload identity federation:** an install compares where the vault logs in with your `estate-kms` directory, and stops before it changes anything when the
+   two differ. It names the command that puts it right, `estate.sh key-custody <vault> identity <KMS>`. With a second KMS that is not retired, it says which
+   login to give first.
+5. **Nothing starts by itself.** The keyring's day is off until the inventory names a certificate and one or two targets. Choose first who holds the private key
+   for the dumps: somebody else than whoever keeps the KEKs. Each target needs room for 31 dumps. docs/ESTATE.md, "The keyring's day".
+6. **Encrypt the disks of the vaults' hosts and of the targets.** The clean-up overwrites files. It does not reach what an SSD keeps aside.
+
+The upgrade itself is as before: `pause`, `init`, `push`, `install`, `verify`, `resume` (docs/ESTATE.md, "Upgrading one"). It builds the keyring's index file
+anew, which takes a while in a large vault.
 
 ### Added
 - Estate installer: **the keyring's day.** Once a night, when the inventory names a certificate and one or two
@@ -10,9 +29,11 @@
   person's key any more. A target deletes only when a new dump has arrived whole, and the login of the vault's
   hosts can neither read a dump back nor delete one. It has an id on its disk, so that a disk that is not mounted
   or was replaced does not count as one with no dumps. `estate.sh keyring-dumps` is for the target, the operator and
-  whoever can open the dumps, and `verify` says how the last day went. docs/ESTATE.md, "The keyring's day". Needs
-  the artio-keyring release with `artio-keyringd clean`.
+  whoever can open the dumps, and `verify` says how the last day went. docs/ESTATE.md, "The keyring's day". It needs
+  artio-keyring v1.8.0.
 - `estate.sh discard-copies keyring --lost-server <name>` and `--before-restore`: what only a person can tell the clean-up.
+- Estate installer: `promote <vault> --with-rows-missing=<cluster>` goes on with a database that lacks rows it had, once a person has decided for it. What is
+  missing is written to `fence-audit.log`. `verify` prints the command where it applies.
 
 ### Changed
 - Estate installer: `key-custody keyring forget`, and `verify` afterwards, say that an old copy of the KEKs still opens
@@ -29,14 +50,10 @@
 - Estate installer: the gate of a standby writes to its journal when it begins to look at the primary, when it compares the two logs, and how many bytes it
   fetched for that. `journalctl -u 'xogta-standby-gate@*'` then shows what a standby waited for.
 
-### Added
-- Estate installer: `promote <vault> --with-rows-missing=<cluster>` goes on with a database that lacks rows it had, once a person has decided for it. What is
-  missing is written to `fence-audit.log`. `verify` prints the command where it applies.
-
 ### Fixed
 - Estate installer: a primary that runs is asked for its timeline, and one that is stopped is read as PostgreSQL would start it. Before, files of
   a later timeline, which a power cut in the middle of a promotion can leave, could make a healthy pair look like one to decide about.
-- Estate installer: where an older primary runs beside a standby that is connected to it and has more, the printed steps begin with a command that cuts the
+- Estate installer: where an older primary stands beside a standby that has its address and has more, the printed steps begin with a command that cuts the
   standby off. It is so for a healthy standby, for a paused one and for one with a recovery target. Without a gate an older primary writes over the standby's
   log within 15 seconds.
 - Estate installer: `verify` no longer takes what a host prints at a login for the release of a role there.
@@ -49,8 +66,8 @@
   KEK that the vault lacks, and an answer that did not come was taken for "none".
 - Estate installer: orchestra's install stops when the cluster does not say how often the Master's containers restarted.
 - Estate installer and docs/ESTATE.md: each command that runs as `postgres` names the database it goes to.
-- Estate installer: `key-custody <vault> identity` sets the rights in a key set of an earlier release before the vault's program is asked, which works for root
-  in no other from artio-keyring v1.8.0 on. An install that stops at a login to another KMS asks for that command.
+- Estate installer: `key-custody <vault> identity` sets the rights in a key set of an earlier release before the vault's program is asked, as artio-keyring v1.8.0
+  lets root work in no other. An install that stops at a login to another KMS asks for that command.
 - Estate installer: the installer compares the copy that it installs. `key-custody`'s copy for the operator and `backup-keys` are of the files that were looked at.
 - Estate installer: Google's credential file for a workload identity federation, which holds no key and names the file with the token, belongs to
   root now, for the vault to read, like the KMS's address and its CA. A service account's file, which holds its key, stays the vault's.
