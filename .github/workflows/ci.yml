@@ -756,7 +756,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: shellcheck tests/manifest-chain/run.sh
+      - run: shellcheck tests/manifest-chain/run.sh tests/no-overwrite/run.sh
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: "1.26.x"
@@ -765,7 +765,10 @@ jobs:
             artio-extract/go.sum
             artio-load/go.sum
             artio-run/go.sum
+            artio-ship/go.sum
       - run: tests/manifest-chain/run.sh
+      - name: No run writes over an earlier run's file, on a local lake and on S3
+        run: tests/no-overwrite/run.sh
 
   # The extractor's tests that need a live Postgres: incremental windows over
   # timestamptz whatever zone the host, the server and the values are in, the
@@ -944,10 +947,12 @@ jobs:
         env:
           NEEDS: ${{ toJSON(needs) }}
           DRAFT: ${{ github.event.pull_request.draft }}
+          BY_HAND_ON: ${{ github.event_name == 'workflow_dispatch' && github.ref || '' }}
         run: |
           set -euo pipefail
           [ "$DRAFT" != true ] || echo "A draft: the long jobs run once it is marked ready, and this check fails until then."
           printf '%s\n' "$NEEDS" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
+          case $BY_HAND_ON in "" | refs/heads/main) ;; *) echo "::error::Started by hand on a branch: this check fails here whatever the jobs said, as only the pull request's own run says whether the branch can be merged."; exit 1 ;; esac
           printf '%s\n' "$NEEDS" | jq -e '
             (.changes.outputs.code // "") as $code
             | (.changes.result == "success")
