@@ -2,64 +2,57 @@ package pipeline_test
 
 import (
 	"runtime"
+	"runtime/metrics"
 	"slices"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/apache/arrow-go/v18/arrow"
+	"github.com/apache/arrow-go/v18/arrow/array"
+	"github.com/apache/arrow-go/v18/arrow/memory"
 
 	"github.com/xogtatech/artio-ingest/artio-extract/internal/pipeline"
 )
 
-// What running stages at once costs in memory. Peak HeapInuse is sampled
-// rather than total allocation: the claim is about what is resident at once,
-// and a streaming implementation racks up total allocation just as happily.
+// What running stages at once costs in memory: the most that is live at one time, by the collector's own count at the end of a
+// cycle, with one cycle after another. HeapInuse, which this measured before, includes garbage that no cycle has reached yet, so an
+// unchanged configuration read a third more on a shared machine. Total allocation says nothing either: the claim is about what is
+// held at once.
 //
-// The claim is that the cost is bounded by InFlight, not by how far a fast
-// worker can run ahead of a slow one. So the overlapped peak must stay within
-// serial plus a few copies of a batch per batch in flight. Generous on
-// purpose: HeapInuse includes garbage the collector has not yet reached.
+// Each figure is the least of three runs. What is allocated while a cycle runs counts as live too, and a slow machine has longer
+// cycles: that only adds, and by chance. What the pipeline holds is there in each run.
 //
-// Each figure is the median of three runs. Where a sampled peak lands depends
-// on when the collector's cycles fire relative to the sampler, and on a
-// Windows runner one run of an unchanged configuration read +7% and the next
-// +32%. One run's peak measures the collector's timing as much as the
-// pipeline; the median of three measures the pipeline.
+// The claim is that the overlapped peak stays within serial plus a few copies of a batch per batch in flight. That no more batches
+// than InFlight exist, however far a fast worker could run ahead, is counted in TestNoMoreBatchesThanInFlight.
+//
+// The bound leaves room for the transforms' own memory, so this finds what costs some 50 MiB more, as a buffer of several MiB for
+// each batch in flight. It does not find a missing limit, nor outputs that are kept: all 40 of a run are 18 MiB. The other test does.
 func TestOverlapMemoryCost(t *testing.T) {
 	schema, _, recs := buildBatches(t)
 	tok := benchTokenizer(t)
 
 	peak := func(run func()) uint64 {
-		runtime.GC()
-		var hi atomic.Uint64
-		stop := make(chan struct{})
-		done := make(chan struct{})
+		live := []metrics.Sample{{Name: "/gc/heap/live:bytes"}}
+		var hi uint64
+		stop, done := make(chan struct{}), make(chan struct{})
 		go func() {
 			defer close(done)
-			var ms runtime.MemStats
 			for {
 				select {
 				case <-stop:
 					return
 				default:
 				}
-				runtime.ReadMemStats(&ms)
-				for {
-					cur := hi.Load()
-					if ms.HeapInuse <= cur || hi.CompareAndSwap(cur, ms.HeapInuse) {
-						break
-					}
-				}
-				// ReadMemStats stops the world. Sampling it in a tight loop
-				// measures the sampler rather than the run.
-				time.Sleep(time.Millisecond)
+				runtime.GC()
+				metrics.Read(live)
+				hi = max(hi, live[0].Value.Uint64())
 			}
 		}()
 		run()
 		close(stop)
 		<-done
-		return hi.Load()
+		return hi
 	}
 
 	// What one batch's tokenized output costs: the protected columns rebuilt.
@@ -74,29 +67,22 @@ func TestOverlapMemoryCost(t *testing.T) {
 		}
 	}
 
-	median := func(run func()) uint64 {
-		var got [3]uint64
-		for i := range got {
-			got[i] = peak(run)
-		}
-		slices.Sort(got[:])
-		return got[1]
-	}
+	least := func(run func()) uint64 { return min(peak(run), peak(run), peak(run)) }
 
-	serial := median(func() { runOnce(t, recs, schema, tok, t.TempDir(), false) })
+	serial := least(func() { runOnce(t, recs, schema, tok, t.TempDir(), false) })
 	for _, opt := range []pipeline.Options{
 		{}, // auto
 		{TransformWorkers: 4, InFlight: 8},
 	} {
 		res := opt.Resolved()
-		overlapped := median(func() { runOnceWith(t, recs, schema, tok, t.TempDir(), opt) })
-		t.Logf("median peak HeapInuse of 3 runs (workers=%d in-flight=%d): serial %.1f MiB, overlapped %.1f MiB (%+.1f%%)",
+		overlapped := least(func() { runOnceWith(t, recs, schema, tok, t.TempDir(), opt) })
+		t.Logf("peak live heap, the least of 3 runs (workers=%d in-flight=%d): serial %.1f MiB, overlapped %.1f MiB (%+.1f%%)",
 			res.TransformWorkers, res.InFlight,
 			float64(serial)/(1<<20), float64(overlapped)/(1<<20),
 			100*(float64(overlapped)-float64(serial))/float64(serial))
 
 		// Per batch in flight: its output, the transform's working copies of
-		// the protected values, and the same again as uncollected garbage.
+		// the protected values, and what each worker keeps for itself.
 		bound := serial + uint64(res.InFlight)*8*batchBytes + 32<<20
 		if overlapped > bound {
 			t.Errorf("workers=%d in-flight=%d: peak %.1f MiB exceeds the in-flight bound %.1f MiB "+
@@ -105,6 +91,59 @@ func TestOverlapMemoryCost(t *testing.T) {
 				float64(serial)/(1<<20), float64(batchBytes)/(1<<20))
 		}
 	}
+}
+
+// TestNoMoreBatchesThanInFlight counts the batches that were read and are not written yet, with a writer that is slower than
+// everything before it, and with a first batch that holds up all the others. Afterwards nothing of any batch is held.
+func TestNoMoreBatchesThanInFlight(t *testing.T) {
+	opt := pipeline.Options{TransformWorkers: 4, InFlight: 8}
+	var here, most atomic.Int64
+	mem := memory.NewCheckedAllocator(memory.NewGoAllocator())
+	r := &countedReader{seqReader: newSeqReader(mem, 100, 4), here: &here, most: &most}
+	w := &slowWriter{here: &here}
+	if _, err := pipeline.RunWith(r, []pipeline.Transform{slowFirst{}, sliceTransform{}}, w, opt); err != nil {
+		t.Fatal(err)
+	}
+	_ = r.Close()
+	mem.AssertSize(t, 0)
+	if here.Load() != 0 {
+		t.Errorf("%d batches were read and not written", here.Load())
+	}
+	if got := most.Load(); got > int64(opt.InFlight) || got < 2 {
+		t.Errorf("%d batches existed at once, with %d allowed in flight", got, opt.InFlight)
+	}
+}
+
+type countedReader struct {
+	*seqReader
+	here, most *atomic.Int64
+}
+
+func (r *countedReader) Next() (arrow.Record, error) {
+	rec, err := r.seqReader.Next()
+	if err == nil {
+		r.most.Store(max(r.most.Load(), r.here.Add(1))) // the one reader is the only one that stores
+	}
+	return rec, err
+}
+
+type slowWriter struct{ here *atomic.Int64 }
+
+func (w *slowWriter) Write(arrow.Record) error {
+	time.Sleep(time.Millisecond)
+	w.here.Add(-1)
+	return nil
+}
+func (*slowWriter) Close() error { return nil }
+
+type slowFirst struct{}
+
+func (slowFirst) Name() string { return "slow-first" }
+func (slowFirst) Apply(rec arrow.Record) (arrow.Record, error) {
+	if rec.Column(0).(*array.Int64).Value(0) == 0 {
+		time.Sleep(50 * time.Millisecond)
+	}
+	return rec, nil
 }
 
 // runOnceWith is runOnce through RunWith at the given options.

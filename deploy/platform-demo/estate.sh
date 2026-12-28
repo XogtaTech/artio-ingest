@@ -602,7 +602,7 @@ up_batch_fwd() {
   if ! exists tok-batch-fwd; then
     # shellcheck disable=SC2086 # BATCH_FWD_ARGS is socat's two addresses, one word each; BATCH_FWD_MOUNT a flag and its value, or nothing
     docker run -d --name tok-batch-fwd --network tok-app -v tok-ca:/etc/tok-ca:ro $BATCH_FWD_MOUNT \
-      -p "127.0.0.1:$ARTIO_CUSTODY_BATCH_PORT:8081" alpine/socat $BATCH_FWD_ARGS >/dev/null
+      -p "127.0.0.1:$ARTIO_CUSTODY_BATCH_PORT:8081" alpine/socat@sha256:c20bdf9720e300a0bf4995b28f795e45ff76ad1ad154a659e8e5f4e8e91e9ef6 $BATCH_FWD_ARGS >/dev/null
   else start_if tok-batch-fwd; fi
 }
 # Artio Custody's test environment builds its shard tools and reads its config
