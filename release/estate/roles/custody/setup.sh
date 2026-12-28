@@ -669,8 +669,7 @@ elif [ -n "${CUSTODY_STANDBY_IP:-}" ]; then
 	pg_numa_interleave custody
 	pg_move_datadir custody "${PG_DATA_ROOT:-/srv/pg}"
 	pg_tls custody
-	pg_ctlcluster "$PG_VERSION" custody restart >/dev/null 2>&1 || true
-	pg_in_force custody
+	pg_takes custody
 	# The standby is installing at the same time. It needs this primary
 	# listening with the estate's certificate and holding the replication
 	# role, so synchronous replication is switched on only once it has
@@ -686,15 +685,16 @@ else
 	pg_numa_interleave custody
 	pg_move_datadir custody "${PG_DATA_ROOT:-/srv/pg}"
 	pg_tls custody
-	pg_ctlcluster "$PG_VERSION" custody restart >/dev/null 2>&1 || true
-	pg_in_force custody
+	pg_takes custody
 	pg_create_standby custody_standby "$PG_STANDBY_PORT" 127.0.0.1 "$PG_PORT" "$PG_REPL_PASS"
-	pg_ctlcluster "$PG_VERSION" custody_standby restart >/dev/null 2>&1 || true
-	pg_in_force custody_standby
+	pg_takes custody_standby
 	pg_wait_attached "$PG_PORT" 120 || fail "the local standby never attached"
 	pg_enable_sync custody "$PG_PORT"
 	pg_wait_sync "$PG_PORT" || fail "the standby did not reach sync; the tokenize service would refuse to assign"
 fi
+# When Postgres was started again above, tokenize ended with it, and asks for the standby at each start. systemd tries that every five seconds, and the standby is
+# in sync just now.
+[ "$(systemctl is-active xogta-tok-tokenize.service 2>/dev/null)" != activating ] || systemctl restart xogta-tok-tokenize.service xogta-tok-gateway.service || true
 # As in the keyring's role.
 gate_files custody "$here/lib.sh"
 if [ -n "$primary_at" ]; then gate_on custody "$here/lib.sh"

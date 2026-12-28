@@ -58,8 +58,8 @@ with what follows it; `run`, `evidence retry` and `archive` still take a contrac
   log ends after about a minute, also at the gate of a standby, and the install gives up after ten to fifteen.
 - Estate installer: a second install on a host waits up to five minutes for one that is still at work there, as after Ctrl-C, and then stops and names it. Two could run
   beside each other before.
-- Estate installer: custody pauses for less time in an upgrade. Its tokenize service starts as soon as the standby is in sync, and not only at the next try after five seconds; and
-  an install that sets nothing new for the standby's PostgreSQL no longer starts that again.
+- Estate installer: custody pauses for less time in an upgrade. An install that sets nothing new for a vault's PostgreSQL no longer starts it again, on either host; custody's
+  tokenize service ended with it before. With a setting or a line of `pg_hba.conf` that PostgreSQL refuses, the install stops and names it, and the vault goes on. Where it has to be started again, tokenize starts as soon as the standby is in sync, and not only at systemd's next try after five seconds.
 - Estate installer: the first install of Orchestra on a small or slow host waits for the account that Kubernetes makes for its namespace.
 - Estate installer: an Agent from before artio-orchestra v1.7.0 that is starting, and is not seen to run yet, is no longer taken for one without a job. When it cannot start at
   all, the install stops and gives the command that lets it go on.

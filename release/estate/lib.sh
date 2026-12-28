@@ -2615,6 +2615,8 @@ pg_in_force() {
 # ends this: it runs on with the one before, and would not start again. A standby that is started again cuts the vault off for some seconds.
 pg_wants_restart() {
 	wr_no=$(su postgres -c "PGOPTIONS='-c lc_messages=C' psql -d postgres -p $(pg_port_of "$1") -Atqc \"SELECT concat_ws(' ', sourcefile, 'line', sourceline || ':', name, error) FROM pg_file_settings f WHERE error IS NOT NULL AND NOT EXISTS (SELECT 1 FROM pg_settings s WHERE s.name = f.name AND pending_restart) AND error NOT LIKE '%cannot be changed without restarting the server'\"" 2>/dev/null) || return 0 # the last is of a setting that was taken out: it has no name, and the text is in the language of who asks
+	# With a line in pg_hba.conf that it does not understand it goes on with the rules before, and does not start at all.
+	[ -n "$wr_no" ] || wr_no=$(su postgres -c "PGOPTIONS='-c lc_messages=C' psql -d postgres -p $(pg_port_of "$1") -Atqc \"SELECT concat(current_setting('hba_file'), ' line ', line_number, ': ', error) FROM pg_hba_file_rules WHERE error IS NOT NULL\"" 2>/dev/null) || return 0
 	[ -z "$wr_no" ] || fail "$1 refuses its settings, and runs on with the ones before. It was not started again, as it would not come up: $(printf '%s\n' "$wr_no" | paste -sd';' -). Put that right, and run this again"
 	wr_n=$(su postgres -c "psql -d postgres -p $(pg_port_of "$1") -Atqc 'SELECT count(*) FROM pg_settings WHERE pending_restart'" 2>/dev/null) || wr_n=""
 	[ "$wr_n" = 0 ] || return 0
@@ -2623,6 +2625,14 @@ pg_wants_restart() {
 	[ "$wr_rc" = 1 ] || return 0
 	wr_u=$(stat -c %Y "/etc/systemd/system/postgresql@$PG_VERSION-$1.service.d/10-numa.conf" 2>/dev/null) || return 1
 	[ "$wr_u" -ge "${wr_p#* }" ]
+}
+
+# pg_takes <cluster>: what this install set for a cluster that runs is in force after this. It is started again only when it has to be: custody's tokenize ends
+# with its primary, and comes back once the standby is in sync.
+pg_takes() {
+	pg_ctlcluster "$PG_VERSION" "$1" reload >/dev/null 2>&1 || true
+	! pg_wants_restart "$1" || pg_ctlcluster "$PG_VERSION" "$1" restart >/dev/null 2>&1 || true
+	pg_in_force "$1"
 }
 
 # pg_comes_up <cluster>: starts it, or ends this with what Postgres itself said: systemd
@@ -3266,13 +3276,14 @@ SQL
 }
 
 pg_wait_attached() {
-	port=$1 tries=${2:-180}
+	# Twice a second: in an install over a vault in use tokenize waits for what comes after this.
+	port=$1 tries=$((${2:-180} * 4))
 	while [ "$tries" -gt 0 ]; do
 		state=$(su postgres -c "psql -d postgres -p $port -qtAc \"SELECT state FROM pg_stat_replication WHERE application_name='standby1'\"" 2>/dev/null || true)
 		[ "$state" = streaming ] && return 0
-		[ $((tries % 15)) -ne 5 ] || say "  still waiting for the standby to attach to port $port"
+		[ $((tries % 60)) -ne 20 ] || say "  still waiting for the standby to attach to port $port"
 		tries=$((tries - 1))
-		given_up 2
+		given_up 0.5
 	done
 	return 1
 }

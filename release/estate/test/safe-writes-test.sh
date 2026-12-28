@@ -37,8 +37,8 @@ printf '#!/bin/sh\necho "sync $* $([ -e "%s/etc/opening-keyring" ] && echo marke
 (PATH=$T/bin:$PATH; . "$T/lib.sh"; pkg_install() { echo package >>"$T/log"; }; vault_opens keyring) >/dev/null
 [ "$(paste -sd, "$T/log")" = "sync  marked,sync $T/etc " ] && [ ! -e "$T/etc/opening-keyring" ] && ok "vault_opens: the whole host is synced, then the mark goes, and no package is involved" || bad "vault_opens did: $(paste -sd, "$T/log")"
 for r in keyring:xogta-artio-keyringd custody:xogta-tok-; do
-	# But the hmacsvc that the k_index is proved with: it is asked by the install alone.
-	n=$(sed 's/^[[:space:]]*#.*//' "$HERE/../roles/${r%%:*}/setup.sh" | grep -v 'restart xogta-tok-prove[.]service' | awk -v unit="${r#*:}" '
+	# But the hmacsvc that the k_index is proved with: it is asked by the install alone. And a tokenize that systemd is starting just then: of a vault in use.
+	n=$(sed 's/^[[:space:]]*#.*//' "$HERE/../roles/${r%%:*}/setup.sh" | grep -v 'restart xogta-tok-prove[.]service\|is-active xogta-tok-tokenize[.]service.*!= activating []] ||' | awk -v unit="${r#*:}" '
 		/^vault_opens / { opened = NR; next }
 		!opened && /systemctl (re)?start/ && index($0, unit) { print "starts before it: " $0 }
 		opened && /pkg_install|metrics_|fw_apply|pg_move_datadir|pg_create|keyring_put|custody_put|install_unit|unit_new|units_in|put_file "?\/etc\/(postgresql|systemd)/ { print "after it: " $0 }
