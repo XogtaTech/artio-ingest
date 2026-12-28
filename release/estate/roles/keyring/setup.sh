@@ -485,4 +485,5 @@ fi
 if [ ! -e "$KMS_STATE" ]; then warn "the two KEKs are in $SECRETS on this host and nowhere else. If they are lost, nothing in this vault can be read again. Make a copy for whoever keeps such keys: estate.sh backup-keys keyring --for <certificate> (docs/ESTATE.md, \"A copy of the keyring's keys\")"; fi
 step "the day"
 kd_files "$here/lib.sh"
+[ ! -e "$KMS_STATE" ] || say_old_sets
 say "done: keyring"

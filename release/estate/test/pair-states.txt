@@ -50,7 +50,9 @@ older_image_standby_target | the same, and B has a recovery target | - | 200 | h
 older_image_used | A is from an older image and was used, B is stopped | - | 200 | hand | hand | hand
 older_image_log_lost | the same, and B ran: it answers and could not start again | - | 200 | hand | hand | hand
 older_image_log_lost_stopped | the same, and B was stopped since | - | 0 | hand | hand | hand
-old_primary_back_vacuumed | power failure, and the A that came back committed an ANALYZE of its own | - | 150 | hand | hand | hand
+old_primary_back_vacuumed | power failure, and the A that came back analyzed a table, as Postgres does by itself | B | 150 | refuse | settle | settle
+old_primary_goes_on | B was promoted while A ran, and A then committed a row that it had written before | - | 150 | hand | hand | hand
+old_primary_back_new_role | the same, and somebody made a role there | - | 150 | hand | hand | hand
 damaged_and_used | B is a primary, and the services use A, which is torn | - | 100 | hand | hand | hand
 set_aside_cut | a copy of A into B cut right after B's directory was set aside | A | 100 | hand | hand | hand
 both_used | two primaries that both took rows | - | 150 | hand | hand | hand

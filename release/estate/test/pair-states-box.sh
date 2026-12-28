@@ -68,6 +68,13 @@ m_older_image_used() { newer; stop keyring_standby; older; used; }
 m_older_image_log_lost() { newer; older; used; sleep 7; }
 m_older_image_log_lost_stopped() { m_older_image_log_lost; stop keyring_standby; }
 m_old_primary_back_vacuumed() { lost_power; start keyring; sleep 1; here 5432 'ANALYZE subject'; }
+# A row that was written before the other one took over, and committed after it.
+m_old_primary_goes_on() {
+	pair; rm -f /tmp/taken-over; (echo 'BEGIN; INSERT INTO subject VALUES (901);'; until [ -e /tmp/taken-over ]; do sleep 0.2; done; echo 'ANALYZE subject; COMMIT;') | su postgres -c "PGOPTIONS='-c synchronous_commit=local' psql -p 5432 -d keyring -q" >/dev/null 2>&1 &
+	n=0; until [ "$(q 5432 "SELECT count(*) FROM pg_stat_activity WHERE state = 'idle in transaction'")" = 1 ] || [ $n -gt 40 ]; do n=$((n + 1)); sleep 0.25; done
+	pg_ctlcluster $PG_VERSION keyring_standby promote; n=0; until [ "$(q 5433 'SELECT pg_is_in_recovery()')" = f ]; do sleep 0.2; done; here 5433 'INSERT INTO subject SELECT generate_series(101, 150)'; : >/tmp/taken-over; sleep 1
+}
+m_old_primary_back_new_role() { lost_power; start keyring; sleep 1; here 5432 'ANALYZE subject'; here 5432 'CREATE ROLE somebody'; }
 m_damaged_and_used() { pair; stop keyring; pg_ctlcluster $PG_VERSION keyring_standby promote; sleep 1; tear keyring; }
 m_set_aside_cut() { pair; stop keyring_standby; mv $P/keyring_standby $P/keyring_standby.stale-20260101T000000Z; }
 m_both_used() { promoted; start keyring; sleep 1; here 5432 'INSERT INTO subject SELECT generate_series(301, 320)'; }
@@ -174,7 +181,8 @@ by_hand() {
 }
 h_old_primary_back_with_rows() { by_hand "$1" "1 rows in subject" keyring B 150; }
 h_older_image_used() { by_hand "$1" "20 rows in subject" keyring B 200; }
-h_old_primary_back_vacuumed() { by_hand "$1" "none of them wrote a row of the vault" keyring B 150; }
+h_old_primary_goes_on() { by_hand "$1" "Rows that one of them wrote before that are not counted here" keyring B 150; }
+h_old_primary_back_new_role() { by_hand "$1" "none of them wrote a row of the vault" keyring B 150; }
 h_damaged_and_used() { by_hand "$1" "the services use the damaged one" keyring B 100; }
 h_set_aside_cut() {
 	drop_it=$(printf '%s\n' "$1" | sed -n 's/.*If no disk is missing, run \(pg_dropcluster [0-9]* [a-z_]*\) on this host.*/\1/p'); [ -n "$drop_it" ] || return 1

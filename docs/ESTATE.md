@@ -167,7 +167,7 @@ An install keeps a standby that follows, and copies one again that does not.
 `install` upgrades the Master before the Agents, which Orchestra needs; keep
 that order if you go host by host with `ONLY`. It restarts the vaults, the
 object store, the Master and each Agent in turn, and a load that is under way
-when one of them restarts can fail, which is what the pause is for.
+when a vault, the store or the Master restarts can fail, which is what the pause is for.
 
 `pause` turns off, in Orchestra, every job of the Agents' hosts that is on, and
 writes down which on the orchestra host; `resume` turns those same jobs on
@@ -554,7 +554,9 @@ Once a day, at 02:30 UTC unless you say otherwise, the hosts of the keyring do t
 | dump | the database is dumped, encrypted for a certificate before any of it touches a disk, and sent to one or two targets. Each keeps the newest 30 |
 | dates | once no target keeps a dump from before an erasure, that day is written down for it |
 
-One that fails does not stop the others, and the run is tried again after half an hour, three times. After a
+One that fails does not stop the others. **A run without a good end is begun again,** within half an hour or some minutes after the host has booted: when the
+power cut it, when a step of it failed, and when it was the other host's before a failover. That is done three times, and on the same day only, by UTC. A
+target that has the day's dump takes no second one. After a
 failover the other host does it, without anybody.
 
 **Who opens them.** Somebody makes a key pair as for the copy of the KEKs (above), and reads you the
@@ -613,10 +615,16 @@ remove `/etc/xogta/keyring-day/login` on both hosts and install.
 **The dates are the database's own,** by the clock of the primary's host. Who was erased while that clock was ahead gets the date
 only once that day has come; the run says so, and nobody else waits for it.
 
+**A primary whose standby is not connected does nothing:** no clean-up, no dump, no date, and `verify` says so. A host that was lost starts its old
+database as the primary that it was, and what a run wrote there would keep `rejoin` from taking it back. So while the standby is away there is
+no new dump. None is missing: without a standby the vault takes nobody new and erases nobody, so all that can lack in the newest one is
+what came between it and the moment when the standby went. The day is begun again within half an hour after the standby is
+back, if that is on the same day by UTC. After `promote --old-primary-is-down` the new primary makes its dumps alone, until it has a standby.
+
 **An install does not begin while the day is at work** on one of the vault's hosts, and says so; run it again when the day has ended. When a dump
 or a clean-up begins later, on whichever host, the install waits for it before it changes the vault's tables, two hours at most. A target
 may take hours for a dump. For an install that cannot wait, as with a security update, stop the day on that host:
-`systemctl stop xogta-keyring-day`. There is no dump of that day then, and the targets keep the ones they have. It does not wait
+`systemctl stop xogta-keyring-day`. It is begun again within half an hour, and waits for the install then. An install does not wait
 for a `pg_dump` that somebody else runs: then it can stop with the keyring's message that the tables are held. The vault goes on as it
 was, and the same install goes through after that dump.
 
@@ -636,7 +644,7 @@ Who waits for whom, and for how long at most:
 After a failover the vault's host has the standby. When both days begin during an install there, that waits for the clean-up on the other host,
 which waits five minutes for the part of the vault's host, and goes on without it.
 
-**A day without a dump** moves the dates, as the older ones stay longer. `verify` says how old the newest and the
+**A day without a dump,** as when the vault's hosts stay off until midnight, moves the dates, as the older ones stay longer. `verify` says how old the newest and the
 oldest are. **No date is written down while there may be dumps where nobody answers:** a target that is away, a disk that is not mounted or was
 replaced, a target that you took out of the inventory. The run names it, with its id. When you have deleted all dumps
 there, say so, and the dates go on:
@@ -2147,6 +2155,15 @@ comes back on that one:
   use a login that exists there while they run. For that the database has to be on the custody
   host: run `promote` first after a failover.
 
+**A change leaves the key set from before it** on the vault's host until the one in use is shown to open and to have the same keys. Then it goes, and
+with it the login to its KMS. When that KMS does not answer, or a key differs, the earlier set stays, and `verify`, `status` and each install say so, with its
+directory and its KMS. Nothing has to be done at once: the vault does not use it.
+
+    sh estate.sh key-custody keyring tidy                                        # try again, and see why
+    sh estate.sh key-custody keyring tidy --kms-lost=set-0123456789abcdef        # its KMS is lost for good, by your word
+
+The second is for a KMS that will never answer again. It takes the one set that you name, never the one in use, and writes your name into the log.
+
 One command of a vault runs at a time, whoever starts it. An install does not begin while one is
 at work, nor does one while an install works on that vault's host; do not start one during the
 rest of an install either. A connection
@@ -2366,6 +2383,11 @@ A command that needs a shell or a dynamically linked library cannot run there;
 that includes `run.sh` and `artio-extract-db2`. An Agent runs one job at a time.
 A host with no route to `ghcr.io` loads the image from
 `/opt/xogta/images/*.tar`.
+
+**An Agent that is stopped lets its job end.** From Orchestra v1.7.0 on it takes no new one then, waits ten minutes at most for the one that runs, and reports
+it; what runs longer is ended, and Orchestra begins it again. So an install, `systemctl stop xogta-orchestra-agent` and a restart of the host can take
+eleven minutes, and an install says for which job it waits. After `estate.sh pause` there is none. An Agent before v1.7.0 is not stopped
+while a job runs: the install waits ten minutes for it, and then ends with the job's name before it changes anything on that host.
 
 The archives name the image tag they were built with, for the Master and the
 Agents alike. `ARTIO_ORCHESTRA_IMAGE_TAG=<tag>` names another. At the top of the

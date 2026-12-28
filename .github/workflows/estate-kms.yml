@@ -33,11 +33,13 @@ concurrency:
 
 env:
   # The products the vault roles are built from. Moved with the release that needs them.
-  KEYRING_REF: v1.8.0
-  CUSTODY_REF: v1.7.1
+  # These two are to be v1.8.1 and v1.7.2.
+  KEYRING_REF: 84e100db760de9a0fa607cdd50d3479b97bdf26c
+  CUSTODY_REF: f0b86696a2f0e262d50ee0d245346a962ce0cb25
   # The release that the part "day" upgrades from.
   EARLIER_ESTATE: v1.11.4
   EARLIER_KEYRING: v1.7.1
+  EARLIER_CUSTODY: v1.7.1
 
 jobs:
   estate-kms:
@@ -90,11 +92,17 @@ jobs:
           ref: ${{ env.EARLIER_KEYRING }}
           path: earlier/artio-keyring
           persist-credentials: false
+      - if: matrix.part == 'day'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: XogtaTech/artio-custody
+          ref: ${{ env.EARLIER_CUSTODY }}
+          path: earlier/artio-custody
+          persist-credentials: false
       - name: build the earlier vault roles
         if: matrix.part == 'day'
         run: |
           mkdir earlier/artio-etl earlier/mainframego
-          cp -R artio-custody earlier/
           XOGTA_VERSION=0.0.0 XOGTA_ROLES="keyring custody standby" XOGTA_APPROVER_TARGETS=linux/amd64 \
             sh earlier/artio-ingest/release/estate/package-estate.sh "$RUNNER_TEMP/earlier"
           cp earlier/artio-ingest/release/estate/estate.sh "$RUNNER_TEMP/earlier/"

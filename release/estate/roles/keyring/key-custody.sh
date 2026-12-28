@@ -23,6 +23,8 @@
 #                           destroy the hex files; <digest> is that of the copy kept
 #                           elsewhere
 #   key-custody.sh identity [previous]   take a renewed login, once it opens the KEKs
+#   key-custody.sh tidy [<set>]   remove what earlier changes left, once the set in use is shown to have the
+#                           same keys; <set> is one whose KMS is lost for good, by a person's word
 #   key-custody.sh digest   the digest of what a copy must hold
 #   key-custody.sh copy     what a lost host needs back, as a tar on stdout: never a
 #                           KEK in the clear, nor what logs in to the KMS
@@ -64,6 +66,7 @@ restarted() { systemctl restart "$UNIT" && comes_up "$READY" 120 "$UNIT" || { un
 services_up() { took restarted; }
 
 hex_here() { for k in $KEKS; do [ ! -s "$SECRETS/$k" ] || printf '%s ' "$k"; done; }
+hex_marks() { for k in $(hex_here); do echo "$k $(sha256sum <"$SECRETS/$k" | sha256sum | cut -d' ' -f1)"; done; } # which file it is, and nothing of the key
 kek_version() { sed -n 's/.*-kek-version \([0-9][0-9]*\).*/\1/p' "/etc/systemd/system/$UNIT" | head -1; }
 plain_has() { # a prior list is version:KEK, separated by commas or lines
 	case $1 in restricted ) ph=kek-restricted ;; * ) ph=kek ;; esac
@@ -127,14 +130,14 @@ back() {
 	say "the vault is back on its hex files"
 }
 
-case ${1:-} in move | request | switch | retire | add | use | rewrap | remove | rotate | reseal | back | forget | identity ) has_lock ;; esac
+case ${1:-} in move | request | switch | retire | add | use | rewrap | remove | rotate | reseal | back | forget | identity | tidy ) has_lock ;; esac
 case ${1:-} in state | kms | took | digest | id | copy | rights ) ;; * ) [ "${1:-}" = identity ] || kms_known; roots_own "$SECRETS" "$ACCOUNT"; [ "${1:-}" = identity ] || set_rights; dsn_readable "$SECRETS/dsn" keyring ;; esac
 case ${1:-} in
 move )
 	# Whatever happens to the operator's side of this. Until the vault runs on the set,
 	# what is made here is beside what it uses, and goes when this ends.
 	finished=no
-	trap 'unlend; [ "$finished" = yes ] || [ -e "$KMS_STATE" ] || clear_sets; rm -f "$KMS_STATE.undone"' EXIT
+	trap 'unlend; [ "$finished" = yes ] || [ -e "$KMS_STATE" ] || (clear_sets) || true; rm -f "$KMS_STATE.undone"' EXIT
 	trap 'exit 130' INT TERM HUP
 	[ ! -e "$KMS_STATE" ] || fail "this vault's KEKs are in a KMS already ($(kms_name_of current))"
 	grep -q KEYRING_CUSTODY_ARGS "/etc/systemd/system/$UNIT" || fail "this host's keyring was installed by an earlier release; install this one first"
@@ -162,7 +165,7 @@ move )
 		exit 1
 	fi
 	finished=yes
-	tidy_sets
+	tidy_sets || true
 	started && check_set || warn "keep the hex files: a KEK could not be checked"
 	none_missing || true
 	say "the KEKs are opened by $name; the hex files are still in $SECRETS" ;;
@@ -180,7 +183,7 @@ retire )
 	trap unlend EXIT
 	gone=$(kms_name_of previous)
 	change_set retire -approval "$(lent)/to/approval" || fail "nothing was retired (above)"
-	tidy_sets
+	tidy_sets || true
 	say "${gone:-the previous KMS} is given up: the vault does not go back to it, and nothing here logs in to it. Revoke the vault's logins there" ;;
 add | rewrap )
 	on_kms
@@ -193,19 +196,19 @@ add | rewrap )
 	[ ! -d "$(lent)/previous/custodian" ] || set -- "$@" -previous-custodian "$(lent)/previous/custodian"
 	[ "$what" != add ] || set -- "$@" -kind "$kind"
 	change_set "$@" || fail "$VAULT is as it was (above)"
-	[ "$what" != rewrap ] || tidy_sets
+	[ "$what" != rewrap ] || tidy_sets || true
 	[ "$what" != add ] || say "made: $kind.$(set_versions "$kind" | tail -n 1). It is not in use yet" ;;
 use )
 	on_kms
 	services_up || fail "the vault did not come up on its newest KEKs (above)"
-	tidy_sets
+	tidy_sets || true
 	started || fail "a KEK was not proved by its rows" ;;
 remove )
 	on_kms
 	change_set remove -key "${2:-}" || fail "$VAULT is as it was (above)"
 	# Until it is started again it can write rows under the one that goes.
 	services_up || fail "the vault did not come up without $2 (above). The key set it had is still in $KEYS"
-	tidy_sets ;;
+	tidy_sets || true ;;
 back )
 	on_kms
 	if [ -d "$KEYS/active/previous" ]; then set_back; exit 0; fi
@@ -229,7 +232,7 @@ check | asked )
 	fi
 	on_kms
 	wait_http "$READY" 5 || fail "the vault is not ready"
-	if [ "$1" = asked ]; then check_set recently; exit; fi
+	if [ "$1" = asked ]; then ck=0; check_set recently || ck=$?; say_old_sets; exit "$ck"; fi
 	if [ "${2:-}" = forget ]; then nothing_lost; else none_missing || exit 1; fi
 	started || exit 1
 	check_set ;;
@@ -244,8 +247,13 @@ forget )
 		# what is left to compare would never be all of them again.
 		if [ ! -e "$KEYS/forgetting" ]; then
 			nothing_lost
+			marks=$(hex_marks)
 			match || fail "the KEKs in the set are not proved to be the hex ones, or a KEK that rows need is not here (above); the hex files stay"
-			date -u +%Y-%m-%dT%H:%MZ | put_file "$KEYS/forgetting" 0600
+			[ "$(hex_marks)" = "$marks" ] || fail "a hex file was changed while it was compared; the hex files stay. Run this again"
+			{ date -u +%Y-%m-%dT%H:%MZ; printf '%s\n' "$marks"; } | put_file "$KEYS/forgetting" 0600
+		elif [ "$(wc -l <"$KEYS/forgetting")" -gt 1 ]; then # of a release that wrote down what it compared
+			hex_marks | while read -r fk; do grep -qxF "$fk" "$KEYS/forgetting" || { warn "${fk%% *} is not the file that was compared with the key set, or came since"; exit 1; }; done ||
+				fail "it stays, and so do the others. If that key is needed, bring it back with a prior list; if not, remove the file yourself. Then run this again"
 		fi
 		sync
 		for k in $hex; do shred -u "/etc/xogta/keyring/$k"; done
@@ -262,8 +270,13 @@ identity )
 	if [ "${2:-}" = previous ]; then kms_take previous; set -- -previous; else kms_take current; set --; fi
 	kms_conf NAME | put_file "$(lent)/to/identity/name" 0400
 	change_set identity -identity "$(lent)/to/identity" "$@" || fail "the login does not open the KEKs now (above); the one there was stays"
-	tidy_sets
+	tidy_sets || true
 	say "taken; the vault uses it at its next start" ;;
+tidy )
+	on_kms
+	case ${2:-} in "" | set-[0-9a-f][0-9a-f][0-9a-f][0-9a-f]* ) ;; * ) fail "$2 is no name of a key set" ;; esac
+	tidy_sets "${2:-}" || fail "that is all of it (above). The vault is as it was"
+	[ -n "$(say_old_sets mine 2>&1)" ] || say "no earlier key set is on this host" ;;
 rights ) roots_own "$SECRETS" "$ACCOUNT"; set_rights ;;
 kms ) kms_name_of "${2:-current}" ;;
 left ) if [ -e "$KMS_STATE" ] && [ -e "$KEYS/forgotten" ] && [ ! -e "$KEYS/forgetting" ] && [ -z "$(hex_here)" ]; then echo none; else echo some; fi ;;
@@ -289,5 +302,5 @@ state )
 	else
 		say "keys: hex files"
 	fi ;;
-* ) sed -n '2,33p' "$0"; exit 2 ;;
+* ) sed -n '2,35p' "$0"; exit 2 ;;
 esac

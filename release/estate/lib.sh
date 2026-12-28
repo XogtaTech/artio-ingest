@@ -446,7 +446,7 @@ set_versions() { (cd "$KEYS/active/current" 2>/dev/null && ls "$1".[0-9]* 2>/dev
 
 # why <file>: what a program's log says went wrong, without the line for each use of a KMS.
 why() {
-	grep -v '"msg":"key custody"' "$1" | sed -n -e 's/,"service":"[a-z-]*"}$/}/' -e 's/.*"level":"ERROR","msg":"[^"]*","error":"\(.*\)"}$/  \1/p' -e t -e 's/.*"level":"ERROR","msg":"\(.*\)"}$/  \1/p' -e t -e '/^{/d' -e 's/^/  /p' >&2
+	grep -v '"msg":"key custody"' "$1" | sed 's/[.] If it is lost for good, the operator can state that to this command with -kms-lost//' | sed -n -e 's/,"service":"[a-z-]*"}$/}/' -e 's/.*"level":"ERROR","msg":"[^"]*","error":"\(.*\)"}$/  \1/p' -e t -e 's/.*"level":"ERROR","msg":"\(.*\)"}$/  \1/p' -e t -e '/^{/d' -e 's/^/  /p' >&2
 }
 
 # change_set <command> <flag>...: prepares a set and puts it in use, for the next start. One
@@ -459,10 +459,28 @@ change_set() {
 	# What a check said is of the set there was. When each KMS last opened the keys stays.
 	[ ! -e "/etc/xogta/key-custody-$VAULT.proved" ] || edit_file "/etc/xogta/key-custody-$VAULT.proved" '/^asked=/d; /^rc=/d; /^said=/d'
 }
-tidy_sets() {
-	ts_log=$(mktemp)
-	key_set tidy >/dev/null 2>"$ts_log" || { warn "what the change left in $KEYS was not all removed:"; why "$ts_log"; }
+# Nothing is removed before the set in use opens now, whatever the program itself looks at; what stays is said, with the reason.
+# shellcheck disable=SC2120 # key-custody.sh gives it one
+tidy_sets() { # tidy_sets [<set>]: that a person says that the KMS of that one is lost for good
+	[ "$(find "$KEYS" -maxdepth 1 -type d -name 'set-*' | wc -l)" -gt 1 ] || return 0
+	ts_log=$(mktemp) ts_rc=0
+	if ! check_set >"$ts_log" 2>&1; then ts_rc=1; warn "nothing of the key sets from before was removed, as the one in use does not open now:"; sed 's/^ */  /' "$ts_log" >&2
+	else key_set tidy ${1:+-kms-lost "$1"} >/dev/null 2>"$ts_log" || { ts_rc=1; warn "what a change left in $KEYS was not all removed:"; }
+		[ ! -s "$ts_log" ] || { why "$ts_log"; sed -n 's/^{.*"level":"WARN","msg":"\([^"]*\)",*\(.*\)}$/  \1 \2/p' "$ts_log" | tr -d '"' | sed 's/,\([a-z_]*\):/, \1: /g' >&2; }
+	fi
 	rm -f "$ts_log"
+	say_old_sets mine
+	return "$ts_rc"
+}
+# say_old_sets [mine]: key sets that were in use once and are still here. Not while a command of this vault is at work, but for that one itself.
+say_old_sets() {
+	[ "${1:-}" = mine ] || [ ! -d "$(lent)" ] || return 0
+	so_now=$(readlink "$KEYS/active" 2>/dev/null) || return 0
+	for so_d in "$KEYS"/set-*; do
+		[ -e "$so_d/used" ] && [ "${so_d##*/}" != "$so_now" ] || continue
+		so_k=$(cat "$so_d"/current/identity/name "$so_d"/previous/identity/name 2>/dev/null | sort -u | paste -sd' ' - | sed 's/ / and /g')
+		warn "an earlier key set of $VAULT stays in $so_d, with a login to the KMS ${so_k:-that it names}, as it was not shown that the set in use has the same keys. To try again, and to see why: estate.sh key-custody $VAULT tidy. If that KMS is lost for good: estate.sh key-custody $VAULT tidy --kms-lost=${so_d##*/}"
+	done
 }
 
 # set_switch: the KMS that was lent becomes the one in use, on its approval, and the one in
@@ -474,7 +492,7 @@ set_switch() {
 		fail "nothing was moved (above); the vault was not touched and stays on $sw_from"
 	step "restart on it"
 	services_up || { step "it did not come up: go back to $sw_from"; set_back; exit 1; }
-	tidy_sets
+	tidy_sets || true
 	check_set || fail "the vault runs on $(kms_name_of current), and a check of its keys failed (above)"
 	say "the keys are opened by $(kms_name_of current). $(kms_name_of previous) opens them as well, until its approver retires it"
 }
@@ -483,7 +501,7 @@ set_switch() {
 set_back() {
 	change_set back || fail "the vault did not go back (above)"
 	services_up || fail "the vault did not come up on $(kms_name_of current) either"
-	tidy_sets
+	tidy_sets || true
 	say "the vault is back on $(kms_name_of current)"
 }
 
@@ -496,7 +514,7 @@ the_request() {
 	rm -f "$tr_log"
 }
 
-# clear_sets: the key sets off this host. Only while the copy outside the KMS has every key
+# clear_sets: the key sets off this host. Only while the vault that runs on the copy outside the KMS has opened rows with it, and that copy has every key
 # that is in any of them: else one could be its only form.
 clear_sets() {
 	[ -d "$KEYS" ] || return 0
@@ -505,6 +523,8 @@ clear_sets() {
 		plain_has "${cl_f%.*}" "${cl_f##*.}" ||
 			fail "$cl_f is in $KEYS and nowhere else on this host: that may be its only form. Nothing has been changed"
 	done
+	# The same name is not the same key.
+	[ -z "$cl_all" ] || started >/dev/null || fail "the vault that runs has not shown that its keys open the rows, so the key set in $KEYS stays: it may have others under the same names. Nothing has been changed"
 	rm -rf "${KEYS:?}"
 	rm -f "/etc/xogta/key-custody-$VAULT.proved"
 }
@@ -562,6 +582,7 @@ set_state() {
 	say "keys: in the KMS $st_as, last proved $(proved current | grep . || echo never)"
 	[ -z "$(kms_name_of previous)" ] || say "keys: in the previous KMS $(kms_name_of previous) as well, last proved $(proved previous | grep . || echo never)"
 	[ -z "${1:-}" ] || [ "$1" = "$st_as" ] || say "keys: <- the inventory has KMS=$1. The vault is not there: estate.sh key-custody $VAULT request $1, or correct the inventory"
+	say_old_sets
 	if st_all=$(key_set status 2>/dev/null) && [ -n "$st_all" ]; then printf '%s\n' "$st_all" | grep WARNING | sed 's/^/keys: /' || true
 	else say "keys: WARNING, the key set in $KEYS cannot be read"; fi
 }
@@ -2003,10 +2024,31 @@ pg_tail() {
 	ta_t=$2 ta_at=$3 ta_end=$4
 	sf_size=$(pg_seg_size "$1") && ta_own=$(pg_control "$1") && ta_own=$(pg_timeline "$1" "$ta_own" "${5:-}") || { echo commits=unknown; return; }
 	ta_own=${ta_own%% *}
-	{ ta_records "$1" && echo whole; } | awk '
+	{ ta_before "$1"; ta_records "$1" && echo whole; } | awk '
+		function statistics(l, r, any, size) {
+			# A vacuum gives empty pages at the end of a table back; a number for a value in TOAST is taken.
+			if (l ~ /^rmgr: (Standby .*|Transaction .*desc: INVALIDATION|Storage .*desc: TRUNCATE|XLOG .*desc: NEXTOID)/) return 1
+			if (l !~ /^rmgr: (Heap|Heap2|Btree) /) return 0
+			size = l ~ /desc: INPLACE / # how large a table is, in pg_class, and how old its rows are, in pg_database
+			while (match(l, /rel [0-9]+\/[0-9]+\/[0-9]+/)) {
+				split(substr(l, RSTART + 4, RLENGTH - 4), r, "/"); l = substr(l, RSTART + RLENGTH); any = 1
+				if (r[3] !~ /^(2619|2696|2840|2841|3429|3430|3431|3433)$/ && !(size && r[3] ~ /^(1259|1262)$/)) return 0
+			}
+			return any
+		}
 		$0 == "whole" { whole = 1; next }
 		/^why=/ { why = $0; next }
-		/desc: COMMIT/ { n++; at = $0; sub(/.*desc: COMMIT(_PREPARED)? [^0-9]*/, "", at); at = substr(at, 1, 19); if (n == 1) first = at; last = at }
+		# What Postgres commits by itself: an autovacuum analyzes a table, and writes pg_statistic, or pg_statistic_ext_data, with their TOAST tables and
+		# indexes. Nobody has a row in those. A commit is only that when each record of its transaction is one of them, and none can be from before the first
+		# one here: when its number is not below the one that the log said was next, after a clean stop or among those that run.
+		{ tx = ""; if (match($0, /tx: +[0-9]+/)) { tx = substr($0, RSTART + 3, RLENGTH - 3) + 0 } }
+		next_tx == "" && /desc: RUNNING_XACTS nextXid [0-9]/ { next_tx = $0; sub(/.*nextXid /, "", next_tx); next_tx += 0 }
+		next_tx == "" && /desc: CHECKPOINT_SHUTDOWN .* xid [0-9]+:[0-9]/ { next_tx = $0; sub(/.* xid [0-9]+:/, "", next_tx); next_tx += 0 }
+		/^before: / { next }
+		tx && !/desc: (COMMIT|ABORT)/ { seen[tx] = 1; if (!statistics($0)) ours[tx] = 1 }
+		/desc: COMMIT/ && !/desc: COMMIT_PREPARED/ && !/subxacts/ && tx && next_tx != "" && tx >= next_tx && tx - next_tx < 2147483648 && (tx in seen) && !(tx in ours) { next }
+		/desc: COMMIT/ && (next_tx == "" || tx < next_tx) { early = 1 }
+		/desc: COMMIT/ { n++; at = $0; sub(/.*desc: COMMIT(_PREPARED [0-9]+:)? [^0-9]*/, "", at); at = substr(at, 1, 19); if (n == 1) first = at; last = at }
 		/^rmgr: Heap/ && /desc: (HOT_)?(INSERT|UPDATE|DELETE|MULTI_INSERT|HOT_UPDATE)/ && match($0, /rel [0-9]+\/[0-9]+\/[0-9]+/) {
 			split(substr($0, RSTART + 4, RLENGTH - 4), r, "/"); if (r[2] < 16384 || r[3] < 16384) next
 			many = 1; if (match($0, /ntuples: [0-9]+/)) many = substr($0, RSTART + 9, RLENGTH - 9)
@@ -2014,10 +2056,15 @@ pg_tail() {
 		}
 		END {
 			if (!whole) { print "commits=unknown"; if (why) print why; exit }
-			print "commits=" n + 0; if (n) { print "first=" first; print "last=" last }
+			print "commits=" n + 0; if (n) { print "first=" first; print "last=" last; if (early) print "early=yes" }
 			for (k in rows) out = out (out ? "," : "") k ":" rows[k]
 			if (out) print "wrote=" out
 		}'
+}
+# ta_before <data directory>: the record before the first of them, when it is the one of a clean stop.
+ta_before() {
+	tb_p=$(pg_wal_dump "$1" "$ta_t" "$ta_at" -n 1 2>/dev/null | sed -n 's/.* prev \([0-9A-F]*\/[0-9A-F]*\), desc:.*/\1/p') || tb_p=""
+	[ -z "$tb_p" ] || pg_wal_dump "$1" "$ta_t" "$tb_p" -n 1 2>/dev/null | sed -n '/desc: CHECKPOINT_SHUTDOWN /s/^/before: /p' || true
 }
 # ta_records <data directory>: the records that pg_tail counts. Nothing is written to a
 # file on the way: on a full disk pg_waldump loses what it prints, and does not say so.
@@ -3049,6 +3096,23 @@ WITH tables AS (
 SQL
 }
 
+# keys_login_off <port>: the login that a command on custody's keys has, with the rights of postgres, is none any more, and what it had open ends.
+keys_login_off() {
+	local_db "$1" postgres "ALTER ROLE tok_keys NOLOGIN PASSWORD NULL; REVOKE postgres FROM tok_keys; SELECT count(pg_terminate_backend(pid, 5000)) FROM pg_stat_activity WHERE usename = 'tok_keys'" >/dev/null
+}
+# keys_login_ends <port>: takes away the one that a command left which was killed. A command that is at work keeps its own: estate.sh has its directory in
+# memory for as long.
+keys_login_ends() {
+	[ "$(local_db "$1" postgres "SELECT pg_is_in_recovery()")" = f ] || return 0
+	ke_is=$(local_db "$1" postgres "SELECT count(*) FROM pg_roles r WHERE rolname = 'tok_keys' AND (rolcanlogin OR EXISTS (SELECT 1 FROM pg_auth_members m WHERE m.member = r.oid AND m.roleid = 'postgres'::regrole))") || return 1
+	case $ke_is in 0 ) return 0 ;; 1 ) ;; * ) return 1 ;; esac
+	if [ "${VAULT:-}" != custody ] || [ -z "${KEY_CUSTODY_LOCK:-}" ]; then
+		[ ! -d /run/xogta/key-custody-custody ] || { warn "a command on custody's keys is at work, or was cut short: its login tok_keys stays (estate.sh key-custody custody clear)"; return 0; }
+	fi
+	keys_login_off "$1" || return 1
+	warn "a command on custody's keys that was killed had left its login tok_keys, with the rights of postgres. It is none any more"
+}
+
 # custody_rights <port> [keys]: the database and its tables belong to postgres, and the services
 # log in as tok_app, which reads and writes rows and makes nothing. Up to v1.11.0 it owned the
 # database and could make triggers. What tables come later get the same by the default
@@ -3075,11 +3139,13 @@ custody_rights() {
 		cr_n=$((cr_n + 1))
 		cr_ends "$1" && custody_grants "$@" && cr_ends "$1" && custody_takeover "$@" && cr_done=yes || sleep 1
 	done
-	[ "$cr_done" = yes ] || warn "custody's tables may be held by: $(local_db "$1" tokenization "SELECT string_agg(DISTINCT format('%s (pid %s, %s, since %s)', usename, a.pid, state, xact_start), ', ') FROM pg_locks l JOIN pg_stat_activity a ON a.pid = l.pid WHERE locktype = 'relation' AND relation IN ($CUSTODY_TABLES) AND a.pid <> pg_backend_pid()")"
+	[ "$cr_done" = yes ] || warn "custody's tables may be held by: $(custody_held "$1")"
 	# Also where that failed: what is there can be the reason, and is what somebody has to see.
 	custody_ours "$1" "Only the rights of tok_app were taken away."
 	[ "$cr_done" = yes ]
 }
+# custody_held <port>: who has a lock on one of its tables.
+custody_held() { local_db "$1" tokenization "SELECT string_agg(DISTINCT format('%s (pid %s, %s, since %s)', usename, a.pid, state, xact_start), ', ') FROM pg_locks l JOIN pg_stat_activity a ON a.pid = l.pid WHERE locktype = 'relation' AND relation IN ($CUSTODY_TABLES) AND a.pid <> pg_backend_pid()"; }
 # custody_acl: who has a right on what in custody's schema, but for its owner, as the start of a
 # query. "other" is a role that is none of Artio's nor of Postgres's: somebody here made it.
 custody_acl() {
@@ -3178,7 +3244,16 @@ pg_enable_sync() {
 	cluster=$1 port=$2
 	conf="/etc/postgresql/$PG_VERSION/$cluster/conf.d/30-xogta-sync.conf"
 	printf "synchronous_standby_names = 'standby1'\n" | put_file "$conf" 0644
+	rm -f "/etc/xogta/alone-$cluster" # see pg_alone
 	su postgres -c "psql -d postgres -p $port -qtAc 'SELECT pg_reload_conf()'" >/dev/null
+}
+
+# pg_alone <cluster> <port>: written by a promotion after which the vault has no standby, as the operator said that the other host is down. It has the
+# timeline that began then, and goes when a standby is there. A primary without a standby and without this may be the one that was lost: a host that comes
+# back starts its old database as the primary that it was.
+pg_alone() {
+	pa_t=$(su postgres -c "psql -d postgres -p $2 -Atqc 'SELECT left(pg_walfile_name(pg_current_wal_lsn()), 8)'") && [ "${#pa_t}" = 8 ] || fail "$1 does not say which timeline it is on, so that it leads the keyring's day alone could not be written down. Run this again"
+	echo "$pa_t" | put_file "/etc/xogta/alone-$1" 0600
 }
 
 # pg_wait_sync <primary port>: the pair is not up until the primary says the
@@ -3759,14 +3834,22 @@ kd_run() {
 		sleep 60
 	done
 	pg_lsclusters -h >/dev/null 2>&1 || { kd_says run fail "pg_lsclusters fails, so which databases are here is not known, and nothing was done. Run it on this host: it says what it cannot read"; kd_end; return 1; }
+	kd_use="" # those that answered, and whose login rules are right. The clean-up and the dump do their part with these, beside one that does not answer
 	for kr_c in $(kd_here); do
 		kr_p=$(pg_port_of "$kr_c"); kr_is=$(su postgres -c "psql -d postgres -p $kr_p -Atqc 'SELECT pg_is_in_recovery()'" 2>/dev/null) || kr_is=""
-		case $kr_is in f ) [ -z "$kd_lead" ] || { kd_says run fail "there are two primaries on this host, $kd_lead and $kr_c: see estate.sh verify"; kd_end; return 1; }; kd_lead=$kr_c kd_port=$kr_p ;; t ) ;; * ) kd_says run fail "$kr_c does not answer" ;; esac
+		case $kr_is in f ) [ -z "$kd_lead" ] || { kd_says run fail "there are two primaries on this host, $kd_lead and $kr_c: see estate.sh verify"; kd_end; return 1; }; kd_lead=$kr_c kd_port=$kr_p ;; t ) kd_use="$kd_use $kr_c" ;; * ) kd_says run fail "$kr_c does not answer, and nothing in it was cleaned up" ;; esac
 	done
 	[ -n "$(kd_here)" ] || kd_says run fail "this host has no database of the keyring"
 	kd_odd=""
-	[ "$kd_bad" = yes ] || for kr_c in $(kd_here); do [ "$kr_c" = "$kd_lead" ] || (kd_rules "$kr_c") || kd_says run fail "the login rules of $kr_c could not be read or written"; done
-	[ -z "$kd_lead" ] || (kd_rules "$kd_lead" "$(kd_standby)") || kd_says run fail "the login rules of $kd_lead could not be read or written, or this host's certificate does not say which estate it is of"
+	for kr_c in $kd_use; do (kd_rules "$kr_c") || { kd_says run fail "the login rules of $kr_c could not be read or written, and nothing in it was cleaned up"; kd_use=$(printf '%s' "$kd_use " | sed "s/ $kr_c / /; s/ \$//"); }; done
+	# The standby can be without its connection for the moment, as after this host was off at the hour of the run. Without its address its part of the
+	# clean-up is not let in, and the
+	# clean-up's own program on the standby's host ends when that follows nobody, so both sides wait here.
+	kr_n=0; until kd_attached || [ "$kr_n" -ge "${KD_ATTACH_WAIT:-120}" ]; do kr_n=$((kr_n + 2)); sleep 2; done
+	# All that a run writes is in the vault's database, and its dump takes the day's place at the targets.
+	[ -z "$kd_lead" ] || kd_leads || { kd_says run fail "$kd_lead is a primary, and no standby is connected to it. The vault can be on the other host by now, so nothing was written or dumped here. Nobody is taken in or erased without a standby: the newest dump lacks nothing from after that one went. It is begun again today once a standby is connected; estate.sh verify says whose vault it is and what to run"; kd_end; return 1; }
+	kr_s=$(kd_standby)
+	[ -z "$kd_lead" ] || if (kd_rules "$kd_lead" "$kr_s"); then kd_use="$kd_lead$kd_use"; else kd_says run fail "the login rules of $kd_lead could not be read or written, or this host's certificate does not say which estate it is of. So nothing was cleaned up, on the standby's host neither"; kd_use=""; fi
 	# Before the dump, so that nothing copied after it has the keys. The dump does not depend on it: it
 	# reads rows.
 	kd_clean || true
@@ -3775,6 +3858,33 @@ kd_run() {
 		kd_dates || true
 	else [ "$kd_bad" = yes ] || kd_says run ok "the primary is on the other host, which makes the dump"; fi
 	kd_end; [ "$kd_bad" = no ]
+}
+
+# kd_again: starts today's run once more when this host's record of it is not one of a good end: it was cut, a step of it failed, or it left the dump to
+# a primary on the other host, and the primary is here now. Three times for a day, and only on that day, by UTC: the targets take one dump for each
+# day of theirs, so one after midnight would be the next day's. A dump that arrived whole is not made again, as the run asks the targets first.
+# A primary that does not lead, see kd_leads, begins nothing.
+kd_again() {
+	[ -s "$KD/targets" ] && [ -s "$KD/for.pem" ] || return 0
+	[ -e "$KDS/result" ] || [ -e "$KDS/result.new" ] || return 0 # it never ran here
+	kg_h=$(cut -d: -f1 "$KD/time") kg_m=$(cut -d: -f2 "$KD/time") kg_now=$(kd_now)
+	kg_due=$((kg_now / 86400 * 86400 + ${kg_h#0} * 3600 + ${kg_m#0} * 60))
+	[ "$kg_now" -ge $((kg_due + 120)) ] || return 0
+	flock -n "$KDS/lock" true || return 0 # one is at work
+	kd_lead=""
+	for kg_c in $(kd_here); do case $(su postgres -c "psql -d postgres -p $(pg_port_of "$kg_c") -Atqc 'SELECT pg_is_in_recovery()'" 2>/dev/null) in f ) kd_lead=$kg_c ;; t ) ;; * ) echo "$kg_c does not answer yet"; return 0 ;; esac; done
+	kg_why=""
+	if [ -e "$KDS/result.new" ]; then kg_why="it was cut short"
+	elif [ "$(sed -n 's/^at //p' "$KDS/result")" -lt "$kg_due" ]; then kg_why="it did not begin"
+	elif grep -q '^[a-z]* fail ' "$KDS/result"; then kg_why="a step of it failed"
+	elif [ -n "$kd_lead" ] && grep -q '^run ok the primary is on the other host' "$KDS/result"; then kg_why="the primary is here since"; fi
+	[ -n "$kg_why" ] || return 0
+	kg_n=$(sed -n "s/^$kg_due //p" "$KDS/tries" 2>/dev/null) || kg_n=""
+	[ "${kg_n:-0}" -lt 3 ] || { echo "today's run has no good end, as $kg_why, and was begun again three times"; return 0; }
+	[ -z "$kd_lead" ] || kd_leads || { echo "today's run has no good end, as $kg_why; it is begun again when the standby is connected"; return 0; }
+	echo "$kg_due $((${kg_n:-0} + 1))" >"$KDS/tries.new"; sync "$KDS/tries.new"; mv "$KDS/tries.new" "$KDS/tries"
+	echo "today's run is begun again, as $kg_why"
+	systemctl start --no-block xogta-keyring-day.service
 }
 
 # KD_RUN: where the clean-up lets the log go while it runs, a file for each cluster. Under /run, so
@@ -3787,17 +3897,17 @@ kd_cleans() { kd_program >/dev/null && [ "$(echo "SELECT to_regclass('clean_run'
 
 # kd_clean: one program for each cluster of the keyring here, at the same time.
 kd_clean() {
-	[ "$kd_bad" = no ] || return 1
-	kc_p=$(pg_port_of "$(kd_here | head -n 1)")
+	[ -n "${kd_use# }" ] || return 1
+	kc_p=$(pg_port_of "$(printf '%s\n' $kd_use | head -n 1)")
 	kd_cleans "$kc_p" || { kd_says clean ok "what an erased key leaves in Postgres's own files is not cleaned up: not in this release"; return 0; }
 	install -d -o postgres -g postgres -m 0700 "$KD_RUN"
-	for kc_c in $(kd_here); do
+	for kc_c in $kd_use; do
 		kc_f="/etc/postgresql/$PG_VERSION/$kc_c/conf.d/45-xogta-clean.conf" kc_is="include_if_exists = '$KD_RUN/$kc_c.conf'"
 		[ "$(as_owner_of "$(dirname "$kc_f")" cat "$kc_f" 2>/dev/null)" = "$kc_is" ] || { echo "$kc_is" | put_file "$kc_f" 0644; pg_ctlcluster "$PG_VERSION" "$kc_c" reload >/dev/null; }
 	done
 	[ -z "$kd_lead" ] || kd_let_in || return 1
 	kc_on=""
-	for kc_c in $(kd_here); do
+	for kc_c in $kd_use; do
 		[ "$kc_c" != "$kd_lead" ] || continue
 		kd_clean_as "$kc_c" standby & kc_on="$kc_on $!"
 	done
@@ -3847,9 +3957,21 @@ kd_owner_dsn() {
 }
 # kd_standby: the address that the replication comes from; nothing when there is not one standby, which the
 # clean-up itself says. So it is right after a failover too.
+# kd_leads: whether the primary here is the vault's: its standby is connected, or it was promoted as the other host was down, and has had none since.
+# A standby that follows is proof enough, also one that is not synchronous yet: nobody promoted it.
+kd_leads() {
+	kd_l=$(echo "SELECT CASE WHEN EXISTS (SELECT 1 FROM pg_stat_replication WHERE application_name = 'standby1' AND state = 'streaming') THEN 'yes' ELSE left(pg_walfile_name(pg_current_wal_lsn()), 8) END" | kd_su "$(pg_port_of "$kd_lead")" 2>/dev/null) || return 1
+	[ "$kd_l" = yes ] || { [ -n "$kd_l" ] && [ "$(cat "/etc/xogta/alone-$kd_lead" 2>/dev/null)" = "$kd_l" ]; }
+}
 kd_standby() {
+	[ -n "$kd_lead" ] || return 0
 	kb_a=$(echo "SELECT DISTINCT client_addr FROM pg_stat_replication WHERE state = 'streaming' AND client_addr IS NOT NULL" | kd_su "$(pg_port_of "$kd_lead")") || kb_a=""
 	[ "$(printf '%s\n' "$kb_a" | wc -l)" != 1 ] || echo "$kb_a"
+}
+# kd_attached: whether each database here is connected: the primary to one standby, and a standby to its primary.
+kd_attached() {
+	[ -z "$kd_lead" ] || [ -n "$(kd_standby)" ] || return 1
+	for ka_c in $kd_use; do [ "$(echo "SELECT count(*) FROM pg_stat_wal_receiver WHERE status = 'streaming'" | kd_su "$(pg_port_of "$ka_c")" 2>/dev/null)" = 1 ] || return 1; done
 }
 # kd_let_in: the standby's program may call the one function that takes its answer, and nothing else.
 kd_let_in() {
@@ -4002,12 +4124,16 @@ kd_all() { cat /dev/null "$KDS"/at/*@* 2>/dev/null || true; }
 kd_dump() {
 	kd_vault=$(echo 'SELECT vault_id FROM vault_state' | kd_q) && printf '%s\n' "$kd_vault" | grep -qxE '[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}' && [ "${#kd_vault}" = 36 ] || { kd_vault=""; kd_says dump fail "the vault's database does not say which vault it is; there is no dump of today"; return 1; }
 	kd_lists
+	# The clean-up and the targets' answers can take a while.
+	kd_leads || { kd_says dump fail "the standby is not connected any more, and the vault can be on the other host by now: there is no dump of today from here"; kd_vault=""; return 1; }
 	kd_known || { kd_says dump fail "which targets there are could not be written down in the vault, so there is no dump of today: $(kd_error)"; return 1; }
 	# Of the newest by its number: one of a day when the clock was ahead has the latest date for 30 days.
 	kd_before=$(kd_all | awk '$1 == "dump" && $3 == "ours" && $4 > n { n = $4; m = $5 } END { print m + 0 }')
 	kd_clocks
 	kd_to=""; while read -r ku_t _ <&4; do
 		if [ ! -e "$KDS/at/$ku_t" ]; then kd_says dump fail "$(grep -hF " $ku_t does not answer" "$KDS/at/.silent" | cut -d' ' -f2-)"
+		elif kd_of "$ku_t" | grep -qx 'today yes' && grep -qs "^[^ ]* $(kd_of "$ku_t" | awk '$1 == "dump" { n = $4 } END { print n + 0 }') [^ ]* $ku_t\$" "$KDS/other"; then
+			kd_says dump warn "$ku_t has today's dump already, and this database did not record that one, as after a restore, or a failover that lost the last row. The first dump of this database gets there tomorrow"
 		elif kd_of "$ku_t" | grep -qx 'today yes'; then kd_says dump ok "$ku_t has today's dump already"
 		else kd_to="$kd_to $ku_t"; fi
 	done 4<"$KD/targets"
@@ -4092,6 +4218,7 @@ kd_dates() {
 	kt_not=$(kd_all | awk '$1 == "dump" && $3 != "ours" { n++ } END { print n + 0 }')
 	{ while read -r ku_t _ <&4; do [ ! -e "$KDS/at/$ku_t" ] || kd_of "$ku_t" | awk -v t="$ku_t" '$1 == "dump" { n++; if ($3 == "ours") { if (!old) old = $5; new = $5; low = low ? low : $4; last = "ours" } else last = "no" } END { print "target", t, n + 0, old + 0, new + 0, last ? last : "none" }'; done 4<"$KD/targets"; } >>"$KDS/result.new"
 	if [ "$kt_not" != 0 ]; then kd_says dates fail "$kt_not dumps at the targets are not ours: their signature is not of this vault's hosts. No date is stated"; return 1; fi
+	kd_leads || { kd_says dates warn "no date is stated: the standby is not connected any more, and the vault can be on the other host by now"; return 1; }
 	kd_known || { kd_says dates fail "which targets there are could not be written down in the vault: $(kd_error)"; return 1; }
 	if ! kd_place; then kd_says dates warn "on which day an erased person's key is in no dump any more is not written down: this release of the keyring has no place for it"; return 0; fi
 	if [ -s "$KDS/at/.silent" ]; then kd_says dates warn "a target does not answer, so nobody's date is stated today: $(cut -d' ' -f2 "$KDS/at/.silent" | paste -sd' ' -). Bring it back. If it is gone for good: take it out of the inventory, run estate.sh push, and then estate.sh keyring-dumps gone <id>, with the id that the next run names"; return 1; fi
@@ -4135,8 +4262,9 @@ kd_dates() {
 # kd_files <lib.sh>: the program, its unit and its timer; without a certificate and a target none.
 kd_files() {
 	systemctl disable --now xogta-keyring-day.timer >/dev/null 2>&1 || true
+	systemctl disable --now xogta-keyring-day-again.timer >/dev/null 2>&1 || true
 	if [ ! -s "$KD/targets" ] || [ ! -s "$KD/for.pem" ]; then
-		rm -f /etc/systemd/system/xogta-keyring-day.timer /etc/systemd/system/xogta-keyring-day.service; return 0
+		rm -f /etc/systemd/system/xogta-keyring-day.timer /etc/systemd/system/xogta-keyring-day.service /etc/systemd/system/xogta-keyring-day-again.service /etc/systemd/system/xogta-keyring-day-again.timer; return 0
 	fi
 	pkg_install openssh-client util-linux
 	[ -s "$KD/login" ] || { ssh-keygen -q -t ed25519 -N '' -C "keyring-day@$(uname -n)" -f "$KD/login.new" && mv "$KD/login.new.pub" "$KD/login.pub" && sync "$KD/login.new" && mv "$KD/login.new" "$KD/login"; } || fail "no login for the dumps' target could be made"
@@ -4145,23 +4273,41 @@ kd_files() {
 	{
 		echo '#!/bin/sh'; echo '# Written by the Artio estate installer: lib.sh, and the keyring'"'"'s day.'; echo 'set -eu'
 		cat "$1"
-		echo '. /etc/xogta/estate.conf'; echo ': "${PG_VERSION:=17}"'; echo 'kd_run'
+		echo '. /etc/xogta/estate.conf'; echo ': "${PG_VERSION:=17}"'; echo 'case ${1:-} in again ) kd_again ;; * ) kd_run ;; esac'
 	} | put_file "$KD_BIN" 0755
 	put_file /etc/systemd/system/xogta-keyring-day.service 0644 <<-EOF
 		[Unit]
 		Description=the keyring's day: its dump, and the 30 days
 		After=network-online.target postgresql.service
 		Wants=network-online.target
-		StartLimitIntervalSec=12h
-		StartLimitBurst=4
 
 		[Service]
 		Type=oneshot
 		ExecStart=/bin/sh $KD_BIN
-		# A target that is away for a while is asked again.
-		Restart=on-failure
-		RestartSec=30min
 		Nice=10
+	EOF
+	# systemd knows that the timer fired, and not how the run ended; a run that was cut by the power, or that another host began, is over for it. So
+	# every half hour, and after a boot, the run's own record is looked at: see kd_again.
+	put_file /etc/systemd/system/xogta-keyring-day-again.service 0644 <<-EOF
+		[Unit]
+		Description=the keyring's day once more, when today's has no good end
+		After=network-online.target postgresql.service
+
+		[Service]
+		Type=oneshot
+		ExecStart=/bin/sh $KD_BIN again
+	EOF
+	put_file /etc/systemd/system/xogta-keyring-day-again.timer 0644 <<-EOF
+		[Unit]
+		Description=looks whether the keyring's day of today has a good end
+
+		[Timer]
+		OnBootSec=3min
+		OnUnitActiveSec=30min
+		AccuracySec=1min
+
+		[Install]
+		WantedBy=timers.target
 	EOF
 	# UTC, so that no day is skipped or done twice when the clocks change. A host that was off at
 	# that time does it when it comes up.
@@ -4177,7 +4323,7 @@ kd_files() {
 		[Install]
 		WantedBy=timers.target
 	EOF
-	systemctl daemon-reload; systemctl enable --now xogta-keyring-day.timer >/dev/null 2>&1 || fail "the timer of the keyring's day could not be switched on"
+	systemctl daemon-reload; systemctl enable --now xogta-keyring-day-again.timer >/dev/null 2>&1 && systemctl enable --now xogta-keyring-day.timer >/dev/null 2>&1 || fail "the timer of the keyring's day could not be switched on"
 	say "the keyring's day begins at $(cat "$KD/time") UTC. Its login for the targets: $KD/login.pub"
 }
 # kd_migrated <DSN file> <command>...: the command changes the vault's tables, which the keyring's day may not hold meanwhile,
@@ -4187,7 +4333,7 @@ kd_files() {
 # Nor is the standby's part of the clean-up. It is connected for hours before a run, holds nothing while it waits, and waits itself for
 # the day on the primary's host, which waits for an install there: each would wait for the next. If it was in the way with an
 # answer at just that moment, the command is tried again.
-KD_NAME=artio-keyring-day KD_STOP="It can be stopped for an install that cannot wait: systemctl stop xogta-keyring-day on that host. There is no dump of that day then, and the targets keep the ones they have"
+KD_NAME=artio-keyring-day KD_STOP="It can be stopped for an install that cannot wait: systemctl stop xogta-keyring-day on that host. It is begun again within half an hour, and waits for the install then"
 kd_dumping() { # since when, in kg_since
 	kg_since=$(vault_db "$1" "SELECT to_char(min(backend_start) AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI') FROM pg_stat_activity WHERE datname = current_database() AND application_name = '$KD_NAME'" 2>/dev/null) || return 1
 	case $kg_since in "" | *[!0-9:\ -]* ) return 1 ;; esac

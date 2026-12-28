@@ -58,7 +58,7 @@ case $last in
 	*"key-custody.sh took" ) echo 7 ;;
 	*"key-custody.sh left" ) cat "$FAKE/left" 2>/dev/null || exit 2 ;;
 	*"key-custody.sh digest" ) cat "$FAKE/kms-digest" ;;
-	*"key-custody.sh copy >"* ) did copy; [ -d "$FAKE/host" ] || exit 1; echo xogta-answer; tar -C "$FAKE/host" -cf - etc | openssl base64; exit ;;
+	*"key-custody.sh copy >"* ) did copy; [ -d "$FAKE/host" ] || exit 1; echo xogta-answer; if [ -e "$FAKE/odd.tar" ]; then cat "$FAKE/odd.tar"; else tar -C "$FAKE/host" -cf - etc; fi | openssl base64; exit ;;
 	*"key-custody.sh request "* ) did "${last##*key-custody.sh }"; echo '{"a request"}'; exit "$(rc request)" ;;
 	*key-custody.sh* )
 		c=${last##*key-custody.sh }
@@ -168,6 +168,19 @@ try "forget names the copy it was given first, and takes another after" "check f
 echo "abc keys-keyring-2026.enc operational.1" >"$T/state/kr/keys-keyring.copies"
 try "it names the copies that backup-keys made, before it destroys anything" "check forget copy forget $digest copy takeback" "  keys-keyring-2026.enc" forget
 rm "$T/state/kr/keys-keyring.copies"
+# A copy is of files with plain names, and of the one link that a key set has.
+odd_copy() { # odd_copy <what> <python for the member m, with the data b"x">
+	python3 -c 'import io, sys, tarfile
+t = tarfile.open(sys.argv[1], "w"); m = tarfile.TarInfo("etc/xogta/keyring/x"); m.size = 1
+exec(sys.argv[2]); t.addfile(m, io.BytesIO(b"x")); t.close()' "$T/odd.tar" "$2"
+	was=$(find "$T/state" | sort | cksum); try "a copy from the host with $1" "check copy" "sent a copy with something in it that no vault has" check; [ "$(find "$T/state" | sort | cksum)" = "$was" ] || bad "a copy with $1 left something: $(find "$T/state" -name '*new*')"; rm "$T/odd.tar"
+}
+odd_copy "a way out of it" 'm.name = "etc/xogta/../../out"'
+odd_copy "a whole path" 'm.name = "/etc/out"'
+odd_copy "a file of another place" 'm.name = "home/out"'
+odd_copy "a link" 'm.type = tarfile.SYMTYPE; m.linkname = "/etc/passwd"; m.size = 0'
+odd_copy "a link whose line looks like the good one" 'm.type = tarfile.SYMTYPE; m.linkname = "/tmp/ etc/xogta/keyring/kms/active -> set-ab12"; m.size = 0'
+odd_copy "a link to a set that leads out" 'm.type = tarfile.SYMTYPE; m.name = "etc/xogta/keyring/kms/active"; m.linkname = "set-1/../../../out"; m.size = 0'
 # Two hosts that say the same and answer nothing: a greeting, and a query that fails.
 touch "$T/greets"; echo 1 >"$T/rc-fingerprint"
 try "two failed questions are no two equal answers" "check forget" "the old copies stay" forget
