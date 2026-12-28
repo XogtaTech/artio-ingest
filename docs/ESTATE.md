@@ -641,6 +641,21 @@ Who waits for whom, and for how long at most:
 | the standby's part of the clean-up | the day on the primary's host | 2 hours; it ends |
 | the dump | the standby, to have its number; and a target | 1 minute, and 4 hours. It holds nothing in the database while it is sent |
 
+**An install at the hour of the day, and then a second one:** the day of the standby's host waits for the first install, and the primary's can be over by then. The
+clean-up there then waits for another run, for two hours at most, and an install in that time is refused with "the clean-up and the dump, is at work on" that host.
+Nothing is wrong, and the day's dump is there. `sh estate.sh keyring-dumps run` ends the wait: it begins a run, which makes no second dump that day.
+Run the install again when it has ended.
+
+**A `verify` that fails just after a `rejoin`** can say of the host that came back "is a primary, and no standby is connected to it. The vault can be on the other host by now",
+though the pair is in order. That host had begun its run of the day when it was still by itself, and ended it when it was the standby already. Nothing is wrong:
+the line goes when today's run has ended again there. `sh estate.sh keyring-dumps run` does that. By itself the run is begun again within half an hour, on the same
+day by UTC, and can then wait two hours for one on the other host; `verify` says the same until then.
+If it says so again after `keyring-dumps run` has ended, the pair is not in order: do what `verify` prints for it.
+
+**Never drop the replication slot `standby1`.** It is the estate's own, for the vault's standby. When the day runs while `rejoin` copies a host, the clean-up takes
+the slot for one that no standby uses, and `verify` can say "a replication slot belongs to no standby that is at work ...: standby1" until the next run.
+Once `rejoin` has ended, `sh estate.sh keyring-dumps run` clears that. A slot with another name is not the estate's: find out whose it is.
+
 After a failover the vault's host has the standby. When both days begin during an install there, that waits for the clean-up on the other host,
 which waits five minutes for the part of the vault's host, and goes on without it.
 
@@ -2385,7 +2400,7 @@ A host with no route to `ghcr.io` loads the image from
 `/opt/xogta/images/*.tar`.
 
 **An Agent that is stopped lets its job end.** From Orchestra v1.7.0 on it takes no new one then, waits ten minutes at most for the one that runs, and reports
-it; what runs longer is ended, and Orchestra begins it again. So an install, `systemctl stop xogta-orchestra-agent` and a restart of the host can take
+it; what runs longer is ended. A run that may have loaded rows then waits for a person, unless its job is declared repeatable. So an install, `systemctl stop xogta-orchestra-agent` and a restart of the host can take
 eleven minutes, and an install says for which job it waits. After `estate.sh pause` there is none. The job keeps the tools and the credentials that it began with, to its end.
 
 **With an Agent before v1.7.0, run `estate.sh pause` before you upgrade, again until no job runs.** When Orchestra's host is upgraded, or such an Agent is stopped, while a job is at work,
@@ -2471,10 +2486,11 @@ has not heard from it for 90 seconds:
 
     sh estate.sh api GET /projects/src1/child-airflows/health
 
-A job that was running when its host was cut off or its Agent stopped is ended,
-and starts again once its claim lapses, five minutes after it was taken. A `snapshot` load replaces its
-own partition, so running it twice is safe; for `append`, artio-load recognises
-a batch it has committed.
+A governed job that was running when its host was lost, as each of `estate.sh job` is, is not started again by itself: it may have loaded
+rows. Its run stays open while the host is away, as only the Agent there can tell. Once the host is back the run
+ends as failed, with an alert, and waits for a person, who looks in the destination first. A `snapshot` load
+replaces its own partition, so running it twice is safe: say so in the job, with `"repeatable": true` in its
+`artio_orchestra_governance`, and it is run again. An Agent before v1.7.0 runs every such job again.
 
 **A job that ends without evidence is not a success, and is not left open.**
 artio-run writes a bundle for a run that failed as well as for one that
