@@ -89,14 +89,14 @@ cat >/f/program <<'X'
 #!/bin/sh
 die() { echo "{\"level\":\"ERROR\",\"msg\":\"failed\",\"error\":\"$*\"}" >&2; exit 1; }
 P=artio-wrapped-key-v1.
-base="" id="" cust="" pcust="" kind="" key="" prepared="" approval="" of=current from="" kv=1 set_=""
+lost="" base="" id="" cust="" pcust="" kind="" key="" prepared="" approval="" of=current from="" kv=1 set_=""
 c=$1; case $c in key-set | set ) c=$2 ;; esac
 [ "$c" != rotate ] || { echo "$*" >>/f/rotated; exit; }
 while [ $# -gt 0 ]; do
 	case $1 in
 		-base ) base=$2 ;; -identity ) id=$2 ;; -custodian ) cust=$2 ;; -previous-custodian ) pcust=$2 ;; -kind ) kind=$2 ;; -key ) key=$2 ;;
 		-prepared ) prepared=$2 ;; -approval ) approval=$2 ;; -previous ) of=previous ;; -from ) from="$from $2" ;; -kek-version ) kv=$2 ;;
-		-key-set | -kek-set ) set_=$2 ;; -match-hex-keks ) c=match ;; -approver ) [ -n "$2" ] || die no approver ;; -dsn-file ) [ -s "$2" ] || die no dsn ;;
+		-key-set | -kek-set ) set_=$2 ;; -match-hex-keks ) c=match ;; -kms-lost ) lost=$2 ;; -approver ) [ -n "$2" ] || die no approver ;; -dsn-file ) [ -s "$2" ] || die no dsn ;;
 	esac
 	shift
 done
@@ -164,8 +164,10 @@ add | rewrap | remove )
 	echo "$d" ;;
 activate ) ln -sfn "$(basename "$prepared")" "$base/active" ;;
 tidy )
+	# One that cannot be compared stays, and is said, unless a person says that its KMS is lost.
 	for o in "${base:?}"/set-*; do
-		[ "$(basename "$o")" = "$(readlink "$base/active")" ] || rm -r "${o:?}"
+		n=$(basename "$o"); [ "$n" != "$(readlink "$base/active")" ] || continue
+		if [ -e "$o/cannot-compare" ] && [ "$lost" != "$n" ]; then echo "{\"level\":\"WARN\",\"msg\":\"an earlier key set stays\",\"dir\":\"$n\",\"why\":\"its KMS did not answer\"}" >&2; else rm -r "${o:?}"; fi
 	done ;;
 check )
 	echo check >>/f/asked

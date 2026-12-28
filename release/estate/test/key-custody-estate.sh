@@ -483,7 +483,7 @@ KEYRING_DAY=$(date -u -d "+12 hours" +%H:%M)
 X'
 must init; ONLY="kr kr-sb" must push; ONLY="kr kr-sb" must install
 on op 'cd /work && sh estate.sh keyring-dumps logins /srv/keyring-dumps >/home/dumps/.ssh/authorized_keys && chown -R dumps /home/dumps/.ssh && [ "$(wc -l </home/dumps/.ssh/authorized_keys)" = 2 ]' || die "the logins for the target"
-on kr 'systemd-analyze verify /etc/systemd/system/xogta-keyring-day.timer /etc/systemd/system/xogta-keyring-day.service 2>&1 | grep xogta-keyring-day' && die "systemd has something against the units"
+on kr 'systemd-analyze verify /etc/systemd/system/xogta-keyring-day*.timer /etc/systemd/system/xogta-keyring-day*.service 2>&1 | grep xogta-keyring-day' && die "systemd has something against the units"
 # Meanwhile the vault's own login, by which an install asks, looks who is at work in the database.
 on kr 'nohup sh -c ". /opt/xogta/keyring/current/role/lib.sh; set +e; while [ ! -e /tmp/enough ]; do vault_db /etc/xogta/keyring/dsn \"SELECT DISTINCT application_name FROM pg_stat_activity WHERE datname = current_database()\"; sleep 0.1; done" >/tmp/at-work 2>/dev/null </dev/null &'
 must keyring-dumps run; cat "$W/out" | sed 's/^/     /' | cut -c1-200
@@ -521,6 +521,15 @@ on kr 'touch /var/lib/xogta/keyring-day/result.new'; estate verify && die "verif
 estate keyring-dumps gone unknown && die "something is recorded by what a run saw that did not end"; grep -q "its last run did not come to its end" "$W/out" || die "why nothing is recorded after a run that did not end"
 must keyring-dumps restored --by "The Operator"; must keyring-dumps run; grep -q "until you answer this: is there a dump of this vault at any other place" "$W/out" || die "a vault that came back does not ask"
 must keyring-dumps gone unknown --by "The Operator"; must keyring-dumps run; on kr 'grep -q "^dates ok" /var/lib/xogta/keyring-day/result' || die "the dates do not go on after the answer"
+# The power goes while a run is at work, and nobody does anything after the boot. The day's hour has to be past for that, today.
+on op "sed -i 's/^KEYRING_DAY=.*/KEYRING_DAY=00:01/' /work/estate.inventory"; must init; ONLY="kr kr-sb" must push; ONLY="kr kr-sb" must install
+if [ "$(date -u +%H)" = 23 ] || [ "$(date -u +%H%M)" -lt 10 ]; then echo "NOT TESTED: a run that the power cuts, around midnight"; else
+	on kr 'systemctl start --no-block xogta-keyring-day.service; n=0; until ls /var/lib/xogta/keyring-day/clean.* >/dev/null 2>&1 && [ -e /var/lib/xogta/keyring-day/result.new ]; do n=$((n + 1)); [ $n -lt 100 ] || exit 1; sleep 0.1; done'
+	docker kill "$N-kr" >/dev/null; docker start "$N-kr" >/dev/null; sleep 5; on kr '[ -e /var/lib/xogta/keyring-day/result.new ]' || die "the run was not cut"
+	on kr 'n=0; until [ ! -e /var/lib/xogta/keyring-day/result.new ] && ! systemctl is-active -q xogta-keyring-day.service && [ $(($(date +%s) - $(sed -n "s/^at //p" /var/lib/xogta/keyring-day/result))) -lt 600 ]; do n=$((n + 1)); [ $n -lt 180 ] || { systemctl list-timers --all --no-pager; journalctl -u xogta-keyring-day-again -u xogta-keyring-day -n 20 --no-pager; exit 1; }; sleep 5; done
+		! grep "^[a-z]* fail " /var/lib/xogta/keyring-day/result && [ "$(cut -d" " -f2 /var/lib/xogta/keyring-day/tries)" = 1 ]' || die "a run that the power cut was not taken up after the boot"
+	ok "a run that the power cut is taken up after the boot, by itself"
+fi
 ok "a vault that came back from an image: whoever did that says so, the run asks for targets that it cannot know, and goes on after the answer"
 fi
 

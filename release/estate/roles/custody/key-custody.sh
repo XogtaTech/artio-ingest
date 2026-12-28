@@ -26,6 +26,8 @@
 #                           destroy every version of both in the KV; <digest> is that of
 #                           the copy kept elsewhere
 #   key-custody.sh identity [previous]   take renewed logins, once they open the keys
+#   key-custody.sh tidy [<set>]   remove what earlier changes left, once the set in use is shown to have the
+#                           same keys; <set> is one whose KMS is lost for good, by a person's word
 #   key-custody.sh digest   the digest of what a copy must hold
 #   key-custody.sh copy     what a lost host needs back, as a tar on stdout: never a
 #                           key in the clear, nor what logs in to the KMS
@@ -69,6 +71,7 @@ database_login() {
 	[ -n "$dl_port" ] || fail "custody's database is on another host. Bring it back to this one first (estate.sh promote custody): this needs a login that is made on the database's own host"
 	# It has the rights of postgres, so nobody else's code may be where it writes.
 	vault_roles "$dl_port"
+	keys_login_ends "$dl_port" || fail "whether the login of an earlier command is still good in custody's database could not be told, or it could not be taken away"
 	custody_rights "$dl_port" keys || fail "the rights of tok_app in custody's database could not be set (above)"
 	dl_pass=$(rand_hex 24); dl_scram=$(pg_scram "$dl_pass") || exit 1
 	trap 'database_logout; unlend' EXIT
@@ -85,7 +88,7 @@ SELECT format('ALTER ROLE tok_keys LOGIN PASSWORD %L VALID UNTIL %L', '$dl_scram
 }
 database_logout() {
 	rm -f /run/xogta/database-login
-	local_db "$dl_port" postgres "ALTER ROLE tok_keys NOLOGIN PASSWORD NULL; REVOKE postgres FROM tok_keys" >/dev/null ||
+	keys_login_off "$dl_port" ||
 		warn "the login tok_keys may still be good for some hours in custody's database. As postgres: ALTER ROLE tok_keys NOLOGIN"
 }
 
@@ -225,7 +228,7 @@ back() {
 	say "custody is back on the keys in its Vault"
 }
 
-case ${1:-} in move | request | switch | retire | add | use | rewrap | remove | rotate | reseal | back | forget | identity ) has_lock ;; esac
+case ${1:-} in move | request | switch | retire | add | use | rewrap | remove | rotate | reseal | back | forget | identity | tidy ) has_lock ;; esac
 case ${1:-} in state | kms | took | digest | id | copy | rights ) ;; * ) [ "${1:-}" = identity ] || kms_known; roots_own "$CONF" "$ACCOUNT"; [ "${1:-}" = identity ] || set_rights; dsn_readable "$CONF/vaultsvc-dsn" custody ;; esac
 # These write to the database which keys there are, and what is under them.
 case ${1:-} in move | add | remove | reseal | rotate )
@@ -238,7 +241,7 @@ move )
 	# what is made here is beside what they use, and goes when this ends.
 	finished=no INSTALLER=""
 	trap 'unlend; rm -f /run/xogta/kv-reader; [ -z "$INSTALLER" ] || { no_more tok-reader; VAULT_TOKEN=$INSTALLER vault token revoke -self >/dev/null 2>&1 || true; }
-		[ "$finished" = yes ] || [ -e "$KMS_STATE" ] || clear_sets; rm -f "$KMS_STATE.undone"' EXIT
+		[ "$finished" = yes ] || [ -e "$KMS_STATE" ] || (clear_sets) || true; rm -f "$KMS_STATE.undone"' EXIT
 	trap 'exit 130' INT TERM HUP
 	[ ! -e "$KMS_STATE" ] || fail "custody's keys are in a KMS already ($(kms_name_of current))"
 	grep -q VAULT_CUSTODY_ARGS "$UNITS/xogta-tok-vaultsvc.service" && grep -q -- ' -key-version ' "$UNITS/xogta-tok-hmacsvc.service" ||
@@ -275,7 +278,7 @@ move )
 		exit 1
 	fi
 	finished=yes
-	tidy_sets
+	tidy_sets || true
 	started && check_set || warn "keep the keys in the KV: one could not be checked"
 	say "k_index and the DEK are opened by $name; the KV still holds them" ;;
 request )
@@ -292,7 +295,7 @@ retire )
 	trap unlend EXIT
 	gone=$(kms_name_of previous)
 	change_set retire -approval "$(lent)/to/approval" || fail "nothing was retired (above)"
-	tidy_sets
+	tidy_sets || true
 	say "${gone:-the previous KMS} is given up: the vault does not go back to it, and nothing here logs in to it. Revoke the vault's logins there" ;;
 add | rewrap )
 	on_kms
@@ -303,7 +306,7 @@ add | rewrap )
 	[ ! -d "$(lent)/previous/custodian" ] || set -- "$@" -previous-custodian "$(lent)/previous/custodian"
 	[ "$what" != add ] || set -- "$@" -kind "$kind"
 	change_set "$@" || fail "$VAULT is as it was (above)"
-	[ "$what" != rewrap ] || tidy_sets
+	[ "$what" != rewrap ] || tidy_sets || true
 	[ "$what" != add ] || say "made: $kind.$(set_versions "$kind" | tail -n 1). It is not in use yet" ;;
 use )
 	# A new DEK is in use from here on. A new k_index is when hmacsvc's unit says so, a step
@@ -311,7 +314,7 @@ use )
 	on_kms
 	pin_dek "$(set_versions dek | tail -n 1)"
 	services_up || fail "custody did not come up on its newest keys (above)"
-	tidy_sets
+	tidy_sets || true
 	started || fail "a key was not proved by the rows" ;;
 remove )
 	on_kms
@@ -321,7 +324,7 @@ remove )
 	change_set remove -key "${2:-}" || fail "$VAULT is as it was (above)"
 	# Until they are started again they have the key that goes.
 	services_up || fail "custody did not come up without $2 (above). The key set it had is still in $KEYS"
-	tidy_sets ;;
+	tidy_sets || true ;;
 reseal )
 	on_kms
 	[ -n "$(pinned_dek)" ] || fail "$KMS_STATE does not say which DEK new cards get"
@@ -356,7 +359,7 @@ check | asked )
 	[ "$1" = check ] || [ -e "$KMS_STATE" ] || exit 0
 	on_kms
 	wait_http "http://$THIS_BIND_IP:9464/ready" 5 || fail "custody is not ready"
-	if [ "$1" = asked ]; then check_set recently; exit; fi
+	if [ "$1" = asked ]; then ck=0; check_set recently || ck=$?; say_old_sets; exit "$ck"; fi
 	started || exit 1
 	check_set ;;
 forget )
@@ -373,7 +376,7 @@ forget )
 		# The last thing before the keys go: every version, opened and compared now.
 		reader
 		match || fail "the keys in the set are not proved to be the KV's; the KV keeps both"
-		date -u +%Y-%m-%dT%H:%MZ | put_file "$KEYS/forgetting" 0600
+		{ date -u +%Y-%m-%dT%H:%MZ; for v in $FROM; do case $v in k_index.* | dek.* ) echo "$v" ;; esac; done; } | put_file "$KEYS/forgetting" 0600
 	fi
 	may='path "secret/metadata/tokenization/k_index" { capabilities = ["read", "create", "update"] }
 path "secret/metadata/tokenization/dek" { capabilities = ["read", "create", "update"] }
@@ -390,6 +393,10 @@ path "secret/destroy/tokenization/dek" { capabilities = ["update"] }'
 		# One that somebody deleted since it was compared can be brought back, so it goes as well.
 		live=$(kv_versions "$key" live) && soft=$(kv_versions "$key" soft-deleted) || fail "could not read the versions of $key from the KV"
 		live=$(printf '%s\n' "$live" "$soft" | grep . || true)
+		for v in $live; do # one that came since is not proved to be in the set. A release up to v1.11 did not write down which it compared
+			if [ "$(wc -l <"$KEYS/forgetting")" -gt 1 ]; then grep -qx "$key.$v" "$KEYS/forgetting"; else [ -s "$KEYS/active/current/$key.$v" ]; fi ||
+				fail "$key v$v is in the KV and was not compared with the key set: it came since. Nothing more was destroyed. If no card needs it, destroy it yourself (vault kv destroy -versions=$v secret/tokenization/$key), and run this again"
+		done
 		if [ -n "$live" ]; then vault kv destroy -versions="$(printf '%s\n' "$live" | paste -sd, -)" "secret/tokenization/$key" >/dev/null || fail "$key was not destroyed in the KV. Run this again"; fi
 		live=$(kv_versions "$key" live) && soft=$(kv_versions "$key" soft-deleted) || fail "Vault does not say whether $key is gone. Run this again"
 		[ -z "$live$soft" ] || fail "$key v$(printf '%s ' $live $soft)is still in the KV. Run this again"
@@ -406,8 +413,13 @@ identity )
 	if [ "${2:-}" = previous ]; then kms_take previous; set -- -previous; else kms_take current; set --; fi
 	kms_conf NAME | put_file "$(lent)/to/identity/name" 0400
 	change_set identity -identity "$(lent)/to/identity" "$@" || fail "the logins do not open both keys now (above); the ones there were stay"
-	tidy_sets
+	tidy_sets || true
 	say "taken; the services use them at their next start" ;;
+tidy )
+	on_kms
+	case ${2:-} in "" | set-[0-9a-f][0-9a-f][0-9a-f][0-9a-f]* ) ;; * ) fail "$2 is no name of a key set" ;; esac
+	tidy_sets "${2:-}" || fail "that is all of it (above). The vault is as it was"
+	[ -n "$(say_old_sets mine 2>&1)" ] || say "no earlier key set is on this host" ;;
 rights ) roots_own "$CONF" "$ACCOUNT"; set_rights ;;
 kms ) kms_name_of "${2:-current}" ;;
 left ) if [ -e "$KMS_STATE" ] && [ -e "$KEYS/forgotten" ] && [ ! -e "$KEYS/forgetting" ]; then echo none; else echo some; fi ;;
@@ -431,5 +443,5 @@ state )
 	else
 		say "keys: this host's Vault, KV"
 	fi ;;
-* ) sed -n '2,38p' "$0"; exit 2 ;;
+* ) sed -n '2,40p' "$0"; exit 2 ;;
 esac

@@ -94,9 +94,14 @@ for sibling in artio-keyring artio-custody artio-etl mainframego; do
 	fi
 done
 
-# The keyring's day runs "artio-keyringd clean", which is there from this release on.
-if [ ! -d "$estate/artio-keyring/keyvault/remains" ]; then
-	echo "OLD_SIBLING: artio-keyring is earlier than v1.8.0, which this installer needs." >&2
+# The keyring's day runs "artio-keyringd clean", and an earlier key set goes only when the one in use is shown to have the same keys:
+# earlier releases have the one not, and go by the names of the keys.
+if [ ! -d "$estate/artio-keyring/keyvault/remains" ] || [ ! -f "$estate/artio-keyring/kms/set/prove.go" ]; then
+	echo "OLD_SIBLING: artio-keyring is earlier than v1.8.1, which this installer needs." >&2
+	exit 1
+fi
+if ! grep -qE 'artio-keyring/kms v1\.(8\.[1-9]|9|[1-9][0-9])' "$estate/artio-custody/keycustody/go.mod"; then
+	echo "OLD_SIBLING: artio-custody is earlier than v1.7.2, which this installer needs." >&2
 	exit 1
 fi
 # The units send vaultsvc a SIGHUP to follow a failover, and only from this

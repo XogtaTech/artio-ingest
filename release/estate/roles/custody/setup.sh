@@ -82,6 +82,15 @@ if [ -z "$(db_elsewhere "$CONF/vaultsvc-dsn")" ] && [ "$(local_db "$PG_PORT" pos
 	pg_socket_login "$PG_PORT" || true # for whoever has to look inside, if this ends here
 	custody_ours "$PG_PORT" "Nothing was changed, and the release that was here runs on."
 fi
+# The new services do not start without the tables that this release adds. They are made by the superuser of the database's own host, which is
+# another one after a failover. So then they have to be there already.
+elsewhere=$(db_elsewhere "$CONF/vaultsvc-dsn")
+if [ -n "$elsewhere" ]; then
+	wants=$("$BIN/tok-schemagen" -key-custody | sed -nE 's/^CREATE TABLE (IF NOT EXISTS )?([a-z0-9_]+)[ (].*/\2/p' | sort -u) && [ -n "$wants" ] || fail "tok-schemagen does not say which tables this release has. Nothing was changed"
+	has=$(vault_db "$CONF/vaultsvc-dsn" "SELECT 'has ' || tablename FROM pg_tables WHERE schemaname = 'public' UNION ALL SELECT 'end'") && printf '%s\n' "$has" | grep -qx end || fail "custody's database on $elsewhere does not say which tables it has. Nothing was changed. Run this again when it answers"
+	lacks=$(for t in $wants; do printf '%s\n' "$has" | grep -qx "has $t" || echo "$t"; done | paste -sd' ' -)
+	[ -z "$lacks" ] || fail "custody's database is on $elsewhere since a failover, and is from a release that had no $lacks. The new services do not start without, and only an install beside the database can add them. Nothing was changed, and custody runs on. First bring the database back to this host, with the release that is here: estate.sh promote custody. Then install again"
+fi
 gate_renew "$here/lib.sh"
 tls_prepare
 
@@ -691,8 +700,11 @@ elif [ -z "${CUSTODY_STANDBY_IP:-}" ]; then gate_on custody_standby "$here/lib.s
 [ -n "$primary_at" ] || { vault_roles "$PG_PORT"; vault_settings "$PG_PORT" tokenization; }
 [ -n "$primary_at" ] || pg_password_fits "$PG_PORT" tokenization tok_app "$PG_APP_PASS" || { PG_APP_PASS=$(rand_hex 24); write_secret_env /etc/xogta/custody-pg.env "PG_REPL_PASS=$PG_REPL_PASS" "PG_APP_PASS=$PG_APP_PASS"; }
 [ -n "$primary_at" ] || { pg_app_role "$PG_PORT" tokenization tok_app "$PG_APP_PASS" postgres; pg_password_new "$PG_PORT" tok_app "$PG_APP_PASS" "$CONF/tokenize-dsn" "$CONF/vaultsvc-dsn"; }
-# Before anything is written there.
-[ -n "$primary_at" ] || custody_rights "$PG_PORT" || fail "the rights of tok_app in custody's database could not be set (above). Run this again"
+# Before anything is written there. The services write once which vault this is and what k_index was. Until both are there their login may, and from then
+# on it only reads them, during an install too. If that cannot be told, as in the tables of an earlier release, it is as before, and the end of the install sets it.
+written=""; [ -n "$primary_at" ] || [ "$(vault_sql "$PG_PORT" tokenization "SELECT to_regclass('public.key_version') IS NOT NULL AND EXISTS (SELECT 1 FROM public.custody_vault) AND EXISTS (SELECT 1 FROM public.index_key_check WHERE generation = to_regclass('public.pan_index')::oid)" 2>/dev/null)" != t ] || written=keys
+# shellcheck disable=SC2086 # no argument when it is empty
+[ -n "$primary_at" ] || { keys_login_ends "$PG_PORT" && custody_rights "$PG_PORT" $written; } || fail "the rights of tok_app in custody's database could not be set (above). Run this again"
 # Each of vaultsvc and tokenize opens its own pool from this DSN. Unset, pgx
 # takes max(4, NumCPU). The rule is keyring's (its README, "Sizing the
 # connection pool"): the pool must exceed the concurrent callers. Artio Custody runs
@@ -729,9 +741,16 @@ else
 	"$BIN/tok-schemagen" -partitions "$PARTITIONS" | schema_in >/dev/null
 fi
 # The three tables a database from an earlier release lacks; safe to apply again.
-[ -n "$primary_at" ] || "$BIN/tok-schemagen" -key-custody |
-	schema_in >/dev/null 2>&1 ||
-	fail "could not add the key custody tables to the database"
+# They wait for whoever holds one of them, and every reveal waits behind them: five seconds, and then again.
+if [ -z "$primary_at" ]; then
+	st_log=$(mktemp) st_sql=$(mktemp) st_n=0
+	{ echo "SET lock_timeout = '5s';" && "$BIN/tok-schemagen" -key-custody; } >"$st_sql" && grep -q '^CREATE TABLE' "$st_sql" || fail "tok-schemagen does not say which tables custody's database has to have"
+	until schema_in <"$st_sql" >/dev/null 2>"$st_log"; do
+		st_n=$((st_n + 1)); grep -q "lock timeout" "$st_log" && [ "$st_n" -lt 12 ] || { grep -v '^$' "$st_log" | tail -n 3 >&2; rm -f "$st_log"; fail "could not add the key custody tables to the database$([ "$st_n" -lt 12 ] || echo ": for two minutes somebody held one of them: $(custody_held "$PG_PORT"). What runs here goes on. Run this again when that has ended")"; }
+		sleep 5
+	done
+	rm -f "$st_log" "$st_sql"
+fi
 custody_put() { printf '%s\n' "$2" | put_file "$CONF/$1" 0400 tok:tok; }
 cus_db() {
 	if [ -n "$primary_at" ]; then
@@ -1085,6 +1104,8 @@ units_in xogta-tok-hmacsvc.service xogta-tok-vaultsvc.service xogta-tok-tokenize
 vault_opens custody
 systemctl restart xogta-vault-unseal.service
 systemctl restart xogta-tok-hmacsvc.service
+# tokenize requires vaultsvc, and the gateway tokenize: so with the first of these systemd stops all three and starts them in their order, and no gateway
+# of an earlier release asks a vaultsvc of this one.
 for s in vaultsvc tokenize gateway; do
 	systemctl restart "xogta-tok-$s.service"
 	sleep 2
@@ -1102,4 +1123,5 @@ if [ -z "$primary_at" ]; then
 	pg_prewarm_all "$PG_PORT" tokenization
 fi
 if [ ! -e "$KMS_STATE" ]; then warn "k_index and the DEK are in this host's Vault, /var/lib/vault, and nowhere else. If they are lost, no token can be opened again. Copy that directory, and the unseal key estate.sh keeps, to where you keep such keys (docs/ESTATE.md, \"What each host generates for itself\")"; fi
+[ ! -e "$KMS_STATE" ] || say_old_sets
 say "done: custody. Gateway on https://$THIS_BIND_IP:$GATEWAY_PORT (client certificate required)"

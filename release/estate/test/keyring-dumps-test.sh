@@ -65,6 +65,22 @@ mkdir -p noperl; printf '#!/bin/sh\necho "no Digest::SHA" >&2; exit 2\n' >noperl
 cp -R d f; sed -i.b 's/erased|1/erased|0/' f/list; dumps check f && bad "a list that was changed counts" || { grep -q "is NOT a dump of this estate" out && ok "a list that was changed: not ours" || bad "a list that was changed"; }
 cp -R d g; echo x >>g/piece.0001; dumps check g && bad "a piece that was changed counts" || ok "a piece that was changed: it does not count"
 dumps open g --key holder.key && bad "it opens a piece that was changed" || ok "  nor open"
+cp -R d h; printf 'count \033]0;x\007people|1\n' >>h/list; sign h; dumps open h --key holder.key && ! LC_ALL=C grep -q "$(printf '[\001-\010\013-\037]')" out && grep -q "people 1" out && ok "  what a list says goes to the terminal without control characters" || bad "control characters of a list"; rm -r h
+# The list is what the dump is. Each of these is signed by us, or was one of ours.
+odd() { # odd <what> <words> <commands in a copy of it>
+	rm -rf h; cp -R d h; (cd h; eval "$3"); [ -z "${4:-}" ] || sign h
+	dumps check h && { bad "$1: it counts"; return; }; grep -q "$2" out || { bad "$1: check"; return; }
+	dumps open h --key holder.key --to h.o && { bad "$1: it opens"; return; }; grep -q "$2" out && [ ! -e h.o ] && ok "$1: it does not count, nor open" || bad "$1: open"
+}
+odd "a piece that the list does not name" "does not name: piece.0002" 'cp piece.0001 piece.0002'
+odd "  piece.9999" "does not name: piece.9999" 'cp piece.0001 piece.9999'
+odd "  any other file" "does not name: .notes" 'echo x >.notes'
+odd "a piece that is not there" "piece.0001 is not in h" 'rm piece.0001'
+odd "a link in the place of a piece" "piece.0001 is not in h, or is no file" 'mv piece.0001 ../moved; ln -s ../moved piece.0001'
+odd "a list with the pieces in another order" "names piece.0001 where its first piece" '{ grep -v piece list; grep piece.0001 list; grep piece.0000 list; } >l; mv l list' sign
+odd "a list with a piece twice" "names piece.0001 where its piece 2" 'grep piece.0001 list >l; cat l >>list; rm l' sign
+odd "a list with a hole" "names piece.0002 where its piece 1" 'mv piece.0001 piece.0002; sed s/piece.0001/piece.0002/ list >l; mv l list' sign
+odd "a list without the word" "has no list of pieces" 'grep -v "  word" list >l; mv l list' sign
 "$OPENSSL" req -x509 -newkey rsa:3072 -nodes -days 9 -subj /CN=other -keyout other.key -out other.pem 2>/dev/null
 dumps open d --key other.key && bad "another key opens it" || ok "another's key opens nothing"
 dumps target && sh -n out && grep -q '^KEEP=30$' out && ok "the target's program is whole" || bad "the target's program"

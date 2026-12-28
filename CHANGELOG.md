@@ -2,7 +2,7 @@
 
 ## v1.12.0 — 2026-12-27
 
-The estate installer has the keyring's day, and needs artio-keyring v1.8.0. No Go module changed: artio-decode v1.3.4, artio-extract v1.8.5,
+The estate installer has the keyring's day, and needs artio-keyring v1.8.1 and artio-custody v1.7.2. No Go module changed: artio-decode v1.3.4, artio-extract v1.8.5,
 artio-load v1.6.3, artio-run v1.8.4, artio-ship v1.6.1, artio-secrets v1.6.0, artio-tokstage v1.4.0, artio-dq v1.1.3, artio-obs v1.3.1,
 artio-catalog v1.1.1 and the iceberg-go fork v0.8.0-artio.3.
 
@@ -30,8 +30,10 @@ anew, which takes a while in a large vault.
   hosts can neither read a dump back nor delete one. It has an id on its disk, so that a disk that is not mounted
   or was replaced does not count as one with no dumps. `estate.sh keyring-dumps` is for the target, the operator and
   whoever can open the dumps, and `verify` says how the last day went. docs/ESTATE.md, "The keyring's day". It needs
-  artio-keyring v1.8.0.
+  artio-keyring v1.8.1.
 - `estate.sh discard-copies keyring --lost-server <name>` and `--before-restore`: what only a person can tell the clean-up.
+- Estate installer: `key-custody <vault> tidy` tries again to remove the key sets that earlier changes left on a vault's host, and says why one stays;
+  `--kms-lost=<set>` passes on that the KMS of one is lost for good. `verify`, `status` and each install name such a set.
 - Estate installer: `promote <vault> --with-rows-missing=<cluster>` goes on with a database that lacks rows it had, once a person has decided for it. What is
   missing is written to `fence-audit.log`. `verify` prints the command where it applies.
 
@@ -68,6 +70,11 @@ anew, which takes a while in a large vault.
 - Estate installer and docs/ESTATE.md: each command that runs as `postgres` names the database it goes to.
 - Estate installer: `key-custody <vault> identity` sets the rights in a key set of an earlier release before the vault's program is asked, as artio-keyring v1.8.0
   lets root work in no other. An install that stops at a login to another KMS asks for that command.
+- Estate installer: a copy of a vault's keys that its host sends is taken when it has files with plain names below `etc/xogta`, and nothing else.
+- Estate installer: an upgrade of custody whose database is on the other host since a failover stops before it changes anything when that database lacks tables
+  that the new services need, and says to bring it back first. Before, the services did not start afterwards.
+- Estate installer: what an install adds to custody's database waits five seconds at a time for whoever holds a table, so that no reveal waits long behind it.
+- Estate installer: `restore` sets a key set aside that is on the new host already, and does not remove it.
 - Estate installer: the installer compares the copy that it installs. `key-custody`'s copy for the operator and `backup-keys` are of the files that were looked at.
 - Estate installer: Google's credential file for a workload identity federation, which holds no key and names the file with the token, belongs to
   root now, for the vault to read, like the KMS's address and its CA. A service account's file, which holds its key, stays the vault's.

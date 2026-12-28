@@ -56,12 +56,12 @@ for h in A B; do
 	done
 	{
 		echo 'set -eu'; sed 's/clock_timestamp()/public.clock_of_this_test()/g' $E/lib.sh; echo '. /etc/xogta/estate.conf; PATH=/usr/bin:$PATH'
-		echo "KD=/etc/xogta/day-$h KDS=/var/lib/xogta/day-$h KD_WAIT=1 KD_PATIENCE=20 KD_STANDBY_WAIT=5 KD_CLEAN_ARGS='-wait-others 40s -wait-readers 60s -wait-run 90s'"
+		echo "KD=/etc/xogta/day-$h KDS=/var/lib/xogta/day-$h KD_WAIT=1 KD_PATIENCE=20 KD_STANDBY_WAIT=5 KD_ATTACH_WAIT=10 KD_CLEAN_ARGS='-wait-others 40s -wait-readers 60s -wait-run 90s'"
 		# It is asked just before the row for a dump is written, and again between that and the snapshot.
 		echo "kd_now() { if [ -n \"\${kd_n:-}\" ] && ls -d \"\$KDS\"/out.* >/dev/null 2>&1; then w=between; else w=early; fi; now_and_then \$w; cat /tmp/clock-$h; }"
 		echo 'now_and_then() { [ ! -e "/tmp/$1" ] || { mv "/tmp/$1" "/tmp/$1.now"; sh "/tmp/$1.now" >"/tmp/$1.said" 2>&1; }; }'
 		echo 'rand_hex() { now_and_then during; openssl rand -hex "$1"; }' # when the dump is made and not yet sent
-		echo "kd_here() { pg_lsclusters -h | awk '\$2 == \"$c\" { print \$2 }'; }"
+		echo "kd_here() { pg_lsclusters -h | awk '\$2 == \"$c\" { print \$2 }'; cat /tmp/also-$h 2>/dev/null; }"
 		echo kd_run
 	} | sed ${BREAK:+-e "$BREAK"} -e '' >/tmp/day-$h.sh
 done
@@ -337,6 +337,26 @@ strange )
 	own() { su postgres -c 'psql -p 5432 -d keyring -q -U keyvault_app -v ON_ERROR_STOP=1' >/dev/null || bad "the test could not plant anything"; }
 	estate_day() { mv /var/lib/xogta/keyring-day /var/lib/xogta/keyring-day.own 2>/dev/null; ln -sfn /var/lib/xogta/day-A /var/lib/xogta/keyring-day; estate "$@"; e_rc=$?; rm /var/lib/xogta/keyring-day; mv /var/lib/xogta/keyring-day.own /var/lib/xogta/keyring-day 2>/dev/null; return $e_rc; }
 	day; look 0; says "dump .* is at t1" || { bad "a day before all that"; cat /tmp/ran-?; }
+	# A dump that a login sends by its own hand, to a target of its own.
+	mkdir /srv/t3; chown t1 /srv/t3; su t1 -s /bin/sh -c "sh /usr/local/lib/keyring-dumps.sh /srv/t3 setup" >/tmp/setup 2>&1 || bad "a third target"
+	made() { rm -rf /tmp/m; mkdir /tmp/m; cd /tmp/m || exit; echo w >word; echo p0 >piece.0000; echo p1 >piece.0001; printf '%064d' 7 >sig; sha256sum word piece.* >list; }
+	sends() { # sends <what> <taken or refused> <tar's arguments>
+		s_w=$1 s_g=$2; shift 2; (cd /tmp/m || exit; tar -cPf /tmp/m.tar "$@"); [ ! -e /tmp/m2 ] || (cd /tmp/m2 || exit; tar -rf /tmp/m.tar *)
+		su t1 -s /bin/sh -c "SSH_ORIGINAL_COMMAND=take sh /usr/local/lib/keyring-dumps.sh /srv/t3" </tmp/m.tar >/tmp/ran-A 2>&1 && r=taken || r=refused; [ $r = $s_g ] && [ ! -e /tmp/evil ] && ok "$s_w: $r" || bad "$s_w: $r"; rm -rf /srv/t3/[0-9]* /tmp/m2 /tmp/evil
+	}
+	made; sends "a target takes a dump whose list names each piece" taken list sig word piece.0000 piece.0001
+	made; sed -i 's/.*piece.0001/'"$(sha256sum piece.0000)"'/' list; [ "$(grep -c piece.0000 list)" = 2 ] || bad "the test's list"; sends "  one with a piece that its list does not name, and another twice" refused list sig word piece.0000 piece.0001
+	made; rm piece.0001; sends "  one without a piece that its list names" refused list sig word piece.0000
+	made; ln -sf /tmp/evil piece.0001; mkdir /tmp/m2; echo e >/tmp/m2/piece.0001; sends "  one with a link, and then a file of that name" refused list sig word piece.0000 piece.0001
+	made; echo e >/tmp/e; sends "  of one with a file that leads out, only the dump" taken list sig word piece.0000 piece.0001 --transform 's,^/tmp/e$,../../../tmp/evil,' /tmp/e
+	made; sends "  and of one with a whole path" taken list sig word piece.0000 piece.0001 --transform 's,^/tmp/e$,/tmp/evil,' /tmp/e; cd /
+	# The standby has lost its connection just as the day begins, and is back in some seconds.
+	clock 0 "" 1800; here "ALTER ROLE replicator NOLOGIN"; q 5432 "SELECT pg_terminate_backend(pid) FROM pg_stat_replication" >/dev/null; (sleep 4; here "ALTER ROLE replicator LOGIN") & day
+	says "nothing is left of an erased key in Postgres's files and log, on both hosts" && grep -q "keyring_clean" /etc/postgresql/$PG_VERSION/keyring/pg_hba.conf && grep -q "this host's part of it was done" /tmp/ran-B && ok "a standby that connects some seconds after the day has begun does its part" || { bad "a standby that is late"; cat /tmp/ran-?; }
+	for n in 1 2 3; do echo '{"dataset":"d","subjects":["day:late"],"values":["x"]}' | ask encrypt >/tmp/out; ! grep -q '"values"' /tmp/out || break; sleep 1; done # the first after a standby connects is told to try again
+	# A database of the keyring on the primary's host that does not answer, as one that was left there.
+	echo keyring_left >/tmp/also-A; day; rm /tmp/also-A
+	says "keyring_left does not answer" && says "nothing is left of an erased key in Postgres's files and log, on both hosts" && grep -q "this host's part of it was done" /tmp/ran-B && ok "beside a database that does not answer the others are cleaned up, on both hosts" || { bad "a database that does not answer"; cat /tmp/ran-?; }
 	# A time that goes on as a command for psql.
 	own <<-'X'
 		CREATE FUNCTION public.to_char(timestamp, text) RETURNS text LANGUAGE sql AS $$SELECT E'2026-01-01T00:00:00.000000Z'';\f\\!\fid>/tmp/ran-as'$$;
@@ -414,6 +434,23 @@ strange )
 	N=/srv/pg/name; install -d -o postgres -m 0700 $N; echo 0123456789abcdef 1 >/root/name; su postgres -c "ln -s /root/name $N/pgsql_tmp.artio-keyring-name"; chmod 0600 /root/name
 	named() { (. $E/lib.sh; timeout 90 sh -c ". $E/lib.sh; pg_server_name $N"); }
 	named >/tmp/name && bad "a name was read through a link"; su postgres -c "rm $N/pgsql_tmp.artio-keyring-name; umask 077; echo 0123456789abcdef x >$N/n; echo 0123456789abcdef \$(stat -c %i $N/n) >$N/n; mv $N/n $N/pgsql_tmp.artio-keyring-name"
-	[ "$(named)" = 0123456789abcdef ] && ok "a server's name is read from its own file, and not through a link" || bad "a server's own name is not read" ;;
+	[ "$(named)" = 0123456789abcdef ] && ok "a server's name is read from its own file, and not through a link" || bad "a server's own name is not read"
+	# Today's run is begun again when it has no good end. What looks for that is a timer every half hour and after a boot; here it is asked by hand, and what
+	# it would start is written down.
+	D=/var/lib/xogta/day-A; for h in A B; do echo 02:30 >/etc/xogta/day-$h/time; sed 's/^kd_run$/systemctl() { echo "$*" >>\/tmp\/started; }; kd_again/' /tmp/day-$h.sh >/tmp/again-$h.sh; done
+	again() { rm -f /tmp/started; : >/tmp/started; sh /tmp/again-$1.sh >/tmp/out 2>&1; grep -cx "start --no-block xogta-keyring-day.service" /tmp/started || true; }
+	cut_at() { sed "s/^kd_run\$/$1() { : >\\/tmp\\/at-clean; sleep 30; }; kd_run/" /tmp/day-A.sh >/tmp/day-C.sh; rm -f /tmp/at-clean; setsid sh /tmp/day-C.sh >/tmp/ran-C 2>&1 & stopped=$!; n=0; until [ -e /tmp/at-clean ] || [ $n -gt 120 ]; do n=$((n + 1)); sleep 0.5; done; pkill -KILL -s $stopped; wait $stopped 2>/dev/null; } # as the power does
+	clock 8 "" -600; [ "$(again A)" = 0 ] && ok "before today's hour nothing is begun again" || bad "before the hour"
+	clock 8 "" 600; [ "$(again A)" = 1 ] && grep -q "did not begin" /tmp/out && ok "  a run that did not begin is, as when nobody was there" || bad "a run that did not begin"
+	was=$(kept_at t1); cut_at kd_dump; [ "$(again A)" = 1 ] && grep -q "it was cut short" /tmp/out && [ "$(kept_at t1)" = "$was" ] && ok "  so is one that was cut before its dump" || bad "a run that was cut before its dump"
+	day; [ "$(kept_at t1)" = $((was + 1)) ] && says "dump .* is at t1" && [ "$(again A)/$(again B)" = 0/0 ] && ok "  which then makes the dump of that day, and that is all" || { bad "the run after a cut: $(kept_at t1), $was before"; cat /tmp/ran-A; }
+	cut_at kd_dates; [ "$(again A)" = 1 ] && day A && [ "$(kept_at t1)" = $((was + 1)) ] && says "t1.* has today's dump already" && ok "  one that was cut after its dump makes no second one" || { bad "a cut after the dump"; cat /tmp/ran-A; }
+	rm -f $D/tries; echo "at $(cat /tmp/clock-A)
+dump fail t1 does not answer" >$D/result; n=""; n=$n$(again A); n=$n$(again A); n=$n$(again A); n=$n$(again A); [ "$n" = 1110 ] && grep -q "begun again three times" /tmp/out && ok "  one in which a step failed, three times and no more" || bad "how often it is begun again: $n"
+	clock 9 "" -8400; [ "$(again A)" = 0 ] && ok "  and not after midnight" || bad "after midnight"; clock 8 "" 600
+	rm -f $D/tries; echo "at $(cat /tmp/clock-A)
+run ok the primary is on the other host, which makes the dump" >$D/result; [ "$(again A)" = 1 ] && grep -q "the primary is here since" /tmp/out && ok "  after a failover the host that has the primary now begins it" || bad "after a failover"
+	here "ALTER ROLE replicator NOLOGIN"; q 5432 "SELECT pg_terminate_backend(pid) FROM pg_stat_replication" >/dev/null; sleep 1; n=$(again A); grep -q "begun again when the standby is connected" /tmp/out || n=x; clock 8 "" 7300; n="$n$(again A)"; here "ALTER ROLE replicator LOGIN"
+	[ "$n" = 01 ] && ok "  without its standby it waits for that, and after two hours no longer" || bad "without a standby: $n"; clock 8 "" 600; reaches_sync() { n=0; until [ "$(q 5432 "SELECT count(*) FROM pg_stat_replication WHERE state = 'streaming'")" = 1 ] || [ $n -gt 60 ]; do n=$((n + 1)); sleep 0.5; done; }; reaches_sync; rm -f $D/tries; day A ;;
 esac
 exit "$fails"

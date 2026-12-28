@@ -77,6 +77,12 @@ run keyring forget "$d"; rm /f/cut-at; run keyring left; [ "$(cat /f/out)" = som
 old_keyring && bad "1.0.0.103 made KEKs after a forget that was cut" || ok "nor does 1.0.0.103 make a KEK then"
 run keyring back && bad "went back with a KEK gone" || ok "there is no way back"
 run keyring digest; run keyring forget "$(cat /f/out)" && [ -z "$(ls $K | grep '^kek')" ] && [ -e $K/kms/forgotten ] && [ ! -e $K/kms/forgetting ] && ok "and run again it ends" || bad "forget, run again"
+moved keyring; run keyring digest; d=$(cat /f/out); echo kek-restricted >/f/cut-at; run keyring forget "$d"; rm /f/cut-at; echo 999999aa >$K/kek-restricted
+run keyring forget "$d" && bad "a hex file that was not compared was destroyed" || { [ -s $K/kek-restricted ] && [ ! -e $K/kms/forgotten ] && grep -q "kek-restricted is not the file that was compared" /f/out && ok "  but a file that is another by then stays, and is named" || bad "a hex file that is another"; }
+! grep -q "$(sha256sum <$K/kek-prior 2>/dev/null | cut -c1-64)" $K/kms/forgetting && ! grep -q 999999 $K/kms/forgetting && ok "  and what was written down of the files gives nothing of a key" || bad "forgetting has something of a key"
+# What a move that was cut left goes only once the vault has shown that its own keys open the rows.
+moved keyring; rm /etc/xogta/keyring-kms.env; touch /f/unchecked; lend one; run keyring move && bad "a key set went on names alone" || { [ -s $KS/operational.3 ] && grep -q "it may have others under the same names" /f/out && ok "a key set beside a vault that has not proved its keys stays, whatever its names" || bad "a key set beside a vault that has not proved its keys"; }
+rm /f/unchecked; lend one; run keyring move && [ "$(on keyring)" = one ] && ok "  and goes when it has" || bad "a move over what an earlier one left"
 
 moved custody; echo other >/f/kv/dek.1; run custody digest
 run custody forget "$(cat /f/out)" && bad "custody: deleted a DEK that is not the one in the set" || { [ -e /f/kv/dek.1 ] && ok "custody: a DEK that is another in the KV is not deleted" || bad "custody: the DEK is gone"; }
@@ -125,7 +131,10 @@ grep -q 'CA certificate ends' /f/out && grep -q 'the inventory has KMS=two' /f/o
 moved keyring; LOCK=ffff run keyring back && bad "a command whose lock was cleared went on" || { grep -q "was cleared. Nothing was changed" /f/out && [ -e $K/kms/active ] && ! restarted && ok "a command whose lock was cleared does nothing" || bad "without the lock"; }
 LOCK="" run keyring back && bad "a command went on without a lock" || ok "nor one that never had it"; unset LOCK
 # What somebody deletes in the KV after the comparison can be brought back, so it goes too.
-forgotten custody; rm /etc/xogta/custody/kms/forgotten; date >/etc/xogta/custody/kms/forgetting; echo soft >/f/kv/dek.2; touch /f/kv-soft; run custody digest
+# One that came since then does not: nobody has shown that the key set has it.
+CF=/etc/xogta/custody/kms; forgotten custody; rm $CF/forgotten; { date; echo k_index.1; echo dek.1; } >$CF/forgetting; echo later >/f/kv/dek.7; run custody digest
+run custody forget "$(cat /f/out)" && bad "custody: a version that was not compared was destroyed" || { [ -s /f/kv/dek.7 ] && [ ! -e $CF/forgotten ] && grep -q "dek v7 is in the KV and was not compared" /f/out && ok "custody: a version that came after the comparison is not destroyed, and is named" || bad "custody: a version that was not compared"; }
+forgotten custody; rm $CF/forgotten; { date; echo k_index.1; echo dek.1; echo dek.2; } >$CF/forgetting; echo soft >/f/kv/dek.2; touch /f/kv-soft; run custody digest
 run custody forget "$(cat /f/out)" && [ -z "$(ls /f/kv)" ] && ok "custody: a version deleted since is destroyed as well" || bad "custody: a soft-deleted version"; rm -f /f/kv-soft
 
 # A KEK that rows need and that nobody gave the vault, on hex files and in a KMS.
@@ -174,6 +183,16 @@ cp -R $K/kms/$(readlink $K/kms/active) $K/kms/set-left; echo OTHER=1 >>$K/kms/se
 lend one; for w in rights identity; do run keyring $w && bad "$w goes on with a set that is not in use" || { grep -q "^$K/kms/set-left$" /f/out && ok "a set that is not in use is named, to be removed ($w)" || bad "a set that is not in use ($w)"; }; done
 rm -r $K/kms/set-left $KS/identity/kms.env.new 2>/dev/null; lend one; run keyring identity && ok "  and then it goes on" || bad "after a set that was not in use"
 moved keyring
+# What an earlier change left: it goes, or it is said why it stays, and with whose login.
+earlier() { cp -R $K/kms/$(readlink $K/kms/active) $K/kms/set-0123456789abcdef; : >$K/kms/set-0123456789abcdef/used; echo old >$K/kms/set-0123456789abcdef/current/identity/name; }
+moved keyring; earlier; quiet() { rm -rf /run/xogta/key-custody-keyring; sh /opt/xogta/keyring/current/role/key-custody.sh "$@" >/f/out 2>&1; }; quiet asked && grep -q "an earlier key set of keyring stays in $K/kms/set-0123456789abcdef, with a login to the KMS old" /f/out && ok "verify names an earlier key set, and the KMS that it logs in to" || bad "verify and an earlier key set"
+quiet state; grep -q "tidy --kms-lost=set-0123456789abcdef" /f/out && ok "  and so does status, with what to do" || bad "status and an earlier key set"
+touch $K/kms/set-0123456789abcdef/cannot-compare; run keyring tidy; [ -d $K/kms/set-0123456789abcdef ] && grep -q "an earlier key set stays dir:set-0123456789abcdef, why: its KMS did not answer" /f/out && ok "tidy: one that cannot be compared stays, with the reason" || bad "tidy, one that cannot be compared"
+touch /f/down-one; run keyring tidy set-0123456789abcdef && bad "tidy went on with a set in use that does not open" || { [ -d $K/kms/set-0123456789abcdef ] && grep -q "the one in use does not open now" /f/out && ok "  while the set in use does not open nothing goes, whatever a person says" || bad "tidy, the set in use does not open"; }; rm /f/down-one
+run keyring tidy 'set-0/../../..' && bad "tidy took a path" || ok "  a path is no name of one"
+run keyring tidy set-0123456789abcdef && [ ! -e $K/kms/set-0123456789abcdef ] && [ -d $KS ] && grep -q "no earlier key set is on this host" /f/out && ok "  and it goes by a person's word that its KMS is lost" || bad "tidy by a person's word"
+lend one; earlier; mkdir -p /run/xogta/key-custody-keyring; run keyring asked; ! grep -q "earlier key set" /f/out && ok "  while a command is at work nobody speaks of it" || bad "an earlier key set while a command is at work"; rm -r /run/xogta/key-custody-keyring
+rm -r $K/kms/set-0123456789abcdef
 # Google's file, by its kind, in a login as an earlier release left it: root goes by one for a federation, and a service account's stays a login.
 google() { # google <kind>: who it belongs to after the rights are set
 	printf '{"type": "%s", "credential_source": {"file": "/run/token"}}\n' "$1" >$KS/identity/g.json; echo 'GOOGLE_APPLICATION_CREDENTIALS=@g.json' >>$KS/identity/kms.env

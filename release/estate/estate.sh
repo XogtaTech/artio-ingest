@@ -4243,7 +4243,8 @@ cmd_keyring_dumps() {
 			case $2 in *[!0-9a-f]* | "" ) fail "the word has 32 letters and digits, 0 to 9 and a to f" ;; esac
 			promote_sides keyring
 			ko_p=$(printf '%s' "$2" | openssl dgst -sha256 -r | cut -d' ' -f1) ko_n=""
-			for ko_s in A B; do [ -n "$ko_n" ] || ko_n=$(ask_side $ko_s ACT=dump-of PROOF="$ko_p") || ko_n=""; done
+			ko_no=""; for ko_s in A B; do [ -n "$ko_n" ] || ko_n=$(ask_side $ko_s ACT=dump-of PROOF="$ko_p") || { ko_n=""; ko_no="$ko_no${ko_no:+ and }$(at $ko_s)"; }; done
+			[ -n "$ko_n" ] || [ -z "$ko_no" ] || fail "$ko_no did not answer, so it is not known whether that is the word of a dump. Nothing was recorded. Say it again when they do"
 			[ -n "$ko_n" ] || fail "that is the word of no dump that a target keeps"
 			audit "keyring: dump $ko_n was opened: the word in it was given"
 			printf '%s %s\n' "$(date -u +%s)" "$ko_n" >>"$STATE/keyring-dumps.opened"; on_disk "$STATE/keyring-dumps.opened"
@@ -4291,16 +4292,25 @@ cmd_keyring_dumps() {
 		* ) fail "$DUMPS_USAGE" ;;
 	esac
 }
-# dump_whole <directory>: every piece that the list names is there, as it was made.
+# dump_whole <directory>: the list says what a dump is: a word and its pieces, one after the other, each as it was made. Whatever else
+# is in the directory is refused, and what the list names is all that is read of it: $dw_pieces, in that order.
 dump_whole() {
-	dw_n=0
+	dw_n=0 dw_pieces="" dw_word=no
 	while read -r dw_s dw_f <&3; do
 		case $dw_s in *[!0-9a-f]* ) continue ;; esac; [ "${#dw_s}" = 64 ] || continue
-		case $dw_f in word | piece.[0-9][0-9][0-9][0-9] ) ;; * ) fail "$1 has a list that names $dw_f" ;; esac
+		case $dw_f in
+			word ) [ "$dw_word" = no ] || fail "$1 has a list that names its word twice"; dw_word=yes ;;
+			"$(printf 'piece.%04d' "$dw_n")" ) dw_n=$((dw_n + 1)) dw_pieces="$dw_pieces $dw_f" ;;
+			* ) fail "$1 has a list that names $(printf '%s' "$dw_f" | tr -cd ' -~' | cut -c1-60) where its $([ "$dw_n" = 0 ] && echo "first piece" || echo "piece $dw_n") would be" ;;
+		esac
+		[ -f "$1/$dw_f" ] && [ ! -L "$1/$dw_f" ] || fail "$dw_f is not in $1, or is no file. This dump does not count"
 		[ "$(openssl dgst -sha256 -r <"$1/$dw_f" | cut -d' ' -f1)" = "$dw_s" ] || fail "$dw_f in $1 is not as it was made. This dump does not count"
-		dw_n=$((dw_n + 1))
 	done 3<"$1/list"
-	[ "$dw_n" -ge 2 ] || fail "$1 has no list of pieces"
+	[ "$dw_word" = yes ] && [ "$dw_n" -ge 1 ] || fail "$1 has no list of pieces"
+	for dw_f in "$1"/* "$1"/.[!.]* "$1"/..?*; do
+		[ -e "$dw_f" ] || [ -L "$dw_f" ] || continue
+		case " list sig arrived word$dw_pieces " in *" ${dw_f##*/} "* ) ;; * ) fail "$1 has something in it that its list does not name: $(printf '%s' "${dw_f##*/}" | tr -cd ' -~' | cut -c1-60). This dump does not count. If you know where that is from, remove it" ;; esac
+	done
 }
 # dump_open <directory> <private key> <new directory or "">: for whoever has the key. It writes
 # nothing but the dump into the new directory, if one is named.
@@ -4312,11 +4322,14 @@ dump_open() {
 	[ -z "$3" ] || { mkdir "$3" || fail "$3 is there already"; do_to="$3/keyring.dump"; : >"$do_to"; }
 	do_w=$("$do_o" cms -decrypt -binary -inform DER -in "$1/word" -inkey "$2") || fail "it does not open with that key"
 	[ "$(printf '%s' "$do_w" | openssl dgst -sha256 -r | cut -d' ' -f1)" = "$(sed -n 's/^proof //p' "$1/list")" ] || fail "the word in it is another than its list says"
-	for do_p in "$1"/piece.*; do
-		"$do_o" cms -decrypt -binary -inform DER -in "$do_p" -inkey "$2" >>"$do_to" || fail "$(basename "$do_p") does not open: it was changed, or is of another key"
+	for do_p in $dw_pieces; do
+		"$do_o" cms -decrypt -binary -inform DER -in "$1/$do_p" -inkey "$2" >>"$do_to" || fail "$do_p does not open: it was changed, or is of another key"
 	done
-	say "dump $(sed -n 's/^number //p' "$1/list"), of $(sed -n 's/^date //p' "$1/list"), vault $(sed -n 's/^vault //p' "$1/list")"
-	sed -n 's/^count /  /p' "$1/list" | tr '|' ' '
+	# Whoever has the key cannot check who signed the list, so nothing of it but letters, digits and signs goes to their terminal.
+	do_l=$(LC_ALL=C tr -cd ' -~\n' <"$1/list")
+	do_says() { printf '%s\n' "$do_l" | sed -n "s/^$1 //p"; }
+	say "dump $(do_says number), of $(do_says date), vault $(do_says vault)"
+	do_says count | sed 's/^/  /' | tr '|' ' '
 	[ -z "$3" ] || { sed -n 's/^count //p' "$1/list" >"$3/keyring.counts"; say "  in $3: keyring.dump and keyring.counts, for the restore in docs/ESTATE.md. It has every person's key, wrapped: destroy it when it is loaded"; }
 	say "  word $do_w"
 	say "It opens. Read that word to whoever runs the estate: estate.sh keyring-dumps opened <word>"
@@ -4364,11 +4377,13 @@ list )
 take )
 	[ "$today" = no ] || no "there is a dump of $(day "$begun") already, by this host'"'"'s clock ($(date -u -d "@$begun" +%H:%M) UTC)"
 	rm -rf .new; mkdir .new; trap '"'"'rm -rf .new'"'"' EXIT; trap '"'"'exit 1'"'"' HUP INT TERM PIPE
-	tar -C .new --no-same-owner --no-same-permissions -xf - || no "it did not arrive whole, or there is no room for it ($(df -Pk . | awk '"'"'NR == 2 { print int($4 / 1024) }'"'"') MB free). What was kept is still there"
+	# Out of it come the files of a dump alone, each by its name, whatever this tar would do with a whole path or "..". None of the names has a
+	# "/", and nothing is written over a file or a link that came before.
+	tar -C .new --no-same-owner --no-same-permissions --keep-old-files --no-recursion --anchored --no-wildcards-match-slash --wildcards -xf - list sig word "piece.[0-9][0-9][0-9][0-9]" || no "it did not arrive whole, or there is no room for it ($(df -Pk . | awk '"'"'NR == 2 { print int($4 / 1024) }'"'"') MB free). What was kept is still there"
 	cd .new
 	[ -z "$(find . -mindepth 1 ! -type f)" ] && [ -z "$(ls | grep -vx '"'"'list\|sig\|word\|piece\.[0-9][0-9][0-9][0-9]'"'"')" ] || no "it has other files than a dump has"
 	[ "$(wc -c <list)" -le 262144 ] && [ "$(wc -c <sig)" -le 100 ] || no "its list or its signature is too long"
-	[ -s list ] && [ -s sig ] && [ -s piece.0000 ] && [ "$(grep -c '"'"'^[0-9a-f]\{64\}  '"'"' list)" = "$(ls word piece.* | wc -l)" ] &&
+	[ -s list ] && [ -s sig ] && [ -s piece.0000 ] && [ "$(sed -n '"'"'s/^[0-9a-f]\{64\}  //p'"'"' list)" = "$(printf '"'"'%s\n'"'"' word piece.*)" ] &&
 		grep '"'"'^[0-9a-f]\{64\}  '"'"' list | sha256sum -c --quiet --strict - >/dev/null 2>&1 || no "it is not whole. What was kept is still there"
 	echo "$begun" >arrived; sig=$(head -c 64 sig); sync ./* .; cd ..
 	mv .new "$((${last:-0} + 1))"; trap - EXIT; sync .
@@ -4827,8 +4842,8 @@ keep_copy() {
 		fail "$vault: $copy is of vault $(cat "$copy/vault-id" 2>/dev/null || echo "(it does not say)"), and $A_NAME holds vault $id. Nothing was replaced: it may be the only copy of that vault's keys. If you no longer need them, move the directory away"
 	fi
 	rm -rf "${copy:?}.new"
-	(umask 077; mkdir -p "$copy.new" && vault_copy "$copy.new/tar" && tar -C "$copy.new" -xf "$copy.new/tar" && rm "$copy.new/tar" && printf '%s\n' "$id" >"$copy.new/vault-id") ||
-		fail "$vault: could not copy what a lost $A_NAME would need; the copy in $copy stays"
+	(umask 077; mkdir -p "$copy.new" && vault_copy "$copy.new/tar" && copy_fits "$copy.new/tar" && tar -C "$copy.new" --no-same-owner -xf "$copy.new/tar" && rm "$copy.new/tar" && copy_links "$copy.new" && printf '%s\n' "$id" >"$copy.new/vault-id") || { rm -rf "${copy:?}.new"
+		fail "$vault: could not copy what a lost $A_NAME would need; the copy in $copy stays"; }
 	sync # it may be the only one, once the host is lost
 	if [ -d "$copy" ]; then
 		# A Mac's says "Directory loop detected" of the link to the key set in use, and compares all the same. When it
@@ -4838,6 +4853,20 @@ keep_copy() {
 	fi
 	mv "$copy.new" "$copy"
 	sync "$STATE/$A_NAME"
+}
+
+# copy_fits <tar>: what a vault's host sent has files below etc/xogta, by plain names, and the one link there is, to its key set in use.
+copy_fits() {
+	cf_n=$(tar -tf "$1") && cf_l=$(tar -tvf "$1") && [ -n "$cf_n" ] || return 1
+	! printf '%s\n' "$cf_n" | grep -qvE '^etc(/xogta(/[A-Za-z0-9._-]+)*)?/?$' && ! printf '%s\n' "$cf_n" | grep -qE '(^|/)[.][.]?(/|$)' &&
+		! printf '%s\n' "$cf_l" | grep '^[^-d]' | grep -qvE "^l.* etc/xogta/$vault/kms/active -> set-[A-Za-z0-9]+\$" && return 0
+	warn "$A_NAME sent a copy with something in it that no vault has. Look at that host: it was changed, or somebody works there"; return 1
+}
+
+# copy_links <directory>: the same of what was unpacked, as a line about an archive can be made to look like another.
+copy_links() {
+	cl_l=$(find "$1" ! -type f ! -type d) && [ "$(find "$1" -type f -links +1 | wc -l)" -eq 0 ] || return 1
+	[ -z "$cl_l" ] || { [ "$cl_l" = "$1/etc/xogta/$vault/kms/active" ] && readlink "$cl_l" | grep -qxE 'set-[A-Za-z0-9]+'; } || { warn "$A_NAME sent a copy with something in it that no vault has: a link"; return 1; }
 }
 
 # copy_digest: the digest of the key sets in the copy, as files_digest in lib.sh makes it of
@@ -4936,7 +4965,10 @@ cmd_restore() {
 	# Then into place, with the database's new address in it, what names the database last.
 	# The mark is there until all of it is: one that was cut short is run again, and no vault
 	# starts on half of it.
+	# A key set that is there and is not of a restore that was cut short can have a key which the copy lacks. It is set aside.
 	ssh "$SSH_USER@$A_PUB" "set -eu; umask 077
+		k=/etc/xogta/$vault-kms.set-aside-$(date -u +%Y%m%dT%H%M%SZ)
+		[ -e /etc/xogta/restoring-$vault ] || [ ! -e /etc/xogta/$vault/kms ] || { mv /etc/xogta/$vault/kms \"\$k\"; echo \"   warning: there was a key set on this host. It is in \$k. Remove it when the vault is open\" >&2; }
 		d=/etc/xogta/restoring-$vault; mkdir -p \"\$d\"; find \"\$d\" -mindepth 1 -delete
 		mv $new/etc \"\$d/etc\"; rmdir $new
 		for f in $DSN_FILES; do
@@ -4976,6 +5008,8 @@ KEY_CUSTODY_USAGE='usage: estate.sh key-custody custody|keyring <command>
   remove <kind>.<version>  a key that no row needs any more
   reseal                   custody only: every card sealed again, under the newest DEK
   rotate <phase> ...       custody only: a phase of the rotation of k_index
+  tidy [--kms-lost=<set>]  remove the key sets that earlier changes left on the vault host, once the one in use is
+                           shown to have the same keys. <set> is one whose KMS is lost for good, by your word
   clear                    what a command that was cut short left on the vault host: until then
                            no other one of this vault begins'
 
@@ -4985,6 +5019,7 @@ cmd_key_custody() {
 	case $what in
 		reseal ) [ $# = 2 ] && [ "$1" = custody ] || fail "$KEY_CUSTODY_USAGE" ;;
 		check | clear | forget | back | request-retire | rewrap ) [ $# = 2 ] || fail "$KEY_CUSTODY_USAGE" ;;
+		tidy ) [ $# = 2 ] || { [ $# = 3 ] && case $arg in --kms-lost=set-*[!0-9a-f]* ) false ;; --kms-lost=set-* ) [ "${#arg}" = 31 ] ;; * ) false ;; esac; } || fail "$KEY_CUSTODY_USAGE" ;;
 		move | request | identity | add | remove | retire ) [ $# = 3 ] || fail "$KEY_CUSTODY_USAGE" ;;
 		switch ) [ $# = 4 ] || fail "$KEY_CUSTODY_USAGE" ;;
 		rotate ) [ $# -ge 3 ] && [ "$1" = custody ] || fail "$KEY_CUSTODY_USAGE" ;;
@@ -5109,6 +5144,10 @@ Remove them when no backup of the database needs a key that is in them alone" ;;
 		lending
 		lend "$arg" target
 		changes "identity: of $arg" "identity$side_" || fail "$vault: the logins stay as they were" ;;
+	tidy )
+		arg=${arg#--kms-lost=}
+		lending
+		work "tidy${arg:+ $arg: its KMS is lost for good, said by $(printf %s "${USER:-unknown}" | tr -cd 'A-Za-z0-9._-')}" "tidy $arg" || fail "$vault: what stays is said above" ;;
 	add | rewrap )
 		in_order
 		was=$(vault_says "kms previous") || fail "$A_NAME does not say whether $vault has a previous KMS. Nothing has been changed"

@@ -554,7 +554,9 @@ Once a day, at 02:30 UTC unless you say otherwise, the hosts of the keyring do t
 | dump | the database is dumped, encrypted for a certificate before any of it touches a disk, and sent to one or two targets. Each keeps the newest 30 |
 | dates | once no target keeps a dump from before an erasure, that day is written down for it |
 
-One that fails does not stop the others, and the run is tried again after half an hour, three times. After a
+One that fails does not stop the others. **A run without a good end is begun again,** within half an hour or some minutes after the host has booted: when the
+power cut it, when a step of it failed, and when it was the other host's before a failover. That is done three times, and on the same day only, by UTC. A
+target that has the day's dump takes no second one. After a
 failover the other host does it, without anybody.
 
 **Who opens them.** Somebody makes a key pair as for the copy of the KEKs (above), and reads you the
@@ -616,7 +618,7 @@ only once that day has come; the run says so, and nobody else waits for it.
 **An install does not begin while the day is at work** on one of the vault's hosts, and says so; run it again when the day has ended. When a dump
 or a clean-up begins later, on whichever host, the install waits for it before it changes the vault's tables, two hours at most. A target
 may take hours for a dump. For an install that cannot wait, as with a security update, stop the day on that host:
-`systemctl stop xogta-keyring-day`. There is no dump of that day then, and the targets keep the ones they have. It does not wait
+`systemctl stop xogta-keyring-day`. It is begun again within half an hour, and waits for the install then. An install does not wait
 for a `pg_dump` that somebody else runs: then it can stop with the keyring's message that the tables are held. The vault goes on as it
 was, and the same install goes through after that dump.
 
@@ -636,7 +638,7 @@ Who waits for whom, and for how long at most:
 After a failover the vault's host has the standby. When both days begin during an install there, that waits for the clean-up on the other host,
 which waits five minutes for the part of the vault's host, and goes on without it.
 
-**A day without a dump** moves the dates, as the older ones stay longer. `verify` says how old the newest and the
+**A day without a dump,** as when the vault's hosts stay off until midnight, moves the dates, as the older ones stay longer. `verify` says how old the newest and the
 oldest are. **No date is written down while there may be dumps where nobody answers:** a target that is away, a disk that is not mounted or was
 replaced, a target that you took out of the inventory. The run names it, with its id. When you have deleted all dumps
 there, say so, and the dates go on:
@@ -2146,6 +2148,15 @@ comes back on that one:
 - Only `remove` and `rotate` can mark a version of custody's keys as retired in its database. They
   use a login that exists there while they run. For that the database has to be on the custody
   host: run `promote` first after a failover.
+
+**A change leaves the key set from before it** on the vault's host until the one in use is shown to open and to have the same keys. Then it goes, and
+with it the login to its KMS. When that KMS does not answer, or a key differs, the earlier set stays, and `verify`, `status` and each install say so, with its
+directory and its KMS. Nothing has to be done at once: the vault does not use it.
+
+    sh estate.sh key-custody keyring tidy                                        # try again, and see why
+    sh estate.sh key-custody keyring tidy --kms-lost=set-0123456789abcdef        # its KMS is lost for good, by your word
+
+The second is for a KMS that will never answer again. It takes the one set that you name, never the one in use, and writes your name into the log.
 
 One command of a vault runs at a time, whoever starts it. An install does not begin while one is
 at work, nor does one while an install works on that vault's host; do not start one during the
