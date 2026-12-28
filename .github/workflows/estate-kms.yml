@@ -34,6 +34,9 @@ concurrency:
   cancel-in-progress: true
 
 env:
+  # A transfer of git's that stands still for a minute is ended, and actions/checkout and ci/sibling.sh then try again, up to three times in all.
+  GIT_HTTP_LOW_SPEED_LIMIT: 1000
+  GIT_HTTP_LOW_SPEED_TIME: 60
   # The products the vault roles are built from. Moved with the release that needs them.
   KEYRING_REF: v1.8.1
   CUSTODY_REF: v1.7.2
