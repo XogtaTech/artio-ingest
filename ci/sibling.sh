@@ -13,7 +13,10 @@ sibling() ( # sibling <url> <tag> <directory>
 	url=$1 ref=refs/tags/$2 dir=$3
 	[ ! -e "$dir" ] || { echo "sibling.sh: $dir is there already" >&2; exit 1; }
 	git init -q "$dir"
-	git -C "$dir" fetch -q --depth 1 --no-tags "$url" "$ref:$ref" || { echo "sibling.sh: $url has no tag $2, or did not answer" >&2; exit 1; }
+	n=1; until git -C "$dir" fetch -q --depth 1 --no-tags "$url" "$ref:$ref"; do
+		[ $n -lt 3 ] || { echo "sibling.sh: $url has no tag $2, or did not answer" >&2; exit 1; }
+		n=$((n + 1)); sleep "${SIBLING_PAUSE:-10}"
+	done
 	git -C "$dir" -c advice.detachedHead=false checkout -q "$ref"
 	is=$(git -C "$dir" rev-parse HEAD)
 	# An annotated tag has two lines; the one with ^{} is the commit.
@@ -27,7 +30,7 @@ self_test() {
 	local fails=0 released later
 	d=$(mktemp -d); trap 'rm -rf "$d"' EXIT
 	export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.com GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.com
-	export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null
+	export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null SIBLING_PAUSE=0
 	want() { if [ "$2" = "$3" ]; then echo "ok   $1"; else echo "FAIL $1: $3, not $2"; fails=1; fi; }
 	took() { sibling "file://$d/r" "$1" "$d/$2" >"$d/said" 2>&1 && git -C "$d/$2" rev-parse HEAD || echo refused; }
 	git init -q -b main "$d/r"
@@ -42,6 +45,9 @@ self_test() {
 	want "git describe names it" v2 "$(git -C "$d/b" describe --tags --exact-match)"
 	want "a branch alone is no release" refused "$(took v3 c)"
 	want "a directory that is there is left alone" refused "$(took v1 a)"
+	# The first two tries end, as when the network stands still.
+	: >"$d/tries"; git() { if [ "${3:-}" = fetch ] && echo x >>"$d/tries" && [ "$(wc -l <"$d/tries")" -lt 3 ]; then return 128; else command git "$@"; fi; }
+	want "a fetch that ends is tried again" "$released" "$(took v1 f)"
 	# The tag is moved between the two questions.
 	git() { if [ "$1" = ls-remote ]; then echo "$later	refs/tags/v1"; else command git "$@"; fi; }
 	want "another commit than the tag's is refused" refused "$(took v1 d)"
