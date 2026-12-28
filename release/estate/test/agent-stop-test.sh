@@ -91,7 +91,7 @@ echo second >"$T/new-1/tool"; again && [ "$(cat "$T/i/current/tool")" = second ]
 
 # ---- an install over an earlier Agent
 { sed -n '/^agent_jobs() {$/,/^}$/p; /^agent_early() {$/,/^}$/p; /^agent_says() {$/,/^}$/p; /^agent_idle() {$/,/^}$/p' "$HERE/../lib.sh"; echo 'agent_idle && echo went on'; } >"$T/idle.sh"
-idle() { { echo "AGENT=$N STOP_LIMIT=$1; say() { echo \"\$*\"; }; fail() { echo \"error: \$*\"; exit 1; }"; cat "$T/idle.sh"; } >"$T/run.sh"; shift; sh "$T/run.sh" "$@" >"$T/out" 2>&1; }
+idle() { { echo "AGENT=$N STOP_LIMIT=$1; say() { echo \"\$*\"; }; fail() { echo \"error: \$*\"; exit 1; }; systemctl() { echo inactive; return 3; }"; cat "$T/idle.sh"; } >"$T/run.sh"; shift; sh "$T/run.sh" "$@" >"$T/out" 2>&1; }
 idle 600 && ok "no Agent runs: an install goes on" || bad "no Agent"
 OLD=yes; begins; docker exec -d "$N" sleep 30
 idle 600 && [ "$(grep -c "waiting for a job to end before its Agent is replaced: orders$" "$T/out")" -ge 1 ] && [ "$(said)" = ended ] && ok "over an Agent before v1.7.0 it waits for the job, and names it" || bad "over an earlier Agent"

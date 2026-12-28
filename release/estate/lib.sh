@@ -3250,27 +3250,33 @@ agent_jobs() {
 		{ rm -f "$aj_f"; echo "its container runs, and no Agent is seen in it" >&2; return 1; }
 	sed -E -e 's#^.*/artio-run run ([^ ]*/)?([^ /]+)[.]yaml( .*)?$#\2#' -e t -e 's#^([^ ]*/)?([^ /]+)( .*)?$#\2#' "$aj_f" | sort; rm -f "$aj_f"
 }
-# agent_early: whether an Agent from before v1.7.0 runs here: 0 yes, 1 no, 2 Docker does not say. The container is asked for the setting that a later one
+# agent_early: whether an Agent from before v1.7.0 runs here: 0 yes, 1 a later one does, or there is no Docker, 2 Docker does not say, 3 none runs. The container is asked for the setting that a later one
 # has: the file has the new one's already after an install that was cut.
 agent_early() {
 	command -v docker >/dev/null 2>&1 || return 1
 	ae_c=$(docker ps -q --filter "name=^$AGENT\$" 2>&1) || { printf '%s\n' "$ae_c" | tail -n 1 >&2; return 2; }
-	[ -n "$ae_c" ] || return 1
+	[ -n "$ae_c" ] || return 3
 	ae_e=$(docker container inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$ae_c" 2>&1) || { printf '%s\n' "$ae_e" | tail -n 1 >&2; return 2; }
 	! printf '%s\n' "$ae_e" | grep -q '^ARTIO_ORCHESTRA_STOP_LIMIT_SECONDS='
 }
 # agent_says: for estate.sh, before it touches Orchestra's host: "early" when an Agent from before v1.7.0 is here, "job <name>" for each of its jobs, and
 # then "end". A name is shown as far as it can be: that there is a job is said by the line. What Docker does not say is asked again, as a container may
-# be ending just then; and an Agent that systemd is about to start again has none for some seconds, and may take its job up once more.
+# be ending just then. Where none runs, systemd has to say that none is wanted: one that it starts, or is about to start again, may take its job up once
+# more. One that is not seen within a minute either is no answer, and neither is a systemd that says nothing.
 agent_says() {
 	as_n=0
 	while :; do
-		as_rc=0; agent_early || as_rc=$?
+		as_rc=0 as_max=8; agent_early || as_rc=$?
 		case $as_rc in
 			0 ) if as_j=$(agent_jobs); then echo early; [ -z "$as_j" ] || printf '%s\n' "$as_j" | LC_ALL=C tr -c ' -~\n' '?' | sed 's/^/job /'; break; fi ;;
-			1 ) [ "$as_n" -lt 8 ] && [ "$(systemctl is-active "$AGENT.service" 2>/dev/null)" = activating ] || break ;;
+			1 ) break ;;
+			3 ) as_max=30 as_is=$(systemctl is-active "$AGENT.service" 2>/dev/null) || :; case $as_is in inactive | failed | unknown ) break ;; esac ;;
 		esac
-		as_n=$((as_n + 1)); [ "$as_n" -lt 8 ] || [ "$as_rc" = 1 ] || return 1
+		as_n=$((as_n + 1))
+		if [ "$as_n" -ge "$as_max" ]; then
+			[ "$as_rc" != 3 ] || echo "no Agent is seen to run there, and systemd says of it: ${as_is:-nothing}. When it cannot start, run on that host: systemctl stop $AGENT. An install of that host starts the new one" >&2
+			return 1
+		fi
 		sleep 2
 	done
 	echo end
