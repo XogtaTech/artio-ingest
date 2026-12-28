@@ -95,9 +95,9 @@ goes && [ "$(grep -c '^installed' log)" = 6 ] && ok "  and once it is stopped as
 has 14 "early ????"; stops "a job whose name cannot be shown is a job" "a job is at work: one whose name cannot be shown on src-2"
 has 14 "early $(printf '\346\263\250\346\226\207')"; stops "  also in other letters" "a job is at work: one whose name cannot be shown on src-2"
 has 13 ""; has 14 "early"
-goes && [ "$(grep -c '^installed' log)" = 6 ] && grep -q "no job is at work on src-2. .*estate.sh pause prevents that" out && ok "an early Agent without a job: it goes through, and says what the pause is for" || bad "no job"
+goes && [ "$(grep -c '^installed' log)" = 6 ] && grep -q "no job is at work on src-2. .*unless you have paused the jobs, .*estate.sh pause, before the install, prevents that" out && ok "an early Agent without a job: it goes through, and says what the pause is for" || bad "no job"
 has 14 "early parts"; : >h14/ended; goes && [ "$(grep -c '^installed' log)" = 6 ] && ok "a container that ends at that moment is asked for again" || bad "a container that ends"
-has 13 "new orders"; has 14 "new"; goes && [ "$(grep -c '^installed' log)" = 6 ] && ! grep -q "estate.sh pause prevents" out && ok "later Agents, also with a job at work: it goes through" || bad "later Agents"
+has 13 "new orders"; has 14 "new"; goes && [ "$(grep -c '^installed' log)" = 6 ] && ! grep -q "estate.sh pause, before" out && ok "later Agents, also with a job at work: it goes through" || bad "later Agents"
 # One that begins while the hosts before Orchestra's are installed.
 has 13 "early"; has 14 ""; echo target >begins-at
 stops "a job that began since: Orchestra's host is not touched, and it says what is installed" "orders on src-1[.] .*Orchestra and the Agents are as they were; the hosts that came before them are installed" "installed 11 target"

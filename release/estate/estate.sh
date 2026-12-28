@@ -1087,7 +1087,7 @@ agents_free() {
 		! printf '%s\n' "$af_said" | grep -qx early || af_early="$af_early $af_a"
 	done
 	[ -z "$af_busy" ] || fail "a job is at work: $af_busy. The Agent there is from before v1.7.0, and would run it a second time from its start once Orchestra's host is upgraded, so that a load that appends has its rows twice. $1. Run sh estate.sh pause, again until none runs, and then this again: without the pause a schedule can start one at any moment"
-	[ -z "$af_early" ] || say "no job is at work on$af_early. The Agent there is from before v1.7.0: one that a schedule starts from now on, until Orchestra's host is upgraded, is run twice. estate.sh pause prevents that"
+	[ -z "$af_early" ] || say "no job is at work on$af_early. The Agent there is from before v1.7.0: unless you have paused the jobs, one that a schedule starts from now on, until Orchestra's host is upgraded, is run twice. sh estate.sh pause, before the install, prevents that"
 }
 
 cmd_install() {
