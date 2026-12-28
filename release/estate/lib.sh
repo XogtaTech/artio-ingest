@@ -3235,6 +3235,54 @@ pg_wait_attached() {
 	return 1
 }
 
+# ------------------------------------------------------------- an Orchestra Agent --
+#
+# An Agent before v1.7.0 leaves its job when it is stopped, or when the Master's host takes the way to the bus from it. The job that runs is begun again
+# from its start then, also when it had ended well, and what it loaded can be there twice. From v1.7.0 on an Agent lets its job end and reports it.
+AGENT=xogta-orchestra-agent
+# agent_jobs: the jobs that run in the Agent's container now, one to a line: the contract that a load is of, or the program's name. The Agent starts
+# each as a child of its own; what "docker exec" starts is none. 1 when Docker does not say, or no Agent is among them.
+agent_jobs() {
+	aj_top=$(docker top "$AGENT" -eo pid,ppid,args 2>&1) || { printf '%s\n' "$aj_top" | tail -n 1 >&2; return 1; }
+	aj_f=$(mktemp)
+	printf '%s\n' "$aj_top" | awk 'NR > 1 { p[NR] = $1; of[NR] = $2; there[$1] = 1; $1 = $2 = ""; sub(/^ +/, ""); is[NR] = $0 }
+		END { for (i in p) if (!(of[i] in there) && is[i] ~ /artio_orchestra_agent|artio-orchestra-agent/) agent = p[i]; for (i in p) if (of[i] == agent) print is[i]; exit agent == "" }' >"$aj_f" ||
+		{ rm -f "$aj_f"; echo "its container runs, and no Agent is seen in it" >&2; return 1; }
+	sed -E -e 's#^.*/artio-run run ([^ ]*/)?([^ /]+)[.]yaml( .*)?$#\2#' -e t -e 's#^([^ ]*/)?([^ /]+)( .*)?$#\2#' "$aj_f" | sort; rm -f "$aj_f"
+}
+# agent_early: whether an Agent from before v1.7.0 runs here: 0 yes, 1 no, 2 Docker does not say. The container is asked for the setting that a later one
+# has: the file has the new one's already after an install that was cut.
+agent_early() {
+	command -v docker >/dev/null 2>&1 || return 1
+	ae_c=$(docker ps -q --filter "name=^$AGENT\$" 2>&1) || { printf '%s\n' "$ae_c" | tail -n 1 >&2; return 2; }
+	[ -n "$ae_c" ] || return 1
+	ae_e=$(docker container inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$ae_c" 2>/dev/null) || return 1 # it ended just now
+	! printf '%s\n' "$ae_e" | grep -q '^ARTIO_ORCHESTRA_STOP_LIMIT_SECONDS='
+}
+# agent_says: for estate.sh, before it touches Orchestra's host: "early" when an Agent from before v1.7.0 is here, "job <name>" for each of its jobs, and
+# then "end".
+agent_says() {
+	as_n=0
+	while as_rc=0; agent_early || as_rc=$?; [ "$as_rc" = 0 ]; do
+		if as_j=$(agent_jobs); then echo early; [ -z "$as_j" ] || printf '%s\n' "$as_j" | LC_ALL=C tr -cd ' -~\n' | sed 's/^/job /'; break; fi
+		as_n=$((as_n + 1)); [ "$as_n" -lt 3 ] || return 1; sleep 2 # it may be ending
+	done
+	[ "$as_rc" != 2 ] || return 1
+	echo end
+}
+# agent_idle: waits until such an Agent has no job, for $STOP_LIMIT seconds, before it is replaced.
+agent_idle() {
+	ai_n=0
+	while :; do
+		ai_said=$(agent_says 2>&1) || fail "whether a job of this host's Agent runs could not be told: $(printf '%s\n' "$ai_said" | tail -n 1). The Agent that was here goes on"
+		ai_j=$(printf '%s\n' "$ai_said" | sed -n 's/^job //p' | paste -sd, - | sed 's/,/, /g')
+		[ -n "$ai_j" ] || return 0
+		[ "$ai_n" -lt "$STOP_LIMIT" ] || fail "a job of this host is still running, or a new one began: $ai_j. The Agent that is here is from before v1.7.0, and would be stopped in the middle of it. It goes on. On the machine that you run the estate from: sh estate.sh pause, again until none runs, and then install again"
+		[ $((ai_n % 30)) != 0 ] || say "waiting for a job to end before its Agent is replaced: $ai_j"
+		sleep 5; ai_n=$((ai_n + 5))
+	done
+}
+
 # pg_enable_sync <cluster> <port>: promote the attached standby to synchronous.
 #
 # Separate from cluster creation, and after it, because the order matters: a

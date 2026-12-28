@@ -104,6 +104,7 @@ lib.sh: >"$pi_log" 2>&1
 lib.sh: >"$cs_err" 2>&1
 lib.sh: >"$ts_log" 2>&1
 custody: >"$st_sql"
+lib.sh: >"$aj_f"
 lib.sh: cp "$f" "$f.new"
 lib.sh: cp "$1" "$ko_d/copy"
 lib.sh: mv -fT "$ko_d/copy" "$1"
