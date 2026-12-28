@@ -443,9 +443,9 @@ def run_night(night, at, drift):
     def later(name, seconds):
         time.sleep(seconds)
         erase(name, night)
-    # Some while the clean-up runs, some during the dump, and one whenever it comes. While the vault's own host is lost nobody can be erased:
-    # then all of them after it is back.
-    nobody = lead == o.vault and any(e in ("lost", "back") for e, _, _ in events)
+    # Some while the clean-up runs, some during the dump, and one whenever it comes. While a host of the pair is lost the vault has no standby, and erases
+    # nobody: then all of them after it is back.
+    nobody = any(e in ("lost", "back") for e, _, _ in events)
     work += [threading.Thread(target=later, args=(n, chance.uniform(0, 120))) for n in names[2:] if not nobody]
     work += [threading.Thread(target=during, args=(night, e, a, at)) for e, a, _ in events if e in ("cut-dump", "cut-dates", "cut-target", "reboot", "update", "off")]
     for t in work:
