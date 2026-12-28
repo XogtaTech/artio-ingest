@@ -1,5 +1,26 @@
 # Changelog
 
+## Unreleased
+
+### Security
+- Estate installer: the password of a vault's replication, and the pieces of its log that two hosts compare, are kept in memory while they are needed and are removed when the
+  install ends, also when it is interrupted. They were in `/tmp` before, for postgres and root alone, and an interrupted install left them there. The next install of
+  the standby's host removes what is still there.
+
+### Fixed
+- Estate installer: when the network between a vault's two hosts goes away during an install, the standby's part no longer waits for as long as TCP does. Each look at the primary's
+  log ends after about a minute, also at the gate of a standby, and the install gives up after ten to fifteen.
+- Estate installer: a second install on a host waits up to five minutes for one that is still at work there, as after Ctrl-C, and then stops and names it. Two could run
+  beside each other before.
+- Estate installer: custody pauses for less time in an upgrade. Its tokenize service starts as soon as the standby is in sync, and not only at the next try after five seconds; and
+  an install that sets nothing new for the standby's PostgreSQL no longer starts that again.
+- Estate installer: the first install of Orchestra on a small or slow host waits for the account that Kubernetes makes for its namespace.
+- Estate installer: an Agent from before artio-orchestra v1.7.0 that is starting, and is not seen to run yet, is no longer taken for one without a job. When it cannot start at
+  all, the install stops and gives the command that lets it go on.
+- Estate installer: the same release installed again on a source host puts right a tool whose mode or owner was changed.
+- Estate installer: the word that an upgrade says of an early Agent without a job no longer reads as if you had not paused.
+- `release/package.sh`: a version that is given for artio-etl has to be the one of the tag that its checkout is at.
+
 ## v1.12.0 — 2026-12-28
 
 The estate installer has the keyring's day, and needs artio-keyring v1.8.1, artio-custody v1.7.2 and artio-orchestra v1.7.1. No Go module changed: artio-decode v1.3.4, artio-extract v1.8.5,
