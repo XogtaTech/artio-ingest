@@ -50,7 +50,7 @@ def main():
             pass
 
         # The staged file extract writes and load reads back.
-        for parquet in run.parent.glob("extract.parquet"):
+        for parquet in run.parent.glob("*.parquet"):
             staged_bytes += parquet.stat().st_size
         ingest = run.parent / "ingest.manifest.json"
         if ingest.exists():

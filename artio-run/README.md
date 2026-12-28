@@ -45,6 +45,12 @@ source with `source.format` csv, jsonl or avro is converted, so it infers
 the run directory and must be named explicitly. Legacy values `direct` and
 `ingest` are accepted and mean `extract-ingest` and `ingest-only`.
 
+No run writes over a file of another. What a run extracts is named for the
+contract and the run (`customer-20261228T055400.000000000Z.parquet`), at the
+landed prefix, in a transfer and in every mirror. The files of a
+`transfer-ingest` keep the names that their sender gave them, in a directory
+for each run: `<dest_path>/<run>/` and `<landed_prefix>/<run>/`.
+
 ## Run flags
 
 `run` takes `-incremental` (watermark continuation from the latest run),

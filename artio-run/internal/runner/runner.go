@@ -897,7 +897,8 @@ func Run(c *contract.Contract, contractPath string, opts Options) (err error) {
 	// "there is a manifest" would hand that batch to the loader on the next
 	// run, carrying it past the check that refused it. What is owed is not
 	// what was extracted — it is what was extracted and then cleared.
-	argv, env, err := ingestArgv(c, opts.RunValues, inputManifest, ingestManifestPath, extractM != nil)
+	argv, env, err := ingestArgvFor(c, opts.RunValues, inputManifest, ingestManifestPath, extractM != nil,
+		c.Destination.Catalog, landedBy(c, runDir, c.Destination.LandedPrefix))
 	if err != nil {
 		return fail(err)
 	}
@@ -972,15 +973,17 @@ func extractArgv(c *contract.Contract, manifestOut, runDir string, opts Options)
 	if dsn.Previous != "" {
 		env = append(env, "PARQ_DSN_PREVIOUS="+dsn.Previous)
 	}
-	out := filepath.Join(runDir, "extract.parquet")
+	// The run is in the name, in every flow. A transfer and a mirror put the
+	// file at the destination under this name, and a table there can name it:
+	// with one name for every run, each would replace the file, and the rows,
+	// of the run before it. And a committed file can be traced back to the run
+	// that produced it.
+	base := fmt.Sprintf("%s-%s", c.Name, filepath.Base(runDir))
+	out := filepath.Join(runDir, base+".parquet")
 	if c.Extract.Parallel > 1 {
-		out = filepath.Join(runDir, "extract") // directory in parallel mode
+		out = filepath.Join(runDir, base) // a directory, whose name artio-extract puts into its files'
 	}
 	if c.Flow() == contract.FlowDirectIngest {
-		// The run id is in the name so two runs of the same contract cannot
-		// collide, and so a committed file can be traced back to the run that
-		// produced it.
-		base := fmt.Sprintf("%s-%s", c.Name, filepath.Base(runDir))
 		// Straight to the destination when it is a path this machine can
 		// write. When it is object storage it is not: the extract writes here
 		// and artio-load pushes it outbound through the table's own FileIO,
@@ -1452,12 +1455,24 @@ func targetKeys(c *contract.Contract) []string {
 // transferArgv builds the artio-ship invocation.
 // SEAM: artio-ship flag spellings — true these up against `artio-ship
 // --help`; kept in one place deliberately.
+// landedBy is where a run's files lie at the destination, below prefix: the
+// contract's landed prefix, or the path of its transfer to the same place. In
+// transfer-ingest the files have the names that their sender gave them, often
+// the same ones each day, so each run gets a directory of its own there: a
+// table that names yesterday's file must not find today's in its place.
+func landedBy(c *contract.Contract, runDir, prefix string) string {
+	if c.Flow() != contract.FlowTransferIngest || prefix == "" || contract.TableRelativeMirror(prefix) {
+		return prefix
+	}
+	return strings.TrimRight(prefix, "/") + "/" + filepath.Base(runDir)
+}
+
 func transferArgv(c *contract.Contract, src, runDir, runID string) ([]string, []string, error) {
 	t := c.Transfer
 	argv := []string{
 		"--provider", t.Provider,
 		"--bucket", t.Bucket,
-		"--dest-path", t.DestPath,
+		"--dest-path", landedBy(c, runDir, t.DestPath),
 		"--source", src,
 		"--log-dir", runDir,
 		"--job-id", runID,
@@ -2056,7 +2071,7 @@ func finishPreviousDeliveries(ctx context.Context, opts Options, c *contract.Con
 		"to every destination before extracting\n", manifest)
 
 	for i, catalog := range destinationCatalogs(c) {
-		step, prefix := "replay:destination", c.Destination.LandedPrefix
+		step, prefix := "replay:destination", landedBy(c, dir, c.Destination.LandedPrefix)
 		if i > 0 {
 			also := c.Destination.CatalogsAlso[i-1]
 			step, prefix = "replay:"+also.Name, also.Mirror

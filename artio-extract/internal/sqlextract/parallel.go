@@ -33,7 +33,7 @@ type PartResult struct {
 }
 
 // ExtractParallel splits query into parts ranges over partCol and runs
-// them concurrently, writing part-NNNNN.parquet files under outDir.
+// them concurrently, writing <outDir>-part-NNNNN.parquet files under outDir.
 // Returns total rows, per-part results (index-ordered), and the manifest
 // field list (from the first completed part; all parts share the query
 // shape, hence the schema).
@@ -103,7 +103,7 @@ func ExtractParallel(db *sql.DB, query, partCol, outDir string, parts, batchSize
 		wg.Add(1)
 		go func(i int, b Boundary) {
 			defer wg.Done()
-			partPath := filepath.Join(outDir, fmt.Sprintf("part-%05d.parquet", i))
+			partPath := filepath.Join(outDir, partName(outDir, i))
 			// Literal bounds only. A window function here would turn one
 			// parallel read into N concurrent full-table sorts against the
 			// source, which is usually somebody's production database — the
@@ -326,4 +326,16 @@ func WallTime(v string) (time.Time, bool) {
 		}
 	}
 	return time.Time{}, false
+}
+
+// partName is a part's file name, with its directory's name in front. A
+// transfer, a mirror and a load each put the part beside those of other
+// extracts, by its name alone: were every extract's first part called
+// part-00000.parquet, one would replace the other's.
+func partName(outDir string, i int) string {
+	part := fmt.Sprintf("part-%05d.parquet", i)
+	if abs, err := filepath.Abs(outDir); err == nil && filepath.Dir(abs) != abs {
+		return filepath.Base(abs) + "-" + part
+	}
+	return part
 }

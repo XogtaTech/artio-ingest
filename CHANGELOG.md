@@ -17,6 +17,26 @@
   Turn that off, or make two jobs of it. docs/ESTATE.md, "A job that ends without evidence".
 - `artio-run status` counts a refused run as well, as it has a run directory now.
 
+### Fixed: a run could write over an earlier run's file at the destination
+Three cases lost rows. What a run extracts is now named for the contract and the run, in every flow and every mirror; a parallel extract's files carry
+the name too; and the files of a `transfer-ingest` go into a directory for each run. Two runs were tried side by side on a local lake and on S3, with a run that was killed and
+one whose commit was refused between them: `tests/no-overwrite/run.sh`.
+
+- **A table that v1.6.0 or an earlier release loaded with `extract-transfer-ingest` or `transfer-ingest`.** Those releases committed the transferred file itself, which had the same name
+  in every run, so the next transfer replaced it, and the rows with it. Since v1.7.0 the loader commits a copy of its own, but the transfer still replaces the last file that the old release named. **Do not run
+  such a contract with any release before this one.** This release leaves that file alone.
+  - *Is a table concerned?* `SELECT file_path, record_count, file_size_in_bytes FROM <table>.files` in Spark (`"<table>$files"` in Trino). It is when a file lies at the transfer's destination under
+    `extract.parquet`, `extract-NNNNN.parquet`, or the plain name of a file that a sender delivers again and again.
+  - *Were its rows replaced?* Yes, if the object there has another size than `file_size_in_bytes`, or its own footer another row count than `record_count`. If both agree, compare
+    its SHA-256 with `output.sha256` in the `extract.manifest.json` of the run that loaded it, under `<state>/<contract>/runs/`. Replaced rows have to be loaded again from the source.
+- **A mirror that no entry of `catalogs_also` reads,** with `extract.parallel`, or with `extract-transfer-ingest`: each run replaced the files of the run before, so the mirror held the last run alone.
+  Tables were not concerned. The files are named for their run now; what is there from before stays.
+- **A Delta table loaded with `extract-transfer-ingest` or `transfer-ingest`:** it kept the last run's rows alone. Delta is off unless `-allow-delta` is given and the loader was built for it.
+- `extract-transfer-ingest` with `extract.parallel` works. It ended after the extract with `extract manifest missing`, and committed nothing.
+
+**What changes for whoever reads the files themselves:** the names `extract.parquet` and `part-NNNNN.parquet` are gone from run directories, mirrors and the transfer's destination, and `transfer-ingest` puts its files
+one directory deeper. `artio-extract sql -parallel` names its files `<name of -out>-part-NNNNN.parquet`.
+
 ### Fixed
 - A run that ends in a fault of the program itself reports `FAILED` in its events, and a reverse run in its `run.json`. Both said that it had succeeded.
 - Two runs of a contract that start at the same instant have a run directory each.
