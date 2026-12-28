@@ -47,6 +47,21 @@ image() { # image <pull secret> <what the pod says, a line for each time>
 [ "$(image "" 'Pending||ContainerCreating||')" = "not here: yes ContainerCreating " ] || { echo "FAIL a pod that does not start: $(cat "$I/out")"; exit 1; }
 grep -A3 '^image_here "' "$R" | grep -q '/opt/xogta/images' || { echo "FAIL it does not say where else the image can come from"; exit 1; }
 rm -r "$I"; echo "ok   the image is brought here before the running Master is touched, and why it cannot be is said"
+# custody's tokenize ends when the standby is not in sync at its start, and is tried again at once when that is, here for one second alone, and not before.
+(
+	# shellcheck disable=SC2034 # read by tokenize_comes
+	THIS_BIND_IP=h PG_PORT=1 CONF=/c s=0 up=no log=""
+	eval "$(sed -n '/^tokenize_comes() {$/,/^}$/p' "$HERE/../roles/custody/setup.sh")"
+	sleep() { s=$((s + 1)); }
+	curl() { [ "$up" = no ] || printf 200; }
+	local_db() { [ "$s" != 3 ] || echo "standby1: streaming, sync IN SYNC"; }
+	systemctl() { case $1 in is-active ) [ "$up" = yes ] && echo active || echo activating ;; restart ) log="$log$s:$2,$3"; [ "$s" != 3 ] || echo up >"$T_UP" ;; esac; }
+	T_UP=$(mktemp); curl() { ! grep -q up "$T_UP" || printf 200; }
+	tokenize_comes
+	rm -f "$T_UP"; [ "$log/$s" = "3:xogta-tok-tokenize.service,xogta-tok-gateway.service/4" ] || { echo "FAIL tokenize and a standby that is in sync for a second: $log/$s"; exit 1; }
+) || exit 1
+grep -q '^tokenize_comes$' "$HERE/../roles/custody/setup.sh" || { echo "FAIL the custody role does not wait for tokenize"; exit 1; }
+echo "ok   custody's tokenize is started again as soon as the standby is in sync"
 # What "estate.sh status" says of them.
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT; mkdir "$T/bin"; cd "$T"
 printf 'ESTATE_NAME=lab\nVERSION=1\nTRANSPORT=vlan\nHOSTS="\nor orchestra 203.0.113.1 10.0.0.1\n"\n' >estate.inventory

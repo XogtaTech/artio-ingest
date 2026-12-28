@@ -111,7 +111,7 @@ say "attaching to $STANDBY_PRIMARY_IP:$PRIMARY_PORT (retries while the primary f
 trap pg_private_ends EXIT; trap 'exit 1' HUP INT TERM PIPE
 pg_numa_interleave "${STANDBY_OF}_standby"
 pg_create_standby "${STANDBY_OF}_standby" "$PORT" "$STANDBY_PRIMARY_IP" "$PRIMARY_PORT" "$REPL_PASS"
-pg_ctlcluster "$PG_VERSION" "${STANDBY_OF}_standby" restart >/dev/null 2>&1 || pg_comes_up "${STANDBY_OF}_standby"
+! pg_wants_restart "${STANDBY_OF}_standby" || pg_ctlcluster "$PG_VERSION" "${STANDBY_OF}_standby" restart >/dev/null 2>&1 || pg_comes_up "${STANDBY_OF}_standby"
 pg_in_force "${STANDBY_OF}_standby"
 gate_on "${STANDBY_OF}_standby" "$here/lib.sh"
 sync

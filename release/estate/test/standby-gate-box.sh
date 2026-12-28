@@ -153,6 +153,20 @@ real stop $UNIT; pg_ctlcluster $PG_VERSION keyring stop
 within 60 test -e /tmp/ended && [ "$(private)" = 0 ] && ok "  and goes when the install is ended from the other end" || bad "an install that was ended: $(ls -d /run/xogta-standby.*)"
 wait; rm -f /tmp/ended; pg_ctlcluster $PG_VERSION keyring start; real start $UNIT; within 60 synced || bad "the pair after that: $(state)"
 
+echo "-- the standby's own part of an install, beside a vault that takes people"
+since_when() { sed -n 1p $P/keyring_standby/postmaster.pid; }
+was=$(since_when); cut=$(q 5433 'SELECT pid FROM pg_stat_wal_receiver')
+ONLY=kr-sb estate install && [ "$(since_when)" = "$was" ] && [ "$(q 5433 'SELECT pid FROM pg_stat_wal_receiver')" = "$cut" ] && ok "with nothing new for its Postgres that is not started again, and its stream goes on" || bad "an install of the standby's host cut its stream: postmaster $was, now $(since_when)"
+echo 'track_activity_query_size = 2048' >/etc/postgresql/$PG_VERSION/keyring_standby/conf.d/90-later.conf
+ONLY=kr-sb estate install && [ "$(since_when)" != "$was" ] && [ "$(q 5433 'SHOW track_activity_query_size')" = 2kB ] && ok "  and with a setting that is taken at a start alone it is" || bad "a setting that needs a start: postmaster $was, now $(since_when), $(q 5433 'SHOW track_activity_query_size')"
+later=/etc/postgresql/$PG_VERSION/keyring_standby/conf.d/90-later.conf
+rm $later; up_again() { within 30 synced || bad "the pair after that: $(state)"; ONLY=kr-sb estate install || bad "an install after a setting was taken out"; was=$(since_when); }; up_again
+[ "$(q 5433 'SHOW track_activity_query_size')" = 1kB ] && ok "  also when such a setting was taken out" || bad "a setting that was taken out: $(q 5433 'SHOW track_activity_query_size')"
+echo 'work_mem = many' >$later; ONLY=kr-sb estate install && bad "an install says that all is well with settings that PostgreSQL refuses" || { grep -q "refuses its settings.*$later line 1: work_mem" /tmp/out && [ "$(since_when)" = "$was" ] && follows && ok "  settings that PostgreSQL refuses end the install, which names them, and the standby runs on" || bad "refused settings: postmaster $was, now $(since_when)"; }
+rm $later; up_again
+lib=$(awk '$6 ~ /libcrypto/ { print $6; exit }' /proc/$was/maps); cp -p $lib $lib.new; mv $lib.new $lib
+ONLY=kr-sb estate install && [ "$(since_when)" != "$was" ] && ok "  and with a library that was replaced it is started again" || bad "a library that was replaced ($lib)"; within 30 synced || bad "the pair after that: $(state)"
+
 echo "-- a primary that says no more, as when the network goes during the look at its log"
 X=/usr/lib/postgresql/$PG_VERSION/bin/pg_receivewal; mv $X $X.real
 # As pg_receivewal does then: it takes the signal to end, and waits for the primary.

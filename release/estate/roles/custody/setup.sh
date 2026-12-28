@@ -1114,6 +1114,19 @@ for s in vaultsvc tokenize gateway; do
 done
 
 step "ready"
+# tokenize asks once whether the standby is in sync, and ends when not. systemd tries again after five seconds, and in an install the standby is there and
+# gone within less. So it is started again as soon as that is in sync.
+tokenize_comes() {
+	tc_n=0
+	until [ "$(curl -s -o /dev/null -w '%{http_code}' --max-time 3 "http://$THIS_BIND_IP:9466/ready" 2>/dev/null)" = 200 ] || [ "$tc_n" -ge 60 ]; do
+		tc_n=$((tc_n + 1))
+		if [ "$(systemctl is-active xogta-tok-tokenize.service)" = activating ] && (SYNC_WAIT=0 until_in_sync custody "$PG_PORT" "$CONF/vaultsvc-dsn" "tokenize") >/dev/null 2>&1; then
+			systemctl restart xogta-tok-tokenize.service xogta-tok-gateway.service
+		fi
+		sleep 1
+	done
+}
+tokenize_comes
 for probe in 9464:gateway 9465:vaultsvc 9466:tokenize; do
 	port=${probe%%:*} name=${probe#*:}
 	wait_http "http://$THIS_BIND_IP:$port/ready" 60 ||

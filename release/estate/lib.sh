@@ -909,11 +909,15 @@ pg_numa_interleave() {
 	[ "$(ls -d /sys/devices/system/node/node[0-9]* 2>/dev/null | wc -l)" -gt 1 ] || return 0
 	unit="postgresql@$PG_VERSION-$cluster"
 	mkdir -p "/etc/systemd/system/$unit.service.d"
-	put_file "/etc/systemd/system/$unit.service.d/10-numa.conf" 0644 <<EOF
+	ni_f=/etc/systemd/system/$unit.service.d/10-numa.conf
+	cat >"/run/xogta-numa.$$" <<EOF
 [Service]
 ExecStart=
 ExecStart=/usr/bin/numactl --interleave=all /usr/bin/pg_ctlcluster --skip-systemctl-redirect $PG_VERSION-$cluster start
 EOF
+	# Left as it is when it is the same: pg_wants_restart goes by its time.
+	cmp -s "/run/xogta-numa.$$" "$ni_f" || put_file "$ni_f" 0644 <"/run/xogta-numa.$$"
+	rm -f "/run/xogta-numa.$$"
 	systemctl daemon-reload
 }
 
@@ -2604,6 +2608,21 @@ pg_in_force() {
 		say "$1 runs without its settings in $if_conf; it is restarted"
 		if_again=yes; pg_ctlcluster "$PG_VERSION" "$1" restart >/dev/null 2>&1 || true
 	done
+}
+
+# pg_wants_restart <cluster>: whether it has to be started again for what this install set: a setting that is taken at a start alone, a program or a library
+# (OpenSSL) that was replaced under it, or a unit that changed since. When it does not say, it has to. A configuration that it refuses
+# ends this: it runs on with the one before, and would not start again. A standby that is started again cuts the vault off for some seconds.
+pg_wants_restart() {
+	wr_no=$(su postgres -c "PGOPTIONS='-c lc_messages=C' psql -d postgres -p $(pg_port_of "$1") -Atqc \"SELECT concat_ws(' ', sourcefile, 'line', sourceline || ':', name, error) FROM pg_file_settings f WHERE error IS NOT NULL AND NOT EXISTS (SELECT 1 FROM pg_settings s WHERE s.name = f.name AND pending_restart) AND error NOT LIKE '%cannot be changed without restarting the server'\"" 2>/dev/null) || return 0 # the last is of a setting that was taken out: it has no name, and the text is in the language of who asks
+	[ -z "$wr_no" ] || fail "$1 refuses its settings, and runs on with the ones before. It was not started again, as it would not come up: $(printf '%s\n' "$wr_no" | paste -sd';' -). Put that right, and run this again"
+	wr_n=$(su postgres -c "psql -d postgres -p $(pg_port_of "$1") -Atqc 'SELECT count(*) FROM pg_settings WHERE pending_restart'" 2>/dev/null) || wr_n=""
+	[ "$wr_n" = 0 ] || return 0
+	wr_p=$(as_owner_of "$(pg_data_of "$1")" sed -n '1p;3p' "$(pg_data_of "$1")/postmaster.pid" 2>/dev/null | paste -sd' ' -) && [ -n "$wr_p" ] || return 0
+	wr_rc=0; grep -qE ' /(usr/)?lib/.* \(deleted\)$' "/proc/${wr_p% *}/maps" || wr_rc=$?
+	[ "$wr_rc" = 1 ] || return 0
+	wr_u=$(stat -c %Y "/etc/systemd/system/postgresql@$PG_VERSION-$1.service.d/10-numa.conf" 2>/dev/null) || return 1
+	[ "$wr_u" -ge "${wr_p#* }" ]
 }
 
 # pg_comes_up <cluster>: starts it, or ends this with what Postgres itself said: systemd
