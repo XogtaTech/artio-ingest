@@ -248,6 +248,14 @@ func needsShell(t *testing.T) {
 	}
 }
 
+// The fake tools are this test binary again, hundreds of times over: under the
+// race detector each would wait a second before it ends.
+func init() {
+	if os.Getenv("GORACE") == "" {
+		_ = os.Setenv("GORACE", "atexit_sleep_ms=0")
+	}
+}
+
 func installFakeTools(t *testing.T, binDir string) {
 	t.Helper()
 	needsShell(t)
