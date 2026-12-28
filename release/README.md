@@ -32,9 +32,11 @@ the archives, and artio-ingest's tools report it. Each other tool reports its
 own repository's release, the tag its sibling checkout is at, so artio-etl
 in the 1.10.3 archives reports 1.7.4 (a sibling at no release tag is
 refused). `XOGTA_COMPONENT_VERSIONS`, the list
-`release/estate/package-estate.sh` takes, names versions outright:
+`release/estate/package-estate.sh` takes, names a platform's versions:
 
-    ARTIO_VERSION=1.10.3 XOGTA_COMPONENT_VERSIONS="artio-etl=1.7.4" sh release/package.sh dist
+    ARTIO_VERSION=1.10.3 XOGTA_COMPONENT_VERSIONS="artio-etl=1.7.4.1.0.0.0-1" sh release/package.sh dist
+
+For a sibling that is still the release of its checkout's tag, or it is refused.
 
 Every archive's `TOOL_VERSIONS` lists each tool and the version it reports,
 and `install.sh` checks each tool against it.
