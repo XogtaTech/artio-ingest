@@ -144,6 +144,7 @@ fi
 # network hop, which is what a failover plan actually costs — and it is what
 # KEYRING_STANDBY_IP selects.
 primary_at=$(db_elsewhere /etc/xogta/keyring/dsn)
+trap pg_private_ends EXIT; trap 'exit 1' HUP INT TERM PIPE
 if [ -n "$primary_at" ]; then
 	# Failed over, or a lost host brought back (estate.sh restore): the database is
 	# where the DSN file says, and nothing is made here in its place.

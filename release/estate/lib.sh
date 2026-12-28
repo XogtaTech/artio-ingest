@@ -2151,6 +2151,24 @@ pg_startable() {
 		grep -Eq "^[[:space:]]*recovery_target(_action|_lsn|_name|_time|_xid)?[[:space:]=]"
 }
 
+# pg_private: a directory in memory, into pp_dir, for what must not be read later: the replication password, and pieces of the primary's log, which can
+# have what is erased since. It is the calling script's, which removes it when it ends (pg_private_ends, by a trap). What one left that was killed goes
+# here, and what an installer of 1.0.0.106 and before left in /tmp: that is removed as postgres, and so nobody else's.
+pg_private() {
+	for pp_d in "${PG_PRIVATE_IN:-/run}"/xogta-standby.*; do
+		[ ! -d "$pp_d" ] || kill -0 "${pp_d##*.}" 2>/dev/null || rm -rf "$pp_d"
+	done
+	su postgres -c 'for f in /tmp/tmp.*; do
+		[ -O "$f" ] && [ ! -L "$f" ] || continue
+		if [ -f "$f" ]; then grep -q ":replication:replicator:" "$f" || continue
+		elif [ -d "$f" ]; then n=$(ls -A "$f") && [ -n "$n" ] && ! printf "%s\n" "$n" | grep -qvE "^[0-9A-F]{24}([.]partial)?$" || continue
+		else continue; fi
+		rm -rf "$f"; done' || true
+	pp_dir=${PG_PRIVATE_IN:-/run}/xogta-standby.$$
+	install -d -m 0711 "$pp_dir"
+}
+pg_private_ends() { rm -rf "${PG_PRIVATE_IN:-/run}/xogta-standby.$$"; }
+
 # pg_same_wal <data directory> <timeline> <position> <host> <port> <passfile>: whether
 # the segment of WAL here that ends at, or holds, that position is the one the primary
 # there has. Two histories of one database, as after an image was brought back, differ in
@@ -2160,14 +2178,14 @@ pg_same_wal() {
 	sw_last=$((0x$(lsn "$3") - 1)) sw_bytes=0 # the last byte of it, and how much was fetched
 	sw_name() { printf '%08X%08X%08X' "$1" "$(($2 / (4294967296 / sw_size)))" "$(($2 % (4294967296 / sw_size)))"; }
 	sw_file=$(sw_name "$2" $((sw_last / sw_size)))
-	sw_dir=$(mktemp -d) || { sw_why="its WAL could not be compared: no directory could be made in ${TMPDIR:-/tmp}"; return 1; }
+	pg_private && sw_dir=$(mktemp -d "$pp_dir/wal.XXXXXX") || { sw_why="its WAL could not be compared: no directory could be made in ${PG_PRIVATE_IN:-/run}"; return 1; }
 	# The last two: the last can have begun a moment ago, and be the same in two histories.
 	sw_n=$((sw_last / sw_size)) sw_back=2; [ "$sw_n" -ge 3 ] || sw_back=1 # it takes no segment 0 for one
 	# pg_receivewal goes on after the last segment it finds, and ends when it has more
 	# than it was asked for. Told to end, it asks the server for that first and waits for the
 	# answer, which does not come when the network is gone: so it is killed then.
 	truncate -s "$sw_size" "$sw_dir/$(sw_name "$2" $((sw_n - sw_back)))"
-	sw_err=$(mktemp) || { sw_why="its WAL could not be compared: no file could be made in ${TMPDIR:-/tmp}"; rm -rf "$sw_dir"; return 1; }
+	sw_err=$(mktemp "$pp_dir/said.XXXXXX") || { sw_why="its WAL could not be compared: no file could be made in ${PG_PRIVATE_IN:-/run}"; rm -rf "$sw_dir"; return 1; }
 	[ -n "${SW_RUN:-}" ] || chown -R postgres "$sw_dir"
 	sw_tries=${PG_BASEBACKUP_TRIES:-60} sw_all=yes
 	until
@@ -2194,7 +2212,7 @@ pg_same_wal() {
 	elif [ "$sw_all" = no ] || [ ! -e "$sw_got" ]; then
 		# On a full disk there is no room for what it said either.
 		sw_ok=1 sw_why=$(tail -n 1 "$sw_err" | cut -c1-200)
-		[ "$(df -Pk "$sw_dir" | awk 'NR == 2 { print $4 }')" -ge $((sw_size / 1024)) ] || sw_why="No space left in ${TMPDIR:-/tmp}"
+		[ "$(df -Pk "$sw_dir" | awk 'NR == 2 { print $4 }')" -ge $((sw_size / 1024)) ] || sw_why="No space left in ${PG_PRIVATE_IN:-/run}"
 		sw_why="its WAL could not be fetched to compare: ${sw_why:-it said nothing}"
 	else
 		sw_said=$(cmp -n $((sw_last % sw_size + 1)) "$sw_got" "$1/pg_wal/$sw_file" 2>&1) || sw_rc=$?
@@ -2219,7 +2237,7 @@ pg_look() {
 	[ -n "$lk_own" ] && [ -n "$lk_at" ] || fail "could not read which database $1 on this host is and how far it goes; it was not touched"
 	lk_tl=${lk_at%% *} lk_did=${lk_at##* } lk_end=${lk_at#* }
 	lk_end=$(later "${lk_end% *}" "$lk_did")
-	lk_pass=$(mktemp)
+	pg_private; lk_pass=$(mktemp "$pp_dir/pass.XXXXXX")
 	printf '%s:%s:replication:replicator:%s\n' "$2" "$3" "$4" >"$lk_pass"
 	chmod 0600 "$lk_pass"; chown postgres "$lk_pass"
 	lk_tries=${PG_BASEBACKUP_TRIES:-60}
@@ -2390,7 +2408,8 @@ holds_rows() {
 	return 1
 }
 
-# pg_create_standby <cluster> <port> <primary host> <primary port> <password>
+# pg_create_standby <cluster> <port> <primary host> <primary port> <password>, in a script that
+# ends with pg_private_ends
 #
 # Retries, because the primary is being installed at the same time and passes
 # through three states before it is ready: not listening at all, listening with
@@ -2429,7 +2448,7 @@ pg_create_standby() {
 	# The replication password goes to pg_basebackup in a passfile, written
 	# by the shell's own printf: in PGPASSWORD on the su command line it was
 	# readable by anyone listing processes for as long as the backup ran.
-	passfile=$(mktemp) cs_err=$(mktemp)
+	pg_private; passfile=$(mktemp "$pp_dir/pass.XXXXXX") cs_err=$(mktemp "$pp_dir/said.XXXXXX")
 	printf '%s:%s:replication:replicator:%s\n' "$primary_host" "$primary_port" "$replpass" >"$passfile"
 	chmod 0600 "$passfile"
 	chown postgres "$passfile"
@@ -2735,7 +2754,7 @@ gate_check() {
 		ga_diff=${ga_diff#* }
 		case $ga_diff in
 			"" ) ;;
-			*"No space left"* | *"no directory could be made"* ) GATE_WHY="${TMPDIR:-/tmp} on this host is full, so the primary's log could not be compared; make room there"; return 1 ;;
+			*"No space left"* | *"no directory could be made"* ) GATE_WHY="${PG_PRIVATE_IN:-/run} on this host is full, so the primary's log could not be compared; make room there"; return 1 ;;
 			* ) GATE_WHY="$ga_diff. Run estate.sh verify, which says how to go on"; return 1 ;;
 		esac
 	fi
@@ -2751,6 +2770,7 @@ gate_around() {
 gate_run() {
 	install -d -m 0755 /run/xogta-gate
 	gate_close "$1"
+	trap pg_private_ends EXIT; trap 'exit 1' HUP INT TERM
 	# su writes to the log of logins each time, and this unit asks often.
 	su() { env -i PATH="$PATH" LANG="${LANG:-C}" setpriv --reuid="$1" --regid="$1" --init-groups sh -c "$3"; }
 	gate_own() { su postgres -c "psql -d postgres -p $gr_port -Atq -F ' ' -c \"SELECT pg_is_in_recovery(), CASE current_setting('primary_conninfo') WHEN '' THEN 'cut-off' ELSE 'set' END, (SELECT status || ' ' || pid FROM pg_stat_wal_receiver)\"" 2>/dev/null; }

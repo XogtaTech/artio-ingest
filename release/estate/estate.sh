@@ -3007,6 +3007,7 @@ rebuild )
 	eval "pass=\${${REPL_VAR}:-}"
 	[ -n "$pass" ] || fail "secrets.env has no $REPL_VAR"
 	PG_REPLACE_PRIMARY=yes
+	trap pg_private_ends EXIT; trap "exit 1" HUP INT TERM PIPE
 	pg_create_standby "$CL" "$PORT" "$PEER" "$PEERPORT" "$pass"
 	# TLS too, so the local exporter (and an operator) can still read it.
 	pg_tls "$CL"

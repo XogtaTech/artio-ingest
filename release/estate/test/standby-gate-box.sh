@@ -127,7 +127,7 @@ q 5432 'SELECT pg_terminate_backend(pid) FROM pg_stat_replication' >/dev/null; w
 cat /tmp/hba >$hba; pg_ctlcluster $PG_VERSION keyring_standby reload; within 30 synced || bad "it takes connections again: $(state)"
 # No room for the primary's log.
 mkdir -p /etc/systemd/system/$UNIT.service.d /small; mount -t tmpfs -o size=4m none /small 2>/dev/null
-printf '[Service]\nEnvironment=TMPDIR=/small\n' >/etc/systemd/system/$UNIT.service.d/t.conf; real daemon-reload; real restart $UNIT; sleep 2
+printf '[Service]\nEnvironment=PG_PRIVATE_IN=/small\n' >/etc/systemd/system/$UNIT.service.d/t.conf; real daemon-reload; real restart $UNIT; sleep 2
 q 5432 'SELECT pg_terminate_backend(pid) FROM pg_stat_replication' >/dev/null
 within 20 says "/small on this host is full" && ok "no room for the primary's log: it says so" || bad "no room for the primary's log: $(state)"
 rm /etc/systemd/system/$UNIT.service.d/t.conf; real daemon-reload; real restart $UNIT; within 20 synced || bad "after there is room: $(state)"
@@ -136,6 +136,22 @@ env=/etc/postgresql/$PG_VERSION/keyring_standby/environment; cp -p $env /tmp/env
 q 5432 'SELECT pg_terminate_backend(pid) FROM pg_stat_replication' >/dev/null
 within 15 says "NOT IN EFFECT: $env sets PGPASSWORD" && estate verify; grep -q "Its gate is NOT IN EFFECT" /tmp/out && ok "a PGPASSWORD in the cluster's environment: it does not open, and verify says why" || bad "PGPASSWORD in the environment: $(state)"
 cat /tmp/env >$env; within 30 synced || bad "without PGPASSWORD: $(state)"
+
+echo "-- the replication password, and pieces of the primary's log"
+private() { find /run -maxdepth 1 -name 'xogta-standby.*' | grep -c .; }
+in_tmp() { grep -ls ':replication:replicator:' /tmp/tmp.* 2>/dev/null; find /tmp -path '/tmp/tmp.*' -name '0000000*' 2>/dev/null; }
+# What an install of 1.0.0.106 left that was ended, and what is somebody else's.
+su postgres -c 'echo h:1:replication:replicator:pw >/tmp/tmp.passpasspa; mkdir /tmp/tmp.walwalwalw /tmp/tmp.anotheroth; echo x >/tmp/tmp.walwalwalw/000000010000000000000007; echo x >/tmp/tmp.anotheroth/000000010000000000000007; echo x >/tmp/tmp.anotheroth/mine; echo x >/tmp/tmp.somefileof'
+echo h:1:replication:replicator:pw >/tmp/tmp.rootrootro; mkdir /run/xogta-standby.999999999
+estate install && [ ! -e /tmp/tmp.passpasspa ] && [ ! -e /tmp/tmp.walwalwalw ] && [ ! -e /run/xogta-standby.999999999 ] && ok "what an earlier install left of them goes" || bad "what an earlier install left: $(ls -d /tmp/tmp.* /run/xogta-standby.*)"
+[ -e /tmp/tmp.anotheroth/mine ] && [ -e /tmp/tmp.somefileof ] && [ -e /tmp/tmp.rootrootro ] && ok "  and nothing else" || bad "it removed what is not its own: $(ls -d /tmp/tmp.*)"
+rm -rf /tmp/tmp.anotheroth /tmp/tmp.somefileof /tmp/tmp.rootrootro; within 20 synced; within 5 eval '[ "$(private)" = 0 ]' && ok "  and this one leaves none" || bad "left in /run: $(ls -d /run/xogta-standby.*)"
+# The operator's connection goes while it waits for the primary.
+real stop $UNIT; pg_ctlcluster $PG_VERSION keyring stop
+(FAKE_HOST=127.0.0.3 PG_BASEBACKUP_TRIES=60 sh /tmp/standby.sh 2>&1; echo $? >/tmp/ended) | grep -m 1 "waiting for" >/tmp/out & within 60 eval '[ "$(private)" = 1 ]' || bad "the test: the role does not wait: $(cat /tmp/out)"
+[ -z "$(in_tmp)" ] && [ "$(find /run/xogta-standby.*/pass.?????? ! -perm 600 | grep -c .)" = 0 ] && ok "while it waits, the password is in memory and for postgres alone" || bad "the password: $(in_tmp) $(ls -la /run/xogta-standby.*)"
+within 60 test -e /tmp/ended && [ "$(private)" = 0 ] && ok "  and goes when the install is ended from the other end" || bad "an install that was ended: $(ls -d /run/xogta-standby.*)"
+wait; rm -f /tmp/ended; pg_ctlcluster $PG_VERSION keyring start; real start $UNIT; within 60 synced || bad "the pair after that: $(state)"
 
 echo "-- a primary that says no more, as when the network goes during the look at its log"
 X=/usr/lib/postgresql/$PG_VERSION/bin/pg_receivewal; mv $X $X.real

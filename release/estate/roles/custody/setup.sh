@@ -482,7 +482,8 @@ prove_unit=/run/systemd/system/xogta-tok-prove.service prove_run=/run/tokenizati
 prove_ends() { systemctl stop xogta-tok-prove.service >/dev/null 2>&1 || true; [ ! -e "$prove_unit" ] || { rm -f "$prove_unit"; systemctl daemon-reload; }; }
 prove_ends
 # Revoked when the install ends, however it ends.
-trap 'prove_ends; vault token revoke -self >/dev/null 2>&1 || true; rm -f "$OPERATOR_ENV"' EXIT
+trap 'prove_ends; pg_private_ends; vault token revoke -self >/dev/null 2>&1 || true; rm -f "$OPERATOR_ENV"' EXIT
+trap 'exit 1' HUP INT TERM PIPE
 
 # ---- The unseal key, by VAULT_UNSEAL.
 if [ "$VAULT_UNSEAL" = local ]; then
