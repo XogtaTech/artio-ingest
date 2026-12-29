@@ -12,12 +12,13 @@
 # installed on the development machine, and the vault repository already builds
 # its Postgres and DR topologies with plain docker for the same reason.
 #
-# The Marquez images are linux/amd64 only. On an arm64 Mac they run under
-# emulation, which works and is slow — the API takes a couple of minutes to
-# answer its first healthcheck. That is the emulator, not a fault.
+# The Marquez images are linux/amd64 only. For a Docker engine of another kind,
+# as on a Mac with Apple silicon, native.Dockerfile puts the programs in
+# them on a Java and a Node of that kind, so no emulation is needed.
 
 set -euo pipefail
 
+HERE=$(cd "$(dirname "$0")" && pwd)
 NET=artio-marquez
 DB=artio-marquez-db
 API=artio-marquez-api
@@ -37,8 +38,6 @@ wait_for() {
   until "$@" >/dev/null 2>&1; do
     if [ "$(docker inspect -f '{{.State.Running}}' "$c" 2>/dev/null)" != true ]; then
       echo; echo "marquez.sh: $c is not running:" >&2; docker logs --tail 5 "$c" >&2 2>&1
-      arch=$(docker image inspect -f '{{.Architecture}}' "$(docker inspect -f '{{.Config.Image}}' "$c")" 2>/dev/null)
-      [ "$arch" = amd64 ] && [ "$(uname -m)" != x86_64 ] && echo "marquez.sh: Marquez publishes x86-64 images only, and this $(uname -m) machine runs none: install x86-64 emulation once (docker run --privileged --rm tonistiigi/binfmt --install amd64), as Docker Desktop and Colima already do" >&2
       return 1
     fi
     [ "$t" -ge "$limit" ] && { echo; echo "marquez.sh: $what not ready after ${limit}s" >&2; return 1; }
@@ -47,7 +46,21 @@ wait_for() {
   echo ' ready'
 }
 
+# images: the two images for this engine, into API_IMAGE and WEB_IMAGE.
+images() {
+  API_IMAGE=marquezproject/marquez:$VERSION WEB_IMAGE=marquezproject/marquez-web:$VERSION
+  arch=$(docker version -f '{{.Server.Arch}}')
+  [ "$arch" != amd64 ] || return 0
+  echo "Marquez is published for x86-64 only: putting its programs on $arch"
+  for part in api web; do
+    docker image inspect "artio-marquez-$part:$VERSION-$arch" >/dev/null 2>&1 ||
+      docker build -q --build-arg "VERSION=$VERSION" --target "$part" -t "artio-marquez-$part:$VERSION-$arch" - < "$HERE/native.Dockerfile" >/dev/null
+  done
+  API_IMAGE=artio-marquez-api:$VERSION-$arch WEB_IMAGE=artio-marquez-web:$VERSION-$arch
+}
+
 up() {
+  images
   down >/dev/null 2>&1 || true
   docker network create "$NET" >/dev/null
 
@@ -61,13 +74,12 @@ up() {
     -e POSTGRES_HOST="$DB" -e POSTGRES_PORT=5432 \
     -e POSTGRES_DB=marquez -e POSTGRES_USER=marquez -e POSTGRES_PASSWORD=marquez \
     -p "127.0.0.1:${API_PORT}:5000" -p "127.0.0.1:${ADMIN_PORT}:5001" \
-    "marquezproject/marquez:${VERSION}" >/dev/null
-  # Slow under emulation on arm64: minutes, not seconds.
+    "$API_IMAGE" >/dev/null
   wait_for "marquez api" 900 "$API" curl -sf "http://localhost:${ADMIN_PORT}/healthcheck"
 
   docker run -d --name "$WEB" --network "$NET" \
     -e MARQUEZ_HOST="$API" -e MARQUEZ_PORT=5000 -e WEB_PORT=3000 \
-    -p "${WEB_BIND}:${WEB_PORT}:3000" "marquezproject/marquez-web:${VERSION}" >/dev/null
+    -p "${WEB_BIND}:${WEB_PORT}:3000" "$WEB_IMAGE" >/dev/null
   wait_for web 600 "$WEB" curl -sf -o /dev/null "http://localhost:${WEB_PORT}"
 
   echo

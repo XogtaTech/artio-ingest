@@ -45,9 +45,18 @@ estate up until the container is stopped:
 | Grafana | http://localhost:3000 |
 | Lineage (Marquez) | http://localhost:3001 |
 
-`docker stop artio-demo` brings the estate down. The volume keeps the
-images the demo pulled, so a second run skips those downloads:
-`docker rm artio-demo`, then the same `docker run`.
+In the Orchestra console enter `retail-banking` under Project and press Apply:
+that is where the demo's jobs and runs are.
+
+At its end the demo prints one customer and one card payment as the bank has
+them and as they are in the lake, and what is left of the customer's name once
+their key has been destroyed.
+
+`docker stop artio-demo` brings the estate down. To run it again:
+`docker rm -f artio-demo`, then the same `docker run`; the volume keeps the
+images the demo pulled, so a second run skips those downloads. To remove
+everything, also `docker volume rm artio-demo-docker` and `docker rmi
+ghcr.io/xogtatech/artio-demo`.
 
 ## Choices
 
@@ -81,7 +90,11 @@ unknown database, `db2` without `--accept-db2-licence`, `hana` on Apple
 silicon.
 
 SAP HANA express runs only on an x86-64 machine; on Apple silicon it is left
-out the same way.
+out the same way. Db2 and Sybase ASE are published for x86-64 only as well, but
+run under emulation: Docker Desktop has it, and with Colima it has to be set up
+once (`docker run --privileged --rm tonistiigi/binfmt --install amd64`). Without
+it they are left out, and the demo says so. Everything else, the quickest run
+with all of it, needs no emulation.
 
 ## Ports
 

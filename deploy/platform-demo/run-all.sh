@@ -95,19 +95,62 @@ case $SOURCES in
      done ;;
 esac
 
+# Db2 and Sybase ASE are published for x86-64 only. Where Docker is not and has
+# no emulation (Docker Desktop has it, Colima only when it is set up), they are left
+# out of all, and refused by name.
+if [ "$SETS" != none ] && [ "$(docker version -f '{{.Server.Arch}}' 2>/dev/null)" != amd64 ]; then
+  case " $SOURCES " in *" all "*|*" db2 "*|*" sybase "*)
+    if ! docker run --rm --platform linux/amd64 busybox:1.37 true >/dev/null 2>&1; then
+      how="Docker here runs no x86-64 images, and db2 and sybase have no others. To add them, once on the host: docker run --privileged --rm tonistiigi/binfmt --install amd64"
+      [ "$SOURCES" = all ] || { echo "run-all.sh: $how; or leave them out" >&2; exit 2; }
+      echo "run-all: $how. Left out of this run."
+      SOURCES="sqlite postgres mysql mariadb oracle sqlserver mongodb"
+    fi ;;
+  esac
+fi
+
 # The bank's core database: Oracle when it is among the chosen databases.
 case " $SOURCES " in " all "|*" oracle "*) CORE_DB=oracle ;; *) CORE_DB=postgres ;; esac
 
 L="$D/.run-all"; rm -rf "$L"; mkdir -p "$L"
 results=""; failed=0
 stamp() { date +%H:%M:%S; }
+about() {  # <step>: what it does, for whoever watches
+  case $1 in
+    setup) echo "checks this machine and prepares the consoles" ;;
+    purge) echo "clears what an earlier run left" ;;
+    phase-1) echo "starts Artio Orchestra, the lake, metrics and lineage; downloads their images the first time" ;;
+    register) echo "registers the bank's jobs in Artio Orchestra" ;;
+    day-1) echo "loads the bank's customers, card payments, branches and events, protected before they are written; then the ETL" ;;
+    day-*) echo "a day of changes, loaded incrementally" ;;
+    keys) echo "rotates the card-number key, erases customer ${ARTIO_DEMO_ERASE:-97}, rotates the key over all customers' keys" ;;
+    ehr|bank) echo "onboards a whole database through the authoring console, and loads it twice" ;;
+    dr) echo "replicates the lake to a second catalog" ;;
+    evidence) echo "photographs the consoles, the metrics and the lineage" ;;
+    consoles) echo "leaves the consoles up to look at" ;;
+    runs) echo "asks Artio Orchestra whether any run failed" ;;
+    stop) echo "stops the estate" ;;
+  esac
+}
+# now_at <log>: its last line that says something to a person. Docker's own lines
+# of a download, one for each layer, become one word.
+now_at() {
+  tr -d '\r\033' < "$1" 2>/dev/null | sed 's/^[[:space:]]*//; s/^\[[0-9]*m//' | grep -aviE '^$|^\{|warning|notice|^Container ' | tail -1 |
+    sed -E 's/^[0-9a-f]{12}:? .*/downloading images/; s/^(Image .* Pulling|Digest: |Status: |Unable to find image|[^ ]*: Pulling from).*/downloading images/; s/^up ([a-z-]+)$/\1 is up; next part/' | cut -c1-90
+}
 step() {  # <name> <command...>: run it, log it, record how it went
   name=$1; shift
-  printf '%s %-14s ' "$(stamp)" "$name"
+  printf '%s %-10s %s\n' "$(stamp)" "$name" "$(about "$name")"
   start=$(date +%s)
-  "$@" > "$L/$name.log" 2>&1 < /dev/null
-  rc=$?
+  "$@" > "$L/$name.log" 2>&1 < /dev/null &
+  pid=$!
+  # A line each half minute: a first run downloads for minutes, and silence looks like a hang.
+  ( n=0; while sleep 1; do n=$((n + 1)); [ $((n % 30)) = 0 ] || continue; printf '         %4ss    %s\n' "$n" "$(now_at "$L/$name.log")"; done ) &
+  tick=$!
+  wait $pid; rc=$?
+  kill $tick 2>/dev/null; wait $tick 2>/dev/null
   secs=$(( $(date +%s) - start ))
+  printf '%s %-10s ' "$(stamp)" "$name"
   if [ $rc = 0 ]; then echo "passed (${secs}s)"; results="$results
   $name: passed (${secs}s)"
   else echo "FAILED, rc=$rc (${secs}s); log: $L/$name.log"; tail -5 "$L/$name.log" | sed 's/^/    /'
@@ -127,13 +170,17 @@ summary() {
   done
   if [ -f .state/ports.env ]; then
     . ./.state/ports.env
-    echo "  consoles: authoring http://localhost:$ARTIO_INGEST_UI_PORT  orchestra http://localhost:$ARTIO_ORCHESTRA_UI_PORT  etl http://localhost:$ARTIO_ETL_UI_PORT  grafana http://localhost:$ARTIO_GRAFANA_PORT  lineage http://localhost:$ARTIO_MARQUEZ_WEB_PORT"
+    echo "  consoles: authoring http://localhost:$ARTIO_INGEST_UI_PORT  orchestra http://localhost:$ARTIO_ORCHESTRA_UI_PORT (project: retail-banking)  etl http://localhost:$ARTIO_ETL_UI_PORT  grafana http://localhost:$ARTIO_GRAFANA_PORT  lineage http://localhost:$ARTIO_MARQUEZ_WEB_PORT"
   fi
   [ "$failed" = 0 ] && echo "  every step passed" || echo "  some steps FAILED; each one's log is named above"
 }
 
 echo "run-all: $CUSTOMERS customers, $DAYS business day(s), the bank's core on $CORE_DB, sources: $SOURCES, sets: $SETS, Hadoop DR $( [ $HADOOP = 1 ] && echo on || echo off ), Db2 $( [ $DB2 = 1 ] && echo 'with IBM driver (licence accepted)' || echo 'left out' ), $( [ $PURGE = 1 ] && echo 'from nothing' || echo 'continuing' )"
 export ARTIO_DEMO_CUSTOMERS=$CUSTOMERS
+# The reverse pipelines need the settlement database and both vaults (estate
+# phase 6), which this run does not leave up: on their clock they would fail every ten
+# minutes. Run now only; ./estate.sh 6 and register.py put them on it.
+export ARTIO_REVERSE_CRON=
 # The disk this run needs is what it has still to pull, for what was chosen,
 # plus room for the data: images already in Docker cost nothing. Sizes are the
 # images as unpacked (GB), measured on the run that pulled them all. setup.sh
@@ -187,6 +234,8 @@ if [ $HADOOP = 1 ]; then step dr ./dr/dr.sh all; else step dr ./dr/dr.sh iceberg
 step evidence sh -c 'ehr/.venv/bin/python artio-orchestra/console.py evidence/artio-orchestra &&
   ehr/.venv/bin/python evidence.py observability evidence/observability &&
   ehr/.venv/bin/python evidence.py lineage evidence/lineage raw.customer_profile raw.card_txn raw.branch raw.customer_event silver.customer_dim gold.customer_txn_summary gold.branch_performance gold.digital_engagement'
+step runs ehr/.venv/bin/python look.py failed
 if [ $STOP = 1 ]; then step stop ./estate.sh 0; else step consoles ./estate.sh 1; fi
 summary
+if [ -f .state/look.json ]; then echo; ehr/.venv/bin/python look.py show || failed=1; fi
 exit $failed

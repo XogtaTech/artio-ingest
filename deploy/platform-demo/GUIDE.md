@@ -1245,6 +1245,10 @@ and only while they are up.
 
 ## 16. Reverse pipelines: the lake read back, on site
 
+`run-all.sh`, and so the demo image, registers these pipelines for Run now only, as
+it does not leave up what they need (phase 6). `register.py` by itself puts the
+first two on their clock.
+
 Everything above protects data on its way out. A reverse pipeline is the way
 back: it reads a protected lake table, asks the vaults to reveal the columns it
 names, and delivers the clear values to a destination on site. The design is
