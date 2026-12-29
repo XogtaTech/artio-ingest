@@ -160,6 +160,18 @@ ONLY=kr-sb estate install && [ "$(since_when)" = "$was" ] && [ "$(q 5433 'SELECT
 echo 'track_activity_query_size = 2048' >/etc/postgresql/$PG_VERSION/keyring_standby/conf.d/90-later.conf
 ONLY=kr-sb estate install && [ "$(since_when)" != "$was" ] && [ "$(q 5433 'SHOW track_activity_query_size')" = 2kB ] && ok "  and with a setting that is taken at a start alone it is" || bad "a setting that needs a start: postmaster $was, now $(since_when), $(q 5433 'SHOW track_activity_query_size')"
 later=/etc/postgresql/$PG_VERSION/keyring_standby/conf.d/90-later.conf
+# The same of the primary: whatever is asked of it ends when it is started again, and custody's tokenize with it.
+of_primary() { sed -n 1p $P/keyring/postmaster.pid; }
+p_was=$(of_primary); ONLY=kr estate install && [ "$(of_primary)" = "$p_was" ] && ok "  nor is the primary's when nothing is new for it" || bad "the primary was started again: $p_was, now $(of_primary)"
+echo 'track_activity_query_size = 2048' >/etc/postgresql/$PG_VERSION/keyring/conf.d/90-later.conf
+ONLY=kr estate install && [ "$(of_primary)" != "$p_was" ] && [ "$(q 5432 'SHOW track_activity_query_size')" = 2kB ] && within 30 synced && ok "  but it is for a setting that needs that" || bad "a setting of the primary's that needs a start: $p_was, now $(of_primary), $(q 5432 'SHOW track_activity_query_size')"
+p_was=$(of_primary); echo 'work_mem = many' >/etc/postgresql/$PG_VERSION/keyring/conf.d/90-later.conf; ONLY=kr estate install && bad "an install says that all is well with settings that the primary refuses" || { grep -q "keyring refuses its settings.*90-later.conf line 1: work_mem" /tmp/out && [ "$(of_primary)" = "$p_was" ] && synced && ok "  and one that it refuses ends the install, and the vault goes on" || bad "settings that the primary refuses: $p_was, now $(of_primary)"; }
+hba=/etc/postgresql/$PG_VERSION/keyring/pg_hba.conf; rm /etc/postgresql/$PG_VERSION/keyring/conf.d/90-later.conf; cp -p $hba /tmp/hba; echo 'host all all nowhere-at-all/99 trust' >>$hba; ONLY=kr estate install && bad "an install says that all is well with rules that the primary does not start with" || { grep -q "keyring refuses its settings.*$hba line [0-9]*: " /tmp/out && [ "$(of_primary)" = "$p_was" ] && synced && ok "  nor one with a rule that it does not understand" || bad "a rule that the primary does not understand: $p_was, now $(of_primary)"; }
+cat /tmp/hba >$hba; ONLY=kr estate install && within 30 synced && [ "$(q 5432 'SHOW track_activity_query_size')" = 1kB ] || bad "the primary after that"; p_was=$(of_primary)
+# A new certificate of the estate's: a reload is enough, and whoever connects from then on has it.
+serves() { openssl s_client -starttls postgres -connect 127.0.0.2:5432 </dev/null 2>/dev/null | openssl x509 -noout -fingerprint -sha256; }
+(cd /etc/xogta/tls && openssl req -newkey rsa:2048 -nodes -subj /CN=h -keyout host.key -out h.csr && openssl x509 -req -in h.csr -CA ca.pem -CAkey ca.key -CAcreateserial -days 2 -extfile x -out host.crt) 2>/dev/null; new=$(openssl x509 -noout -fingerprint -sha256 -in /etc/xogta/tls/host.crt); had=$(serves)
+ONLY=kr estate install && [ -n "$had" ] && [ "$had" != "$new" ] && [ "$(serves)" = "$new" ] && [ "$(of_primary)" = "$p_was" ] && synced && ok "  a new certificate is served without a start" || bad "a new certificate: it served $had, serves $(serves), and is to serve $new; $p_was, now $(of_primary)"
 rm $later; up_again() { within 30 synced || bad "the pair after that: $(state)"; ONLY=kr-sb estate install || bad "an install after a setting was taken out"; was=$(since_when); }; up_again
 [ "$(q 5433 'SHOW track_activity_query_size')" = 1kB ] && ok "  also when such a setting was taken out" || bad "a setting that was taken out: $(q 5433 'SHOW track_activity_query_size')"
 echo 'work_mem = many' >$later; ONLY=kr-sb estate install && bad "an install says that all is well with settings that PostgreSQL refuses" || { grep -q "refuses its settings.*$later line 1: work_mem" /tmp/out && [ "$(since_when)" = "$was" ] && follows && ok "  settings that PostgreSQL refuses end the install, which names them, and the standby runs on" || bad "refused settings: postmaster $was, now $(since_when)"; }
@@ -174,6 +186,25 @@ printf '#!/bin/sh\ntrap "echo told to end" TERM\nn=0; while [ $n -lt 300 ]; do s
 since=$(date '+%Y-%m-%d %H:%M:%S'); q 5432 'SELECT pg_terminate_backend(pid) FROM pg_stat_replication' >/dev/null
 within 85 says "closed: its WAL could not be fetched" && ok "the look ends (after $took ms), and the gate stays closed" || bad "a look that does not end: $(state), $(ps ax -o etime,args | grep '[p]g_receivewal')"
 mv $X.real $X; within 85 synced && ok "  and opens once the primary answers again" || bad "after the primary said nothing: $(state)"
+
+echo "-- a standby that is to be replaced, and does not stop"
+# pg_ctlcluster's ordinary stop does nothing for the cluster that /tmp/no-stop names.
+mv $B/pg_ctlcluster $B/pg_ctlcluster.stops; printf '#!/bin/sh\n[ "$2 $3 $4" != "$(cat /tmp/no-stop 2>/dev/null) stop " ] || exit 1\nexec %s/pg_ctlcluster.stops "$@"\n' $B >$B/pg_ctlcluster; chmod 755 $B/pg_ctlcluster
+aside() { find $P -maxdepth 1 -name 'keyring_standby.stale-*' | grep -c .; }
+in_aside() { for p in $(pgrep -u postgres); do readlink "/proc/$p/cwd"; done 2>/dev/null | grep -c stale; }
+# It follows, and takes nothing in: so it is copied again, and until it ends it would go on confirming.
+echo keyring_standby >/tmp/no-stop; n=$(aside); q 5433 'SELECT pg_wal_replay_pause()' >/dev/null; old=$(sed -n 1p $P/keyring_standby/postmaster.pid)
+ONLY=kr-sb estate install && [ "$(aside)" = $((n + 1)) ] && [ "$(in_aside)" = 0 ] && ! kill -0 "$old" 2>/dev/null && grep -q "keyring_standby does not stop; it is ended at once" /tmp/out && within 30 synced && [ "$(rows 5433)" = 100 ] && ok "it is ended at once, before its directory is set aside, and the new copy follows" || bad "a standby that does not stop: $(in_aside) processes where it was set aside, postmaster $old"
+# What is no standby is not ended, and stays where it is.
+old=$(sed -n 1p $P/keyring_standby/postmaster.pid); mv $P/keyring_standby/standby.signal /tmp/signal
+(. $E/lib.sh; . /etc/xogta/estate.conf; pg_set_aside keyring_standby) >/tmp/out 2>&1 && bad "what is no standby was set aside while it runs" || { grep -q "keyring_standby does not stop, and is no standby: process [0-9]* still works in $P/keyring_standby (.*postgres.*)[.] Nothing was changed" /tmp/out && kill -0 "$old" && [ "$(sed -n 1p $P/keyring_standby/postmaster.pid)" = "$old" ] && ok "  what is no standby is left as it is, and the install stops" || bad "what is no standby: $(cat /tmp/out)"; }
+mv /tmp/signal $P/keyring_standby/standby.signal; rm /tmp/no-stop; within 30 synced || bad "the pair after that: $(state)"
+# The other side runs as a primary of its own, and is damaged. An install goes as far as its role, as the services use the vault's.
+real stop $UNIT; pg_ctlcluster $PG_VERSION keyring_standby promote; sleep 2; f=$(find $P/keyring_standby/base -mindepth 2 -maxdepth 2 -name PG_VERSION | head -n 1); cp -p "$f" /tmp/pg-version; : >"$f"; n=$(aside); old=$(sed -n 1p $P/keyring_standby/postmaster.pid)
+ONLY=kr-sb estate install && bad "a damaged primary that runs was replaced by an install" || { grep -q "keyring_standby on this host is a primary, not a standby, and is damaged" /tmp/out && [ "$(aside)" = "$n" ] && kill -0 "$old" && ok "  a damaged primary that runs is not taken for a standby" || bad "a damaged primary that runs: $(aside) set aside, $n before"; }
+crash keyring_standby; ONLY=kr-sb estate install && bad "a damaged primary that is down was replaced by an install" || { grep -q "is a primary, not a standby, and is damaged" /tmp/out && [ "$(aside)" = "$n" ] && ok "  nor is one that is down" || bad "a damaged primary that is down"; }
+estate verify; grep -q "Run estate.sh rejoin keyring" /tmp/out && estate rejoin keyring && within 30 synced && [ "$(rows 5433)" = 100 ] && ok "  and verify names the way, which goes through" || bad "a damaged primary, and rejoin"
+mv $B/pg_ctlcluster.stops $B/pg_ctlcluster; rm -rf $P/keyring_standby.stale-*
 
 echo "-- promote and back, with a gate on both sides"
 if estate promote keyring && [ "$(rows 5432)/$(rows 5433)" = 100/100 ] && grep -q "passfile=$RUN/keyring/pass" $P/keyring/postgresql.auto.conf && within 20 synced 5433; then ok "promoted, and the other side is behind its own gate"; else bad "promote: $(cat $RUN/keyring.state)"; fi
@@ -200,10 +231,17 @@ cut_off() { : >/tmp/openings; q 5432 'SELECT pg_terminate_backend(pid) FROM pg_s
 old_gate() { # as v1.11.1 leaves it: its program and unit, and it runs
 	(. $E/lib.sh; gate_program /tmp/lib-1.11.1.sh) >$G; real daemon-reload; real restart $UNIT; sleep 1; cut_off; [ "$(opened)" = old ] || bad "the test: the old gate does not open ($(opened))"
 }
-old_gate; : >/tmp/openings; : >/tmp/gaps; rm -f /tmp/enough
-(gap=0; while [ ! -e /tmp/enough ]; do if synced; then [ $gap = 0 ] || echo $gap >>/tmp/gaps; gap=0; else gap=$((gap + 1)); fi; sleep 0.1; done) & watcher=$!
+# With nothing new for Postgres the stream goes on, so no gate opens. The new one runs all the same, and it opens at the next cut.
+old_gate; : >/tmp/openings; pid=$(q 5433 'SELECT pid FROM pg_stat_wal_receiver'); of_gate=$(real show -p MainPID --value $UNIT)
 estate install && within 30 synced || bad "an install over the gate of v1.11.1: $(state)"
-sleep 3; : >/tmp/enough; wait $watcher; rm /tmp/enough; [ "$(opened)" = new ] && ok "both hosts installed at once: the gate opened $(grep -c . /tmp/openings) times, and never as the old one (without a synchronous standby, in tenths of a second: $(xargs </tmp/gaps))" || bad "openings: $(sort /tmp/openings | uniq -c | xargs)"
+[ -z "$(opened)" ] && [ "$(q 5433 'SELECT pid FROM pg_stat_wal_receiver')" = "$pid" ] && [ "$(real show -p MainPID --value $UNIT)" != "$of_gate" ] && ok "both hosts installed at once: the stream goes on, and another gate stands behind it" || bad "openings with nothing cut: $(opened); stream $pid, now $(q 5433 'SELECT pid FROM pg_stat_wal_receiver'); gate $of_gate, now $(real show -p MainPID --value $UNIT)"
+cut_off && [ "$(opened)" = new ] && ok "  which is the new one, at the first cut after that" || bad "the first cut after the install: $(opened)"
+# And with one that starts Postgres again, on both hosts, in the middle of the install.
+old_gate; for c in keyring keyring_standby; do echo 'track_activity_query_size = 2048' >/etc/postgresql/$PG_VERSION/$c/conf.d/90-later.conf; done; : >/tmp/openings; : >/tmp/gaps; rm -f /tmp/enough
+(gap=0; while [ ! -e /tmp/enough ]; do if synced; then [ $gap = 0 ] || echo $gap >>/tmp/gaps; gap=0; else gap=$((gap + 1)); fi; sleep 0.1; done) & watcher=$!
+estate install && within 30 synced || bad "an install over the gate of v1.11.1 that starts Postgres again: $(state)"
+sleep 3; : >/tmp/enough; wait $watcher; rm /tmp/enough; [ "$(opened)" = new ] && ok "  the same when it starts Postgres again: the gate opened $(grep -c . /tmp/openings) times, and never as the old one (without a synchronous standby, in tenths of a second: $(xargs </tmp/gaps))" || bad "openings: $(sort /tmp/openings | uniq -c | xargs)"
+rm /etc/postgresql/$PG_VERSION/keyring/conf.d/90-later.conf /etc/postgresql/$PG_VERSION/keyring_standby/conf.d/90-later.conf; estate install && within 30 synced || bad "the pair after that: $(state)"
 # What it takes from a stream that is up, and one that is cut at just that moment.
 old_gate; pid=$(q 5433 'SELECT pid FROM pg_stat_wal_receiver'); (. $E/lib.sh; gate_renew $E/lib.sh); [ "$(q 5433 'SELECT pid FROM pg_stat_wal_receiver')" = "$pid" ] && ok "a stream that is up goes on while the gate is changed" || bad "the gate was changed, and the stream ended"
 from_cut() { fc_t=$(date +%s%N); q 5432 'SELECT pg_terminate_backend(pid) FROM pg_stat_replication' >/dev/null; [ -z "${1:-}" ] || (. $E/lib.sh; gate_renew $E/lib.sh); within 20 synced && [ "$(q 5433 'SELECT pid FROM pg_stat_wal_receiver')" != "$fc_p" ] || bad "cut: $(state)"; all="$all $((($(date +%s%N) - fc_t) / 1000000))"; }

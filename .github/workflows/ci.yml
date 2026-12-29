@@ -39,7 +39,8 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: true
 
-# A transfer of git's that stands still for a minute is ended, and actions/checkout and ci/sibling.sh then try again, up to three times in all.
+# git ends a transfer that stands still for a minute, by the two settings here. That is not enough: with them one "git fetch" of a checkout stood still for half an
+# hour (#170), and why is not known. So each checkout has three minutes, and when it does not work out there is a second.
 env:
   GIT_HTTP_LOW_SPEED_LIMIT: 1000
   GIT_HTTP_LOW_SPEED_TIME: 60
@@ -62,7 +63,20 @@ jobs:
       checks: read
       pull-requests: read
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - id: checkout
+        timeout-minutes: 3
+        continue-on-error: true
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          filter: blob:none
+          sparse-checkout: |
+            .github
+            ci
+          persist-credentials: false
+      - if: steps.checkout.outcome != 'success'
+        timeout-minutes: 5
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           filter: blob:none
@@ -151,7 +165,19 @@ jobs:
       run:
         working-directory: ${{ matrix.module }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - &checkout
+        id: checkout
+        timeout-minutes: 3
+        continue-on-error: true
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - &checkout-again
+        if: steps.checkout.outcome != 'success'
+        timeout-minutes: 5
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       # No sibling checkout: every module builds from this repository alone.
       # artio-keyring and this repository's own libraries are required at
@@ -270,7 +296,8 @@ jobs:
       run:
         working-directory: artio-extract
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - *checkout
+      - *checkout-again
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: "1.26.x"
@@ -302,7 +329,8 @@ jobs:
           - { cdp: "CDP 7.3.1 SP3", spark: "3.5.4", iceberg: "1.5.2", impala: "4.4.1", hive: "1" }
           - { cdp: "CDP 7.3.5", spark: "3.5.8", iceberg: "1.10.1", impala: "4.5.0", hive: "0" }
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - *checkout
+      - *checkout-again
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: "1.26.x"
@@ -334,7 +362,8 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - *checkout
+      - *checkout-again
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: "1.26.x"
@@ -353,9 +382,8 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
+      - *checkout
+      - *checkout-again
       - run: shellcheck tests/ship-s3/run.sh tests/ship-s3/client.sh
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
@@ -383,7 +411,8 @@ jobs:
       matrix:
         hadoop: ["3.1.4", "3.4.2"]
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - *checkout
+      - *checkout-again
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: "1.26.x"
@@ -428,7 +457,8 @@ jobs:
     name: no secrets in contracts
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - *checkout
+      - *checkout-again
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: "1.26.x"
@@ -453,7 +483,8 @@ jobs:
     name: cloud bus renewal
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - *checkout
+      - *checkout-again
       - name: shellcheck
         run: |
           shellcheck deploy/platform-demo/cloud/aws/bus-renew.sh deploy/platform-demo/cloud/aws/bus-cert.sh \
@@ -468,9 +499,8 @@ jobs:
     name: demo run-job arguments
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
+      - *checkout
+      - *checkout-again
       - name: shellcheck
         run: shellcheck -S warning deploy/platform-demo/artio-orchestra/run-job.sh deploy/platform-demo/artio-orchestra/test/run-job-test.sh
       - name: run-job.sh etl against a stubbed artio-etl
@@ -485,9 +515,8 @@ jobs:
     name: estate pinned downloads
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
+      - *checkout
+      - *checkout-again
       - name: shellcheck
         run: |
           shellcheck -S warning release/estate/lib.sh release/estate/estate.sh release/estate/roles/*/setup.sh release/estate/roles/*/key-custody.sh \
@@ -637,9 +666,8 @@ jobs:
       matrix:
         part: [installs, older-image, lost-host, logins, custody-vault] # vault-data-parts.txt
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
+      - *checkout
+      - *checkout-again
       - run: release/estate/test/vault-data-test.sh
         env:
           PART: ${{ matrix.part }}
@@ -657,9 +685,8 @@ jobs:
       matrix:
         part: ["1/4", "2/4", "3/4", "4/4"]
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
+      - *checkout
+      - *checkout-again
       - run: release/estate/test/pair-states-test.sh
         env:
           PART: ${{ matrix.part }}
@@ -673,9 +700,8 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
+      - *checkout
+      - *checkout-again
       - run: release/estate/test/pair-states-test.sh order older_image older_image_standby_stopped older_image_standby_paused older_image_cut_off older_image_used standby_log_ahead primary_stopped primary_crashed
         env:
           SYSTEMD: "yes"
@@ -690,9 +716,8 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
+      - *checkout
+      - *checkout-again
       - run: release/estate/test/standby-gate-test.sh
 
   no-test-jars:
@@ -701,7 +726,8 @@ jobs:
     name: no test-cluster jars in releases
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - *checkout
+      - *checkout-again
       - run: shellcheck ci/no-test-jars.sh release/buildinfo.sh
       - run: ci/no-test-jars.sh --self-test
 
@@ -725,9 +751,8 @@ jobs:
       ARTIO_KEYRING_TAG: v1.8.1
       GOMAINFRAME_TAG: v1.5.0
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
+      - *checkout
+      - *checkout-again
       - name: shellcheck
         run: shellcheck -S warning release/package.sh release/install.sh release/buildinfo.sh release/test/*.sh
       - name: install.sh checks each tool against TOOL_VERSIONS
@@ -758,9 +783,8 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
+      - *checkout
+      - *checkout-again
       - run: shellcheck tests/manifest-chain/run.sh tests/no-overwrite/run.sh
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
@@ -792,9 +816,8 @@ jobs:
       ARTIO_TEST_ODBC_DSN: Driver={PostgreSQL Unicode};Server=127.0.0.1;Port=55432;Database=postgres;UID=postgres;PWD=test;BoolsAsChar=0
       ARTIO_TEST_MYSQL_DSN: root:test@tcp(127.0.0.1:53306)/d
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
+      - *checkout
+      - *checkout-again
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: "1.26.x"
@@ -842,11 +865,10 @@ jobs:
     if: needs.changes.outputs.code == 'true'
     name: one version of each XogtaTech module
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 10
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
+      - *checkout
+      - *checkout-again
       - run: shellcheck ci/one-version.sh
       - run: ci/one-version.sh --self-test
       - run: ci/one-version.sh
@@ -860,7 +882,8 @@ jobs:
       run:
         working-directory: artio-ingest-api
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - *checkout
+      - *checkout-again
 
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
@@ -881,7 +904,8 @@ jobs:
       run:
         working-directory: artio-ingest-ui
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - *checkout
+      - *checkout-again
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
@@ -920,7 +944,8 @@ jobs:
       run:
         working-directory: ${{ matrix.module }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - *checkout
+      - *checkout-again
 
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:

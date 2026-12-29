@@ -158,8 +158,7 @@ elif [ -n "${KEYRING_STANDBY_IP:-}" ]; then
 	pg_numa_interleave keyring
 	pg_move_datadir keyring "${PG_DATA_ROOT:-/srv/pg}"
 	pg_tls keyring
-	pg_ctlcluster "$PG_VERSION" keyring restart >/dev/null 2>&1 || true
-	pg_in_force keyring
+	pg_takes keyring
 	# The standby is installing at the same time. It needs this primary
 	# listening with the estate's certificate and holding the replication
 	# role, so synchronous replication is switched on only once it has
@@ -175,11 +174,9 @@ else
 	pg_numa_interleave keyring
 	pg_move_datadir keyring "${PG_DATA_ROOT:-/srv/pg}"
 	pg_tls keyring
-	pg_ctlcluster "$PG_VERSION" keyring restart >/dev/null 2>&1 || true
-	pg_in_force keyring
+	pg_takes keyring
 	pg_create_standby keyring_standby "$PG_STANDBY_PORT" 127.0.0.1 "$PG_PORT" "$PG_REPL_PASS"
-	pg_ctlcluster "$PG_VERSION" keyring_standby restart >/dev/null 2>&1 || true
-	pg_in_force keyring_standby
+	pg_takes keyring_standby
 	pg_wait_attached "$PG_PORT" 120 || fail "the local standby never attached"
 	pg_enable_sync keyring "$PG_PORT"
 	pg_wait_sync "$PG_PORT" || fail "the standby did not reach sync; artio-keyringd would refuse to mint"

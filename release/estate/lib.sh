@@ -1599,7 +1599,7 @@ vault_opens() {
 pg_stop_now() {
 	pg_ctlcluster --skip-systemctl-redirect "$PG_VERSION" "$1" stop -m immediate >/dev/null 2>&1 || true
 	if [ -d /run/systemd/system ]; then
-		systemctl stop "postgresql@$PG_VERSION-$1" >/dev/null 2>&1 || true
+		timeout -k 5 90 systemctl stop "postgresql@$PG_VERSION-$1" >/dev/null 2>&1 || true # its unit has an hour for that
 		systemctl reset-failed "postgresql@$PG_VERSION-$1" >/dev/null 2>&1 || true
 	fi
 }
@@ -2288,7 +2288,11 @@ pg_may_replace() {
 	if mr_is kind=primary && [ "${PG_REPLACE_PRIMARY:-no}" != yes ]; then
 		mr_stop "$1 on this host is a primary, not a standby: the vault failed over to it."
 	fi
-	if mr_is kind=damaged; then return 0; fi # it is kept beside the copy
+	if mr_is kind=damaged; then # it is kept beside the copy
+		[ "${PG_REPLACE_PRIMARY:-no}" = yes ] || [ -e "$(pg_data_of "$1")/standby.signal" ] ||
+			mr_stop "$1 on this host is a primary, not a standby, and is damaged: $(printf '%s\n' "$mr_facts" | sed -n 's/^why=//p')."
+		return 0
+	fi
 	! mr_is log=unknown || mr_stop "Whether $1 on this host still has the log of all its rows could not be read."
 	pg_look "$1" "$2" "$3" "$4"
 	[ "$lk_there" = "$lk_own" ] || mr_stop "$1 on this host is a copy of database $lk_own, and the primary at $2:$3 is another, $lk_there."
@@ -2331,14 +2335,33 @@ pg_keeps() {
 	done
 }
 
+# pg_at_work <data directory>: a process of Postgres's that works there. A postmaster that was killed leaves its others, and each has the directory as its own.
+pg_at_work() {
+	aw_rc=0; aw_all=$(pgrep -u postgres 2>/dev/null) || aw_rc=$?
+	[ "$aw_rc" -le 1 ] || { echo unknown; return 0; }
+	for aw_p in $aw_all; do [ "$(readlink -f "/proc/$aw_p/cwd" 2>/dev/null)" != "$1" ] || { echo "$aw_p"; return 0; }; done
+	return 1
+}
+
 # pg_set_aside <cluster>: stops it and takes it out of the list. Its files stay beside where
-# they were, as <place>.stale-<time>.
+# they were, as <place>.stale-<time>. One that still ran would go on from there: a standby could confirm what then is in no other place but the
+# primary. So a standby that does not stop is ended at once, and anything else is left as it is.
 pg_set_aside() {
 	sa_data=$(pg_lsclusters -h) || fail "$(list_fails). So where the files of $1 are is not known; nothing was removed"
 	sa_data=$(printf '%s\n' "$sa_data" | awk -v v="$PG_VERSION" -v c="$1" '$1 == v && $2 == c { print $6 }')
 	# One that is not listed, having lost its settings, can still have its files.
 	sa_data=$(readlink -m "${sa_data:-/var/lib/postgresql/$PG_VERSION/$1}")
-	pg_ctlcluster "$PG_VERSION" "$1" stop >/dev/null 2>&1 || true
+	sa_t=300; [ ! -e "$sa_data/standby.signal" ] || sa_t=60 # it is thrown away, and the vault may be waiting
+	timeout -k 5 $sa_t pg_ctlcluster "$PG_VERSION" "$1" stop >/dev/null 2>&1 || true
+	if sa_p=$(pg_at_work "$sa_data"); then
+		[ -e "$sa_data/standby.signal" ] || fail "$1 does not stop, and is no standby: process $sa_p still works in $sa_data ($(ps -o args= -p "$sa_p" 2>/dev/null | cut -c1-120)). Nothing was changed. See its log in /var/log/postgresql, stop it by hand (pg_ctlcluster $PG_VERSION $1 stop), and run this again"
+		say "$1 does not stop; it is ended at once, as it is replaced"
+		pg_stop_now "$1"; sa_n=0
+		while sa_p=$(pg_at_work "$sa_data"); do
+			sa_n=$((sa_n + 1)); [ "$sa_n" -lt 15 ] || fail "$1 does not stop, at once neither: process $sa_p still works in $sa_data ($(ps -o args= -p "$sa_p" 2>/dev/null | cut -c1-120)). Nothing was changed. If that is a shell or a program of somebody's, end it; if it is PostgreSQL's own, restart this host. Then run this again"
+			sleep 1
+		done
+	fi
 	sa_has=""; [ ! -d "$sa_data" ] || sa_has=$(ls -A "$sa_data") || fail "$sa_data could not be read; nothing was removed"
 	if [ -n "$sa_has" ]; then
 		as_owner_of "$(dirname "$sa_data")" mv -T "$sa_data" "$sa_data.stale-$(date -u +%Y%m%dT%H%M%SZ)"
@@ -2615,6 +2638,8 @@ pg_in_force() {
 # ends this: it runs on with the one before, and would not start again. A standby that is started again cuts the vault off for some seconds.
 pg_wants_restart() {
 	wr_no=$(su postgres -c "PGOPTIONS='-c lc_messages=C' psql -d postgres -p $(pg_port_of "$1") -Atqc \"SELECT concat_ws(' ', sourcefile, 'line', sourceline || ':', name, error) FROM pg_file_settings f WHERE error IS NOT NULL AND NOT EXISTS (SELECT 1 FROM pg_settings s WHERE s.name = f.name AND pending_restart) AND error NOT LIKE '%cannot be changed without restarting the server'\"" 2>/dev/null) || return 0 # the last is of a setting that was taken out: it has no name, and the text is in the language of who asks
+	# With a line in pg_hba.conf that it does not understand it goes on with the rules before, and does not start at all.
+	[ -n "$wr_no" ] || wr_no=$(su postgres -c "PGOPTIONS='-c lc_messages=C' psql -d postgres -p $(pg_port_of "$1") -Atqc \"SELECT concat(current_setting('hba_file'), ' line ', line_number, ': ', error) FROM pg_hba_file_rules WHERE error IS NOT NULL\"" 2>/dev/null) || return 0
 	[ -z "$wr_no" ] || fail "$1 refuses its settings, and runs on with the ones before. It was not started again, as it would not come up: $(printf '%s\n' "$wr_no" | paste -sd';' -). Put that right, and run this again"
 	wr_n=$(su postgres -c "psql -d postgres -p $(pg_port_of "$1") -Atqc 'SELECT count(*) FROM pg_settings WHERE pending_restart'" 2>/dev/null) || wr_n=""
 	[ "$wr_n" = 0 ] || return 0
@@ -2623,6 +2648,14 @@ pg_wants_restart() {
 	[ "$wr_rc" = 1 ] || return 0
 	wr_u=$(stat -c %Y "/etc/systemd/system/postgresql@$PG_VERSION-$1.service.d/10-numa.conf" 2>/dev/null) || return 1
 	[ "$wr_u" -ge "${wr_p#* }" ]
+}
+
+# pg_takes <cluster>: what this install set for a cluster that runs is in force after this. It is started again only when it has to be: custody's tokenize ends
+# with its primary, and comes back once the standby is in sync.
+pg_takes() {
+	pg_ctlcluster "$PG_VERSION" "$1" reload >/dev/null 2>&1 || true
+	! pg_wants_restart "$1" || pg_ctlcluster "$PG_VERSION" "$1" restart >/dev/null 2>&1 || true
+	pg_in_force "$1"
 }
 
 # pg_comes_up <cluster>: starts it, or ends this with what Postgres itself said: systemd
@@ -3266,13 +3299,14 @@ SQL
 }
 
 pg_wait_attached() {
-	port=$1 tries=${2:-180}
+	# Twice a second: in an install over a vault in use tokenize waits for what comes after this.
+	port=$1 tries=$((${2:-180} * 4))
 	while [ "$tries" -gt 0 ]; do
 		state=$(su postgres -c "psql -d postgres -p $port -qtAc \"SELECT state FROM pg_stat_replication WHERE application_name='standby1'\"" 2>/dev/null || true)
 		[ "$state" = streaming ] && return 0
-		[ $((tries % 15)) -ne 5 ] || say "  still waiting for the standby to attach to port $port"
+		[ $((tries % 60)) -ne 20 ] || say "  still waiting for the standby to attach to port $port"
 		tries=$((tries - 1))
-		given_up 2
+		given_up 0.5
 	done
 	return 1
 }

@@ -9,18 +9,20 @@
 # for once more; anything else than the same ends it with 1.
 set -euo pipefail
 
+# asked <what git is to do>: over the network. git can stand still for half an hour, whatever its own settings say (#170), so it is ended. macOS has no "timeout".
+asked() { if command -v timeout >/dev/null; then timeout -k 5 90 git "$@"; else git "$@"; fi; }
 sibling() ( # sibling <url> <tag> <directory>
 	url=$1 ref=refs/tags/$2 dir=$3
 	[ ! -e "$dir" ] || { echo "sibling.sh: $dir is there already" >&2; exit 1; }
 	git init -q "$dir"
-	n=1; until git -C "$dir" fetch -q --depth 1 --no-tags "$url" "$ref:$ref"; do
+	n=1; until asked -C "$dir" fetch -q --depth 1 --no-tags "$url" "$ref:$ref"; do
 		[ $n -lt 3 ] || { echo "sibling.sh: $url has no tag $2, or did not answer" >&2; exit 1; }
 		n=$((n + 1)); sleep "${SIBLING_PAUSE:-10}"
 	done
 	git -C "$dir" -c advice.detachedHead=false checkout -q "$ref"
 	is=$(git -C "$dir" rev-parse HEAD)
 	# An annotated tag has two lines; the one with ^{} is the commit.
-	said=$(git ls-remote "$url" "$ref" "$ref^{}") || { echo "sibling.sh: $url did not say what $2 is" >&2; exit 1; }
+	said=$(asked ls-remote "$url" "$ref" "$ref^{}") || { echo "sibling.sh: $url did not say what $2 is" >&2; exit 1; }
 	should=$(awk '{ last = $1 } END { print last }' <<<"$said")
 	[ "$is" = "$should" ] || { echo "sibling.sh: $2 of $url is $should, and $is was taken" >&2; exit 1; }
 	echo "$url $2 = $is"
@@ -46,12 +48,12 @@ self_test() {
 	want "a branch alone is no release" refused "$(took v3 c)"
 	want "a directory that is there is left alone" refused "$(took v1 a)"
 	# The first two tries end, as when the network stands still.
-	: >"$d/tries"; git() { if [ "${3:-}" = fetch ] && echo x >>"$d/tries" && [ "$(wc -l <"$d/tries")" -lt 3 ]; then return 128; else command git "$@"; fi; }
+	: >"$d/tries"; asked() { [ "$1" = ls-remote ] || echo x >>"$d/tries"; [ "$(wc -l <"$d/tries")" -ge 3 ] && command git "$@"; }
 	want "a fetch that ends is tried again" "$released" "$(took v1 f)"
 	# The tag is moved between the two questions.
-	git() { if [ "$1" = ls-remote ]; then echo "$later	refs/tags/v1"; else command git "$@"; fi; }
+	asked() { if [ "$1" = ls-remote ]; then echo "$later	refs/tags/v1"; else command git "$@"; fi; }
 	want "another commit than the tag's is refused" refused "$(took v1 d)"
-	git() { if [ "$1" = ls-remote ]; then return 1; else command git "$@"; fi; }
+	asked() { if [ "$1" = ls-remote ]; then return 1; else command git "$@"; fi; }
 	want "no answer about the tag is no answer" refused "$(took v1 e)"
 	return $fails
 }

@@ -38,7 +38,8 @@ permissions:
   contents: read
 
 env:
-  # A transfer of git's that stands still for a minute is ended, and actions/checkout and ci/sibling.sh then try again, up to three times in all.
+  # git ends a transfer that stands still for a minute, by the two settings here. That is not enough: with them one "git fetch" of a checkout stood still for half an
+  # hour (#170), and why is not known. So each checkout has three minutes, and when it does not work out there is a second.
   GIT_HTTP_LOW_SPEED_LIMIT: 1000
   GIT_HTTP_LOW_SPEED_TIME: 60
   # The releases the test runs against. Raised deliberately, with the
@@ -58,7 +59,15 @@ jobs:
       CUSTODY_SRC: ${{ github.workspace }}/deps/artio-custody
       KEYRING_SRC: ${{ github.workspace }}/deps/artio-keyring
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - id: checkout
+        timeout-minutes: 3
+        continue-on-error: true
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - if: steps.checkout.outcome != 'success'
+        timeout-minutes: 5
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 

@@ -73,6 +73,13 @@ echo "ok   the first pod waits until its namespace has its account"
 	rm -f "$T_UP"; [ "$log/$s" = "3:xogta-tok-tokenize.service,xogta-tok-gateway.service/4" ] || { echo "FAIL tokenize and a standby that is in sync for a second: $log/$s"; exit 1; }
 ) || exit 1
 grep -q '^tokenize_comes$' "$HERE/../roles/custody/setup.sh" || { echo "FAIL the custody role does not wait for tokenize"; exit 1; }
+# The same right after the step that can start Postgres again, before anything else of the install.
+R="$HERE/../roles/custody/setup.sh"; at=$(grep -n '^\[ .*xogta-tok-tokenize.service.* activating \].*systemctl restart xogta-tok-tokenize.service' "$R" | cut -d: -f1)
+[ -n "$at" ] && [ "$at" -gt "$(grep -n 'pg_wait_sync "$PG_PORT"' "$R" | tail -n 1 | cut -d: -f1)" ] && [ "$at" -lt "$(grep -n '^step "schema and shards"' "$R" | cut -d: -f1)" ] || { echo "FAIL tokenize waits for systemd after Postgres was started again"; exit 1; }
+for is in activating active inactive; do
+	did=$(systemctl() { if [ "$1" = is-active ]; then echo $is; else echo "$1 $2" >&2; fi; }; eval "$(sed -n "${at}p" "$R")" 2>&1) || { echo "FAIL the role ends when tokenize is $is"; exit 1; }
+	[ "$is/$did" = "activating/restart xogta-tok-tokenize.service" ] || [ "$is/$did" = "$is/" ] && [ "$is/$did" != activating/ ] || { echo "FAIL tokenize that is $is: $did"; exit 1; }
+done
 echo "ok   custody's tokenize is started again as soon as the standby is in sync"
 # What "estate.sh status" says of them.
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT; mkdir "$T/bin"; cd "$T"

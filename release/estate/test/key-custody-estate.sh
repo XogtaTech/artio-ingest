@@ -467,6 +467,29 @@ M
 	gone customer:before "$before" "after the upgrade"; opens customer:after "$after" y "after the upgrade"; erased customer:after; gone customer:after "$after" "an erasure after the upgrade"
 	ok "an upgrade with people in it: who was taken in before and during it opens, and who was erased before or after it does not"
 fi
+say "custody's pause in an install"
+# paused <what>: both hosts of custody are installed again, while a new card is asked for all the time.
+on cu 'cat >/root/cards.sh' <<'M'
+rm -f /root/enough /root/taken; n=$(date +%s); while [ ! -e /root/enough ]; do n=$((n + 1))
+	c=$(python3 -c "import sys; b='4%014d' % int(sys.argv[1]); s=sum((d*2-9 if d>4 else d*2) if i%2==0 else d for i,d in enumerate(map(int, reversed(b)))); print(b+str((10-s%10)%10))" $n)
+	[ -z "$(bash /root/ask.sh tokenize "{\"pans\":[\"$c\"]}" | jq -r '.tokens[0] // empty' 2>/dev/null)" ] || date +%s%3N >>/root/taken
+done
+M
+pg_since() { on cu 'sed -n 1p "$(readlink -f /var/lib/postgresql/17/custody)/postmaster.pid"'; }
+paused() {
+	docker exec -d "$N-cu" bash /root/cards.sh; on cu 'for i in $(seq 100); do [ ! -s /root/taken ] || exit 0; sleep 0.2; done; exit 1' || die "no card is taken before the install"
+	ONLY="cu cu-sb" must install; sleep 3; on cu 'touch /root/enough'; sleep 1
+	echo "     $1: the longest time in which no card was taken: $(on cu 'awk "NR > 1 && \$1 - l > m { m = \$1 - l } { l = \$1 } END { printf \"%.1f s\", m / 1000 }" /root/taken')"
+}
+was=$(pg_since); paused "nothing new for Postgres"; [ "$(pg_since)" = "$was" ] || die "custody's Postgres was started again with nothing new for it"
+on cu 'echo "track_activity_query_size = 2048" >/etc/postgresql/17/custody/conf.d/90-later.conf'
+paused "a setting that needs a start"; [ "$(pg_since)" != "$was" ] && [ "$(sql 'SHOW track_activity_query_size')" = 2kB ] || die "custody's Postgres was not started again for a setting that needs it"
+on cu 'd=$(readlink -f /var/lib/postgresql/17/custody); since=$(sed -n 3p $d/postmaster.pid)
+	for l in $(cat $d/log/postgresql-*.log | sed -n "s/^\([0-9-]*\) \([0-9:.]*\) UTC .*is now a synchronous standby.*/\1T\2Z/p"); do t=$(date -d "$l" +%s%3N); [ "$t" -lt "${since}000" ] || { sync=$t; break; }; done
+	for t in $(journalctl -u xogta-tok-tokenize -o short-unix --no-pager | sed -n "s/^\([0-9]*\)[.]\([0-9][0-9][0-9]\).*Started.*/\1\2/p"); do [ "$t" -lt "${sync:-0}" ] || { echo "     tokenize was started $((t - sync)) ms after the standby was in sync"; [ $((t - sync)) -le 2500 ]; exit; }; done; exit 1' ||
+	die "tokenize waited for systemd after Postgres was started again"
+on cu 'rm /etc/postgresql/17/custody/conf.d/90-later.conf'; ONLY=cu must install
+ok "custody's Postgres is started again only when it has to be, and tokenize then as soon as the standby is in sync"
 say "the keyring's day, as docs/ESTATE.md sets it up"
 # The operator's box is the target too. The time is half a day away, so that only this test starts it.
 must verify; grep -q "nobody takes its daily backup from here" "$W/out" || die "verify does not say that nobody takes the keyring's backups"
