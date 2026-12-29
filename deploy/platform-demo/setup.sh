@@ -67,6 +67,10 @@ need docker "install Colima (brew install colima docker docker-compose) or Docke
 docker info >/dev/null 2>&1 || { echo "setup.sh: Docker is installed but not running; start it (colima start --cpu 4 --memory 8, or open Docker Desktop)" >&2; exit 2; }
 docker compose version >/dev/null 2>&1 || command -v docker-compose >/dev/null 2>&1 ||
   { echo "setup.sh: Docker Compose is missing; brew install docker-compose, or use Docker Desktop" >&2; exit 2; }
+# Without buildx docker build falls back to the old builder, which reads every
+# file beside a Dockerfile and ends at one that is not ours to read, half way through day 1.
+docker buildx version >/dev/null 2>&1 ||
+  { echo "setup.sh: Docker's buildx is missing. Ubuntu: sudo apt install docker-buildx. Mac: brew install docker-buildx, then mkdir -p ~/.docker/cli-plugins && ln -sfn \"\$(brew --prefix)/opt/docker-buildx/bin/docker-buildx\" ~/.docker/cli-plugins/. Docker Desktop has it" >&2; exit 2; }
 mem=$(docker info --format '{{.MemTotal}}' 2>/dev/null || echo 0)
 if [ "$mem" -lt 7500000000 ]; then
   echo "setup.sh: Docker's VM has $((mem / 1048576)) MiB; the demo needs 8 GB. Colima: colima stop && colima start --cpu 4 --memory 8. Docker Desktop: Settings > Resources > Memory" >&2
@@ -234,6 +238,6 @@ printf '  %-30s' "playwright browser"
 # its libraries, a server may not, and only then is root asked for.
 browser_runs() { ( cd "$INGEST/artio-ingest-ui" && node -e 'require("playwright").chromium.launch().then(b => b.close()).catch(() => process.exit(1))' ) >/dev/null 2>&1; }
 if ( cd "$INGEST/artio-ingest-ui" && npx --no-install playwright install --only-shell chromium >/dev/null 2>&1 ) && browser_runs; then echo "ready"
-elif [ "$(uname -s)" = Linux ]; then echo "installed, but it cannot start: its system libraries are missing; as root: cd $INGEST/artio-ingest-ui && npx playwright install-deps chromium (the UI journeys need it)"
+elif [ "$(uname -s)" = Linux ]; then echo "installed, but it cannot start: its system libraries are missing. Run once, as yourself (it asks for sudo): cd $INGEST/artio-ingest-ui && npx playwright install-deps chromium (the UI journeys need it)"
 else echo "not installed (the UI journeys will not run)"; fi
 echo "ready: ./estate.sh 1, then artio-orchestra/register.py (GUIDE.md section 1)"

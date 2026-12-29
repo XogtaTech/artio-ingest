@@ -106,9 +106,10 @@ h2 { font-family: Fraunces, Georgia, serif; font-weight: 600; font-size: 17pt; l
 body > h2:first-of-type { page-break-before: auto; border-top: none; padding-top: 0; margin-top: 6mm; }
 h3 { font-family: Fraunces, Georgia, serif; font-weight: 500; font-size: 12.5pt; margin: 6mm 0 2mm; page-break-after: avoid; }
 p { margin: 0 0 3mm; orphans: 3; widows: 3; }
+p:has(+ pre) { page-break-after: avoid; }
 strong { font-weight: 600; }
 code { font-family: "IBM Plex Mono", Menlo, monospace; font-size: .88em; background: #EAF0F2; padding: 0 .25em; border-radius: 2pt; }
-pre { font-family: "IBM Plex Mono", Menlo, monospace; font-size: 7.8pt; line-height: 1.45; background: #EAF0F2; border: .5pt solid #D7DEE3; border-radius: 3pt; padding: 3mm 4mm; margin: 0 0 4mm; white-space: pre-wrap; word-break: break-all; page-break-inside: avoid; }
+pre { font-family: "IBM Plex Mono", Menlo, monospace; font-size: 7.4pt; line-height: 1.45; background: #EAF0F2; border: .5pt solid #D7DEE3; border-radius: 3pt; padding: 3mm 4mm; margin: 0 0 4mm; white-space: pre-wrap; overflow-wrap: anywhere; page-break-inside: avoid; }
 table { border-collapse: collapse; width: 100%; font-size: 8.5pt; margin: 0 0 4mm; page-break-inside: auto; font-variant-numeric: tabular-nums; }
 th, td { text-align: left; padding: 1.4mm 2mm; border-bottom: .5pt solid #D7DEE3; vertical-align: top; }
 th { font-family: "IBM Plex Mono", Menlo, monospace; font-weight: 500; font-size: 7pt; letter-spacing: .06em; text-transform: uppercase; color: #7C8893; background: #EAF0F2; }
