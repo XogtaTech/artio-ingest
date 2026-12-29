@@ -135,8 +135,8 @@ about() {  # <step>: what it does, for whoever watches
 # now_at <log>: its last line that says something to a person. Docker's own lines
 # of a download, one for each layer, become one word.
 now_at() {
-  tr -d '\r\033' < "$1" 2>/dev/null | sed 's/^[[:space:]]*//; s/^\[[0-9]*m//' | grep -aviE '^$|^\{|warning|notice|^Container ' | tail -1 |
-    sed -E 's/^[0-9a-f]{12}:? .*/downloading images/; s/^(Image .* Pulling|Digest: |Status: |Unable to find image|[^ ]*: Pulling from).*/downloading images/; s/^up ([a-z-]+)$/\1 is up; next part/' | cut -c1-90
+  tr -d '\r\033' < "$1" 2>/dev/null | sed 's/^[[:space:]]*//; s/^\[[0-9]*m//' | grep -aviE '^$|^\{|warning|notice|^Container( |$)' | tail -1 |
+    sed -E 's/^([0-9a-f]{4,12}|[0-9a-f]{12}:? .*)$/downloading images/; s/^(Image .* Pulling|Digest: |Status: |Unable to find image|[^ ]*: Pulling from).*/downloading images/; s/^up ([a-z-]+)$/\1 is up; next part/' | cut -c1-90
 }
 step() {  # <name> <command...>: run it, log it, record how it went
   name=$1; shift
