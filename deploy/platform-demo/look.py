@@ -23,6 +23,7 @@ import urllib.request
 D = os.path.dirname(os.path.abspath(__file__))
 KEPT = os.path.join(D, ".state", "look.json")
 WHO = os.environ.get("ARTIO_DEMO_ERASE", "97")  # the customer keys/keys.sh erases
+# In the order of the two queries in source().
 COLUMNS = ["FIRST_NAME", "LAST_NAME", "DOB", "ADDR_LINE1", "SSN", "EMAIL", "PHONE_MOBILE"]
 HOW = {"FIRST_NAME": "encrypted under the customer's own key", "LAST_NAME": "encrypted", "DOB": "encrypted",
        "ADDR_LINE1": "encrypted", "SSN": "replaced, same format", "EMAIL": "pseudonym", "PHONE_MOBILE": "masked"}
@@ -66,15 +67,16 @@ def get(url, body=None, headers=None):
 
 def source(feed):
     """The customer in the core database, and the first card payment of the mainframe's file."""
-    names = ", ".join(f'"{c}"' for c in COLUMNS)
     if os.environ.get("ARTIO_CORE_DB") == "postgres":
         import psycopg
         with psycopg.connect(setting("BRANCH_DSN")) as c:
-            row = c.execute(f'SELECT {names} FROM kyc.customer_profile WHERE "CUSTOMER_ID" = %s', (int(WHO),)).fetchone()  # nosec B608 -- names is the fixed COLUMNS list
+            row = c.execute('SELECT "FIRST_NAME", "LAST_NAME", "DOB", "ADDR_LINE1", "SSN", "EMAIL", "PHONE_MOBILE" '
+                            'FROM kyc.customer_profile WHERE "CUSTOMER_ID" = %s', (int(WHO),)).fetchone()
     else:
         import oracledb
         with oracledb.connect(user="system", password="artio", dsn="127.0.0.1:%s/FREEPDB1" % port("ARTIO_ORACLE_PORT", "1521")) as c:  # nosec B106 -- the demo's own throwaway Oracle, on the loopback
-            row = c.cursor().execute(f"SELECT {names} FROM KYC.CUSTOMER_PROFILE WHERE CUSTOMER_ID = :1", (int(WHO),)).fetchone()  # nosec B608 -- names is the fixed COLUMNS list
+            row = c.cursor().execute("SELECT FIRST_NAME, LAST_NAME, DOB, ADDR_LINE1, SSN, EMAIL, PHONE_MOBILE "
+                                     "FROM KYC.CUSTOMER_PROFILE WHERE CUSTOMER_ID = :1", (int(WHO),)).fetchone()
     # gen-txn's record begins: TXN-ID 9(15), TXN-DATE 9(8), TXN-TIME 9(6),
     # POST-DATE 9(8), CUSTOMER-ID 9(10), CARD-NUMBER X(16); EBCDIC, cp037.
     with open(feed, "rb") as f:
