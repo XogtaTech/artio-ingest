@@ -849,7 +849,7 @@ old_vault() {
 sh /tmp/elsewhere.sh >/tmp/out 2>&1; grep -q "it goes on" /tmp/out && ok "custody, after a failover, with every table there: an install goes on" || bad "custody after a failover"
 MUTE=yes sh /tmp/elsewhere.sh >/tmp/out 2>&1; grep -q "does not say which tables it has. Nothing was changed" /tmp/out && ok "  a database that does not answer stops it" || bad "custody after a failover, no answer"
 { echo 'BEGIN; LOCK TABLE public.key_version IN ACCESS SHARE MODE;'; echo '\! sleep 9'; } | su postgres -c 'psql -X -d tokenization -q' >/dev/null 2>&1 & reaches 5432 "SELECT count(*) > 0 FROM pg_locks WHERE relation = to_regclass('public.key_version')" t
-db && ok "  a reader of those tables holds no install up" || bad "a reader of custody's tables"; wait
+db && ok "  a reader of those tables holds no install up" || bad "a reader of custody's tables"; wait $!
 old_vault; c tok_app "GRANT CREATE ON SCHEMA public TO PUBLIC; GRANT CREATE ON DATABASE tokenization TO PUBLIC; GRANT CREATE ON SCHEMA public TO pg_read_all_stats"; db && [ "$(may)" = "$right" ] && ok "custody, made by 1.0.0.103: an install takes away what its login gave to others, itself among them" || bad "rights given to others: $(may)"
 # Somebody holds a lock on the cards for long.
 old_vault; { echo 'BEGIN; LOCK TABLE public.vault, public.delta_watermark IN ACCESS EXCLUSIVE MODE;'; echo '\! sleep 600'; } >/tmp/lock.sql; (su postgres -c 'psql -X -d tokenization -q' </tmp/lock.sql >/dev/null 2>&1) & reaches 5432 "SELECT count(*) > 0 FROM pg_locks WHERE mode = 'AccessExclusiveLock' AND locktype = 'relation'" t

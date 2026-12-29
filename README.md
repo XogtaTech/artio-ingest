@@ -296,7 +296,7 @@ extract, which is deliberately not bundled: see
 
 Every module's path is where it lives
 (`github.com/xogtatech/artio-ingest/<dir>`), and no `go.mod` has a `replace`. The commands require the libraries (and the iceberg-go fork in
-`third_party/`) at tagged module versions (`artio-dq/v1.1.2` is
+`third_party/`) at tagged module versions (`artio-dq/v1.1.3` is
 `github.com/xogtatech/artio-ingest/artio-dq@v1.1.3`; the fork is
 `third_party/iceberg-go/v0.8.0-artio.3`), so a command builds against the
 library as of its pin, not the working tree. To change a library and a

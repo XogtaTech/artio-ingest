@@ -9,9 +9,10 @@ Customers get binaries, never source. This directory is how they get them.
 
 ## Cutting a release
 
-Before the tag, on the commit that gets it:
+Before the tag, on the commit that gets it, and the commit is noted with the results:
 
-- `ci-required` and the security checks are green, and so is `estate-kms`.
+- The security checks are green, and so are `ci.yml`, `estate-kms.yml` and `nightly.yml`, each
+  started by hand on main. A run by hand has every job, also those that a pull request or a push skips.
 - **`ci/mac.sh` is green on a Mac.** This is required, and no workflow runs it:
   it tries what an operator runs on a Mac with the tools macOS has. It takes
   some minutes and changes nothing there. No tag while it is red.

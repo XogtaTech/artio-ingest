@@ -23,7 +23,8 @@ While the two hosts of the keyring have different releases, the keyring's day gi
 ### Security
 - Estate installer: the password of a vault's replication, and the pieces of its log that two hosts compare, are kept in memory while they are needed and are removed when the
   install ends, also when it is interrupted. They were in `/tmp` before, for postgres and root alone, and an interrupted install left them there. The next install of
-  the standby's host removes what is still there.
+  the standby's host removes what is still there. The primary's host can have such files too, after a `rejoin` that was interrupted there, and an install does not remove them while it is the primary. When no
+  `estate.sh` command is at work, look there for `/tmp/tmp.*` that belong to `postgres`, and delete what is no script's of your own.
 
 ### Changed: a run says from its start whether rows may be at a destination
 - artio-run writes `run-state.json` before anything that can refuse the run. A run that is refused before it begins, for a business date

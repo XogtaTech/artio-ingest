@@ -393,6 +393,18 @@ on cu 'systemd-run -q --unit=xogta-tok-prove sleep 7200 && systemctl is-active -
 ONLY=cu must install
 on cu '! systemctl is-active -q xogta-tok-prove && [ ! -e /run/systemd/system/xogta-tok-prove.service ]' || die "the hmacsvc for a proof outlives the install"
 all_there "an install that was cut, and run again"
+
+say "cards without a record of their k_index, as tables from a pg_dump are"
+proofs() { sql "SELECT count(*) FROM index_key_check"; }
+hmac=$(on cu 'systemctl show xogta-tok-hmacsvc -p MainPID --value')
+# First as if they were indexed under another one: a byte of each index is turned over, and later back.
+turned() { sql "UPDATE pan_index SET pan_hmac = set_byte(pan_hmac, 0, 255 - get_byte(pan_hmac, 0))" >/dev/null; }
+sql "DELETE FROM index_key_check" >/dev/null; turned
+ONLY=cu refuses "an install whose k_index is not the one of the cards" "k_index is not the one these cards are indexed under" install
+[ "$(proofs)" = 0 ] && [ "$(on cu 'systemctl show xogta-tok-hmacsvc -p MainPID --value')" = "$hmac" ] || die "an install with another k_index recorded it, or changed what served the cards"
+turned; ONLY=cu must install
+[ "$(proofs)" = 1 ] || die "an install made no record of k_index"
+all_there "with the k_index of the cards the record is made"
 fi
 
 if in_part day; then
