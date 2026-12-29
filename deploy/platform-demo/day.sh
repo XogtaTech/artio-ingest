@@ -83,6 +83,10 @@ docker exec artio-src-pg psql -U artio -d sourcedb -tAc "select to_regclass('pub
 # it is complete (with its count, size and digest, which the run reconciles).
 "$BIN/gen-txn" -rows "$TXN" -customers "$ROWS" -cards "$TXN" -day "$DAY" -layout 2 \
   -data "$LAND/card_txn_$stamp.dat" -copybook "$DATA/card_txn_v2.cpy" -marker "$LAND/.card_txn_$stamp.ctl" 2>&1 | tail -1
+# One customer and one card as the bank has them, for look.py's before and
+# after: now, as the loaded file does not stay.
+LOOK="$D/ehr/.venv/bin/python"
+[ "$DAY" != 1 ] || (. "$D/env.sh"; "$LOOK" look.py source "$LAND/card_txn_$stamp.dat")
 
 # Start the day, then release it.
 api() {  # <method> <path>

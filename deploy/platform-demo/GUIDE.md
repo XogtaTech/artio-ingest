@@ -123,8 +123,10 @@ between phases as the work that needs them completes.
 ## 1. Start from nothing
 
 The easiest way in is one container: `docker/README.md` runs the whole demo
-with `docker run` and needs nothing on the machine but Docker. The rest of
-this section runs it on the machine itself.
+with `docker run` and needs nothing on the machine but Docker. Its quickest run
+takes about 15 minutes, longer on a slow connection, and was run on a Mac with
+Apple silicon, on Windows in WSL 2 and on Linux. The rest of this section runs the
+demo on the machine itself.
 
 The demo runs on a Mac, on Linux, and on Windows inside WSL 2. Each needs
 Docker with at least 8 GB of memory for its VM or engine and about 35 GB of
@@ -153,8 +155,11 @@ leaves every part empty; do not use it.
     brew install go python node colima docker docker-compose
     colima start --cpu 4 --memory 8 --disk 100
 
-Docker Desktop works as well (Settings > Resources: 8 GB of memory). The
-demo's folder must be one the VM can read: under your home directory, not
+Docker Desktop works as well (Settings > Resources: 8 GB of memory). Two of
+the databases, Db2 and Sybase ASE, are published for x86-64 only. Docker Desktop
+emulates that on Apple silicon; for Colima it is set up once, with
+`docker run --privileged --rm tonistiigi/binfmt --install amd64`. Without it those
+two are left out, and nothing else needs it. The demo's folder must be one the VM can read: under your home directory, not
 under `/tmp`, which Docker Desktop does not share.
 
 **On Linux** (Ubuntu 24.04 is what it was run on):
@@ -200,8 +205,25 @@ line and nothing asked after it starts:
     ./run-all.sh --sources postgres --sets bank --days 1 --customers 10000   # the quickest run: one database, the bank set, one day
 
 which runs the steps below and this section's business days, the EHR and
-bank sets, Artio DR and the evidence, then prints a summary of every step;
-or the same steps by hand:
+bank sets, Artio DR and the evidence. It says what each step does, shows a line
+every half minute, and prints a summary of every step. Then it shows one customer and one
+card payment of day 1: as the bank has them, as they are in the lake, and what can
+be read of the customer after their key was destroyed:
+
+                      at the bank                  in the lake
+        FIRST_NAME    Priya                        enc:dek-DSdVTwEGeMU5:YOISGKQ2x...  encrypted under the customer's own key
+        SSN           111660179                    600340381                          replaced, same format
+        PHONE_MOBILE  2809127094                   ••••••7094                         masked
+        CARD_NUMBER   4111110000009014             a4e96cb76ef1694e                   token; the number stays in Artio Custody
+
+      Customer 97's first name, taken from the lake and opened with their key: Priya
+      The same after the customer was erased, by destroying that key:       refused (410: subject has been erased)
+
+The consoles stay up. In Artio Orchestra's, enter `retail-banking` under Project and
+press Apply: the demo's jobs and runs are in that project. The step before the last
+fails the demo when Artio Orchestra counts any of those runs as failed.
+
+Or the same steps by hand:
 
     ./setup.sh                 # once: the ports, the tools into ~/.artio/bin, the Python environments, the consoles' packages
     ./estate.sh purge          # every container, volume and the demo's state
@@ -253,7 +275,8 @@ so day 2 loads one customer fewer. Then Keyring's KEK, which wraps every
 customer's key, is rotated on an approval record (in a deployment, the merged
 pull request with two reviewers the vault requires; here a stand-in named as
 one, in `evidence/keyring/rotation/`), and the old KEK is retired. Customer
-98 still reads, and customer 97 stays erased.
+98 still reads, and customer 97 stays erased. `ehr/.venv/bin/python look.py show` then
+shows customer 97 and one card before and after, as `run-all.sh` does at its end.
 
 The customer count is the one size setting, 100,000 unless you give day 1
 another (`./day.sh 1 1000000`) or set `ARTIO_DEMO_CUSTOMERS`. Later days
@@ -1253,8 +1276,8 @@ admit them are in `reverse/grants.json`.
 
 | Job | Contract | Identity profile | Delivers |
 |---|---|---|---|
-| `reverse-chargeback-pg` (every 10 minutes) | `chargeback-pg` | `reveal-chargeback` | the day's returns, card numbers revealed by Custody, into `settlement.chargebacks` in the settlement Postgres |
-| `reverse-kyc-file` (every 10 minutes) | `kyc-review-file` | `reveal-kyc-review` | one branch's customers, names opened by Keyring, as a CSV under `.state/delivered/review` |
+| `reverse-chargeback-pg` | `chargeback-pg` | `reveal-chargeback` | the day's returns, card numbers revealed by Custody, into `settlement.chargebacks` in the settlement Postgres |
+| `reverse-kyc-file` | `kyc-review-file` | `reveal-kyc-review` | one branch's customers, names opened by Keyring, as a CSV under `.state/delivered/review` |
 | `reverse-settlement-sealed` | `settlement-sealed` | `reveal-settlement` | every card transaction of the day to the acquirer, card numbers sealed to the acquirer's key |
 | `reverse-settlement-unsealed` | `settlement-unsealed` | `reveal-settlement` | refused: card numbers in bulk do not leave one batch at a time |
 | `reverse-chargeback-nogrant` | `chargeback-pg` | `reveal-chargeback` | refused: no grant names this job |
@@ -1276,9 +1299,16 @@ After a day has run:
 (. ./env.sh && ARTIO_VAULT_URI=$ARTIO_REVEAL_CUSTODY_URI "${ARTIO_BIN:-$HOME/.artio/bin}/artio-run" validate reverse/chargeback-cloud.yaml)
 ```
 
-The scheduled jobs then run on their own. Start any job with Run now in the
-console, or with `POST /projects/retail-banking/jobs/<job>/runs`. Each run's
-`run.json` is in `.state/runs/<contract>/runs/<time>/`.
+Start any job with Run now in the console (enter `retail-banking` under Project
+and press Apply), or with `POST /projects/retail-banking/jobs/<job>/runs`. Each
+run's `run.json` is in `.state/runs/<contract>/runs/<time>/`. They have no clock, as
+they need what phase 6 has up. While it is up, the first two can run every ten minutes:
+
+```bash
+ARTIO_REVERSE_CRON='*/10 * * * *' ../../../artio-orchestra/.venv/bin/python artio-orchestra/register.py
+```
+
+`register.py` without the variable takes them off it again. Do that before you leave phase 6.
 
 Before any row is read, `artio-run` checks the destination's egress in reverse.
 It then asks each column's vault whether a grant covers the run's identity,

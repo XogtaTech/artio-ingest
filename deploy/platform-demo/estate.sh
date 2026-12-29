@@ -211,8 +211,8 @@ down_obs() { stop_if observability-grafana-1 observability-prometheus-1 observab
 
 # ----------------------------------------------------------------- lineage --
 # Marquez, the OpenLineage collector every artio-run reports to; its web UI
-# on ARTIO_MARQUEZ_WEB_PORT (3001) because Grafana holds 3000. The images are amd64 and run under
-# emulation on this Mac, so the first healthcheck takes a couple of minutes.
+# on ARTIO_MARQUEZ_WEB_PORT (3001) because Grafana holds 3000. marquez.sh makes
+# images of its own where Docker is not x86-64, as Marquez publishes no others.
 up_lineage() {
   republish artio-marquez-api 5000 "$ARTIO_MARQUEZ_API_PORT" 5001 "$ARTIO_MARQUEZ_ADMIN_PORT"
   republish artio-marquez-web 3000 "$ARTIO_MARQUEZ_WEB_PORT"

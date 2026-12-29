@@ -16,9 +16,9 @@ development machine, and the vault repository already builds its Postgres and DR
 topologies the same way. `docker-compose.yml` is kept for environments that do
 have the plugin, but **`marquez.sh` is the path that has actually been run**.
 
-The Marquez images are **linux/amd64 only**; on an arm64 Mac they run under
-emulation. It works, and the API takes a couple of minutes to answer its first
-healthcheck. That is the emulator, not a fault.
+The Marquez images are **linux/amd64 only**. Where Docker is of another kind, as
+on a Mac with Apple silicon, `marquez.sh` puts the programs in them on a Java and
+a Node of that kind (`native.Dockerfile`), so it needs no emulation.
 
 `example-bundle.json` is a worked example. It is a copy of
 `artio-run/internal/governance/testdata/example-bundle.json`, which

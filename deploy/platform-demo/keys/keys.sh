@@ -130,6 +130,11 @@ say "2. Artio Keyring: customer $WHO asks to be erased (GDPR Article 17)"
 keyring status -subject "customer:$WHO" | sed 's/^/   /'
 seal "$ST/keys-sample.json"
 read_back "$ST/keys-sample.json" "before"
+# The same on what the day's load wrote: look.py takes the customer's name from
+# the lake and asks for it, now and after the erasure. run-all.sh shows it at its end.
+look() { [ ! -f "$ST/look.json" ] || "$D/ehr/.venv/bin/python" look.py "$@"; }
+look lake
+look read before
 mkdir -p evidence/keyring/erasure evidence/keyring/links
 # The person's record in a second system: one value from before the two
 # identifiers were linked, one from after.
@@ -142,6 +147,7 @@ keyring erase -subject "customer:$WHO" -reason "GDPR Art. 17 erasure request DSR
   -requested "$(date -u +%Y-%m-%d)" -evidence-dir evidence/keyring/erasure | sed 's/^/   /'
 keyring status -subject "customer:$WHO" | sed 's/^/   /'
 read_back "$ST/keys-sample.json" "after"
+look read after
 expect_person 410 "$ST/keys-alias-1.json" "$ST/keys-alias-2.json"
 rm -f "$ST/keys-alias-1.json" "$ST/keys-alias-2.json"
 case $ARTIO_CORE_DB in

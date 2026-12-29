@@ -49,17 +49,6 @@ if ! docker info >/dev/null 2>&1; then
   exit 1
 fi
 
-# Marquez, the lineage service, publishes x86-64 images only. Docker Desktop
-# and Colima run those anywhere (Rosetta or QEMU); an Arm Linux host without
-# x86-64 emulation cannot, and Marquez would never start. Asked once, here,
-# rather than found out in phase 1.
-if [ "$(uname -m)" != x86_64 ] && ! docker run --rm --platform linux/amd64 busybox:1.37 true >/dev/null 2>&1; then
-  echo "artio-demo: this $(uname -m) machine cannot run x86-64 images, and Marquez (lineage) publishes no other." >&2
-  echo "  Install x86-64 emulation once on the host, then run the demo again:" >&2
-  echo "    docker run --privileged --rm tonistiigi/binfmt --install amd64" >&2
-  exit 1
-fi
-
 stop() {
   echo "artio-demo: stopping the estate"
   ./estate.sh 0 >/dev/null 2>&1
@@ -73,11 +62,13 @@ rc=$?
 
 [ -f ./.state/ports.env ] && . ./.state/ports.env
 echo
-echo "artio-demo: the estate stays up until this container stops (docker stop artio-demo)."
-echo "  authoring console  http://localhost:${ARTIO_INGEST_UI_PORT:-5173}"
-echo "  orchestra console  http://localhost:${ARTIO_ORCHESTRA_UI_PORT:-5174}"
+echo "artio-demo: open these now; they stay up until the container is stopped."
+echo "  authoring console  http://localhost:${ARTIO_INGEST_UI_PORT:-5173}   the bank's tables as they were classified; open onb-bpg-customer"
+echo "  orchestra console  http://localhost:${ARTIO_ORCHESTRA_UI_PORT:-5174}   enter retail-banking under Project and press Apply; then Runs, and Lineage"
 echo "  etl editor         http://localhost:${ARTIO_ETL_UI_PORT:-5175}"
 echo "  grafana            http://localhost:${ARTIO_GRAFANA_PORT:-3000}"
 echo "  lineage (Marquez)  http://localhost:${ARTIO_MARQUEZ_WEB_PORT:-3001}"
+echo "To run it again:       docker rm -f artio-demo, then the same docker run; what it downloaded is kept."
+echo "To remove everything:  docker rm -f artio-demo; docker volume rm artio-demo-docker; docker rmi ghcr.io/xogtatech/artio-demo"
 [ $rc = 0 ] || echo "artio-demo: some steps failed (above); their logs are in $D/.run-all/ (docker exec artio-demo ls $D/.run-all)"
 while :; do sleep 3600 & wait $!; done
