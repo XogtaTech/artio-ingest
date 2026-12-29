@@ -2548,10 +2548,9 @@ and 640 for each that came after the file was built. Only an install builds it. 
 keep the vault from starting. `verify` warns when they would need half of the host's memory. Then run `estate.sh install` in a quiet
 hour: it builds the file, before it starts the service again. Do the same after a large load.
 
-**Each build leaves the blocks of the old file on the disk,** until something else is written there. The file has everybody's wrapped key, also of
-a person who is erased later. Such a key opens only together with the KEK, and on a running host only root gets at these blocks. The next release of the
-keyring overwrites the old file. Until then count these blocks among the places where an erased person's wrapped key can still be, as an
-image of the host's disk is.
+**Each build overwrites the file that it replaces** (artio-keyring v1.8.1 and later), as that has everybody's wrapped key, also of a person who is erased later.
+An overwrite does not reach what an SSD keeps aside, and not an image of the host's disk: encrypt the disks of the vault's hosts, and count such an image
+among the places where an erased person's wrapped key can still be.
 
 **A vault's log.** To say that a vault's standby can take over, `verify` and `status` look that each piece of the log since
 the last checkpoint is there, read the end of it on both sides, and say that it was the end. When a piece is missing, or the end does not prove it, all of it is read.

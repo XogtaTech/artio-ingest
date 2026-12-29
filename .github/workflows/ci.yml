@@ -616,8 +616,8 @@ jobs:
       # ARTIO_ORCHESTRA_VERSION to the one before it.
       - name: an Agent's role reaches its own host's work and no other's
         env:
-          ARTIO_ORCHESTRA_VERSION: v1.6.7
-          ARTIO_ORCHESTRA_NEXT: v1.7.1
+          ARTIO_ORCHESTRA_VERSION: v1.7.1
+          ARTIO_ORCHESTRA_NEXT: v1.8.0
         run: |
           ci/sibling.sh https://github.com/XogtaTech/artio-orchestra "$ARTIO_ORCHESTRA_VERSION" "$RUNNER_TEMP/artio-orchestra"
           ci/sibling.sh https://github.com/XogtaTech/artio-orchestra "$ARTIO_ORCHESTRA_NEXT" "$RUNNER_TEMP/orchestra-next"
@@ -753,7 +753,7 @@ jobs:
     timeout-minutes: 60
     env:
       ARTIO_ETL_TAG: v1.7.5
-      ARTIO_KEYRING_TAG: v1.8.1
+      ARTIO_KEYRING_TAG: v1.9.0
       GOMAINFRAME_TAG: v1.5.0
     steps:
       - *checkout
