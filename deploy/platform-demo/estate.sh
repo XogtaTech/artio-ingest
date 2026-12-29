@@ -296,7 +296,7 @@ up_artio_orchestra() {
   if ! curl -sf "http://127.0.0.1:$ARTIO_ORCHESTRA_UI_PORT/" >/dev/null 2>&1; then
     mkdir -p "$ST/artio-orchestra"
     mkdir -p "$ST/artio-orchestra/logs"
-    ( cd "$X/artio-orchestra/ui"; export ARTIO_ORCHESTRA_API="http://127.0.0.1:$ARTIO_ORCHESTRA_PORT"; exec $DETACH npm run dev -- --host "$PUBLIC_BIND" --port "$ARTIO_ORCHESTRA_UI_PORT" > "$ST/artio-orchestra/logs/console.log" 2>&1 < /dev/null ) &
+    ( cd "$X/artio-orchestra/ui"; export ARTIO_ORCHESTRA_API="http://127.0.0.1:$ARTIO_ORCHESTRA_PORT" VITE_ARTIO_ORCHESTRA_PROJECT=retail-banking; exec $DETACH npm run dev -- --config "$D/artio-orchestra/console.vite.mjs" --host "$PUBLIC_BIND" --port "$ARTIO_ORCHESTRA_UI_PORT" > "$ST/artio-orchestra/logs/console.log" 2>&1 < /dev/null ) &
     echo $! > "$ST/artio-orchestra/console.pid"
     wait_http "http://127.0.0.1:$ARTIO_ORCHESTRA_UI_PORT/" artio-orchestra-console 30 || true
   fi

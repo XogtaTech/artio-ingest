@@ -74,8 +74,8 @@ estate up until the container is stopped:
 | Grafana | http://localhost:3000 |
 | Lineage (Marquez) | http://localhost:3001 |
 
-In the Orchestra console enter `retail-banking` under Project and press Apply:
-that is where the demo's jobs and runs are.
+The Orchestra console opens the project `retail-banking`: that is where the demo's
+jobs and runs are.
 
 At its end the demo prints one customer and one card payment as the bank has
 them and as they are in the lake, and what is left of the customer's name once

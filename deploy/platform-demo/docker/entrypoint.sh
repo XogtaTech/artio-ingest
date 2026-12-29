@@ -68,7 +68,7 @@ rc=$?
 echo
 echo "artio-demo: open these now; they stay up until the container is stopped."
 echo "  authoring console  http://localhost:${ARTIO_INGEST_UI_PORT:-5173}   the bank's tables as they were classified; open onb-bpg-customer"
-echo "  orchestra console  http://localhost:${ARTIO_ORCHESTRA_UI_PORT:-5174}   enter retail-banking under Project and press Apply; then Runs, and Lineage"
+echo "  orchestra console  http://localhost:${ARTIO_ORCHESTRA_UI_PORT:-5174}   the jobs that did it: see Runs, and Lineage"
 echo "  etl editor         http://localhost:${ARTIO_ETL_UI_PORT:-5175}"
 echo "  grafana            http://localhost:${ARTIO_GRAFANA_PORT:-3000}"
 echo "  lineage (Marquez)  http://localhost:${ARTIO_MARQUEZ_WEB_PORT:-3001}"

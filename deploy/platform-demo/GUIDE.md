@@ -231,8 +231,8 @@ be read of the customer after their key was destroyed:
       Customer 97's first name, opened with their key:  Priya
       The same after the customer was erased:           refused (410)
 
-The consoles stay up. In Artio Orchestra's, enter `retail-banking` under Project and
-press Apply: the demo's jobs and runs are in that project. The step before the last
+The consoles stay up. Artio Orchestra's opens the project `retail-banking`,
+where the demo's jobs and runs are. The step before the last
 fails the demo when Artio Orchestra counts any of those runs as failed.
 
 Or the same steps by hand:
@@ -1313,9 +1313,8 @@ mkdir -p .state/reverse
                                     # refused, as it should be: clear card numbers would leave the premises
 ```
 
-Start any job with Run now in the console (enter `retail-banking` under Project
-and press Apply), or with `POST /projects/retail-banking/jobs/<job>/runs`. Each
-run's `run.json` is in `.state/runs/<contract>/runs/<time>/`. They have no clock, as
+Start any job with Run now in the console, or with
+`POST /projects/retail-banking/jobs/<job>/runs`. Each run's `run.json` is in `.state/runs/<contract>/runs/<time>/`. They have no clock, as
 they need what phase 6 has up. While it is up, the first two can run every ten minutes:
 
 ```bash
