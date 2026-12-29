@@ -122,8 +122,16 @@ between phases as the work that needs them completes.
 
 ## 1. Start from nothing
 
-The easiest way in is one container: `docker/README.md` runs the whole demo
-with `docker run` and needs nothing on the machine but Docker. Its quickest run
+The easiest way in is one command. On a Mac, on Linux and in a WSL 2 terminal:
+
+    curl -fsSL https://downloads.xogtatech.com/demo.sh | sh
+
+and on Windows, in PowerShell:
+
+    irm https://downloads.xogtatech.com/demo.ps1 | iex
+
+It looks at what the demo needs, asks before it installs what is missing, finds free
+ports, and runs the demo in one container (`docker/README.md`). The quickest run
 takes about 15 minutes, longer on a slow connection, and was run on a Mac with
 Apple silicon, on Windows in WSL 2 and on Linux. The rest of this section runs the
 demo on the machine itself.

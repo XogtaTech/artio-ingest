@@ -2,7 +2,36 @@
 
 Everything the demo needs is in one image: the Artio tools, Artio Orchestra,
 the authoring and ETL consoles, the source databases and the lake, started
-by one command. The only thing the machine needs is Docker:
+by one command.
+
+## The one command
+
+On a Mac, on Linux and in a WSL 2 terminal:
+
+    curl -fsSL https://downloads.xogtatech.com/demo.sh | sh
+
+On Windows, in PowerShell:
+
+    irm https://downloads.xogtatech.com/demo.ps1 | iex
+
+It looks at what the demo needs first: something that runs containers, with enough
+memory and disk. Docker's free engine, Podman, Rancher Desktop, Colima and Docker Desktop
+will do. What is missing it installs or starts once you have said yes, and never Docker
+Desktop, whose licence larger companies pay for; your system asks for an administrator's
+password itself where that takes one. On a Mac it needs neither an administrator nor Homebrew:
+the demo gets a small Linux machine of its own, in one folder (`~/.artio-demo`). Then it looks for ports that something else
+uses, takes free ones instead, and starts the quickest run. `| sh -s -- stop` ends it, and
+`| sh -s -- remove` takes away all of it; in PowerShell set `$env:ARTIO_DEMO='stop'` or
+`'remove'` first. The two scripts are `demo.sh` and `demo.ps1` in
+[xogtatech/artio](https://github.com/xogtatech/artio); read them before you run them, if you like.
+
+The same with Docker alone, when it is there:
+
+    docker run --rm --privileged -v /var/run/docker.sock:/var/run/docker.sock ghcr.io/xogtatech/artio-demo
+
+This hands the start program (`launch.sh`) the machine's Docker, with which it starts the
+demo in a container beside it. Below is that container by itself, for
+whoever wants to give every setting. Docker is:
 
 - **Mac**: Docker Desktop, or Colima (`colima start --cpu 4 --memory 12 --disk 120`).
 - **Windows**: Docker Desktop with the WSL 2 engine, or Docker Engine inside

@@ -87,7 +87,8 @@ RUN ARTIO_IMAGE_BUILD=1 ./setup.sh \
 ENV ARTIO_SKIP_TOOLS=1 GO_VERSION=${GO_VERSION}
 
 COPY artio-ingest/deploy/platform-demo/docker/entrypoint.sh /usr/local/bin/artio-demo
-RUN chmod 0755 /usr/local/bin/artio-demo
+COPY artio-ingest/deploy/platform-demo/docker/launch.sh /usr/local/bin/artio-demo-launch
+RUN chmod 0755 /usr/local/bin/artio-demo /usr/local/bin/artio-demo-launch
 
 # The consoles listen on the container's interface; -p publishes them, on
 # the host's loopback in the documented command.
