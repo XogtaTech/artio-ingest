@@ -122,8 +122,16 @@ between phases as the work that needs them completes.
 
 ## 1. Start from nothing
 
-The easiest way in is one container: `docker/README.md` runs the whole demo
-with `docker run` and needs nothing on the machine but Docker. Its quickest run
+The easiest way in is one command. On a Mac, on Linux and in a WSL 2 terminal:
+
+    curl -fsSL https://downloads.xogtatech.com/demo.sh | sh
+
+and on Windows, in PowerShell:
+
+    irm https://downloads.xogtatech.com/demo.ps1 | iex
+
+It looks at what the demo needs, asks before it installs what is missing, finds free
+ports, and runs the demo in one container (`docker/README.md`). The quickest run
 takes about 15 minutes, longer on a slow connection, and was run on a Mac with
 Apple silicon, on Windows in WSL 2 and on Linux. The rest of this section runs the
 demo on the machine itself.
@@ -138,7 +146,7 @@ checks each of these, Docker's memory and free disk included, and says
 what is missing before it starts anything. SAP HANA, one of the EHR set's sixteen source kinds, runs
 only on an x86-64 Linux host; everywhere else the other fifteen run.
 
-**Get the source.** Either the full-source download, every part at the
+**Get the source** (on a new Linux machine do "On Linux" below first: it installs `unzip`). Either the full-source download, every part at the
 commit the platform was tested with:
 
     curl -fLO https://github.com/xogtatech/artio/releases/download/<version>/artio-<version>-full-source.zip
@@ -152,7 +160,9 @@ leaves every part empty; do not use it.
 
 **On a Mac** (Apple silicon or Intel):
 
-    brew install go python node colima docker docker-compose
+    brew install go python node colima docker docker-compose docker-buildx
+    mkdir -p ~/.docker/cli-plugins
+    ln -sfn "$(brew --prefix)/opt/docker-buildx/bin/docker-buildx" ~/.docker/cli-plugins/
     colima start --cpu 4 --memory 8 --disk 100
 
 Docker Desktop works as well (Settings > Resources: 8 GB of memory). Two of
@@ -164,14 +174,16 @@ under `/tmp`, which Docker Desktop does not share.
 
 **On Linux** (Ubuntu 24.04 is what it was run on):
 
-    sudo apt install docker.io docker-compose-v2 python3-venv unzip curl
+    sudo apt update
+    sudo apt install docker.io docker-buildx docker-compose-v2 python3-venv unzip curl
     sudo usermod -aG docker "$USER"     # then log in again
 
 Go from go.dev and Node.js 20 or later from nodejs.org unpack into your
 home directory and need no root (Ubuntu's own Node.js is 18, which the
 consoles' browser tooling refuses). The browser the UI journeys click with
 is fetched without root too; on a server with no desktop it also needs its
-system libraries, which `setup.sh` names and which take root once.
+system libraries. `setup.sh` gives the command for them: run it once, as
+yourself, before you onboard a schema (2.6); it asks for your `sudo` password.
 
 **On Windows**, inside WSL 2 (Ubuntu), never from PowerShell or a
 `/mnt/c` folder:
@@ -210,14 +222,14 @@ every half minute, and prints a summary of every step. Then it shows one custome
 card payment of day 1: as the bank has them, as they are in the lake, and what can
 be read of the customer after their key was destroyed:
 
-                      at the bank                  in the lake
-        FIRST_NAME    Priya                        enc:dek-DSdVTwEGeMU5:YOISGKQ2x...  encrypted under the customer's own key
-        SSN           111660179                    600340381                          replaced, same format
-        PHONE_MOBILE  2809127094                   ••••••7094                         masked
-        CARD_NUMBER   4111110000009014             a4e96cb76ef1694e                   token; the number stays in Artio Custody
+                      at the bank         in the lake
+        FIRST_NAME    Priya               enc:dek-DSdVTwEGeMU5:YOISGKQ2x...
+        SSN           111660179           600340381
+        PHONE_MOBILE  2809127094          ••••••7094
+        CARD_NUMBER   4111110000009014    a4e96cb76ef1694e
 
-      Customer 97's first name, taken from the lake and opened with their key: Priya
-      The same after the customer was erased, by destroying that key:       refused (410: subject has been erased)
+      Customer 97's first name, opened with their key:  Priya
+      The same after the customer was erased:           refused (410)
 
 The consoles stay up. In Artio Orchestra's, enter `retail-banking` under Project and
 press Apply: the demo's jobs and runs are in that project. The step before the last
@@ -1293,10 +1305,12 @@ into each vault's reveal policy whenever Custody or Keyring comes up.
 After a day has run:
 
 ```bash
-./estate.sh 6                       # Custody, Keyring and the settlement Postgres up
+mkdir -p .state/reverse
 "${ARTIO_BIN:-$HOME/.artio/bin}/envtool" -keygen -pub .state/reverse/acquirer.pub -priv .state/reverse/acquirer.key
                                     # the acquirer's key pair; in production the acquirer sends the public half
+./estate.sh 6                       # Custody, Keyring and the settlement Postgres up; the grant now names that key
 (. ./env.sh && ARTIO_VAULT_URI=$ARTIO_REVEAL_CUSTODY_URI "${ARTIO_BIN:-$HOME/.artio/bin}/artio-run" validate reverse/chargeback-cloud.yaml)
+                                    # refused, as it should be: clear card numbers would leave the premises
 ```
 
 Start any job with Run now in the console (enter `retail-banking` under Project
@@ -1320,18 +1334,24 @@ purpose, column and class. The delivery stages and commits:
 
 A refusal or failure leaves the destination as it was.
 
-What this machine showed (100,000 customers, day 1):
+`reverse-settlement-sealed` is delivered: Custody seals an export only to a key that
+the grant names, and `reverse/policies.py` puts the fingerprint of `acquirer.pub`
+into it when phase 6 comes up. The three that the table above calls refused end as
+`FAILED` in the console, which is the point of them.
+
+What this machine showed (100,000 customers, day 1; the row counts differ with the days
+loaded). The rows on approvers were taken before and after the two in `grants.json` were added:
 
 | What | Result |
 |---|---|
-| `reverse-chargeback-pg`, fired by its schedule | 2,504 rows in `settlement.chargebacks`; 2,309 distinct card numbers revealed in 6 requests, every one a valid card number |
+| `reverse-chargeback-pg` | 2,504 rows in `settlement.chargebacks`; 2,309 distinct card numbers revealed in 6 requests, every one a valid card number |
 | `reverse-kyc-file` | 1,622 rows; 3,244 names opened by Keyring, none left as `enc:` |
 | `chargeback-cloud` at validate | `refused: egress in reverse: ... "s3://partner-drop/chargebacks" is not a local directory ... "card_number" (pci, revealed from vault-token)` |
 | `reverse-chargeback-nogrant` | `artio-custody refused (HTTP 403, reason no-grant)`, before any row |
 | `reverse-chargeback-marketing` | `artio-custody refused (HTTP 403, reason purpose): the identity token is bound to another purpose` |
 | `reverse-settlement-unsealed` | 8,192 card numbers revealed, then `REVEAL_REFUSED ... reason bulk` at Custody's 10,000 per run; no file |
 | `reverse-settlement-sealed`, grant without approvers | `reason approval: export requires two approvers on the grant above 10000 rows`; no file, no partial |
-| the same, after two approvers were added to `grants.json` and `./estate.sh up custody` | 20,000 rows delivered with the token; 11,455 card numbers sealed to the acquirer; `envtool -open` with the acquirer's key opens all 11,455, and every row's token is in the sealed map; any other key is refused |
+| the same with its two approvers, as `grants.json` has it now | 20,000 rows delivered with the token; 11,455 card numbers sealed to the acquirer; `envtool -open` with the acquirer's key opens all 11,455, and every row's token is in the sealed map; any other key is refused |
 | `tok-gateway` stopped after the first allowed batch of a chargeback run | `REVEAL_FAILED ... the vault could not be reached`; `settlement.chargebacks` keeps the same 2,504 rows and digest |
 | a delivered customer erased (`ARTIO_DEMO_ERASE=<id> ./keys/keys.sh`), then `reverse-kyc-file` | `REVEAL_REFUSED ... HTTP 410, reason erased`; the earlier file is unchanged, and there is no partial |
 

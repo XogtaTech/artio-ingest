@@ -7,6 +7,10 @@ set -u
 D=/artio/artio-ingest/deploy/platform-demo
 cd "$D" || exit 1
 
+# Given the machine's own Docker, this is the one command: launch.sh starts the demo beside it.
+# (Mounted, that is: the engine started below leaves a socket of its own there.)
+grep -q ' [^ ]*/docker\.sock ' /proc/self/mountinfo && exec /usr/local/bin/artio-demo-launch "$@"
+
 case "${1:-}" in
   -h|--help) sed -n 2,30p ./run-all.sh; exit 0 ;;
 esac
@@ -68,7 +72,12 @@ echo "  orchestra console  http://localhost:${ARTIO_ORCHESTRA_UI_PORT:-5174}   e
 echo "  etl editor         http://localhost:${ARTIO_ETL_UI_PORT:-5175}"
 echo "  grafana            http://localhost:${ARTIO_GRAFANA_PORT:-3000}"
 echo "  lineage (Marquez)  http://localhost:${ARTIO_MARQUEZ_WEB_PORT:-3001}"
-echo "To run it again:       docker rm -f artio-demo, then the same docker run; what it downloaded is kept."
-echo "To remove everything:  docker rm -f artio-demo; docker volume rm artio-demo-docker; docker rmi ghcr.io/xogtatech/artio-demo"
+if [ -n "${ARTIO_DEMO_ONE_COMMAND:-}" ]; then
+  echo "To stop it, or to remove all of it, run the same command with the word stop, or remove, at its end."
+else
+  echo "To run it again:       docker rm -f artio-demo, then the same docker run; what it downloaded is kept."
+  echo "To remove everything:  docker rm -f artio-demo; docker volume rm artio-demo-docker; docker rmi ghcr.io/xogtatech/artio-demo"
+fi
 [ $rc = 0 ] || echo "artio-demo: some steps failed (above); their logs are in $D/.run-all/ (docker exec artio-demo ls $D/.run-all)"
+echo "artio-demo: ready"
 while :; do sleep 3600 & wait $!; done
