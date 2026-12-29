@@ -375,32 +375,8 @@ docker exec "$N-op" cp /root/vault-operator.env /work/estate-state/cu/vault-oper
 ONLY="kr cu" must install
 all_there "with what was lost put back"
 
-say "the upgrade of a custody with cards, cut while its k_index is proved"
-# As a database of 1.0.0.103 is: without the three tables, and with cards. What served
-# them goes on until the units are switched. (That one is of this release here, so its tokenize asks for
-# the record when Postgres is restarted. One of 1.0.0.103 does not know it, and serves.)
-as_before() { [ "$(on cu 'systemctl show xogta-tok-hmacsvc -p MainPID --value')" = "$hmac" ] && on cu 'cd /etc/systemd/system && [ -e xogta-tok-gateway.service.new ]' || die "what served the cards was changed $1"; }
-hmac=$(on cu 'systemctl show xogta-tok-hmacsvc -p MainPID --value')
-sql "DROP TABLE key_version, index_key_check, custody_vault"
-# Which vault it is comes new with them, so what was copied of the other one is put away.
-on op 'mv /work/estate-state/cu/copy-custody /root/'
-# The proof opens cards. A lock on them keeps it waiting until the install is killed. The
-# install restarts Postgres before that, so the lock is taken again whenever it is lost.
-on cu 'cat >/root/hold.sh' <<'H'
-while [ ! -e /root/let-go ]; do su postgres -c "psql -d tokenization -c 'BEGIN; LOCK TABLE vault IN ACCESS EXCLUSIVE MODE; SELECT pg_sleep(900)'" >/dev/null 2>&1; sleep 0.2; done
-H
-docker exec -d "$N-cu" bash /root/hold.sh
-(ONLY=cu estate install) & cut=$!
-on cu 'for i in $(seq 900); do ! pgrep -f "[t]ok-rotate prove" >/dev/null || exit 0; sleep 0.3; done; exit 1' || die "the install did not come to the proof"
-sleep 2; on cu 'pgrep -f "[t]ok-rotate prove" >/dev/null' || die "the proof did not wait for the cards: this shows nothing"
-as_before "while the k_index is proved"
-on cu 'pkill -9 -f "[i]nstall.sh --role"; pkill -9 -f "[r]ole/setup.sh"; pkill -9 -f "[t]ok-rotate prove"; touch /root/let-go; pkill -f "[p]g_sleep"; true'
-if wait "$cut"; then die "an install that was killed says that it went through"; fi
-sql "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE query LIKE '%pg_sleep%' AND pid <> pg_backend_pid()" >/dev/null
-[ "$(sql "SELECT count(*) FROM index_key_check")" = 0 ] || die "a proof that was cut is recorded"
-as_before "after the proof was cut"
-ok "an upgrade cut while the k_index is proved: what was there is as it was, before and after"
-# And the power goes just after the new units are there. Nobody runs the install again.
+say "the power of custody's host goes in an install"
+# Just after the new units are there. Nobody runs the install again.
 # (systemd gives a service in these containers no credential, so the Vault's key for the start is where the
 # role puts it on a host that cannot encrypt one.)
 (ONLY=cu estate install) & cut=$!
@@ -410,35 +386,25 @@ docker start "$N-cu" >/dev/null; sleep 3
 on cu 'systemd-creds decrypt --name=vault-unseal /etc/xogta/vault-unseal.cred /etc/xogta/vault-unseal.key && systemctl start xogta-vault-unseal xogta-tok-gateway'
 for i in $(seq 40); do [ "$(ask cu lookup "$CARDS" | jq -c '.tokens // empty' 2>/dev/null)" != "$TOKENS" ] || break; sleep 3; done
 known "after a power cut just after the switch"
-ok "an upgrade whose host loses its power just after the switch: custody serves again by itself, $((i * 3)) s after"
+ok "an install whose host loses its power just after the switch: custody serves again by itself, $((i * 3)) s after"
 on cu 'rm /etc/xogta/vault-unseal.key'
 # What an install leaves that is killed between the record and the end of the proof: the hmacsvc for it.
 on cu 'systemd-run -q --unit=xogta-tok-prove sleep 7200 && systemctl is-active -q xogta-tok-prove'
 ONLY=cu must install
 on cu '! systemctl is-active -q xogta-tok-prove && [ ! -e /run/systemd/system/xogta-tok-prove.service ]' || die "the hmacsvc for a proof outlives the install"
-all_there "an upgrade that was cut, and run again"
-# The standby is away for a moment just before the proof, as when its own host is installed at the same time.
-sb() { on cu-sb "systemctl $1 xogta-standby-gate@custody_standby 2>/dev/null; pg_ctlcluster 17 custody_standby $1 ${2:-} 2>/dev/null; true"; }
-# upgraded <seconds>: an install that has to prove k_index, with the standby away from the moment the new units are
-# written until that long after the install has come to the proof.
-upgraded() {
-	sql "DELETE FROM index_key_check" >/dev/null
-	(ONLY=cu estate install) & cut=$!
-	on cu 'cd /etc/systemd/system; for i in $(seq 60000); do [ ! -e xogta-tok-hmacsvc.service.new ] || break; sleep 0.01; done; [ -e xogta-tok-hmacsvc.service.new ]' || die "the install did not come to its units"
-	sb stop "-m immediate"
-	on cu 'for i in $(seq 6000); do [ ! -e /run/systemd/system/xogta-tok-prove.service ] || exit 0; sleep 0.05; done; exit 1' || die "the install did not come to the proof"
-	sleep "$1"; sb start; rc=0; wait "$cut" || rc=$?
-}
+all_there "an install that was cut, and run again"
+
+say "cards without a record of their k_index, as tables from a pg_dump are"
+proofs() { sql "SELECT count(*) FROM index_key_check"; }
 hmac=$(on cu 'systemctl show xogta-tok-hmacsvc -p MainPID --value')
-upgraded 5; [ "$rc" = 0 ] || die "an install whose standby was away for 5 seconds: $(grep error "$W/out")"
-grep -q "waiting for the standby of custody, on $NET.14, to be in sync" "$W/out" || die "the install did not have to wait: this shows nothing"
-all_there "an upgrade whose standby is away until 5 seconds after it came to the proof of k_index"
-hmac=$(on cu 'systemctl show xogta-tok-hmacsvc -p MainPID --value')
-upgraded 140; [ "$rc" != 0 ] && grep -q "needs the standby of custody (standby1, custody_standby on $NET.14)" "$W/out" && ! grep -q "K_INDEX_VERSION" "$W/out" || die "an install whose standby stays away: $rc, $(grep error "$W/out")"
-as_before "by an install whose standby stayed away"
-for _ in $(seq 60); do on cu "su postgres -c \"psql -Atqc \\\"SELECT sync_state FROM pg_stat_replication\\\"\"" | grep -q sync && break; sleep 1; done
-ONLY=cu must install
-all_there "and once it is there again"
+# First as if they were indexed under another one: a byte of each index is turned over, and later back.
+turned() { sql "UPDATE pan_index SET pan_hmac = set_byte(pan_hmac, 0, 255 - get_byte(pan_hmac, 0))" >/dev/null; }
+sql "DELETE FROM index_key_check" >/dev/null; turned
+ONLY=cu refuses "an install whose k_index is not the one of the cards" "k_index is not the one these cards are indexed under" install
+[ "$(proofs)" = 0 ] && [ "$(on cu 'systemctl show xogta-tok-hmacsvc -p MainPID --value')" = "$hmac" ] || die "an install with another k_index recorded it, or changed what served the cards"
+turned; ONLY=cu must install
+[ "$(proofs)" = 1 ] || die "an install made no record of k_index"
+all_there "with the k_index of the cards the record is made"
 fi
 
 if in_part day; then
@@ -701,21 +667,15 @@ on op '! grep -rlE "^VAULT_(ROLE_ID|SECRET_ID_FILE)=" /work/estate-state/*/copy-
 if estate key-custody custody back; then die "went back to keys that were deleted"; fi
 must verify
 all_there "after move and forget"; new_ones 3 "after move and forget"
-# An install of 1.0.0.103 over it: the lines of its custody role that make keys, as they stand in
-# it, with the credential that it would have.
+# With the credential that an install has, no key can be written.
 on op 'cat /work/estate-state/cu/vault-operator.env' | on cu 'set -a; . /dev/stdin; set +a
 	export VAULT_ADDR=https://127.0.0.1:8200 VAULT_CACERT=/etc/xogta/tls/ca.pem
 	VAULT_TOKEN=$(printf %s "$VAULT_INSTALLER_SECRET_ID" | vault write -field=token auth/approle/login role_id="$VAULT_INSTALLER_ROLE_ID" secret_id=-); export VAULT_TOKEN
-	rand_hex() { openssl rand -hex "$1"; }
-vault kv metadata get secret/tokenization/k_index >/dev/null 2>&1 ||
-	vault kv put secret/tokenization/k_index key="$(rand_hex 32)" >/dev/null
-vault kv metadata get secret/tokenization/dek >/dev/null 2>&1 ||
-	vault kv put secret/tokenization/dek key="$(rand_hex 32)" >/dev/null
 	for k in k_index dek; do
 		[ "$(vault kv metadata get -format=json secret/tokenization/$k | jq "[.data.versions[] | select(.destroyed | not)] | length")" = 0 ] || { echo "$k has a version again"; exit 1; }
 		! vault kv put secret/tokenization/$k key=x >/dev/null 2>&1 || { echo "$k can be written"; exit 1; }
-	done' || die "an install of 1.0.0.103 would make keys after forget"
-ok "after forget the KV takes no new key, from 1.0.0.103's install either"
+	done' || die "a key can be made after forget"
+ok "after forget the KV takes no new key"
 [ "$(sql "SELECT bool_or(has_table_privilege('tok_app', t, 'INSERT, UPDATE, DELETE')) OR has_column_privilege('tok_app', 'key_version', 'retired', 'INSERT, UPDATE') FROM unnest(ARRAY['custody_vault','index_key_check']) t")" = f ] ||
 	die "the services' role may write which vault this is, or that a key was retired"
 on kr 'mv /etc/xogta/keyring-kms.env /root/'; on cu 'mv /etc/xogta/custody-kms.env /root/'
@@ -886,7 +846,7 @@ docker unpause "$N-kms-b" >/dev/null
 on cu '. /etc/xogta/custody-runtime.env; export VAULT_ADDR VAULT_CACERT; test -n "$(vault status -format=json | jq -r .initialized)"' &&
 	on op 'cat /work/estate-state/cu/vault-operator.env' | on cu 'set -a; . /dev/stdin; set +a; export VAULT_ADDR=https://127.0.0.1:8200 VAULT_CACERT=/etc/xogta/tls/ca.pem
 	VAULT_TOKEN=$(printf %s "$VAULT_INSTALLER_SECRET_ID" | vault write -field=token auth/approle/login role_id="$VAULT_INSTALLER_ROLE_ID" secret_id=-); export VAULT_TOKEN
-	for k in k_index dek; do vault kv metadata get secret/tokenization/$k >/dev/null || exit 1; done' || die "the new Vault of the replaced host does not say that its keys are elsewhere: 1.0.0.103 would make new ones"
+	for k in k_index dek; do vault kv metadata get secret/tokenization/$k >/dev/null || exit 1; done' || die "the new Vault of the replaced host does not say that its keys are elsewhere"
 at_work
 all_there "the custody host replaced, with its KMS down"; new_ones 9 "both hosts replaced"
 

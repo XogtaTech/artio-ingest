@@ -157,6 +157,8 @@ Change `VERSION` in the inventory, then:
     sh estate.sh verify
     sh estate.sh resume
 
+Each release is tested as an upgrade from the one before it.
+
 `install` and `up` ask both hosts of each vault what they hold before they touch any.
 A vault that failed over is installed as it is, with its database where the failover
 put it (a pair that shares one host has to be failed back first). They refuse when a
@@ -1176,19 +1178,6 @@ see. A shared disk that has neither is not recognised.
 Once a disk is in use it is in `/etc/fstab`, and no later install looks for one. If it is
 missing after a restart, the install stops: it takes no other in its place, and does not
 begin again on the boot disk.
-
-**On 1.0.0.103 and earlier**, an install formatted every NVMe device on which `lsblk` showed no
-file system. That includes a disk with raw data, with or without partitions, such as a
-database's own devices or an encrypted volume with its header elsewhere. Before you install
-one of those releases on a host that has such a disk, mount something at that host's
-directory, and it looks for none. Without a disk of its own, mount the directory on itself:
-
-<!-- steps: before-1.0.0.103 -->
-
-    mkdir -p /srv/pg /srv/xogta /srv/target
-    for d in /srv/pg /srv/xogta /srv/target; do mount --bind $d $d; done
-
-Do it again after a restart, before the next install of such a release.
 
 ## NUMA and DDR4
 
@@ -2559,10 +2548,9 @@ and 640 for each that came after the file was built. Only an install builds it. 
 keep the vault from starting. `verify` warns when they would need half of the host's memory. Then run `estate.sh install` in a quiet
 hour: it builds the file, before it starts the service again. Do the same after a large load.
 
-**Each build leaves the blocks of the old file on the disk,** until something else is written there. The file has everybody's wrapped key, also of
-a person who is erased later. Such a key opens only together with the KEK, and on a running host only root gets at these blocks. The next release of the
-keyring overwrites the old file. Until then count these blocks among the places where an erased person's wrapped key can still be, as an
-image of the host's disk is.
+**Each build overwrites the file that it replaces** (artio-keyring v1.8.1 and later), as that has everybody's wrapped key, also of a person who is erased later.
+An overwrite does not reach what an SSD keeps aside, and not an image of the host's disk: encrypt the disks of the vault's hosts, and count such an image
+among the places where an erased person's wrapped key can still be.
 
 **A vault's log.** To say that a vault's standby can take over, `verify` and `status` look that each piece of the log since
 the last checkpoint is there, read the end of it on both sides, and say that it was the end. When a piece is missing, or the end does not prove it, all of it is read.

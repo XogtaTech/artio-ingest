@@ -45,7 +45,7 @@ env:
   # The releases the test runs against. Raised deliberately, with the
   # baseline looked at again when either changes.
   CUSTODY_TAG: v1.7.2
-  KEYRING_TAG: v1.8.1
+  KEYRING_TAG: v1.9.0
 
 jobs:
   scale:

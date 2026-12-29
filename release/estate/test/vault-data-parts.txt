@@ -17,7 +17,7 @@ lost-host | the primary's host is lost
 logins | the time of the last commit, and of the checkpoint
 logins | an install of the vault's host alone, whose standby has to be copied again
 logins | what a database writes into its log
-logins | hosts of an earlier release
+logins | estate.sh without its functions
 logins | a vault restored from a backup alone, with the commands of docs/ESTATE.md
 logins | a thief who has the login of a vault's database
 logins | the KEKs lost, and the rows not

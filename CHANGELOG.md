@@ -1,11 +1,30 @@
 # Changelog
 
-## Unreleased
+## v1.13.0 — 2026-12-28
+
+No run writes over an earlier run's file any more, a run says from its start whether it may have loaded rows, and an upgrade of the estate starts a vault's PostgreSQL
+again only when it has to. The estate installer needs artio-keyring v1.8.1 or later and artio-custody v1.7.2; this release is made with artio-keyring v1.9.0, artio-custody
+v1.7.2 and artio-orchestra v1.8.0. New are artio-run v1.9.0, artio-extract v1.9.0 and artio-load v1.6.4. As before: artio-decode v1.3.4, artio-ship v1.6.1, artio-secrets v1.6.0,
+artio-tokstage v1.4.0, artio-dq v1.1.3, artio-obs v1.3.1, artio-catalog v1.1.1 and the iceberg-go fork v0.8.0-artio.3.
+
+### Before you upgrade
+1. **Did v1.6.0 or an earlier release load any of your tables, by `extract-transfer-ingest` or `transfer-ingest`?** Then upgrade before the next run of such a contract, and look at the table: a later run can have
+   replaced rows of an earlier one. How to tell, and what to do, is under "Fixed: a run could write over an earlier run's file".
+2. **Does anything of yours read the landed files, a mirror or a transfer's destination by file name?** The names have the contract and the run in them now. Same place, "What changes for whoever reads the files themselves".
+3. **Upgrade artio-run, artio-extract and artio-load together.** They come together in the archive and in the estate; with `go install`, take the three versions above.
+4. **A job whose script loads rows by its own means and then calls `artio-run`** can be repeated by Orchestra after a refusal now. Look at its settings first: "Changed" has which.
+5. **Where a job watches a directory for files, move those that have been loaded out of it.** artio-orchestra v1.8.0 remembers which file a run was released for, and cannot know it of
+   files that are there when it first looks. Its CHANGELOG has what a job does that finds such files.
+6. **Have each vault's pair in order** (`estate.sh verify`), **and pause the jobs** (`estate.sh pause`, again until none runs). Then as before: `init`, `push`, `install`, `verify`, `resume`.
+7. **From a release before v1.12.0,** read its list below as well.
+
+While the two hosts of the keyring have different releases, the keyring's day gives no evidence that erased keys are gone, and `verify` warns of it. The next day with one release on both gives it.
 
 ### Security
 - Estate installer: the password of a vault's replication, and the pieces of its log that two hosts compare, are kept in memory while they are needed and are removed when the
   install ends, also when it is interrupted. They were in `/tmp` before, for postgres and root alone, and an interrupted install left them there. The next install of
-  the standby's host removes what is still there.
+  the standby's host removes what is still there. The primary's host can have such files too, after a `rejoin` that was interrupted there, and an install does not remove them while it is the primary. When no
+  `estate.sh` command is at work, look there for `/tmp/tmp.*` that belong to `postgres`, and delete what is no script's of your own.
 
 ### Changed: a run says from its start whether rows may be at a destination
 - artio-run writes `run-state.json` before anything that can refuse the run. A run that is refused before it begins, for a business date
@@ -67,11 +86,20 @@ with what follows it; `run`, `evidence retry` and `archive` still take a contrac
 - Estate installer: the same release installed again on a source host puts right a tool whose mode or owner was changed.
 - Estate installer: the word that an upgrade says of an early Agent without a job no longer reads as if you had not paused.
 - Estate installer: there is a place on both hosts of the keyring, `/var/lib/artio-keyring-notes`, where its daemon notes an index file that the vault does not know of yet. The
-  clean-up of the keyring's day reads it, in the keyring's release after v1.8.1. docs/ESTATE.md, "The keyring's day", also says how long a run of that release can wait.
+  clean-up of the keyring's day reads it, from artio-keyring v1.9.0 on. docs/ESTATE.md, "The keyring's day", also says how long a run of that release can wait.
 - Estate installer: a standby that is replaced and does not stop is ended at once before its directory is set aside. Before, it could run on there and confirm commits, until the new
   copy took its place. A damaged database on the standby's host that is a primary is no longer replaced by an install: `verify` says what to do.
 - An archive is not made when a program in it was built with the tag `leaveout`, by which the keyring's tests leave a check out.
 - `release/package.sh`: a version that is given for artio-etl has to be the one of the tag that its checkout is at.
+
+### Known
+- Custody serves nothing while its standby is away, once its tokenize service or its PostgreSQL was started again in that time: tokenize does not start without a standby in sync. The keyring goes on serving, and takes nobody new.
+- A host that was lost and comes back starts its old database as a primary. Let nobody ask it for a reveal, and run `estate.sh rejoin <vault>` soon. A reveal that
+  is charged there keeps `rejoin` from taking the host back, and the grant's ceiling counts on both by itself.
+- Estate installer: after an install of the standby's host at the hour of the keyring's day, a second install can be refused for up to two hours, as "the clean-up and
+  the dump, is at work" there, though the primary's run is over. `estate.sh keyring-dumps run` ends that. docs/ESTATE.md, "The keyring's day".
+- Estate installer: just after a `rejoin` at the hour of the keyring's day, `verify` can fail with "is a primary, and no standby is connected to it", though the pair is in
+  order. `estate.sh keyring-dumps run` clears it; by itself it can take two and a half hours.
 
 ## v1.12.0 — 2026-12-28
 

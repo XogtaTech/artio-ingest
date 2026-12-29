@@ -31,7 +31,6 @@ GIVEN=1; try "an old line in the inventory does not undo what the unit says" no 
 mkdir "$U.d"; printf '[Service]\nExecStart=\nExecStart=/x/artio-keyringd -kek-version=4 -require-secret-files\n' >"$U.d/override.conf"; try "a drop-in of the operator's counts" no "version 4"
 rm -r "$U.d"; echo t >"$T/there"; echo 3 >"$T/max"; try "rows under the version that the unit names" no "version 3"
 echo 2 >"$T/max"; try "and under an older one, in the middle of a rotation" no "version 3"
-sed -i.bak 's/-kek-version 3/-kek-version 1/' "$U"; echo 2 >"$T/max"; try "a unit that an install of 1.0.0.103 wrote after a rotation: refused, and where to read on" no "refused: this vault has keys under version 2 of the KEK, and its unit names version 1. .*A vault whose keys were rotated"
 rm "$U"; GIVEN=1; try "a number given that is too small" no "refused: this vault has keys under version 2"; GIVEN=""; try "no number, over a vault with rows: it asks and does not take 1" no "refused: this host has a KEK, and no unit"
 : >"$T/there"; GIVEN=2; try "a database that does not answer" no "refused: the database did not say"; GIVEN=""
 # After a failover the database is on the other host, and the cluster here can be gone.

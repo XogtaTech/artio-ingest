@@ -1,7 +1,6 @@
 #!/bin/sh
-# roles/agent/setup.sh: how an Agent that is replaced, stopped or started again treats the jobs that run. With real containers, by the lines of the role: an
-# Agent from v1.7.0 on lets its jobs end when it gets the signal, and one before does not. Its stand-in here does as the one or the other, and its job is a
-# program of its own, as a load is.
+# roles/agent/setup.sh: how an Agent that is replaced, stopped or started again treats the jobs that run. With real containers, by the lines of the role. The Agent
+# lets its jobs end when it gets the signal, and so does its stand-in here, whose job is a program of its own, as a load is.
 #
 #   release/estate/test/agent-stop-test.sh
 #
@@ -19,7 +18,7 @@ RUN mkdir -p /app/artio_orchestra_agent /opt/xogta/source/current/bin /out && pr
   'import os, signal, subprocess, sys, time' \
   'job = subprocess.Popen(["/opt/xogta/source/current/bin/artio-run", "run", "/etc/xogta/contracts/orders.yaml", "-state", "/out"], start_new_session=True)' \
   'asked = []' \
-  'def stop(*_): asked.append(1); (len(asked) > 1 or os.environ.get("OLD")) and (job.kill(), sys.exit(1))' \
+  'def stop(*_): asked.append(1); len(asked) > 1 and (job.kill(), sys.exit(1))' \
   'signal.signal(signal.SIGTERM, stop)' \
   'while not asked: time.sleep(0.1)' \
   'job.wait(timeout=float(os.environ.get("ARTIO_ORCHESTRA_STOP_LIMIT_SECONDS", 60)))' >/app/artio_orchestra_agent/__main__.py
@@ -28,7 +27,7 @@ CMD ["python", "-m", "artio_orchestra_agent"]
 X
 docker volume create "$N" >/dev/null
 said() { docker run --rm --name "$N-look" -v "$N:/out" "$N" sh -c 'cat /out/said 2>/dev/null; rm -f /out/said'; }
-begins() { docker run --rm --name "$N" --log-driver none -v "$N:/out" ${MORE:-} -e "LASTS=${LASTS:-6}" -e "${OLD:+NOT_}ARTIO_ORCHESTRA_STOP_LIMIT_SECONDS=60" -e "OLD=${OLD:-}" "$N" >/dev/null 2>&1 & client=$!; n=0; until docker top "$N" -eo pid,args 2>/dev/null | grep -q artio-run || [ $n -gt 100 ]; do n=$((n + 1)); sleep 0.1; done; }
+begins() { docker run --rm --name "$N" --log-driver none -v "$N:/out" ${MORE:-} -e "LASTS=${LASTS:-6}" -e ARTIO_ORCHESTRA_STOP_LIMIT_SECONDS=60 "$N" >/dev/null 2>&1 & client=$!; n=0; until docker top "$N" -eo pid,args 2>/dev/null | grep -q artio-run || [ $n -gt 100 ]; do n=$((n + 1)); sleep 0.1; done; }
 here() { docker container inspect "$N" >/dev/null 2>&1; }
 gone() { g=0; while here; do g=$((g + 1)); [ $g -lt 50 ] || return 1; sleep 0.2; done; } # Docker removes it a moment after it has ended
 
@@ -92,16 +91,11 @@ chmod 700 "$T/new-1/tool"; chmod 600 "$T/i/versions/1/tool"
 (cd "$T" && role=source install_dir="$T/i" dest="$T/i/versions/1" unpacked="$T/new-1" && . "$T/again.sh") && [ -x "$T/i/current/tool" ] && [ ! -e "$T/i/versions/.new" ] && ok "  one whose mode was changed is put right" || bad "a tool with another mode"
 echo second >"$T/new-1/tool"; again && [ "$(cat "$T/i/current/tool")" = second ] && ok "  another build of it takes their place, and the job keeps its own" || bad "the tools of a job at work, and another build"
 
-# ---- an install over an earlier Agent
+# ---- an install over an Agent
 { sed -n '/^agent_jobs() {$/,/^}$/p; /^agent_early() {$/,/^}$/p; /^agent_says() {$/,/^}$/p; /^agent_idle() {$/,/^}$/p' "$HERE/../lib.sh"; echo 'agent_idle && echo went on'; } >"$T/idle.sh"
 idle() { { echo "AGENT=$N STOP_LIMIT=$1; say() { echo \"\$*\"; }; fail() { echo \"error: \$*\"; exit 1; }; systemctl() { echo inactive; return 3; }"; cat "$T/idle.sh"; } >"$T/run.sh"; shift; sh "$T/run.sh" "$@" >"$T/out" 2>&1; }
 idle 600 && ok "no Agent runs: an install goes on" || bad "no Agent"
-OLD=yes; begins; docker exec -d "$N" sleep 30
-idle 600 && [ "$(grep -c "waiting for a job to end before its Agent is replaced: orders$" "$T/out")" -ge 1 ] && [ "$(said)" = ended ] && ok "over an Agent before v1.7.0 it waits for the job, and names it" || bad "over an earlier Agent"
-docker rm -f "$N" >/dev/null 2>&1 || true; wait $client || true
-LASTS=60; begins; idle 5 && bad "it stopped an earlier Agent with a job at work" || { grep -q "still running, or a new one began: orders. .*It goes on. .*estate.sh pause" "$T/out" && here && [ -z "$(said)" ] && ok "  not for ever: then it refuses, and says to pause" || bad "a refusal over an earlier Agent"; }
-docker rm -f "$N" >/dev/null 2>&1 || true; wait $client || true
-OLD=""; gone; begins; idle 5 && ok "  one from v1.7.0 on waits for its jobs itself" || bad "over a newer Agent"
+gone; begins; idle 5 && ok "  one from v1.7.0 on waits for its jobs itself" || bad "over a newer Agent"
 docker rm -f "$N" >/dev/null 2>&1 || true; wait $client || true
 gone; docker run -d --rm --name "$N" "$N" sh -c 'sleep 60; true' >/dev/null; idle 5 && bad "a container in which no Agent is seen was taken for one without a job" || { grep -q "could not be told" "$T/out" && ok "  and one in which no Agent is seen is not taken for one without a job" || bad "no Agent in it"; }
 [ "$fails" = 0 ]
