@@ -54,8 +54,9 @@ the generator that also emits its copybook, so the two cannot drift.
 
 `./run-all.sh` runs everything below from nothing, unattended, and
 `./run-all.sh --sources postgres --sets bank --days 1 --customers 10000` is
-the quickest run that still shows every part. `docker/README.md` runs the
-same in one container. The rest of this section is the pieces it runs.
+the quickest run that still shows every part. At its end it shows one customer and
+one card as the bank has them and as they are in the lake (`look.py`).
+`docker/README.md` runs the same in one container. The rest of this section is the pieces it runs.
 
 `estate.sh <phase>` brings the machine to a phase and stops everything the
 phase does not name: 1 is the constant plane (Artio Orchestra and its console, the

@@ -221,7 +221,9 @@ JOBS = [
 # The chargeback grant is rate-limited (400 card numbers a second, 400 a
 # request), so that job reveals in batches of 400, one at a time.
 REVERSE_ENV = {"reverse-chargeback-pg": {"ARTIO_REVEAL_BATCH": "400", "ARTIO_REVEAL_CONCURRENCY": "1"}}
-REVERSE_CRON = os.environ.get("ARTIO_REVERSE_CRON", "*/10 * * * *")
+# Run now only, unless ARTIO_REVERSE_CRON gives the first two a clock: outside phase 6
+# what they need is not there, and on a clock they would fail each time.
+REVERSE_CRON = os.environ.get("ARTIO_REVERSE_CRON") or None
 REVERSE = [
     ("reverse-chargeback-pg", "Reverse: the day's returns with card numbers, into the settlement Postgres (purpose chargeback)",
      "chargeback-pg", "reveal-chargeback", REVERSE_CRON),

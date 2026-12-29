@@ -177,10 +177,6 @@ summary() {
 
 echo "run-all: $CUSTOMERS customers, $DAYS business day(s), the bank's core on $CORE_DB, sources: $SOURCES, sets: $SETS, Hadoop DR $( [ $HADOOP = 1 ] && echo on || echo off ), Db2 $( [ $DB2 = 1 ] && echo 'with IBM driver (licence accepted)' || echo 'left out' ), $( [ $PURGE = 1 ] && echo 'from nothing' || echo 'continuing' )"
 export ARTIO_DEMO_CUSTOMERS=$CUSTOMERS
-# The reverse pipelines need the settlement database and both vaults (estate
-# phase 6), which this run does not leave up: on their clock they would fail every ten
-# minutes. Run now only; ./estate.sh 6 and register.py put them on it.
-export ARTIO_REVERSE_CRON=
 # The disk this run needs is what it has still to pull, for what was chosen,
 # plus room for the data: images already in Docker cost nothing. Sizes are the
 # images as unpacked (GB), measured on the run that pulled them all. setup.sh

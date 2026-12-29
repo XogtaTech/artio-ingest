@@ -109,6 +109,7 @@ mainframe feed. Nothing is loaded by hand.
     ./day.sh 1                 # business date 2026-09-01, 100,000 customers
     ./keys/keys.sh             # key management: Custody's card-number key rotated, customer 97 erased
                                # (crypto-shredding), Keyring's KEK rotated; day 2 runs on the new keys
+    ehr/.venv/bin/python look.py show   # customer 97 and one card: at the bank, in the lake, after the erasure
     ./day.sh 2                 # 2026-09-02: 1% of the profiles change
     ./day.sh 3                 # and so on; each day is the same graph
     ./ehr/onboard.sh all       # the EHR databases, onboarded through Onboard schema (GUIDE.md 2.6);
