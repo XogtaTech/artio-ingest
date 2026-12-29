@@ -141,6 +141,8 @@ def show():
         line(c, have["source"][c], have["lake"][c], HOW[c])
     line("CARD_NUMBER", have["card"]["source"], have["card"]["lake"], "token; the number stays in Artio Custody")
     reads = have.get("reads", {})
+    if len(reads) < 2:
+        sys.exit("look.py: the step \"keys\" did not come to its end, so there is nothing to show of the erasure")
     print("\n  Customer %s's first name, taken from the lake and opened with their key: %s" % (have["who"], reads["before"]))
     print("  The same after the customer was erased, by destroying that key:       %s" % reads["after"])
     print("  No file in the lake was changed for that. %d customers and %d card payments were loaded like this." %
@@ -166,3 +168,7 @@ if __name__ == "__main__":
     if len(sys.argv) < 2 or sys.argv[1] not in what:
         sys.exit(__doc__)
     what[sys.argv[1]](*sys.argv[2:])
+    # Arrow's S3 threads are not always gone when Python ends, and one that is left aborts the
+    # process (one run in ten on a busy machine) after its work is done. All is written; so, out.
+    sys.stdout.flush()
+    os._exit(0)
