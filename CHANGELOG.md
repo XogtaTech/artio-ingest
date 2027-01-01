@@ -1,5 +1,27 @@
 # Changelog
 
+## Unreleased
+
+**Upgrade artio-run and artio-load together:** artio-run passes artio-load a flag (`-verify-rows`) that an earlier one refuses.
+
+### Fixed: the row count of delivered files was not checked
+- In the flows with no extract step, `ingest-only` and `transfer-ingest`, the rules `row_count_min` and `row_count_delta_pct_max` were accepted in a
+  contract and never evaluated, and a control file's record count was not compared either. A file with no rows passed a contract that asks for ten, and `run.json` named no check.
+- artio-run now judges the count that the manifest beside the files states, before a transfer or a load starts, and artio-load counts the rows in the files themselves:
+  if they are not as many as the manifest states, it refuses the batch before its commit (`ROW_COUNT_MISMATCH`), with or without a rule.
+- `run.json` has the verdicts, and the count as `input_rows`. The next run is compared with it. The first run after this upgrade has nothing to compare with and says so (`not_applicable`, `no_recorded_count`).
+- artio-load evaluates the column rules for a Delta table too, in a build with Delta support. It took them and did not evaluate them.
+
+### Security
+- artio-ingest-api: the search for contracts (`GET /v1/contracts/discover`) keeps to the browse roots (`ARTIO_BROWSE_ROOTS`), as every other request that names a path does. It took
+  any directory, and followed links out of a root; what it returned was the path, name, flow, source kind, table and column count of contract files. A directory outside is refused with 400.
+  The search is bounded in directories, files and file size. The listing no longer describes a contract that a link outside the roots leads to, and neither a landing pattern's
+  match nor an archive outside them is sampled.
+
+### Changed
+- artio-ingest-api reads a CSV sample line by line instead of loading the whole file.
+- The demo's AWS script installs with artio-orchestra v1.8.0 again: its values named two settings that the chart no longer has. It keeps its rendered values in a private directory. CI renders the charts with all the demo's values.
+
 ## v1.13.0 — 2026-12-28
 
 No run writes over an earlier run's file any more, a run says from its start whether it may have loaded rows, and an upgrade of the estate starts a vault's PostgreSQL

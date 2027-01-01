@@ -840,6 +840,21 @@ func (h *Handle) ObjectSHA256(ctx context.Context, path string) (int64, string, 
 	return n, "sha256:" + hex.EncodeToString(sum.Sum(nil)), true
 }
 
+// OpenFile opens a file through the table's FileIO, for a caller that needs a
+// part of it: what it returns can usually be read at an offset.
+func (h *Handle) OpenFile(ctx context.Context, path string) (io.ReadCloser, error) {
+	fs, err := h.Tbl.FS(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("table io: %w", err)
+	}
+	f, err := fs.Open(ctx, path)
+	if err != nil {
+		return nil, fmt.Errorf("open %s: %w", path, err)
+	}
+	return f, nil
+}
+
+// ReadFile reads a whole file through the table's FileIO.
 func (h *Handle) ReadFile(ctx context.Context, path string) ([]byte, error) {
 	// SEAM: FileIO access. v0.6.0: table.FS() (or .IO()) returns an
 	// iceio.IO with Open(path) -> File (io.ReadCloser + ReaderAt).

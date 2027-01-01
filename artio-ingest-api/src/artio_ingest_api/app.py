@@ -25,6 +25,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 from .browse import BrowseError, browse, ensure_within_roots
+from .browse import roots as browse_roots
 from .classifier import Classifier
 from . import licence
 from .mapping import build as build_mapping, live_table_columns
@@ -778,21 +779,31 @@ def import_existing(payload: ImportIn) -> dict:
 
 
 @app.get("/v1/contracts/discover", tags=["contract"])
-def discover(roots: str = "") -> list[dict]:
+def find_contracts(roots: str = "") -> list[dict]:
     """Contract files found on disk, so a path does not have to be typed.
 
-    Defaults to the places this platform actually writes them: the run state
-    directory and the test bed.
+    Confined to the browse roots (ARTIO_BROWSE_ROOTS). With none named in the
+    request, looks where this platform writes contracts: those roots when the
+    deployment sets them, the run state directory, the working directory and
+    the test bed, leaving out any that the roots do not cover.
     """
     if roots:
         paths = [r for r in roots.split(",") if r.strip()]
     else:
-        # The places this deployment browses (ARTIO_BROWSE_ROOTS) come first:
-        # a contract the UI wrote there is one the UI should find again.
-        browse = [r for r in os.environ.get("ARTIO_BROWSE_ROOTS", "").split(os.pathsep) if r.strip()]
-        paths = browse + [str(state_file().parent), str(pathlib.Path.cwd()),
-                          str(pathlib.Path.home() / "Desktop" / "xogtatech-platform" / "deploy")]
-    return discover_contracts(paths)
+        # The places this deployment browses come first: a contract the UI
+        # wrote there is one the UI should find again.
+        configured = browse_roots() if os.environ.get("ARTIO_BROWSE_ROOTS") else []
+        paths = []
+        for p in [*configured, state_file().parent, pathlib.Path.cwd(),
+                  pathlib.Path.home() / "Desktop" / "xogtatech-platform" / "deploy"]:
+            try:
+                paths.append(str(ensure_within_roots(p)))
+            except BrowseError:
+                continue
+    try:
+        return discover_contracts(paths)
+    except BrowseError as exc:
+        raise HTTPException(400, str(exc)) from exc
 
 
 @app.get("/v1/fs/browse", tags=["contract"])

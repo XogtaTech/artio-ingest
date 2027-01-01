@@ -2,10 +2,6 @@
 # the cluster, header auth as the laptop's console uses, no Airflow.
 master:
   tenantId: xogta
-  # Every durable thing in the cluster's Postgres — the registry, the
-  # scheduler's state, the bus — as the laptop runs it. The SQLite backend
-  # wants one writer on one volume, and the chart's master is three pods.
-  storageBackend: postgres
   # Two nodes, no room for a second master beside the first: the old pod
   # goes before the new one comes (finding 65).
   updateStrategy: Recreate
@@ -17,8 +13,6 @@ master:
   serviceAccount:
     create: true
     name: artio-orchestra-master
-  backup:
-    enabled: false
   auth:
     mode: header
     # register.py creates environments and resources, which needs the

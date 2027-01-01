@@ -174,6 +174,13 @@ run's row count was zero (`zero_baseline`), its manifest is damaged
 on and records the verdict. A first run reports `not_applicable` and is not
 stopped. Repair the baseline, or accept one run with `on_fail: warn`.
 
+## `ROW_COUNT_MISMATCH`
+
+In a flow with no extract step, the files hold another number of rows than the
+manifest beside them states. Nothing was committed. Either the delivery is cut
+short or the manifest belongs to another file: ask whoever sent them. Do not
+edit the manifest to make the numbers agree.
+
 ## `cannot tell where <table> has got to: <uri> did not answer`
 
 A destination could not be asked for its watermark. It may be unreachable, the

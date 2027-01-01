@@ -49,7 +49,8 @@ from typing import Any
 
 import yaml
 
-from .browse import BrowseError, ensure_within_roots
+from .browse import (BrowseError, contract_files, contract_summary,
+                     ensure_within_roots)
 from .store import state_dir
 
 # Flows, from contract.go. Which blocks a contract needs depends on this.
@@ -980,30 +981,27 @@ def discover_contracts(roots: list[str]) -> list[dict]:
     Best effort and deliberately shallow: this is a convenience for finding a
     file, not an index. A file is offered only if it parses as YAML and has a
     name and a source.
+
+    Every directory has to sit inside the browse roots, and so does every
+    file, judged by where a symlink lands: this reads what it finds, as the
+    picker does. Raises BrowseError for a directory outside them.
     """
     found: list[dict] = []
     seen: set[str] = set()
     for root in roots:
-        base = pathlib.Path(root).expanduser()
+        base = ensure_within_roots(root)
         if not base.is_dir():
             continue
-        for candidate in sorted(base.rglob("*.y*ml"))[:200]:
-            resolved = str(candidate.resolve())
+        for candidate in contract_files(base):
+            try:
+                target = ensure_within_roots(candidate)
+            except BrowseError:
+                continue
+            resolved = str(target)
             if resolved in seen:
                 continue
             seen.add(resolved)
-            try:
-                doc = yaml.safe_load(candidate.read_text()) or {}
-            except (yaml.YAMLError, OSError, UnicodeDecodeError):
-                continue
-            if not isinstance(doc, dict) or "name" not in doc or "source" not in doc:
-                continue
-            found.append({
-                "path": resolved,
-                "name": doc.get("name"),
-                "flow": (doc.get("run") or {}).get("flow"),
-                "source_kind": (doc.get("source") or {}).get("kind"),
-                "table": (doc.get("destination") or {}).get("table"),
-                "tokenized_columns": len((doc.get("tokenization") or {}).get("columns", [])),
-            })
+            summary = contract_summary(target)
+            if summary is not None:
+                found.append({"path": resolved, **summary})
     return found

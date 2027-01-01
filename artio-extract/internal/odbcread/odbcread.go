@@ -22,6 +22,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"strings"
 	"sync"
 	"unicode/utf16"
@@ -151,13 +152,16 @@ func (r *rows) describe(i int) (column, error) {
 	name := make([]uint16, 256)
 	for {
 		var n api.SQLSMALLINT
-		if ret := api.SQLDescribeCol(r.h, api.SQLUSMALLINT(i+1), (*api.SQLWCHAR)(unsafe.Pointer(&name[0])),
-			api.SQLSMALLINT(len(name)), &n, &c.sqlType, &c.size, &c.digits, &c.nullable); odbc.IsError(ret) {
+		if ret := api.SQLDescribeCol(r.h, api.SQLUSMALLINT(i+1), (*api.SQLWCHAR)(unsafe.Pointer(&name[0])), // #nosec G115 -- i is below SQLNumResultCols, a SQLSMALLINT
+			api.SQLSMALLINT(len(name)), &n, &c.sqlType, &c.size, &c.digits, &c.nullable); odbc.IsError(ret) { // #nosec G115 -- 256, or n+1 for an n below math.MaxInt16
 			return c, odbc.NewError("SQLDescribeCol", r.h)
 		}
 		if int(n) < len(name) {
 			c.name = string(utf16.Decode(name[:n]))
 			return c, nil
+		}
+		if n == math.MaxInt16 {
+			return c, errors.New("odbc: a column name too long to read")
 		}
 		name = make([]uint16, int(n)+1)
 	}
@@ -307,7 +311,7 @@ func (r *rows) value(i int, c column) (driver.Value, error) {
 // fixed reads column i into v, a value of the size its C type has.
 func fixed[T any](r *rows, i int, ctype api.SQLSMALLINT, v *T, value func() driver.Value) (driver.Value, error) {
 	var n api.SQLLEN
-	ret := api.SQLGetData(r.h, api.SQLUSMALLINT(i+1), ctype, api.SQLPOINTER(unsafe.Pointer(v)), api.SQLLEN(unsafe.Sizeof(*v)), &n)
+	ret := api.SQLGetData(r.h, api.SQLUSMALLINT(i+1), ctype, api.SQLPOINTER(unsafe.Pointer(v)), api.SQLLEN(unsafe.Sizeof(*v)), &n) // #nosec G115 -- i is below SQLNumResultCols, a SQLSMALLINT, and v is a few bytes
 	if odbc.IsError(ret) {
 		return nil, odbc.NewError("SQLGetData", r.h)
 	}
@@ -323,8 +327,8 @@ func (r *rows) data(i int, ctype api.SQLSMALLINT, terminator int) (out []byte, n
 	room := len(r.buf) - terminator
 	out = []byte{}
 	for {
-		var n api.SQLLEN // the length still to come, before this chunk
-		ret := api.SQLGetData(r.h, api.SQLUSMALLINT(i+1), ctype, api.SQLPOINTER(unsafe.Pointer(&r.buf[0])), api.SQLLEN(len(r.buf)), &n)
+		var n api.SQLLEN                                                                                                                // the length still to come, before this chunk
+		ret := api.SQLGetData(r.h, api.SQLUSMALLINT(i+1), ctype, api.SQLPOINTER(unsafe.Pointer(&r.buf[0])), api.SQLLEN(len(r.buf)), &n) // #nosec G115 -- i is below SQLNumResultCols, a SQLSMALLINT
 		switch {
 		case ret == api.SQL_NO_DATA:
 			return out, false, nil
