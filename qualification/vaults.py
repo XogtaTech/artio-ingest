@@ -127,20 +127,33 @@ def nothing_in_clear():
     """Every Parquet file under the warehouse, also those that no table names: what a run that failed left there counts too."""
     lk = lake()
     pans = pa.array(sorted(set(cards_of_feed().values())))
-    q = "select " + ", ".join(PROTECTED) + " from customer_profile"  # nosec B608 -- constants of check.py
+    q = "select customer_id, " + ", ".join(PROTECTED) + " from customer_profile"  # nosec B608 -- constants of check.py
     out = check.subprocess.run(["docker", "exec", SOURCE, "psql", "-tA", "-F", "\t", "-U", "scaleci", "-d", "source", "-c", q],
                                check=True, capture_output=True, text=True).stdout
-    source = list(zip(*(line.split("\t") for line in out.splitlines())))
-    values = {c: pa.array(sorted({v for v in col if v})) for c, col in zip(PROTECTED, source)}
+    people = [line.split("\t") for line in out.splitlines()]
+    column = {c: i + 1 for i, c in enumerate(PROTECTED)}
+    # Anybody's card number, name, date, address or e-mail is one too many. A
+    # format-preserved number is another number of the same form, and by chance
+    # somebody else's: among 100,000 people with nine digits each, ten times. So
+    # those are held against the person's own, and the others are only counted.
+    anybodys = {c: pa.array(sorted({p[i] for p in people if p[i]})) for c, i in column.items()}
+    own = {c: {p[0]: p[column[c]] for p in people} for c in check.FPE}
     files = [f.path for f in lk.fs.get_file_info(pafs.FileSelector("warehouse", recursive=True)) if f.path.endswith(".parquet")]
-    found, looked = 0, 0
+    found, looked, others = {}, 0, 0
     for path in files:
         names = pq.read_schema(path, filesystem=lk.fs).names
         for c in [c for c in ("card_number", *PROTECTED) if c in names]:
-            col = pc.cast(pq.read_table(path, columns=[c], filesystem=lk.fs)[c], pa.string())
-            found += pc.sum(pc.is_in(col, value_set=pans if c == "card_number" else values[c])).as_py() or 0
+            t = pq.read_table(path, columns=[c] + (["customer_id"] if c in own else []), filesystem=lk.fs)
+            col = pc.cast(t[c], pa.string())
+            n = pc.sum(pc.is_in(col, value_set=pans if c == "card_number" else anybodys[c])).as_py() or 0
+            if c in own:
+                mine = sum(1 for who, v in zip(t["customer_id"].to_pylist(), col.to_pylist()) if v and own[c].get(str(who)) == v)
+                others, n = others + n - mine, mine
+            if n:
+                found[c] = found.get(c, 0) + n
             looked += len(col)
-    check.expect(found == 0 and looked > 0, f"{found} of {looked:,} protected values in {len(files)} files are as they were at the source")
+    check.expect(not found and looked > 0, f"{found or 'none'} of {looked:,} protected values in {len(files)} files are as they were at the source")
+    print(f"       ({others} format-preserved numbers are by chance those of somebody else)")
 
 
 def day(date, payments, people):
