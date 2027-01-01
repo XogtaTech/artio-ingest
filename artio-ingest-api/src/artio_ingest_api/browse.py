@@ -28,6 +28,7 @@ from __future__ import annotations
 
 import os
 import pathlib
+from collections.abc import Iterator
 
 import yaml
 
@@ -43,6 +44,10 @@ SKIP_DIRS = {
 }
 
 MAX_ENTRIES = 400
+
+# What a search for contracts looks at, per directory it starts from.
+MAX_FOUND = 200
+MAX_WALKED = 5000
 
 
 class BrowseError(ValueError):
@@ -90,7 +95,7 @@ def ensure_within_roots(target: str | os.PathLike) -> pathlib.Path:
     return p
 
 
-def _contract_summary(path: pathlib.Path) -> dict | None:
+def contract_summary(path: pathlib.Path) -> dict | None:
     """Contract metadata, or None if the file is not one.
 
     Read at browse time so the picker can show what a file is rather than only
@@ -98,7 +103,7 @@ def _contract_summary(path: pathlib.Path) -> dict | None:
     is guessing.
     """
     try:
-        if path.stat().st_size > 2_000_000:
+        if not path.is_file() or path.stat().st_size > 2_000_000:
             return None
         doc = yaml.safe_load(path.read_text()) or {}
     except (yaml.YAMLError, OSError, UnicodeDecodeError):
@@ -112,6 +117,25 @@ def _contract_summary(path: pathlib.Path) -> dict | None:
         "table": (doc.get("destination") or {}).get("table"),
         "tokenized_columns": len((doc.get("tokenization") or {}).get("columns", [])),
     }
+
+
+def contract_files(base: pathlib.Path) -> Iterator[pathlib.Path]:
+    """YAML files under base, at most MAX_FOUND of them and after looking into
+    at most MAX_WALKED directories. SKIP_DIRS and hidden directories are left
+    out as the listing leaves them out, and a linked directory is not
+    followed."""
+    found = 0
+    for walked, (here, dirs, files) in enumerate(os.walk(base)):
+        if walked >= MAX_WALKED:
+            return
+        dirs[:] = sorted(d for d in dirs
+                         if d not in SKIP_DIRS and (not d.startswith(".") or d == ".artio"))
+        for name in sorted(files):
+            if pathlib.Path(name).suffix.lower() in CONTRACT_SUFFIXES:
+                yield pathlib.Path(here, name)
+                found += 1
+                if found >= MAX_FOUND:
+                    return
 
 
 def browse(path: str | None = None) -> dict:
@@ -149,7 +173,10 @@ def browse(path: str | None = None) -> dict:
                     "name": entry.name,
                     "path": str(entry),
                     "size": entry.stat().st_size,
-                    "contract": _contract_summary(entry),
+                    # A link that leads outside the roots is listed by name;
+                    # what it leads to is not read.
+                    "contract": (contract_summary(entry)
+                                 if _within_a_root(entry.resolve()) else None),
                 })
         except OSError:
             continue

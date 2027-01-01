@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"log/slog"
 	"os"
 	"os/exec"
@@ -142,10 +143,15 @@ type runManifest struct {
 	Fingerprint string `json:"contract_fingerprint"`
 	// Chain is the link from this run's extract manifest to the one before
 	// it, or why there is none. Absent when the run extracted nothing.
-	Chain      *chainRecord `json:"chain,omitempty"`
-	Steps      []stepRecord `json:"steps"`
-	DQ         []dqResult   `json:"dq,omitempty"`
-	Protection *protection  `json:"protection,omitempty"`
+	Chain *chainRecord `json:"chain,omitempty"`
+	Steps []stepRecord `json:"steps"`
+	// InputRows is how many rows the batch held in a flow with no extract
+	// step, as the manifest beside its files states and artio-load counted. The next run's row-count
+	// comparison reads it. Absent when the run extracted: that count is in
+	// the extract manifest.
+	InputRows  *int        `json:"input_rows,omitempty"`
+	DQ         []dqResult  `json:"dq,omitempty"`
+	Protection *protection `json:"protection,omitempty"`
 	// Egress is the destination policy this run was held to and who stated
 	// it, so the evidence says not only what was written in the clear but
 	// that the destination admitted it.
@@ -187,7 +193,7 @@ type dqResult struct {
 	Verdict string `json:"verdict"` // pass | warn | fail | not_applicable | indeterminate
 	Detail  string `json:"detail,omitempty"`
 	// Reason says why a check was not a plain comparison: first_run,
-	// zero_baseline, baseline_unreadable, baseline_damaged.
+	// no_recorded_count, zero_baseline, baseline_unreadable, baseline_damaged.
 	Reason string `json:"reason,omitempty"`
 	// OnFail is the contract's choice for a check that did not pass: what an
 	// indeterminate result did to the run.
@@ -850,6 +856,39 @@ func Run(c *contract.Contract, contractPath string, opts Options) (err error) {
 		}
 	}
 
+	// A flow with no extract step takes files that somebody else made, with
+	// the manifest they put beside them. Its row count is held against the
+	// control file and the row-count rules here, before the transfer moves
+	// anything; artio-load refuses the batch before its commit unless the
+	// files hold that many rows (-verify-rows, in ingestArgvFor).
+	if extractM == nil {
+		alt := suppliedManifest(c)
+		if _, err := os.Stat(alt); err != nil {
+			return fail(fmt.Errorf("flow %s requires a manifest next to source files (%s)", flow, alt))
+		}
+		rows, err := suppliedRows(alt)
+		if err != nil {
+			return fail(err)
+		}
+		rm.InputRows = &rows
+		if marker != nil {
+			check, err := marker.reconcileRecords(int64(rows))
+			if check != nil {
+				reconcile(*check)
+			}
+			if err != nil {
+				return fail(err)
+			}
+		}
+		res, err := rowCountDQ(c, rows, "the supplied manifest states", func(r contract.Rule) (int, *dqResult) {
+			return previousInputRows(r, contractStateDir)
+		})
+		rm.DQ = append(rm.DQ, res...)
+		if err != nil {
+			return fail(err)
+		}
+	}
+
 	// ── transfer step ─────────────────────────────────────────────
 	if flow == contract.FlowExtractTransferIngest || flow == contract.FlowTransferIngest {
 		src := c.Source.Path // transfer-ingest: pre-existing files
@@ -874,14 +913,7 @@ func Run(c *contract.Contract, contractPath string, opts Options) (err error) {
 	ingestManifestPath := filepath.Join(runDir, "ingest.manifest.json")
 	inputManifest := extractManifestPath
 	if extractM == nil {
-		// Transfer-ingest and ingest-only have no extract step. V1 requires
-		// one for schema verification — files kind carries it alongside.
-		alt := c.Source.Path + ".manifest.json"
-		if _, err := os.Stat(alt); err == nil {
-			inputManifest = alt
-		} else {
-			return fail(fmt.Errorf("flow %s requires a manifest next to source files (%s)", flow, alt))
-		}
+		inputManifest = suppliedManifest(c)
 	}
 	// Everything that could refuse this batch has now had its say:
 	// reconciliation against the sender's marker, the drift check, the
@@ -1588,6 +1620,8 @@ func ingestArgvFor(c *contract.Contract, values contract.RunValues, inputManifes
 		if spec := dqSpec(c); spec != "" {
 			common = append(common, "-dq", spec)
 		}
+		// And the row count they were judged on is the sender's statement.
+		common = append(common, "-verify-rows")
 	}
 	if extracted {
 		// artio-run linked this manifest to the run before it, and that link
@@ -1818,9 +1852,19 @@ func fieldDiff(c *contract.Contract, m *extractManifest) string {
 // this side has the previous run, and only that side has the values.
 //
 // Flows with no extract step (ingest-only, transfer-ingest) receive files
-// somebody else produced, and get no column-scoped checks. That is the
-// remaining hole, and it is the case where the data is least trusted.
+// somebody else produced. Their column-scoped checks run in artio-load, and
+// their row count comes from the manifest supplied with the files; see
+// suppliedRows.
 func historyDQ(c *contract.Contract, m *extractManifest, contractStateDir string) ([]dqResult, error) {
+	return rowCountDQ(c, m.Output.Rows, "extracted", func(r contract.Rule) (int, *dqResult) {
+		return previousRowCount(r, contractStateDir)
+	})
+}
+
+// rowCountDQ evaluates the row-count rules on a count; previous is the count
+// of the run before, or the result that stands in for the comparison.
+func rowCountDQ(c *contract.Contract, rows int, counted string,
+	previous func(contract.Rule) (int, *dqResult)) ([]dqResult, error) {
 	var out []dqResult
 	for _, r := range c.DQ.Rules {
 		// An extract that returned nothing is far more often a broken query, a
@@ -1832,9 +1876,9 @@ func historyDQ(c *contract.Contract, m *extractManifest, contractStateDir string
 			if r.Value != nil {
 				min = *r.Value
 			}
-			if float64(m.Output.Rows) < min {
+			if float64(rows) < min {
 				res := dqResult{Check: r.Check, Verdict: "fail",
-					Detail: fmt.Sprintf("extracted %d rows, minimum %g", m.Output.Rows, min)}
+					Detail: fmt.Sprintf("%s %d rows, minimum %g", counted, rows, min)}
 				if r.OnFail == "warn" {
 					res.Verdict = "warn"
 					out = append(out, res)
@@ -1844,13 +1888,13 @@ func historyDQ(c *contract.Contract, m *extractManifest, contractStateDir string
 				return out, fmt.Errorf("DQ %s failed: %s", r.Check, res.Detail)
 			}
 			out = append(out, dqResult{Check: r.Check, Verdict: "pass",
-				Detail: fmt.Sprintf("%d rows", m.Output.Rows)})
+				Detail: fmt.Sprintf("%d rows", rows)})
 			continue
 		}
 		if r.Check != "row_count_delta_pct_max" {
 			continue
 		}
-		prev, res := previousRowCount(r, contractStateDir)
+		prev, res := previous(r)
 		if res != nil {
 			out = append(out, *res)
 			if res.Verdict == VerdictIndeterminate && r.OnFail != "warn" {
@@ -1859,10 +1903,10 @@ func historyDQ(c *contract.Contract, m *extractManifest, contractStateDir string
 			}
 			continue
 		}
-		deltaPct := 100.0 * float64(abs(m.Output.Rows-prev)) / float64(prev)
+		deltaPct := 100.0 * float64(abs(rows-prev)) / float64(prev)
 		if r.Value != nil && deltaPct > *r.Value {
 			res := dqResult{Check: r.Check, Verdict: "fail",
-				Detail: fmt.Sprintf("rows %d vs prior %d: delta %.1f%% > %.1f%%", m.Output.Rows, prev, deltaPct, *r.Value)}
+				Detail: fmt.Sprintf("rows %d vs prior %d: delta %.1f%% > %.1f%%", rows, prev, deltaPct, *r.Value)}
 			if r.OnFail == "warn" {
 				res.Verdict = "warn"
 				out = append(out, res)
@@ -1875,6 +1919,78 @@ func historyDQ(c *contract.Contract, m *extractManifest, contractStateDir string
 			Detail: fmt.Sprintf("delta %.1f%%", deltaPct)})
 	}
 	return out, nil
+}
+
+// suppliedManifest is the manifest that comes with the source files in a flow
+// with no extract step.
+func suppliedManifest(c *contract.Contract) string { return c.Source.Path + ".manifest.json" }
+
+// suppliedRows is the row count that manifest states. A manifest that states
+// none is refused: absent and zero are different facts.
+func suppliedRows(path string) (int, error) {
+	b, err := os.ReadFile(path) // #nosec G304 -- path is <source.path>.manifest.json of the contract being run; only its row count is used
+	if err != nil {
+		return 0, err
+	}
+	var m struct {
+		Output struct {
+			Rows *int `json:"rows"`
+		} `json:"output"`
+	}
+	if err := json.Unmarshal(b, &m); err != nil {
+		return 0, fmt.Errorf("parse %s: %w", path, err)
+	}
+	if m.Output.Rows == nil || *m.Output.Rows < 0 {
+		return 0, fmt.Errorf("%s states no row count", path)
+	}
+	return *m.Output.Rows, nil
+}
+
+// previousInputRows is previousRowCount for a flow with no extract step: the
+// count the newest successful run recorded (run.json, input_rows). A run that
+// found no new file recorded none and is passed over. So is one of a version
+// before counts were recorded; when there are only such runs the rule has
+// nothing to compare with yet, and says so.
+func previousInputRows(r contract.Rule, contractStateDir string) (int, *dqResult) {
+	stop := func(verdict, reason, detail string) (int, *dqResult) {
+		res := &dqResult{Check: r.Check, Verdict: verdict, Reason: reason, Detail: detail}
+		if verdict == VerdictIndeterminate {
+			res.OnFail = r.OnFail
+		}
+		return 0, res
+	}
+	names, err := runNames(contractStateDir)
+	if err != nil {
+		return stop(VerdictIndeterminate, "baseline_unreadable", err.Error())
+	}
+	succeeded := false
+	for i := len(names) - 1; i >= 0; i-- {
+		rm, err := readRunManifest(filepath.Join(contractStateDir, "runs", names[i]))
+		if errors.Is(err, fs.ErrNotExist) {
+			continue // this run, or one that never wrote its manifest and did not succeed
+		}
+		if err != nil {
+			return stop(VerdictIndeterminate, "baseline_damaged", err.Error())
+		}
+		if rm.Outcome != "succeeded" {
+			continue
+		}
+		succeeded = true
+		if rm.InputRows == nil {
+			continue
+		}
+		if *rm.InputRows == 0 {
+			return stop(VerdictIndeterminate, "zero_baseline",
+				"the prior run carried 0 rows: a percentage change from zero is undefined")
+		}
+		return *rm.InputRows, nil
+	}
+	if succeeded {
+		return stop(VerdictNotApplicable, "no_recorded_count",
+			"no earlier run of this contract recorded a row count to compare with")
+	}
+	return stop(VerdictNotApplicable, "first_run",
+		"first run of this contract: no earlier row count to compare with")
 }
 
 // previousRowCount is the row count the delta is measured against, or the

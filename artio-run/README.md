@@ -21,7 +21,8 @@ their manifests, keeps filesystem state (`state/<contract>/runs/<ts>` with a
 drift detection (run fingerprint vs contract schema, or name-set comparison
 with `policy.schema_check: names`), evaluates the history-scoped DQ rules
 (`row_count_min`, `row_count_delta_pct_max`; column rules are evaluated by
-artio-extract and reported in its manifest), and emits `run.json` as the
+artio-extract and reported in its manifest, or by artio-load in a flow with no
+extract step), and emits `run.json` as the
 chain-of-custody root. Every run directory also holds `openlineage.json`,
 `metrics.prom`, and each step's manifest.
 
@@ -225,13 +226,20 @@ Where the chain does not reach:
 
 `row_count_delta_pct_max` reports one of five verdicts, with a `reason` when
 it was not a plain comparison: `pass` and `fail` (compared), `warn` (failed,
-`on_fail: warn`), `not_applicable` (`first_run`: nothing to compare), and
+`on_fail: warn`), `not_applicable` (`first_run`: nothing to compare;
+`no_recorded_count`: the earlier runs are of a version that recorded none), and
 `indeterminate` (`zero_baseline`, `baseline_damaged`, `baseline_unreadable`:
 the comparison could not be made). An indeterminate result follows the
 rule's `on_fail`: `fail` stops the run, `warn` records it and goes on. It is
 never a pass. The verdicts and reasons are in `run.json`, the evidence
 bundle (`dq`, beside `delivery`), the metrics
 (`artio_run_last_dq_checks{verdict}`) and the onboarding page.
+
+In `ingest-only` and `transfer-ingest` nothing is extracted, and the count is
+the one that the manifest beside the source files states (`output.rows`). It is
+held against the rules and the control file before anything is transferred or
+loaded, and recorded as `input_rows`. artio-load then counts the rows in the
+files and refuses the batch before its commit if they are not that many.
 
 The business date is the day the data is for, `YYYY-MM-DD`, from
 `-business-date`, else `ARTIO_ORCHESTRA_PARAM_BUSINESS_DATE` or

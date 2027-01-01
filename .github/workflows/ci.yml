@@ -512,6 +512,14 @@ jobs:
         run: shellcheck -S warning deploy/platform-demo/artio-orchestra/run-job.sh deploy/platform-demo/artio-orchestra/test/run-job-test.sh
       - name: run-job.sh etl against a stubbed artio-etl
         run: deploy/platform-demo/artio-orchestra/test/run-job-test.sh
+      # A chart refuses a value it does not know, and the demo's cloud scripts
+      # then fail at their install. The release is the one the platform pins:
+      # bump it with ARTIO_ORCHESTRA_NEXT below.
+      - name: artio-orchestra's charts take the demo's values
+        run: |
+          ci/sibling.sh https://github.com/XogtaTech/artio-orchestra v1.8.0 "$RUNNER_TEMP/orchestra-charts"
+          shellcheck -S warning deploy/platform-demo/cloud/charts-test.sh deploy/platform-demo/cloud/aws/deploy.sh
+          deploy/platform-demo/cloud/charts-test.sh "$RUNNER_TEMP/orchestra-charts"
 
   # The estate roles run as root: nothing they install from upstream is piped
   # into a shell, and a download whose sha256 differs from the pinned one is

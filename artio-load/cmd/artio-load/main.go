@@ -169,6 +169,13 @@ type commonFlags struct {
 	// provenance must not decide whether it is checked.
 	dq string
 
+	// verifyRows refuses a batch whose files do not hold the rows its manifest
+	// says. artio-run sets it when no extract step counted the rows: it
+	// judges the manifest's count, and the manifest is the sender's. A flag
+	// of its own, so that an artio-load too old to count refuses the command
+	// instead of leaving the count unchecked.
+	verifyRows bool
+
 	// runChain says the input manifest's predecessor is the run before it in
 	// artio-run's chain, which is not part of what identifies the batch
 	// (inmanifest.RunBatchKey). A flag rather than something read from the
@@ -208,6 +215,8 @@ func addCommon(fs *flag.FlagSet) *commonFlags {
 	fs.StringVar(&c.contractName, "contract-name", "", "contract name, recorded with the classification")
 	fs.StringVar(&c.dq, "dq", "",
 		"contract dq.rules as JSON; column-scoped rules are evaluated over the incoming files")
+	fs.BoolVar(&c.verifyRows, "verify-rows", false,
+		"refuse the batch, before anything is copied or committed, unless its files hold exactly the rows the input manifest states")
 	return c
 }
 
@@ -903,6 +912,20 @@ func runAppendLike(mode string, args []string) int {
 			}
 			dqOpen = eitherOpener(toPush, sourceOpener(ctx, props, readableLocally(pushable)), dqOpen)
 		}
+		if c.verifyRows {
+			var files []rowFile
+			for _, l := range landings {
+				if l.push || tableRelative {
+					files = append(files, rowFile{l.src, sourceRows(ctx, props)})
+				} else {
+					files = append(files, rowFile{l.path, tableRows(ctx, h)})
+				}
+			}
+			if err := checkRows(m.Output.Rows, files); err != nil {
+				fmt.Fprintln(os.Stderr, err)
+				return 1
+			}
+		}
 		if err := checkDQ(c.dq, dqPaths, dqOpen); err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			return 1
@@ -984,6 +1007,22 @@ func runAppendLike(mode string, args []string) int {
 		}
 		if err := ingest.CheckSchemaNames(m.Schema.Fields, fieldNames); err != nil {
 			fmt.Fprintln(os.Stderr, "schema check:", err)
+			return 1
+		}
+		// The same checks as an Iceberg table gets, over the files where the
+		// commit will name them: nothing is copied for a Delta destination.
+		if c.verifyRows {
+			var files []rowFile
+			for _, p := range appendable {
+				files = append(files, rowFile{p, sourceRows(ctx, c.props())})
+			}
+			if err := checkRows(m.Output.Rows, files); err != nil {
+				fmt.Fprintln(os.Stderr, err)
+				return 1
+			}
+		}
+		if err := checkDQ(c.dq, appendable, sourceOpener(ctx, c.props(), readableLocally(appendable))); err != nil {
+			fmt.Fprintln(os.Stderr, err)
 			return 1
 		}
 		if len(appendable) > 0 {
@@ -1168,6 +1207,16 @@ func runUpsert(args []string) int {
 		}
 	}
 	// The incoming batch is still on local disk here, unlike append's.
+	if c.verifyRows {
+		var files []rowFile
+		for _, p := range batchLocal {
+			files = append(files, rowFile{p, sourceRows(ctx, props)})
+		}
+		if err := checkRows(m.Output.Rows, files); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			return 1
+		}
+	}
 	if err := checkDQ(c.dq, batchLocal, dq.LocalOpener); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		return 1

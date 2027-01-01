@@ -28,13 +28,13 @@ from __future__ import annotations
 
 import csv
 import glob
-import io
 import os
 import json
 import pathlib
 import re
 import shutil
 import subprocess
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -175,8 +175,10 @@ def _pg_type(dtype: str, charlen, prec, scale) -> str:
     }.get(d, d or "string")
 
 
-def _rows_from_csv(text: str, limit: int) -> tuple[list[str], list[dict]]:
-    reader = csv.DictReader(io.StringIO(text))
+def _rows_from_csv(lines: Iterable[str], limit: int) -> tuple[list[str], list[dict]]:
+    """The first rows of a CSV, read line by line: a landed file may be far
+    larger than memory and the sample is its first few hundred rows."""
+    reader = csv.DictReader(lines)
     rows = []
     for i, r in enumerate(reader):
         if i >= limit:
@@ -222,7 +224,8 @@ def _sample_file(conn: Connection, limit: int) -> Sample:
         raise SampleError(f"{conn.name}: no such file {p}")
 
     if conn.kind == "csv":
-        cols, rows = _rows_from_csv(p.read_text(), limit)
+        with p.open(newline="") as f:
+            cols, rows = _rows_from_csv(f, limit)
         return Sample(cols, rows, len(rows), decoder="csv",
                       fields=_file_schema(conn))
 
@@ -324,6 +327,19 @@ def first_landed(path: str, archive_to: str | None = None) -> str:
         + (f", and nothing in the archive {archive_to}" if archive_to else "; name the archive to sample from it between arrivals"))
 
 
+def _landed_file(conn: Connection) -> str:
+    """first_landed, held to the browse roots.
+
+    fetch_sample checks the pattern; what it matches can be a symlink that
+    leads elsewhere, and the archive is a directory of its own.
+    """
+    landed = first_landed(conn.path, getattr(conn, "archive_to", None))
+    try:
+        return str(ensure_within_roots(landed))
+    except BrowseError as exc:
+        raise SampleError(f"{conn.name}: {exc}") from exc
+
+
 def _sample_kafka(conn: Connection, limit: int) -> Sample:
     """Read a bounded sample of a topic with artio-extract, the way a run reads it.
 
@@ -391,7 +407,7 @@ def _sample_copybook(conn: Connection, limit: int) -> Sample:
     # not CSV and not JSON-lines), -limit to bound the records. An earlier
     # version of this guessed --code-page/--format csv/--limit and would have
     # failed on every invocation.
-    cmd = [binary, "-copybook", conn.copybook, "-data", first_landed(conn.path, getattr(conn, "archive_to", None)),
+    cmd = [binary, "-copybook", conn.copybook, "-data", _landed_file(conn),
            "-emit", "json", "-limit", str(limit)]
     if conn.encoding == "ascii":
         cmd += ["-O", "encoding=ascii"]

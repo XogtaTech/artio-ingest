@@ -262,7 +262,7 @@ func (m *Marker) reconcileRecords(rows int64) (*Check, error) {
 	}
 	c := &Check{Check: "records", Expected: strconv.FormatInt(*m.Records, 10), Actual: strconv.FormatInt(rows, 10), OK: rows == *m.Records}
 	if !c.OK {
-		return c, fmt.Errorf("marker %s says %d records; the extract read %d", filepath.Base(m.Path), *m.Records, rows)
+		return c, fmt.Errorf("marker %s says %d records; the batch has %d", filepath.Base(m.Path), *m.Records, rows)
 	}
 	return c, nil
 }

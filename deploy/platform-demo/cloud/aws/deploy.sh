@@ -106,11 +106,13 @@ kubectl -n $NS rollout status deployment/artio-orchestra-bus --timeout=180s
 bus_psql() { kubectl -n $NS exec -i deployment/artio-orchestra-bus -c postgres -- psql -X -q -U artio-orchestra -d artio-orchestra -v ON_ERROR_STOP=1 "$@"; }
 { printf '\\set master_password %s\n\\set agent_password %s\n' "$MASTER_PW" "$AGENT_PW"; cat "$D/cloud/aws/k8s/bus-roles.sql"; } | bus_psql >/dev/null
 echo "bus roles: artio_orchestra_master (owner), artio_orchestra_agent"
-sed "s/REPLACE_ACCOUNT/$ACCOUNT/g; s/REPLACE_REGION/$AWS_REGION/g" "$D/cloud/aws/master-values.yaml" > /tmp/artio-orchestra-master-values.yaml
-sed "s/REPLACE_ACCOUNT/$ACCOUNT/g; s/REPLACE_REGION/$AWS_REGION/g" "$D/cloud/aws/agent-values.yaml" > /tmp/artio-orchestra-agent-values.yaml
+# A directory of this run's own: a fixed name in /tmp is anybody's to make first.
+VALUES=$(mktemp -d); trap 'rm -rf "$VALUES"' EXIT; trap 'exit 130' INT; trap 'exit 143' TERM
+sed "s/REPLACE_ACCOUNT/$ACCOUNT/g; s/REPLACE_REGION/$AWS_REGION/g" "$D/cloud/aws/master-values.yaml" > "$VALUES/master.yaml"
+sed "s/REPLACE_ACCOUNT/$ACCOUNT/g; s/REPLACE_REGION/$AWS_REGION/g" "$D/cloud/aws/agent-values.yaml" > "$VALUES/agent.yaml"
 helm dependency build "$ARTIO_ORCHESTRA/deploy/helm/master" >/dev/null 2>&1 || true
 helm dependency build "$ARTIO_ORCHESTRA/deploy/helm/agent" >/dev/null 2>&1 || true
-helm upgrade --install artio-orchestra-master "$ARTIO_ORCHESTRA/deploy/helm/master" -n artio-orchestra -f /tmp/artio-orchestra-master-values.yaml --wait --timeout 10m
+helm upgrade --install artio-orchestra-master "$ARTIO_ORCHESTRA/deploy/helm/master" -n artio-orchestra -f "$VALUES/master.yaml" --wait --timeout 10m
 kubectl -n $NS rollout status deployment -l app.kubernetes.io/instance=artio-orchestra-master --timeout=10m >/dev/null 2>&1 || true
 # The master has made every table, the agents' journal among them; the
 # agents' role gets its rows (artio-orchestra's deploy/postgres/bus-agent-grants.sql).
@@ -119,7 +121,6 @@ for _ in $(seq 1 60); do
 done
 bus_psql -v agent_role=artio_orchestra_agent < "$ARTIO_ORCHESTRA/deploy/postgres/bus-agent-grants.sql" >/dev/null
 echo "bus grants: artio_orchestra_agent may claim work, keep its journal and report outcomes"
-helm upgrade --install artio-orchestra-agent "$ARTIO_ORCHESTRA/deploy/helm/agent" -n artio-orchestra -f /tmp/artio-orchestra-agent-values.yaml --wait --timeout 10m
-rm -f /tmp/artio-orchestra-master-values.yaml /tmp/artio-orchestra-agent-values.yaml
+helm upgrade --install artio-orchestra-agent "$ARTIO_ORCHESTRA/deploy/helm/agent" -n artio-orchestra -f "$VALUES/agent.yaml" --wait --timeout 10m
 kubectl -n artio-orchestra get pods
 echo "master API: kubectl -n artio-orchestra port-forward svc/artio-orchestra-master-api 8090:8080   bus: kubectl -n artio-orchestra port-forward svc/artio-orchestra-bus 5439:5432"
