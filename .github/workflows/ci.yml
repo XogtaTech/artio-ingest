@@ -657,7 +657,7 @@ jobs:
           cache: false
       - name: estate reveal pipeline passes the pinned artio-etl validate
         env:
-          ARTIO_ETL_VERSION: v1.7.5
+          ARTIO_ETL_VERSION: v1.7.6
         run: |
           GOBIN="$RUNNER_TEMP/bin" go install "github.com/xogtatech/artio-etl/cmd/artio-etl@$ARTIO_ETL_VERSION"
           release/estate/test/reveal-validate-test.sh "$RUNNER_TEMP/bin/artio-etl"
@@ -760,8 +760,8 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
-      ARTIO_ETL_TAG: v1.7.5
-      ARTIO_KEYRING_TAG: v1.9.0
+      ARTIO_ETL_TAG: v1.7.6
+      ARTIO_KEYRING_TAG: v1.9.1
       GOMAINFRAME_TAG: v1.5.0
     steps:
       - *checkout

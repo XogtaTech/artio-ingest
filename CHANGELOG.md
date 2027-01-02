@@ -3,7 +3,7 @@
 ## v1.13.1 — 2027-01-02
 
 Delivered files are counted before they are loaded, and the search for contracts keeps to its directories. New are artio-run v1.9.1, artio-load v1.6.5 and artio-extract v1.9.1;
-every other module is as in v1.13.0. It is made with artio-orchestra v1.8.1, artio-keyring v1.9.0 and artio-custody v1.7.2.
+every other module is as in v1.13.0. It is made with artio-orchestra v1.8.1, artio-keyring v1.9.1, artio-custody v1.7.3 and artio-etl v1.7.6.
 
 ### Before you upgrade
 1. **Upgrade artio-run and artio-load together:** artio-run passes artio-load a flag (`-verify-rows`) that an earlier one refuses. They come together in the archive and in the estate.
