@@ -28,7 +28,7 @@ every other module is as in v1.13.0. It is made with artio-orchestra v1.8.1, art
 - artio-ingest-api reads a CSV sample line by line instead of loading the whole file.
 - The qualification exercise covers both vaults (`qualification/vaults.sh`, steps 10 to 14): cards and people loaded and read back, a vault stopped before and killed in the middle of a load, both vaults
   lost and restored from a backup, a person erased, and every key changed with a restore after it.
-- The demo's AWS script installs with artio-orchestra v1.8.1 again: its values named two settings that the chart no longer has. It keeps its rendered values in a private directory. CI renders the charts with all the demo's values.
+- The demo's AWS script installs with artio-orchestra v1.8.1 again: its values named two settings that the chart no longer has, and its notification address was plain http, which Orchestra refuses. It keeps its rendered values in a private directory. CI renders the charts with all the demo's values.
 
 ### Fixed: the Kubernetes example could not read its password file
 - `qualification/k8s/job.yaml`, which `qualification/REQUIREMENTS.md` gives as the shape to copy, mounted the source's DSN as a file of root's and runs as another user. **If you copied it,**
