@@ -75,9 +75,13 @@ must() { # must <what> <command...>
 refused() { ! "$@"; }
 in_dir() { local d=$1; shift; (cd "$d" && "$@"); }
 ask() { python3 "$root/qualification/vaults.py" "$@"; }
+a_days_file() { # the card file of another day: the same payments under that day's name, with its control file
+	local f="$W/landing/card_txn_${1//-/}" first="$W/landing/card_txn_20260901"
+	[ -e "$f.ctl" ] || { ln -f "$first.dat" "$f.dat" && sed "s/20260901/${1//-/}/g; s/2026-09-01/$1/g" "$first.ctl" > "$f.ctl"; }
+}
 load() { # load <contract> <business date>: artio-run's own exit code
 	local args=()
-	[ "$1" != card-txn ] || args=(-marker landing/card_txn_20260901.ctl)
+	[ "$1" != card-txn ] || { a_days_file "$2" && args=(-marker "landing/card_txn_${2//-/}.ctl") || return; }
 	# shellcheck source=/dev/null # written by run.sh
 	(cd "$W" && . ./tools.env && "$ARTIO_BIN/artio-run" run "$root/deploy/scale/ci/contracts/$1.yaml" \
 		-state "$W/state" -bin-dir "$ARTIO_BIN" -business-date "$2" ${args[@]+"${args[@]}"})
