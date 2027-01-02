@@ -32,6 +32,21 @@ record() {
 	printf '  %-6s %s\n' "$2" "$3"
 }
 
+# part <script> <how many steps> <its first step>: a script of its own writes
+# its lines to the same steps.tsv. Each of its steps has to be there, or the
+# exercise would pass for want of an answer.
+part() {
+	before=$(wc -l < "$out/steps.tsv")
+	"$root/qualification/$1.sh" "$out" || true
+	tail -n +$((before + 1)) "$out/steps.tsv" > "$out/part.tsv"
+	while IFS=$(printf '\t') read -r id v title detail; do
+		case $v in PASS) pass=$((pass + 1)) ;; FAIL) fail=$((fail + 1)) ;; *) notrun=$((notrun + 1)) ;; esac
+	done < "$out/part.tsv"
+	[ "$(wc -l < "$out/part.tsv" | tr -d ' ')" = "$2" ] ||
+		record "$3" FAIL "the steps of $1.sh" "the exercise did not say what became of its $2 steps; see $out/$1.log"
+	rm -f "$out/part.tsv"
+}
+
 echo "qualification: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
 
 # ── the build under test ────────────────────────────────────────────
@@ -530,15 +545,13 @@ fi
 # lost and restored from a backup, a person erased, the keys changed. A script
 # of its own, which writes its lines to the same steps.tsv; it says NOT RUN for
 # what it lacks.
-before=$(wc -l < "$out/steps.tsv")
-"$root/qualification/vaults.sh" "$out" || true
-tail -n +$((before + 1)) "$out/steps.tsv" > "$out/vault-steps.tsv"
-[ "$(wc -l < "$out/vault-steps.tsv" | tr -d ' ')" = 5 ] ||
-	record 10 FAIL "the card vault and the keyring" "the exercise did not say what became of its five steps; see $out/vaults.log"
-while IFS=$(printf '\t') read -r id v title detail; do
-	case $v in PASS) pass=$((pass + 1)) ;; FAIL) fail=$((fail + 1)) ;; *) notrun=$((notrun + 1)) ;; esac
-done < "$out/vault-steps.tsv"
-rm -f "$out/vault-steps.tsv"
+part vaults 5 10
+
+# ── 15 to 17. the transformation engine ──────────────────────────────
+# Artio ETL on the tables that the steps above landed: a join with bad rows set
+# aside, runs that fail, a history. Its own script too, and it compares every
+# answer with one that was worked out without it.
+part transform 3 15
 
 # ── the report ──────────────────────────────────────────────────────
 verdict=INCOMPLETE
