@@ -44,8 +44,8 @@ env:
   GIT_HTTP_LOW_SPEED_TIME: 60
   # The releases the test runs against. Raised deliberately, with the
   # baseline looked at again when either changes.
-  CUSTODY_TAG: v1.7.2
-  KEYRING_TAG: v1.9.0
+  CUSTODY_TAG: v1.7.3
+  KEYRING_TAG: v1.9.1
 
 jobs:
   scale:

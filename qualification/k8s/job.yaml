@@ -38,7 +38,7 @@ metadata:
     # Checkov reads its suppressions from here; each says why.
     checkov.io/skip1: "CKV_K8S_15=the image is built on this machine and loaded into kind (qualify.sh); there is no registry to pull it from"
     checkov.io/skip2: "CKV_K8S_43=the image is built on this machine and loaded into kind (qualify.sh); it has no registry digest"
-    checkov.io/skip3: "CKV_K8S_35=AWS_ACCESS_KEY_ID/AWS_SECRET_ACCESS_KEY are the qualification MinIO's own keys (qual-credentials above), read by the AWS SDK's environment provider in the extractor and the loader; the source DSN is a 0400 file (QUAL_DSN_FILE)"
+    checkov.io/skip3: "CKV_K8S_35=AWS_ACCESS_KEY_ID/AWS_SECRET_ACCESS_KEY are the qualification MinIO's own keys (qual-credentials above), read by the AWS SDK's environment provider in the extractor and the loader; the source DSN is a 0400 file of the user that runs it (QUAL_DSN_FILE)"
 spec:
   # One attempt. A retry would hide exactly the failure this exercise is
   # looking for, and the platform's own recovery is what step 3 tests.
@@ -52,7 +52,10 @@ spec:
       # is needed for the exercise to be a model of a deployment.
       # No fsGroup: the volumes below are emptyDirs, which need none, and an
       # fsGroup would make the kubelet add group-read to the credential file,
-      # which artio-run refuses (a secret file must be owner-only).
+      # which artio-run refuses (a secret file must be owner-only). A Secret's
+      # files belong to root, and this pod does not run as root, so without it
+      # they are not readable either: the init container below makes this user
+      # a copy of its own, in memory.
       # The run talks to its source, the object store and the catalog, never
       # to the Kubernetes API.
       automountServiceAccountToken: false
@@ -62,6 +65,24 @@ spec:
         runAsGroup: 65532
         seccompProfile:
           type: RuntimeDefault
+      initContainers:
+        # The only container that has the Secret itself. Its files can be read
+        # by anybody in there, and there is nobody else in there.
+        - name: own-credentials
+          image: artio-qual:exercise
+          imagePullPolicy: Never
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests: { cpu: "50m", memory: "32Mi" }
+            limits: { cpu: "200m", memory: "64Mi" }
+          command: ["install", "-m", "0400", "/from-secret/QUAL_DSN", "/secrets/QUAL_DSN"]
+          volumeMounts:
+            - { name: from-secret, mountPath: /from-secret, readOnly: true }
+            - { name: credentials, mountPath: /secrets }
       containers:
         - name: artio-run
           image: artio-qual:exercise
@@ -130,11 +151,13 @@ spec:
             # container starts and fails on the first write nobody expected.
             - { name: tmp, mountPath: /tmp }
       volumes:
-        - name: credentials
+        - name: from-secret
           secret:
             secretName: qual-credentials
             items: [{ key: QUAL_DSN, path: QUAL_DSN }]
-            defaultMode: 0400
+            defaultMode: 0444
+        - name: credentials
+          emptyDir: { medium: Memory, sizeLimit: 1Mi }
         - name: contract
           configMap: { name: qual-contract }
         - name: state

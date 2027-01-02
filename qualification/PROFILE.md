@@ -12,7 +12,7 @@ nobody has to infer it from a passing report.
 Apache Iceberg through a REST catalog into S3-compatible object storage.
 
 **SAP HANA as a source**, through the `hana` connector and the published
-connector contract. Step 8 of the exercise runs the connector's live tests
+connector contract. Step 9 of the exercise runs the connector's live tests
 against a real instance: HANA's own types over the wire, NULL distinguished
 from the empty string, the conformance suite, and a wrong password that must
 not come back carrying the password. It reports NOT RUN without one, and the
@@ -26,8 +26,11 @@ declared memory budget. *Declared, not exercised* — see below.
 **Fan-out.** One destination catalog plus mirrors, through
 `destination.catalogs_also`.
 
-**Protection.** Column tokenization. The exercise applies the local `mask`
-mode; keyring's envelope encryption is *declared, not exercised* — see below.
+**Protection.** Column tokenization. Step 2 applies the local `mask` mode.
+Steps 10 to 14 (`vaults.sh`) put card numbers into Artio Custody and encrypt
+people under keys of their own in Artio Keyring, and then do to the two what
+happens to them in a year: an outage before and in the middle of a load, both
+vaults lost and restored from a backup, a person erased, every key changed.
 
 **Incremental ingestion**, driven by the watermark the destination table
 carries.
@@ -49,11 +52,10 @@ Not exercised by `qualify.sh` today:
 - **The transformation engine.** The contract is ingestion only: a source read,
   protected, landed into two catalogs. `artio-etl` is installed and its version
   is checked, and no pipeline document is run through it.
-- **Keyring-backed protection.** The contract protects `email` with the local
-  `mask` mode, which is computed in the extractor and contacts nothing. The
-  `vault-token` and `encrypt` modes, the KEK held outside the platform, and key
-  restore are all untouched — which is also why step 4 covers state restore and
-  not key restore, and says so.
+- **The vaults on hosts of their own.** Steps 10 to 14 run both vaults on one
+  machine, from their repositories' test environments. The installer, a failover
+  between two hosts, and its own way of restoring on new ones are tested with
+  the installer (`release/estate/test`, and the notes of each platform release).
 - **Historization.** SCD2 is a load mode the platform has; the contract uses
   `upsert`.
 

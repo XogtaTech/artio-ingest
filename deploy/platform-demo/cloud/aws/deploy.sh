@@ -94,7 +94,7 @@ put_secret artio-orchestra-master-postgres dsn="$MASTER_DSN"
 put_secret artio-orchestra-master-bus dsn="$MASTER_DSN"
 put_secret artio-orchestra-bus-agent dsn="$AGENT_DSN"
 # The notification delivery wants at least one channel, so it gets an inert one.
-put_secret artio-orchestra-notification-webhooks webhooks.json='{"demo":"http://artio-orchestra-bus.artio-orchestra.svc.cluster.local:9/"}'
+put_secret artio-orchestra-notification-webhooks webhooks.json='{"demo":"https://127.0.0.1:9/"}'
 HBA_BEFORE=$(kubectl -n $NS get configmap artio-orchestra-bus-hba -o jsonpath='{.data}' 2>/dev/null || true)
 kubectl apply -f "$D/cloud/aws/k8s/bus-postgres.yaml"
 if [ -n "$HBA_BEFORE" ] && [ "$HBA_BEFORE" != "$(kubectl -n $NS get configmap artio-orchestra-bus-hba -o jsonpath='{.data}')" ]; then

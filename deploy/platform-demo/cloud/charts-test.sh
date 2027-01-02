@@ -20,5 +20,20 @@ for v in "$D"/cloud/*/master-values.yaml "$D"/cloud/*/agent-values.yaml "$D"/sca
   if helm template demo "$T/$c" -f "$v" > /dev/null 2> "$T/err"; then echo "ok   $c ${v#"$D"/}"
   else echo "FAIL $c ${v#"$D"/}"; cat "$T/err"; bad=1; fi
 done
+# The notification routes the scripts write into a Secret, which no chart sees:
+# Orchestra refuses to start with an address that is no https one.
+for s in "$D"/cloud/*/deploy.sh; do
+  sed -n "s/.*webhooks\.json='\({.*}\)'.*/\1/p" "$s" > "$T/routes"
+  [ -s "$T/routes" ] || continue
+  if PYTHONPATH="$O/libs/artio_orchestra_identity/src" python3 -c '
+import json, sys
+from artio_orchestra_identity.own_link import require_own_link_url
+for line in open(sys.argv[1]):
+    for name, url in json.loads(line).items():
+        require_own_link_url(url, name)' "$T/routes" 2> "$T/err"; then echo "ok   notification routes ${s#"$D"/}"
+  else echo "FAIL notification routes ${s#"$D"/}"; tail -1 "$T/err"; bad=1; fi
+  r=1
+done
+[ "${r:-0}" = 1 ] || { echo "FAIL: no script with notification routes found"; bad=1; }
 [ "$n" -ge 5 ] || { echo "FAIL: $n values files found, not the five there are"; bad=1; }
 exit $bad

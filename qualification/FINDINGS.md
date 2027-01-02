@@ -1,6 +1,6 @@
 # What the qualification exercise has found
 
-Six so far, all from the first step — installing into a machine that had never
+The first six are all from the first step — installing into a machine that had never
 had the project on it. That is the step's value: on a development machine every
 one of these is invisible, because the thing that is missing is already there.
 
@@ -255,3 +255,33 @@ qualification, because it produces a document.
 the expected outcome, distinguishes an absent measurement from a zero one, and
 times with a millisecond clock. The sustained step fails rather than computing
 a ratio when the runs were too short to time.
+
+## 17. A dump of Custody is not served before its card index is proved
+
+Steps 10 to 14 were written with a restore of Custody from a `pg_dump`. The
+tokenizer then refused to start: nothing said which key the restored index was
+built with. That is as it should be. The record of it names PostgreSQL's own
+number of the table, a dump makes the table anew with another, and with the
+wrong key every known card would get a second token without an error.
+
+**Not a defect, and documented** (artio-custody, `docs/implementation-guide.md`,
+"After a dump and restore"): `rotate prove` compares the key with the cards and
+records it. The exercise does that now, and first tries it with a wrong key,
+which has to be refused. The backup of custody that `docs/ESTATE.md` describes
+is a physical copy, and needs nothing of it.
+
+## 18. The Kubernetes example could not read its own password
+
+Step 8 had not been run since the example job was hardened. Two things were
+wrong with it, and REQUIREMENTS.md tells operators to copy it:
+
+- The source's DSN was a file of mode 0400 from a Secret. Such files belong to
+  root, and the job does not run as root, so the run ended with "permission
+  denied" before it began.
+- It asks the source for TLS, and said that `compose.yaml` brings that up. It did
+  not.
+
+**Closed.** An init container gives the job's user a copy of the file, mode
+0400 and in memory, and is the only one that has the Secret. The exercise's own
+source has TLS. Nothing was loosened to get there: still no root, no added
+group, and a secret file that anybody else can read is still refused.

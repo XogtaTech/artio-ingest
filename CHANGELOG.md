@@ -1,8 +1,14 @@
 # Changelog
 
-## Unreleased
+## v1.13.1 — 2027-01-02
 
-**Upgrade artio-run and artio-load together:** artio-run passes artio-load a flag (`-verify-rows`) that an earlier one refuses.
+Delivered files are counted before they are loaded, and the search for contracts keeps to its directories. New are artio-run v1.9.1, artio-load v1.6.5 and artio-extract v1.9.1;
+every other module is as in v1.13.0. It is made with artio-orchestra v1.8.1, artio-keyring v1.9.1, artio-custody v1.7.3 and artio-etl v1.7.6.
+
+### Before you upgrade
+1. **Upgrade artio-run and artio-load together:** artio-run passes artio-load a flag (`-verify-rows`) that an earlier one refuses. They come together in the archive and in the estate.
+2. **Does a contract with `ingest-only` or `transfer-ingest` have `row_count_min` or `row_count_delta_pct_max`, or does its sender write a control file with a record count?** These
+   are checked from now on, so a delivery that passed can be refused. That is what the rule was written for.
 
 ### Fixed: the row count of delivered files was not checked
 - In the flows with no extract step, `ingest-only` and `transfer-ingest`, the rules `row_count_min` and `row_count_delta_pct_max` were accepted in a
@@ -20,7 +26,13 @@
 
 ### Changed
 - artio-ingest-api reads a CSV sample line by line instead of loading the whole file.
-- The demo's AWS script installs with artio-orchestra v1.8.0 again: its values named two settings that the chart no longer has. It keeps its rendered values in a private directory. CI renders the charts with all the demo's values.
+- The qualification exercise covers both vaults (`qualification/vaults.sh`, steps 10 to 14): cards and people loaded and read back, a vault stopped before and killed in the middle of a load, both vaults
+  lost and restored from a backup, a person erased, and every key changed with a restore after it.
+- The demo's AWS script installs with artio-orchestra v1.8.1 again: its values named two settings that the chart no longer has, and its notification address was plain http, which Orchestra refuses. It keeps its rendered values in a private directory. CI renders the charts with all the demo's values.
+
+### Fixed: the Kubernetes example could not read its password file
+- `qualification/k8s/job.yaml`, which `qualification/REQUIREMENTS.md` gives as the shape to copy, mounted the source's DSN as a file of root's and runs as another user. **If you copied it,**
+  take the init container `own-credentials` and the two volumes from it. Setting an `fsGroup` instead does not help: it makes the file readable for a group, and artio-run refuses that.
 
 ## v1.13.0 — 2026-12-28
 

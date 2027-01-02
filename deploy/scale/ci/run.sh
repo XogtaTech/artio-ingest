@@ -16,6 +16,8 @@
 #                        transactions) or large (5,000,000 and 10,000,000); or
 #                        SCALE_CI_CUSTOMERS / SCALE_CI_TXN to set the counts directly
 #   SCALE_CI_WORK        where everything is written (default ./.scale-ci)
+#   SCALE_CI_KEYRING_DUMP  a pg_dump of the keyring's database: up-keyring then restores a
+#                        vault from it in place of making an empty one (qualification/vaults.sh)
 #   ARTIO_BIN            artio-run, artio-extract and artio-load, built from this checkout
 #   KEYRING_SRC          an artio-keyring checkout at its release tag
 #   CUSTODY_SRC          an artio-custody checkout at its release tag
@@ -111,6 +113,20 @@ secrets() {
    # is still handed over as a file, as a deployment would.
    printf 'postgres://postgres:dev@scale-ci-keyring-primary:5432/artio_keyring?sslmode=disable&pool_max_conns=160\n' \
      > "$SECRETS/keyring/dsn")
+  # What artio-run is given: the tokenisation endpoints, and the extract's
+  # three secrets as files. It refuses a secret in a plain variable unless run
+  # with -allow-env-secrets, which this test never is. One machine, the
+  # services on its loopback over plain http: the development exception, which
+  # Artio refuses unless it is asked for.
+  cat > "$WORK/tools.env" <<EOF
+export ARTIO_ALLOW_LOOPBACK_HTTP=1 LOG_FORMAT=json
+export ARTIO_VAULT_URI="http://127.0.0.1:$CUSTODY_BATCH_PORT" ARTIO_VAULT_PATH=/v1/batch/tokenize
+export ARTIO_VAULT_AUTH_FILE="$SECRETS/vault-auth"
+export ARTIO_KEYRING_URI="http://127.0.0.1:$KEYRING_PORT"
+export ARTIO_KEYRING_AUTH_FILE="$SECRETS/keyring/api-token"
+export ARTIO_FPE_KEY_FILE="$SECRETS/fpe-key"
+export ARTIO_CATALOGS_FILE="$WORK/catalogs.json"
+EOF
   # The catalogs file the contracts' scale-lake resolves through.
   cat > "$WORK/catalogs.json" <<EOF
 {
@@ -219,9 +235,21 @@ up_keyring() {
   say "Artio Keyring ($(git -C "${KEYRING_SRC:?set KEYRING_SRC}" describe --tags --always 2>/dev/null))"
   up_keyring_db
   docker build -q -f "$KEYRING_SRC/deploy/Dockerfile" -t scale-ci/artio-keyringd "$KEYRING_SRC" >/dev/null
+  if [ -n "${SCALE_CI_KEYRING_DUMP:-}" ]; then
+    docker exec -i scale-ci-keyring-primary pg_restore -U postgres -d artio_keyring --no-owner --exit-on-error \
+      --single-transaction < "$SCALE_CI_KEYRING_DUMP" || die "the keyring's dump could not be restored"
+    ok "database restored from a dump"
+  fi
+  start_keyring
+}
+
+# The daemon, with the keys that lie in secrets/keyring now. kek-version and
+# kek-prior are there once a KEK was rotated (qualification/vaults.sh).
+start_keyring() {
+  docker rm -f -v "$KEYRINGD" >/dev/null 2>&1 || true
   # The scratch image runs as 65532 and reads its secrets as that user.
   sudo_or() { if command -v sudo >/dev/null 2>&1 && sudo -n true 2>/dev/null; then sudo "$@"; else "$@"; fi; }
-  K="$WORK/keyring-secrets"; rm -rf "$K"; cp -R "$SECRETS/keyring" "$K"
+  K="$WORK/keyring-secrets"; sudo_or rm -rf "$K"; cp -R "$SECRETS/keyring" "$K"
   # Where this user cannot hand them over (Docker Desktop, no sudo), the
   # files stay owner-only and the VM's file sharing maps their owner.
   sudo_or chown -R 65532:65532 "$K" 2>/dev/null || true
@@ -231,12 +259,15 @@ up_keyring() {
          -e ARTIO_KEYRING_KEK_RESTRICTED_FILE=/run/secrets/kek-restricted
          -e ARTIO_KEYRING_RESTRICTED_CAPABILITY_FILE=/run/secrets/capability
          -e ARTIO_KEYRING_API_TOKEN_FILE=/run/secrets/api-token)
+  [ ! -s "$SECRETS/keyring/kek-prior" ] || files+=(-e ARTIO_KEYRING_KEK_PRIOR_FILE=/run/secrets/kek-prior)
+  local version=1
+  [ ! -s "$SECRETS/keyring/kek-version" ] || version=$(cat "$SECRETS/keyring/kek-version")
   docker run --rm --network "$KEYRING_NET" --user 65532:65532 --cap-add IPC_LOCK --ulimit memlock=-1:-1 \
     "${files[@]}" scale-ci/artio-keyringd -migrate -require-secret-files >/dev/null
   docker run -d --name "$KEYRINGD" --network "$KEYRING_NET" -p "127.0.0.1:$KEYRING_PORT:18090" \
     --user 65532:65532 --cap-add IPC_LOCK --ulimit memlock=-1:-1 --memory 4g \
     --mount type=tmpfs,destination=/idx,tmpfs-mode=1777 "${files[@]}" \
-    scale-ci/artio-keyringd -addr :18090 -admin-addr :18091 -index /idx/resolve.idx -kek-version 1 \
+    scale-ci/artio-keyringd -addr :18090 -admin-addr :18091 -index /idx/resolve.idx -kek-version "$version" \
     -require-secret-files -dev-allow-plaintext >/dev/null
   for _ in $(seq 1 90); do curl -sf "http://127.0.0.1:$KEYRING_PORT/readyz" | grep -q '"ready":true' && break; sleep 2; done
   curl -sf "http://127.0.0.1:$KEYRING_PORT/readyz" | grep -q '"ready":true' ||
@@ -262,6 +293,9 @@ up_custody() {
   # pg_isready checks over TCP, which the init server does not listen on:
   # ready then means the real server, as up_keyring_db does it. Everything
   # else passes through unchanged.
+  #
+  # The forwarder is on its network and mounts its CA, so it goes first.
+  docker rm -f "$FWD" >/dev/null 2>&1 || true
   local try shim="$WORK/custody-shim"
   mkdir -p "$shim"
   cat > "$shim/docker" <<SHIM
@@ -337,20 +371,10 @@ SQL
 ingest() {
   for t in artio-run artio-extract artio-load; do [ -x "$BIN/$t" ] || die "$BIN/$t is missing; build the tools first"; done
   mkdir -p "$WORK/results"
-  # The tokenisation endpoints, and the extract's three secrets as files: it
-  # refuses a secret in a plain variable unless run with -allow-env-secrets,
-  # which this test never is.
   (
     cd "$WORK"
-    # One runner, the services on its loopback over plain http: the
-    # development exception, which Artio refuses unless it is asked for.
-    export ARTIO_ALLOW_LOOPBACK_HTTP=1
-    export ARTIO_VAULT_URI="http://127.0.0.1:$CUSTODY_BATCH_PORT" ARTIO_VAULT_PATH=/v1/batch/tokenize
-    export ARTIO_VAULT_AUTH_FILE="$SECRETS/vault-auth"
-    export ARTIO_KEYRING_URI="http://127.0.0.1:$KEYRING_PORT"
-    export ARTIO_KEYRING_AUTH_FILE="$SECRETS/keyring/api-token"
-    export ARTIO_FPE_KEY_FILE="$SECRETS/fpe-key"
-    export ARTIO_CATALOGS_FILE="$WORK/catalogs.json" LOG_FORMAT=json
+    # shellcheck source=/dev/null # written by secrets() above
+    . "$WORK/tools.env"
     : > "$WORK/results/timings.jsonl"
     for p in card-txn customer-profile; do
       say "ingest $p"
@@ -398,6 +422,7 @@ for step in "$@"; do
   case "$step" in
     up)      up_lake; up_source; up_keyring; up_custody ;;
     up-lake) up_lake ;; up-source) up_source ;; up-keyring) up_keyring ;; up-custody) up_custody ;;
+    start-keyring) start_keyring ;;
     data|ingest|check|down) "$step" ;;
     *) die "no step $step" ;;
   esac

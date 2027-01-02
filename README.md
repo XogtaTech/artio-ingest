@@ -21,7 +21,7 @@ the [Artio data platform](https://github.com/xogtatech/artio).
 
 ## Status
 
-The current release is v1.13.0 ([CHANGELOG.md](CHANGELOG.md)), and every push
+The current release is v1.13.1 ([CHANGELOG.md](CHANGELOG.md)), and every push
 to `main` is gated by CI. Two words below mean two different things:
 
 - **Live-tested**: run end to end against real servers or files in a recorded
@@ -255,8 +255,8 @@ module names if the one installed is older).
 artio-run, artio-load and artio-ship install on their own from their module
 paths, with no checkout to make:
 
-    go install github.com/xogtatech/artio-ingest/artio-run/cmd/artio-run@v1.9.0
-    go install github.com/xogtatech/artio-ingest/artio-load/cmd/artio-load@v1.6.4
+    go install github.com/xogtatech/artio-ingest/artio-run/cmd/artio-run@v1.9.1
+    go install github.com/xogtatech/artio-ingest/artio-load/cmd/artio-load@v1.6.5
     go install github.com/xogtatech/artio-ingest/artio-ship/cmd/artio-ship@v1.6.1
 
 From artio-extract v1.8.1 and artio-decode v1.3.3, those two install the same
@@ -264,13 +264,13 @@ way. They read Avro with the XogtaTech fork of hamba/avro
 (`github.com/xogtatech/avro/v2`, artio-decode through mainframeconv and
 avroguard), which has its own module path and is required like any module:
 
-    go install github.com/xogtatech/artio-ingest/artio-extract/cmd/artio-extract@v1.9.0
+    go install github.com/xogtatech/artio-ingest/artio-extract/cmd/artio-extract@v1.9.1
     go install github.com/xogtatech/artio-ingest/artio-decode/cmd/artio-decode@v1.3.4
 
 Each command is a Go module with a version of its own, tagged
 `<module>/v<version>`, and moves only when that module changes: Artio Ingest
-v1.13.0 ships artio-decode v1.3.4, artio-extract v1.9.0, artio-load v1.6.4,
-artio-run v1.9.0, artio-ship v1.6.1, artio-secrets v1.6.0, artio-tokstage
+v1.13.1 ships artio-decode v1.3.4, artio-extract v1.9.1, artio-load v1.6.5,
+artio-run v1.9.1, artio-ship v1.6.1, artio-secrets v1.6.0, artio-tokstage
 v1.4.0, artio-dq v1.1.3, artio-obs v1.3.1, artio-catalog v1.1.1 and the
 iceberg-go fork `third_party/iceberg-go/v0.8.0-artio.3`. Each release in
 [CHANGELOG.md](CHANGELOG.md) lists the module versions it ships, and those
