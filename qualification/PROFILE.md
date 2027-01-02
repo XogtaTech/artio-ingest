@@ -21,7 +21,11 @@ host. Apple Silicon cannot run it: HANA's persistence layer calls
 `io_setup(2)`, and the x86-64 emulation layer returns ENOSYS.
 
 **Transformation.** `artio-etl` reading and writing the same tables, with a
-declared memory budget. *Declared, not exercised* — see below.
+declared memory budget. Steps 15 to 17 (`transform.sh`) join half a million
+orders of the source database to the customers in the lake, set the wrong rows
+aside with their reasons, add up revenue, run again in less memory than the join
+needs, fail in four ways, and keep a history (SCD2) over three days. Every answer
+is compared with one that PostgreSQL or the checker works out without Artio.
 
 **Fan-out.** One destination catalog plus mirrors, through
 `destination.catalogs_also`.
@@ -49,15 +53,14 @@ stated or a passing report implies more than it earned.
 
 Not exercised by `qualify.sh` today:
 
-- **The transformation engine.** The contract is ingestion only: a source read,
-  protected, landed into two catalogs. `artio-etl` is installed and its version
-  is checked, and no pipeline document is run through it.
 - **The vaults on hosts of their own.** Steps 10 to 14 run both vaults on one
   machine, from their repositories' test environments. The installer, a failover
   between two hosts, and its own way of restoring on new ones are tested with
   the installer (`release/estate/test`, and the notes of each platform release).
-- **Historization.** SCD2 is a load mode the platform has; the contract uses
-  `upsert`.
+- **More of the transformation engine than its everyday shape.** Change streams
+  (`artio-etl serve`), deliveries out of the lake and the PySpark engine have
+  their own nightly tests against live databases, in artio-etl. They are not
+  steps here.
 
 Each is a gap in the *exercise*, not a claim withdrawn from the platform. They
 belong on the list of steps that have not run, and the verdict stays INCOMPLETE

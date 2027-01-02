@@ -1,0 +1,65 @@
+{
+  "version": "1.11",
+  "pipeline": {
+    "name": "qual_revenue",
+    "description": "Revenue per day and carrier: the silver table of settled orders with their shipments. An order that has not left yet has no carrier and counts all the same.",
+    "blocks": [
+      {
+        "name": "df_settled",
+        "source": {"kind": "iceberg", "catalog": "lake", "table": "qual.orders_settled"},
+        "columns": [
+          {"name": "order_id", "type": "bigint", "keep": true},
+          {"name": "customer_id", "type": "bigint", "keep": true},
+          {"name": "order_date", "type": "date", "keep": true},
+          {"name": "amount", "type": "decimal(11,2)", "keep": true},
+          {"name": "discount", "type": "decimal(5,4)", "keep": true}
+        ]
+      },
+      {
+        "name": "df_shipments",
+        "source": {"kind": "jdbc", "connection": "source", "mode": "table", "table": "shipments"},
+        "columns": [
+          {"name": "order_id", "type": "bigint", "keep": true},
+          {"name": "carrier", "type": "string", "keep": true},
+          {"name": "weight_kg", "type": "decimal(9,3)", "keep": true},
+          {"name": "shipped_at", "type": "timestamp", "keep": true}
+        ]
+      }
+    ],
+    "joins": [
+      {
+        "name": "df_shipped",
+        "left": "df_settled",
+        "right": "df_shipments",
+        "type": "left",
+        "using": ["order_id"]
+      },
+      {
+        "name": "df_daily",
+        "left": "df_shipped",
+        "type": "passthrough",
+        "filters": ["amount > 0"],
+        "groupBy": ["order_date", "carrier"],
+        "aggregates": [
+          {"column": "amount", "fn": "sum", "alias": "revenue"},
+          {"column": "order_id", "fn": "count", "alias": "orders"},
+          {"column": "customer_id", "fn": "count", "distinct": true, "alias": "customers"},
+          {"column": "amount", "fn": "max", "alias": "largest"},
+          {"column": "discount", "fn": "sum", "alias": "discounts"},
+          {"column": "weight_kg", "fn": "sum", "alias": "weight_kg"},
+          {"column": "shipped_at", "fn": "max", "alias": "last_shipped"}
+        ]
+      }
+    ],
+    "targets": [
+      {
+        "block": "df_daily",
+        "format": "iceberg",
+        "catalog": "lake",
+        "table": "qual.daily_revenue",
+        "load": {"mode": "overwrite", "strategy": "table"},
+        "guarantees": ["exact-numbers", "replayable", "no-delete-files"]
+      }
+    ]
+  }
+}

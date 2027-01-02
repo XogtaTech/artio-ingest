@@ -1,0 +1,44 @@
+{
+  "version": "1.11",
+  "pipeline": {
+    "name": "qual_register",
+    "description": "The history of a customer register that arrives whole each day: a change closes a version and opens the next, and who is missing has left.",
+    "parameters": [
+      {"name": "day", "type": "int"},
+      {"name": "taken_at", "type": "timestamp"}
+    ],
+    "blocks": [
+      {
+        "name": "df_register",
+        "source": {
+          "kind": "jdbc", "connection": "source", "mode": "sql",
+          "sql": "SELECT customer_id, segment, city, credit, reviewed_on, visits, changed_at FROM register WHERE day = ${day}"
+        },
+        "columns": [
+          {"name": "customer_id", "type": "bigint", "keep": true},
+          {"name": "segment", "type": "string", "keep": true},
+          {"name": "city", "type": "string", "keep": true},
+          {"name": "credit", "type": "decimal(11,2)", "keep": true},
+          {"name": "reviewed_on", "type": "date", "keep": true},
+          {"name": "visits", "type": "int", "keep": true},
+          {"name": "changed_at", "type": "timestamp", "keep": true}
+        ]
+      }
+    ],
+    "targets": [
+      {
+        "block": "df_register", "format": "iceberg", "catalog": "lake", "table": "qual.register_history",
+        "load": {
+          "mode": "scd2",
+          "keys": ["customer_id"],
+          "trackedColumns": ["segment", "city", "credit", "reviewed_on"],
+          "effectiveFrom": "changed_at",
+          "effectiveTo": "valid_to",
+          "currentFlag": "is_current",
+          "deletedFlag": "is_deleted",
+          "deletes": {"detectedBy": "absence", "snapshotAtParameter": "taken_at"}
+        }
+      }
+    ]
+  }
+}

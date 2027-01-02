@@ -1,0 +1,75 @@
+{
+  "version": "1.11",
+  "pipeline": {
+    "name": "qual_orders",
+    "description": "Orders of the source database joined to the customers that Artio Run landed: bad rows set aside, and a silver table of every settled order.",
+    "blocks": [
+      {
+        "name": "df_orders",
+        "source": {"kind": "jdbc", "connection": "source", "mode": "table", "table": "orders"},
+        "columns": [
+          {"name": "order_id", "type": "bigint", "keep": true},
+          {"name": "customer_id", "type": "bigint", "keep": true},
+          {"name": "order_date", "type": "date", "keep": true},
+          {
+            "name": "status",
+            "type": "string",
+            "keep": true,
+            "transform": {"fn": "lower"}
+          },
+          {"name": "amount", "type": "decimal(11,2)", "keep": true},
+          {"name": "discount", "type": "decimal(5,4)", "keep": true}
+        ],
+        "quality": {
+          "onFailure": "quarantine",
+          "deadLetter": {"format": "iceberg", "catalog": "lake", "table": "qual.orders_rejected"},
+          "columns": [
+            {"column": "customer_id", "kind": "notNull"},
+            {
+              "column": "status",
+              "kind": "inSet",
+              "values": ["open", "settled", "cancelled"]
+            }
+          ],
+          "rows": [
+            {"name": "amount_not_negative", "expression": "amount >= 0"}
+          ]
+        }
+      },
+      {
+        "name": "df_customers",
+        "source": {"kind": "iceberg", "catalog": "lake", "table": "qual.customers"},
+        "columns": [
+          {"name": "id", "type": "bigint", "keep": true, "alias": "customer_id"},
+          {
+            "name": "name",
+            "type": "string",
+            "keep": true,
+            "transform": {"fn": "upper"}
+          },
+          {"name": "email", "type": "string", "keep": true}
+        ]
+      }
+    ],
+    "joins": [
+      {
+        "name": "df_settled",
+        "left": "df_orders",
+        "right": "df_customers",
+        "type": "inner",
+        "using": ["customer_id"],
+        "filters": ["status = 'settled'"]
+      }
+    ],
+    "targets": [
+      {
+        "block": "df_settled",
+        "format": "iceberg",
+        "catalog": "lake",
+        "table": "qual.orders_settled",
+        "load": {"mode": "overwrite", "strategy": "table"},
+        "guarantees": ["exact-numbers", "replayable", "no-delete-files"]
+      }
+    ]
+  }
+}

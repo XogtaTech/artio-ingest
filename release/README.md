@@ -21,6 +21,9 @@ Before the tag, on the commit that gets it, and the commit is noted with the res
   artio-custody and artio-keyring that this one is made with: half an hour or so.
   No workflow runs it either.
 
+- **`qualification/transform.sh` is green** there too, with the rig up and the artio-etl release that
+  this one is made with: a minute or two.
+
 Then:
 
     ARTIO_VERSION=1.4.0 sh release/package.sh dist

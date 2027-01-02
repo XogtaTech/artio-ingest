@@ -285,3 +285,42 @@ wrong with it, and REQUIREMENTS.md tells operators to copy it:
 0400 and in memory, and is the only one that has the Secret. The exercise's own
 source has TLS. Nothing was loosened to get there: still no root, no added
 group, and a secret file that anybody else can read is still refused.
+
+## 19. Writing the transformation steps found six faults in Artio ETL
+
+Steps 15 to 17 were the first time that a pipeline ran from the source database
+through the lake to a history with every answer worked out a second time without
+Artio. In five of the six the run **succeeded**, and its table was wrong. All are
+in artio-etl up to v1.7.6, and fixed in the release after it:
+
+- **A quality rule did not see every row.** A join or a filter after the block was
+  applied in the source already, for speed. A row without a customer was not
+  loaded, which is right, and was neither set aside nor counted by the rule that
+  says the customer must be there. With the order to stop at a wrong row, the run
+  did not stop.
+- **A history did not see that a date or a timestamp had changed**, and saw a
+  change in each amount that had not.
+- **A history whose key is a decimal**, as a `NUMBER` is, was not written at all.
+- **A row without a key was left out** of a history without a word, and two rows of
+  one key both became the current one.
+- **A day that came after a later one** was written into the history, which then had
+  versions that end before they start.
+- A parameter in a source's own SQL (`${day}`) was sent to the database as it is
+  written. This one failed at once.
+
+**Closed.** What can be right is right, and what cannot is refused before anything
+is written; the PySpark engine refused a missing key, a double key and a late day
+before. Steps 15 and 17 fail on v1.7.6. The engine's own tests had each part: a
+rule, a join, a history of texts and numbers. None had a rule before a join, or a
+history that follows a date.
+
+## 20. A join can fail in more memory and succeed in less
+
+Found while choosing the memory for step 15. Between the size of a join's table
+and that of its rows and table together, the run neither goes to disk nor is
+allowed to go on: one that needs 186 MiB runs in 192 and in 64, and is refused in
+128 with `MEMORY_BUDGET_EXCEEDED`.
+
+**Open.** It is loud, it changes no table, and a smaller `--memory` or a larger one
+is the way around it. The fix moves the point at which every bounded join goes to
+disk, so it needs measuring first.

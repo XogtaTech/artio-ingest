@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- The qualification exercise covers Artio ETL (`qualification/transform.sh`, steps 15 to 17): a database and the lake joined with wrong rows set aside, runs that fail or are killed, and a history over three
+  days, each answer compared with one worked out without Artio. It needs the artio-etl release after v1.7.6; what it found there is in `qualification/FINDINGS.md`, 19 and 20.
+
 ## v1.13.1 — 2027-01-02
 
 Delivered files are counted before they are loaded, and the search for contracts keeps to its directories. New are artio-run v1.9.1, artio-load v1.6.5 and artio-extract v1.9.1;
