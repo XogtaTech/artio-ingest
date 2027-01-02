@@ -66,11 +66,15 @@ W=$SCALE_CI_WORK; mkdir -p "$W"
 S="$W/secrets/keyring"
 people=$SCALE_CI_CUSTOMERS payments=$SCALE_CI_TXN
 
-# What a step says when it fails is the check that failed.
+# What a step says when it fails is the check that failed. The command stands on
+# a line of its own, here and where the steps are called: bash ignores "set -e"
+# in everything that runs before an && or an ||, or after an "if".
 must() { # must <what> <command...>
-	local what=$1; shift
+	local what=$1 rc; shift
 	printf '\n### %s\n' "$what" >> "$log"
-	"$@" >> "$log" 2>&1 || { printf '%s' "$what" > "$W/why"; exit 1; }
+	"$@" >> "$log" 2>&1
+	rc=$?
+	[ $rc -eq 0 ] || { printf '%s' "$what" > "$W/why"; exit 1; }
 }
 refused() { ! "$@"; }
 in_dir() { local d=$1; shift; (cd "$d" && "$@"); }
@@ -88,7 +92,7 @@ load() { # load <contract> <business date>: artio-run's own exit code
 }
 both() { load card-txn "$1" && load customer-profile "$1"; }
 up_again() { # up_again <url> [what the answer has in it]
-	for _ in $(seq 1 90); do ! curl -sf -m 5 "$1" | grep -q "${2:-}" || return 0; sleep 1; done
+	for _ in $(seq 1 60); do ! curl -sf -m 3 "$1" | grep -q "${2:-}" || return 0; sleep 1; done
 	return 1
 }
 keyring_ready() { up_again http://127.0.0.1:18090/readyz '"ready":true'; }
@@ -114,6 +118,30 @@ lose() { # both databases, the standbys' copies, every key and every index: noth
 		docker volume rm -f scale-ci-keyring-standby-data && rm -f "$S"/kek* &&
 		(cd "$CUSTODY_SRC" && bash deploy/testenv/down.sh)
 }
+# A dump's tables are new ones to PostgreSQL, so Custody wants it proved that
+# its card index was built with the key that is here, and gives no token before
+# that (artio-custody, docs/implementation-guide.md, "After a dump and
+# restore"). With the wrong key every known card would quietly get a second one.
+prove_card_index() (
+	set -e; cd "$CUSTODY_SRC"
+	for f in .testenv/approle.env deploy/testenv/tls.sh deploy/testenv/secrets.sh; do
+		# shellcheck source=/dev/null # Custody's own
+		. "$f"
+	done
+	n=qualification-prove rc=0; docker rm -f $n > /dev/null 2>&1 || true
+	# shellcheck disable=SC2154 # CA_MOUNT, VAULT_LINK and ROTATE_RID come from the files above
+	docker create --name $n "${CA_MOUNT[@]}" --network tok-data --cap-add IPC_LOCK --ulimit memlock=-1 \
+		-v tok-run:/run/tok -v tok-cred-rotate:/run/secrets:ro "${ROTATE_SECRETS[@]}" xogtatech/artio-custody-rotate \
+		prove -hmac-socket /run/tok/hmac.sock "${VAULT_LINK[@]}" -vault-role-id "$ROTATE_RID" -partitions "$PARTITIONS"
+	docker network connect tok-secrets $n
+	docker start -a $n || rc=$?
+	docker rm -f $n > /dev/null
+	exit $rc
+)
+custody_with() { # custody_with <file with its keys>: its Vault emptied, as one in memory is when it stops, and given these
+	docker stop tok-gateway tok-tokenize tok-vaultsvc tok-hmac tok-vault && cp -p "$1" "$CUSTODY_SRC/.testenv/keys.env" &&
+		in_dir "$CUSTODY_SRC" bash deploy/testenv/reseed.sh
+}
 restore() { # restore <name>
 	local b="$W/backup-$1"
 	(
@@ -122,12 +150,22 @@ restore() { # restore <name>
 		SCALE_CI_KEYRING_DUMP="$b/keyring.dump" "$run" up-keyring
 		# A new and empty vault with keys of its own first, as on a new host; then the old database and the old keys in their place.
 		"$run" up-custody
-		docker stop tok-gateway tok-tokenize tok-vaultsvc tok-hmac tok-vault
+		docker stop tok-gateway tok-tokenize tok-vaultsvc
 		docker exec tok-pg psql -U postgres -v ON_ERROR_STOP=1 -c "drop database tokenization with (force)" -c "create database tokenization"
 		docker exec -i tok-pg pg_restore -U postgres -d tokenization --no-owner --exit-on-error < "$b/custody.dump"
-		cp -p "$b/custody-keys.env" "$CUSTODY_SRC/.testenv/keys.env"
-		cd "$CUSTODY_SRC" && bash deploy/testenv/reseed.sh
-	) && keyring_ready && custody_ready
+		# First with an index key that is not its own: it has to be noticed.
+		(umask 077; sed '/^K_INDEX_KEYS=/d' "$b/custody-keys.env"; echo "K_INDEX_KEY=$(openssl rand -hex 32)") > "$W/another-key.env"
+		custody_with "$W/another-key.env"
+		rc=0; prove_card_index > "$W/proof" 2>&1 || rc=$?
+		cat "$W/proof"
+		[ $rc -ne 0 ] && grep -q 'k_index' "$W/proof" || { echo "another index key was not refused for what it is"; exit 1; }
+		[ "$(docker inspect -f '{{.State.Running}}' tok-tokenize)" = false ] || { echo "Custody gives tokens under another index key"; exit 1; }
+		custody_with "$b/custody-keys.env"
+		prove_card_index
+		docker start tok-tokenize
+		keyring_ready
+		custody_ready
+	)
 }
 database_opens() { # database_opens <its-own|another>: with the KEKs that were restored, or with new ones in their place
 	local d="$W/another-key"
@@ -199,7 +237,7 @@ step_12() {
 	must "the sample reads back" ask readback
 	must "loads go on" both 2026-09-03
 	must "every card that was known has the token it had" ask day 2026-09-03 "$payments" "$people"
-	echo "databases, standbys, keys and index destroyed; restored from two dumps and the keys: 60 cards and 60 people read back, and the next day's $payments payments have the same tokens as before. The same dump with another key opens nothing" > "$W/passed"
+	echo "databases, standbys, keys and index destroyed; restored from two dumps and the keys: 60 cards and 60 people read back, and the next day's $payments payments have the same tokens as before. Another key opens nobody in the one, and is noticed and refused in the other" > "$W/passed"
 }
 
 erase() { # erase <person> <which time>
@@ -258,13 +296,15 @@ step_14() {
 	echo "the KEK and the card key changed and the old ones retired: 60 cards and 59 people read back. Both vaults lost again and restored from a backup made under the new keys: the same; the erased person stays erased without doing it again" > "$W/passed"
 }
 
-trap '"$run" down >> "$log" 2>&1; rm -rf "$W/secrets" "$W/another-key" "$W"/backup-* "$W/kept.json"' EXIT
+trap '"$run" down >> "$log" 2>&1; rm -rf "$W/secrets" "$W"/another-key* "$W"/backup-* "$W/kept.json"' EXIT
 failed=""
 for id in 10 11 12 13 14; do
 	if [ -n "$failed" ]; then record "$id" "NOT RUN" "step $failed failed"; continue; fi
 	rm -f "$W/passed" "$W/why"; began=$(date +%s)
 	printf '\n\n==== step %s: %s\n' "$id" "${titles[$id - 10]}" >> "$log"
-	if ("step_$id") && [ -s "$W/passed" ]; then
+	("step_$id")
+	rc=$?
+	if [ $rc -eq 0 ] && [ -s "$W/passed" ]; then
 		record "$id" PASS "$(cat "$W/passed") ($(($(date +%s) - began)) s)"
 	else
 		failed=$id
