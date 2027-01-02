@@ -471,7 +471,7 @@ fi
 record 7 "NOT RUN" "another person diagnoses a blocked batch from the runbook" \
 	"by construction: a script cannot stand in for somebody who did not write the system. docs/RUNBOOK.md is what they read; block a batch by stopping a mirror mid-fan-out and hand it over"
 
-# ── 8. the HANA connector, against a real SAP HANA ──────────────────
+# ── 9. the HANA connector, against a real SAP HANA ──────────────────
 #
 # The connector's own suite proves it satisfies the published contract against
 # a scripted database/sql driver. It cannot prove that HANA behaves as the
@@ -489,15 +489,15 @@ record 7 "NOT RUN" "another person diagnoses a blocked batch from the runbook" \
 hana_ver=$(sed -n 's/^[[:space:]]*github.com\/xogtatech\/artio-hana \(v[^ ]*\).*/\1/p' "$root/artio-extract/go.mod")
 hana_dir="$out/artio-hana"
 if [ -z "$hana_ver" ] || ! git clone -q --depth 1 --branch "$hana_ver" https://github.com/xogtatech/artio-hana "$hana_dir" 2>/dev/null; then
-	record 8 "NOT RUN" "the HANA connector against a real SAP HANA" \
+	record 9 "NOT RUN" "the HANA connector against a real SAP HANA" \
 		"could not fetch artio-hana ${hana_ver:-(not in artio-extract/go.mod)} from github.com/xogtatech/artio-hana"
 elif ! command -v go >/dev/null 2>&1; then
-	record 8 "NOT RUN" "the HANA connector against a real SAP HANA" \
+	record 9 "NOT RUN" "the HANA connector against a real SAP HANA" \
 		"go is not installed; the live tests are go tests"
 elif [ -z "${ARTIO_HANA_HOST:-}" ] || [ -z "${ARTIO_HANA_USER:-}" ] || [ -z "${ARTIO_HANA_PASSWORD:-}" ]; then
 	# The rig can supply one, but only if somebody asked for it: the image is
 	# 6.4 GB and the instance wants 8 GB of memory.
-	record 8 "NOT RUN" "the HANA connector against a real SAP HANA" \
+	record 9 "NOT RUN" "the HANA connector against a real SAP HANA" \
 		"set ARTIO_HANA_HOST, ARTIO_HANA_USER and ARTIO_HANA_PASSWORD, or start one with 'docker compose --profile hana up -d hana' on an amd64 host"
 else
 	# -v is not for the log's benefit. Without it `go test` prints "ok" for a
@@ -507,22 +507,38 @@ else
 	# guard above now makes that unreachable; this is the second lock on the
 	# same door, because that failure is the one thing this report must never
 	# do.
-	if (cd "$hana_dir" && go test -v -run TestLive ./... >"$out/step8.log" 2>&1); then
-		if grep -q -- "--- SKIP" "$out/step8.log" || ! grep -q -- "--- PASS: TestLive" "$out/step8.log"; then
-			record 8 "NOT RUN" "the HANA connector against a real SAP HANA" \
-				"the live tests did not actually run against a server; see $out/step8.log"
+	if (cd "$hana_dir" && go test -v -run TestLive ./... >"$out/step9.log" 2>&1); then
+		if grep -q -- "--- SKIP" "$out/step9.log" || ! grep -q -- "--- PASS: TestLive" "$out/step9.log"; then
+			record 9 "NOT RUN" "the HANA connector against a real SAP HANA" \
+				"the live tests did not actually run against a server; see $out/step9.log"
 		else
-			record 8 PASS "the HANA connector against a real SAP HANA" \
+			record 9 PASS "the HANA connector against a real SAP HANA" \
 				"types, NULL, conformance and credential handling, over the wire"
 		fi
-	elif grep -qiE "io_setup|Function not implemented" "$out/step8.log"; then
-		record 8 "NOT RUN" "the HANA connector against a real SAP HANA" \
+	elif grep -qiE "io_setup|Function not implemented" "$out/step9.log"; then
+		record 9 "NOT RUN" "the HANA connector against a real SAP HANA" \
 			"HANA could not start: io_setup(2) is ENOSYS under x86-64 emulation. This needs an amd64 host; see testdata/hana-express/README.md in github.com/xogtatech/artio-hana"
 	else
-		record 8 FAIL "the HANA connector against a real SAP HANA" \
-			"the live tests failed; see $out/step8.log"
+		record 9 FAIL "the HANA connector against a real SAP HANA" \
+			"the live tests failed; see $out/step9.log"
 	fi
 fi
+
+# ── 10 to 14. the card vault and the keyring ─────────────────────────
+# A file of card payments and a table of people through Artio Custody and
+# Artio Keyring, and then what happens to those two in a year: an outage, both
+# lost and restored from a backup, a person erased, the keys changed. A script
+# of its own, which writes its lines to the same steps.tsv; it says NOT RUN for
+# what it lacks.
+before=$(wc -l < "$out/steps.tsv")
+"$root/qualification/vaults.sh" "$out" || true
+tail -n +$((before + 1)) "$out/steps.tsv" > "$out/vault-steps.tsv"
+[ "$(wc -l < "$out/vault-steps.tsv" | tr -d ' ')" = 5 ] ||
+	record 10 FAIL "the card vault and the keyring" "the exercise did not say what became of its five steps; see $out/vaults.log"
+while IFS=$(printf '\t') read -r id v title detail; do
+	case $v in PASS) pass=$((pass + 1)) ;; FAIL) fail=$((fail + 1)) ;; *) notrun=$((notrun + 1)) ;; esac
+done < "$out/vault-steps.tsv"
+rm -f "$out/vault-steps.tsv"
 
 # ── the report ──────────────────────────────────────────────────────
 verdict=INCOMPLETE

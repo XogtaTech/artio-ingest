@@ -17,6 +17,10 @@ Before the tag, on the commit that gets it, and the commit is noted with the res
   it tries what an operator runs on a Mac with the tools macOS has. It takes
   some minutes and changes nothing there. No tag while it is red.
 
+- **`qualification/vaults.sh` is green** on a Linux machine with Docker, with the releases of
+  artio-custody and artio-keyring that this one is made with: half an hour or so.
+  No workflow runs it either.
+
 Then:
 
     ARTIO_VERSION=1.4.0 sh release/package.sh dist
