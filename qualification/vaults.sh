@@ -158,7 +158,8 @@ restore() { # restore <name>
 		custody_with "$W/another-key.env"
 		rc=0; prove_card_index > "$W/proof" 2>&1 || rc=$?
 		cat "$W/proof"
-		[ $rc -ne 0 ] && grep -q 'k_index' "$W/proof" || { echo "another index key was not refused for what it is"; exit 1; }
+		[ $rc -ne 0 ] || { echo "another index key passed for the right one"; exit 1; }
+		grep -q 'not the k_index the index was built with' "$W/proof" || { echo "another index key was not refused for what it is"; exit 1; }
 		[ "$(docker inspect -f '{{.State.Running}}' tok-tokenize)" = false ] || { echo "Custody gives tokens under another index key"; exit 1; }
 		custody_with "$b/custody-keys.env"
 		prove_card_index
