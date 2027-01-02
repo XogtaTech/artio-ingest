@@ -65,6 +65,16 @@ services:
       POSTGRES_PASSWORD: qualification
       POSTGRES_DB: source
       PGDATA: /var/lib/postgresql/data/pgdata
+    # With TLS, as the Kubernetes step asks for it (sslmode=require): a
+    # certificate of its own, made at each start and gone with the container.
+    entrypoint:
+      - bash
+      - -ec
+      - |
+        openssl req -x509 -newkey rsa:2048 -nodes -days 30 -subj /CN=qual-source \
+          -addext subjectAltName=DNS:qual-source -keyout /etc/qual.key -out /etc/qual.crt 2> /dev/null
+        chown postgres /etc/qual.key
+        exec docker-entrypoint.sh postgres -c ssl=on -c ssl_cert_file=/etc/qual.crt -c ssl_key_file=/etc/qual.key
     ports: ["127.0.0.1:55432:5432"]
     volumes:
       - ${ARTIO_QUAL_DATA:-~/.artio/qualification-data}/postgres:/var/lib/postgresql/data

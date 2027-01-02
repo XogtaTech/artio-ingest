@@ -30,6 +30,10 @@ every other module is as in v1.13.0. It is made with artio-orchestra v1.8.1, art
   lost and restored from a backup, a person erased, and every key changed with a restore after it.
 - The demo's AWS script installs with artio-orchestra v1.8.1 again: its values named two settings that the chart no longer has. It keeps its rendered values in a private directory. CI renders the charts with all the demo's values.
 
+### Fixed: the Kubernetes example could not read its password file
+- `qualification/k8s/job.yaml`, which `qualification/REQUIREMENTS.md` gives as the shape to copy, mounted the source's DSN as a file of root's and runs as another user. **If you copied it,**
+  take the init container `own-credentials` and the two volumes from it. Setting an `fsGroup` instead does not help: it makes the file readable for a group, and artio-run refuses that.
+
 ## v1.13.0 — 2026-12-28
 
 No run writes over an earlier run's file any more, a run says from its start whether it may have loaded rows, and an upgrade of the estate starts a vault's PostgreSQL

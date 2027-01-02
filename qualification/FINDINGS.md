@@ -269,3 +269,19 @@ wrong key every known card would get a second token without an error.
 records it. The exercise does that now, and first tries it with a wrong key,
 which has to be refused. The backup of custody that `docs/ESTATE.md` describes
 is a physical copy, and needs nothing of it.
+
+## 18. The Kubernetes example could not read its own password
+
+Step 8 had not been run since the example job was hardened. Two things were
+wrong with it, and REQUIREMENTS.md tells operators to copy it:
+
+- The source's DSN was a file of mode 0400 from a Secret. Such files belong to
+  root, and the job does not run as root, so the run ended with "permission
+  denied" before it began.
+- It asks the source for TLS, and said that `compose.yaml` brings that up. It did
+  not.
+
+**Closed.** An init container gives the job's user a copy of the file, mode
+0400 and in memory, and is the only one that has the Secret. The exercise's own
+source has TLS. Nothing was loosened to get there: still no root, no added
+group, and a secret file that anybody else can read is still refused.
