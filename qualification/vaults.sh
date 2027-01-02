@@ -88,7 +88,7 @@ load() { # load <contract> <business date>: artio-run's own exit code
 }
 both() { load card-txn "$1" && load customer-profile "$1"; }
 up_again() { # up_again <url> [what the answer has in it]
-	for _ in $(seq 1 90); do ! curl -sf "$1" | grep -q "${2:-}" || return 0; sleep 1; done
+	for _ in $(seq 1 90); do ! curl -sf -m 5 "$1" | grep -q "${2:-}" || return 0; sleep 1; done
 	return 1
 }
 keyring_ready() { up_again http://127.0.0.1:18090/readyz '"ready":true'; }
@@ -268,6 +268,10 @@ for id in 10 11 12 13 14; do
 		record "$id" PASS "$(cat "$W/passed") ($(($(date +%s) - began)) s)"
 	else
 		failed=$id
+		# What the services themselves said: they are gone when this ends.
+		for c in $(docker ps -a --filter name=^tok- --filter name=^scale-ci- --format '{{.Names}}'); do
+			printf '\n--- %s: %s\n' "$c" "$(docker inspect -f '{{.State.Status}} {{.State.ExitCode}}' "$c")"; docker logs --tail 25 "$c" 2>&1
+		done >> "$log"
 		record "$id" FAIL "not so: $(cat "$W/why" 2> /dev/null || echo "the step ended without a word"). See $log"
 	fi
 done
